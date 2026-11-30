@@ -148,7 +148,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^153.0.0",
+    "@sparticuz/chromium": "^158.0.0",
     "@statewalker/webrun-bundler": "^0.2.0",
     "@statewalker/webrun-modules": "catalog:",
     "@statewalker/webrun-site-builder": "catalog:",
