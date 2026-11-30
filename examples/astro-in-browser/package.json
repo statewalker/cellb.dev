@@ -23,20 +23,20 @@
     "@napi-rs/wasm-runtime": "1.2.7",
     "@statewalker/webrun-modules": "0.4.0",
     "@statewalker/webrun-files-sqlite": "0.13.1",
-    "@statewalker/db-sqlite-browser": "0.2.4"
+    "@statewalker/db-sqlite-browser": "0.2.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
     "@sparticuz/chromium": "^153.0.0",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
-    "@statewalker/cellb": "~0.11.1",
+    "@statewalker/cellb": "~0.16.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "@astrojs/compiler-rs": "0.5.3",
     "tsx": "^4.23.15",
-    "@statewalker/db-sqlite-node": "0.3.3",
+    "@statewalker/db-sqlite-node": "0.3.4",
     "@statewalker/webrun-files": "^0.12.0",
     "@statewalker/webrun-files-browser": "^0.12.0"
   }
