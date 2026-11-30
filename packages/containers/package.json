@@ -40,7 +40,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "@playwright/test": "^1.65.0",
-    "@lifo-sh/core": "0.10.36"
+    "@lifo-sh/core": "0.10.37"
   },
   "peerDependencies": {
     "@lifo-sh/core": ">=0.10.36"
