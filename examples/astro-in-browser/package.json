@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^153.0.0",
+    "@sparticuz/chromium": "^158.0.0",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
     "@statewalker/cellb": "~0.11.1",
     "@types/node": "catalog:",
