@@ -74,8 +74,8 @@ describe("P72 the workerd bucket", () => {
     const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}own.json`))?.body));
     expect(own).toEqual({ node: "aaaa", epoch: 1, from: 1 });
     const keys = (await store.list(prefix)).map((k) => k.slice(prefix.length));
-    expect(keys).toContain(`snapshot/${descendingKey(1)}/${descendingKey(0)}`);
-    expect(keys.filter((k) => k.startsWith("log/")).length).toBeGreaterThanOrEqual(2);
+    // One snapshot of session 1 (compaction deleted the one it replaced), batches after it.
+    expect(keys.filter((k) => k.startsWith(`snapshot/${descendingKey(1)}/`))).toHaveLength(1);
     expect(await store.get("v1/nodes/aaaa.json")).toBeDefined();
 
     // What workerd would restore: the session's snapshot and batches, replayed.

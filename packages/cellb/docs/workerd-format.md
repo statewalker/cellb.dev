@@ -36,7 +36,20 @@ const inTab = await loadProject("/apps/my-worker/", {
 const local = await loadProject("./my-worker", { format: "workerd" });
 ```
 
-## Sharing a bucket with workerd
+## What a bucket holds, and for how long
+
+Per object, as workerd keeps it: a snapshot of every database when a session opens, then one
+batch per commit with only the pages it changed (each file gzipped Cap'n Proto). Once the batches
+since the last snapshot are as large as it (or after `compactAfter`, 64), a new snapshot replaces
+them and the files it covers are deleted; a clean stop folds the session into one snapshot; and
+once a new session opens, every file of the older ones goes. A restore reads one snapshot and the
+few batches after it.
+
+The cells' SQLite files stay where the runtime keeps them (an OPFS pool, a Node directory; in
+memory with an `idb` bucket): a node that opens an object restores it from the bucket whatever its
+own copy holds, so a copy left behind by an earlier run never wins over writes another node made.
+
+
 
 `workerd serve --experimental wrangler.json --cluster-addr …` with `WORKERD_CLUSTER_BUCKET` set to
 the same bucket and prefix forms a cluster with CellB nodes in this format:

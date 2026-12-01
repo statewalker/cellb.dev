@@ -7,6 +7,7 @@ import {
   descendingKey,
   encodeBatch,
   encodeSnapshot,
+  parseDescendingKey,
   percentDecode,
   replayObject,
   type WorkerdFrame,
@@ -67,6 +68,13 @@ interface Obj {
   next: number;
   lanes: Map<string, Lane>;
   batches: number;
+  /** This session's files in the bucket (its snapshots and batches) and the frame each covers. */
+  files: { key: string; frame: number }[];
+  /** Bytes of batches since the last snapshot, and that snapshot's size (workerd's trigger). */
+  logBytes: number;
+  imageBytes: number;
+  /** Deletes on their way (what a snapshot covers, older sessions). */
+  cleaning: Promise<void>;
   /** Writes of this object in order: a batch's frames continue the last one's sequence. */
   chain: Promise<void>;
   ownEtag: string;
@@ -197,13 +205,37 @@ export function workerdBucket(
     for (const [name, l] of o.lanes) lanes[l.n] = { name, bytes: l.bytes };
     return encodeSnapshot({ session: o.epoch, frame: o.next, lanes: [...lanes] });
   };
-  const putSnapshot = async (o: Obj) => {
-    await store.put(
-      `${o.prefix}snapshot/${descendingKey(o.epoch)}/${descendingKey(o.next)}`,
-      await snapshotOf(o),
-      { ifNoneMatch: "*" },
+  /** Deletes `keys` in the background; `o.cleaning` settles once they are gone (or failed). */
+  const remove = (o: Obj, keys: string[]) => {
+    if (!keys.length) return;
+    o.cleaning = o.cleaning.then(() =>
+      Promise.all(keys.map((k) => store.delete(k).catch(() => {}))).then(() => {}),
     );
+  };
+  /**
+   * The session's state as one snapshot at the current frame; once it is in the bucket, the files
+   * it covers go (workerd's compaction), so a restore reads one file and the bucket stays bounded.
+   */
+  const putSnapshot = async (o: Obj) => {
+    const key = `${o.prefix}snapshot/${descendingKey(o.epoch)}/${descendingKey(o.next)}`;
+    const bytes = await snapshotOf(o);
+    await store.put(key, bytes, { ifNoneMatch: "*" });
+    const covered = o.files.filter((f) => f.frame <= o.next && f.key !== key).map((f) => f.key);
+    o.files = [...o.files.filter((f) => f.frame > o.next), { key, frame: o.next }];
     o.batches = 0;
+    o.logBytes = 0;
+    o.imageBytes = bytes.length;
+    remove(o, covered);
+  };
+  /** Every file of the sessions before `o`'s (workerd's prune_older): a superseded owner's too. */
+  const pruneOlder = async (o: Obj) => {
+    const older: string[] = [];
+    for (const kind of ["snapshot/", "log/"])
+      for (const k of await store.list(`${o.prefix}${kind}`).catch(() => [] as string[])) {
+        const session = k.slice(o.prefix.length + kind.length).split("/")[0];
+        if (session && parseDescendingKey(session) < o.epoch) older.push(k);
+      }
+    remove(o, older);
   };
   /** own.json still names our session (after an upload: workerd's acknowledgement rule). */
   const stillOurs = async (o: Obj) => {
@@ -253,6 +285,10 @@ export function workerdBucket(
         next: 0,
         lanes: new Map(),
         batches: 0,
+        files: [],
+        logBytes: 0,
+        imageBytes: 0,
+        cleaning: Promise.resolve(),
         chain: Promise.resolve(),
         ownEtag: etag,
         lost: new AbortController(),
@@ -275,6 +311,8 @@ export function workerdBucket(
         throw e;
       }
       objects.set(cellKey, o);
+      // The session is open: the ones before it are history.
+      o.cleaning = o.cleaning.then(() => pruneOlder(o)).catch(() => {});
       const fenced = fenceAll.signal;
       const lost = o.lost;
       fenced.addEventListener("abort", () => lost.abort(fenced.reason), { once: true });
@@ -285,9 +323,13 @@ export function workerdBucket(
         release: async () => {
           await o.chain.catch(() => {});
           objects.delete(cellKey);
+          await o.cleaning;
           if (lost.signal.aborted) return;
           // workerd's clean stop: a snapshot of the final state, then the record released.
-          if (o.batches > 0) await putSnapshot(o).catch(() => {});
+          if (o.batches > 0) {
+            await putSnapshot(o).catch(() => {});
+            await o.cleaning;
+          }
           const rec = await readJson<WorkerdOwnerRecord>(key);
           if (rec?.value.node === node && rec.value.epoch === o.epoch)
             await store
@@ -422,17 +464,19 @@ export function workerdBucket(
         if (known && pages.size === 0 && known.pageCount === pageCount) return;
         const frames = commitFrames(o, lane, pageSize, pageCount, pages);
         const end = o.next;
-        await store.put(
-          `${o.prefix}log/${descendingKey(o.epoch)}/${ascendingKey(end)}`,
-          await encodeBatch(frames),
-          { ifNoneMatch: "*" },
-        );
+        const batchKey = `${o.prefix}log/${descendingKey(o.epoch)}/${ascendingKey(end)}`;
+        const batch = await encodeBatch(frames);
+        await store.put(batchKey, batch, { ifNoneMatch: "*" });
+        o.files.push({ key: batchKey, frame: end });
+        o.logBytes += batch.length;
         if (!(await stillOurs(o))) {
           const err = new Error(`${cellKey}: taken over by another node; the write is refused`);
           o.lost.abort(err);
           throw err;
         }
-        if (++o.batches >= compactAfter) await putSnapshot(o);
+        // Compacted once the log since the snapshot outgrows it (workerd), or every compactAfter.
+        if (++o.batches >= compactAfter || (o.imageBytes > 0 && o.logBytes >= o.imageBytes))
+          await putSnapshot(o);
       });
       o.chain = run.catch(() => {});
       return run;
@@ -481,13 +525,14 @@ export function workerdBucket(
       const os = cellKey
         ? [objects.get(splitCellKey(cellKey).root)].filter((o): o is Obj => !!o)
         : [...objects.values()];
-      await Promise.all(os.map((o) => o.chain));
+      await Promise.all(os.map((o) => o.chain.then(() => o.cleaning)));
     },
     async close() {
       closed = true;
       if (renew) clearTimeout(renew);
       validUntil = 0;
       await Promise.all([...objects.values()].map((o) => o.chain));
+      await Promise.all([...objects.values()].map((o) => o.cleaning));
       await alarmIndex.tidy().catch(() => {});
       if (leaseReady) {
         // A node that indexes alarms keeps its record, expired, until a survivor adopts them

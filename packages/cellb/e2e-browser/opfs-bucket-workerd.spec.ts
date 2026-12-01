@@ -49,8 +49,7 @@ test("cells and facets continue across browser nodes through an OPFS bucket in w
   expect(
     keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/snapshot\/z[0-9a-f]+\/z[0-9a-f]+$/.test(k)),
   ).toBe(true);
-  expect(
-    keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/log\/z[0-9a-f]+\/[a-h][0-9a-f]+$/.test(k)),
-  ).toBe(true);
+  // Every node stopped cleanly: each session folded into its snapshot, its batches deleted.
+  expect(keys.filter((k) => /\/log\//.test(k))).toEqual([]);
   expect(keys.filter((k) => k.startsWith("cells/"))).toEqual([]);
 });
