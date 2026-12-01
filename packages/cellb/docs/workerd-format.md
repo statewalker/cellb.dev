@@ -45,11 +45,25 @@ them and the files it covers are deleted; a clean stop folds the session into on
 once a new session opens, every file of the older ones goes. A restore reads one snapshot and the
 few batches after it.
 
-The cells' SQLite files stay where the runtime keeps them (an OPFS pool, a Node directory; in
-memory with an `idb` bucket): a node that opens an object restores it from the bucket whatever its
-own copy holds, so a copy left behind by an earlier run never wins over writes another node made.
+The cells' SQLite files live on the node's persistent storage, never only in memory: an OPFS pool
+in a browser (with any bucket, `idb` included; in memory only where OPFS has no synchronous
+access), a directory on Node (`nodeSqliteOpener(dir)`). The bucket keeps no copy of them either:
+commits ship the pages they changed, compaction snapshots the root's database from the runtime's
+image (or, for an object with facets, rebuilds from the bucket's files, as workerd rebuilds from
+its log), and a clean stop folds the session from the runtime's final image.
 
+A node keeps its own copy of an object when it can vouch for it, as workerd skips the restore of
+an object it held: after a clean release with every commit in the bucket, `workerdBucket` records
+(in its `localCopies` store, beside the SQLite files: `<pool>-copies` in OPFS, a file in
+`cellb serve`'s `--data` directory) the session and frame the copy holds. The next open, here or
+after a restart, keeps the copy if the bucket shows that session still the last opened one and
+nothing written past that frame, and uploads it as the new session's snapshot; otherwise it
+restores from the bucket, so a copy left behind never wins over writes another node made. The
+record is removed before the object writes again, so a crash never leaves a copy vouched for that
+the bucket does not hold. Objects with facets are always restored. workerd keeps that record in
+memory (its dormant objects); here it survives a restart.
 
+## Sharing a bucket with workerd
 
 `workerd serve --experimental wrangler.json --cluster-addr …` with `WORKERD_CLUSTER_BUCKET` set to
 the same bucket and prefix forms a cluster with CellB nodes in this format:
