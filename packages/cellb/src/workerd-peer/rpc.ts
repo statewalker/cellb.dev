@@ -504,9 +504,9 @@ export class RpcConnection {
         const m = new $.Message().initRoot(RpcMessage);
         const r = m._initResolve();
         r.promiseId = id;
-        const d = r._initCap();
-        if (c) this.#describe(d, c);
-        else d.none = true;
+        // Null as kj sends it (rpc.c++ writeDescriptor): a capability of this side whose calls
+        // fail. A `none` descriptor in a Resolve makes kj abort the connection.
+        this.#describe(r._initCap(), c ?? new ErrorClient(new RpcError("Called null capability.")));
         this.#send(m);
       },
       (e: Error) => {

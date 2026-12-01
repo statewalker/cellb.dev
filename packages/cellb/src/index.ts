@@ -77,6 +77,11 @@ export {
   serveRuntime,
 } from "./transport/port.js";
 export {
+  type BrowserClusterNode,
+  bridgeDial,
+  browserClusterNode,
+} from "./workerd-peer/browser-peers.js";
+export {
   type CellsWebSocketClass,
   createWebSocketClass,
   type WebSocketConnector,

@@ -6,7 +6,7 @@
  * (kj's flow control).
  */
 
-import { cellSocket } from "../peer/celld-peer.js";
+import { cellSocket } from "../ws/cell-socket.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { setPipeline } from "./rpc.js";
 import { ByteStream$Client, ByteStream$Server } from "./schema/capnp/compat/byte-stream.js";
@@ -222,7 +222,10 @@ function deliverTo(local: LocalSocket): WebSocket$Server {
 }
 
 /** A ByteStream this side hosts, feeding a ReadableStream (with kj's substreams). */
-function byteStreamInto(): { stream: ReadableStream<Uint8Array>; server: ByteStream$Server } {
+export function byteStreamInto(): {
+  stream: ReadableStream<Uint8Array>;
+  server: ByteStream$Server;
+} {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   let open = true;
   const stream = new ReadableStream<Uint8Array>({
@@ -255,11 +258,17 @@ function byteStreamInto(): { stream: ReadableStream<Uint8Array>; server: ByteStr
           if (open) controller.enqueue(b.slice());
         },
         async end() {
-          await callback
-            .ended((c) => {
-              c.byteCount = count;
-            })
-            .promise();
+          try {
+            await callback
+              .ended((c) => {
+                c.byteCount = count;
+              })
+              .promise();
+          } finally {
+            // Dropped once told: kj's callback owns the pump's source until it goes, so the
+            // original stream's writer (a path-shortened pump) finishes only then.
+            (callback as unknown as { client?: { close?(): void } }).client?.close?.();
+          }
         },
         async getSubstream() {
           throw new Error("nested substreams are not supported");

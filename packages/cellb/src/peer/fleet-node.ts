@@ -16,7 +16,7 @@ import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { loadNodeProject, readWranglerConfig } from "../project/node-project.js";
-import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/peers.js";
+import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";

@@ -4,11 +4,17 @@
 
 import isolateWorker from "@statewalker/cellb/isolate-worker?worker&url";
 import type { WranglerConfig } from "../../../src/index.js";
-import { captureLogs, runProject } from "./run-project.js";
+import { captureLogs, heldRequest, runProject } from "./run-project.js";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage = async (e) => {
   const reply = (v: unknown) => (e.ports[0] as MessagePort).postMessage(v);
+  // A request to the node a `hold` run left running (null: stop it).
+  if (e.data && "held" in e.data)
+    return heldRequest(e.data.held).then(
+      (text) => reply({ ok: true, text }),
+      (err) => reply({ ok: false, error: String((err as Error)?.stack ?? err) }),
+    );
   // Several projects side by side in this one realm, as a fragment host's shard worker holds them
   // (#191): each its own runtime and OPFS pool, their scenarios run at once.
   if (Array.isArray(e.data?.jobs)) {
@@ -41,7 +47,7 @@ scope.onmessage = async (e) => {
     );
     return reply(results);
   }
-  const { project, scenario, wsServer, bucket, paths, pool } = e.data as {
+  const { project, scenario, wsServer, bucket, paths, pool, hold } = e.data as {
     project: {
       name: string;
       config: WranglerConfig;
@@ -53,6 +59,7 @@ scope.onmessage = async (e) => {
     bucket?: Parameters<typeof runProject>[0]["bucket"];
     paths?: string[];
     pool?: string;
+    hold?: boolean;
   };
   const logs = captureLogs();
   try {
@@ -67,6 +74,7 @@ scope.onmessage = async (e) => {
       bucket,
       paths,
       pool,
+      hold,
       logs,
     });
     reply({ ok: true, ...r });
