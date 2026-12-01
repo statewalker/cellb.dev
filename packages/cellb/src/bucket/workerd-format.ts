@@ -285,7 +285,7 @@ class Builder {
     const v = new DataView(out.buffer);
     v.setUint32(0, 0, true);
     v.setUint32(4, this.words.length, true);
-    this.words.forEach((w, i) => out.set(w, 8 + i * 8));
+    for (const [i, w] of this.words.entries()) out.set(w, 8 + i * 8);
     return out;
   }
 }

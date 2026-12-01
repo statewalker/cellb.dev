@@ -76,7 +76,7 @@ describe("P60 workerd's cluster format", () => {
     expect(snap.frame).toBe(0);
     expect(snap.lanes).toEqual([{ name: "db", kind: "sqlite", databaseSize: 8192 }]);
     expect(snap.databases.get(0)?.length).toBe(8192);
-    expect(kvValue(snap.databases.get(0)!, "n")).toBe(8);
+    expect(kvValue(snap.databases.get(0) as Uint8Array, "n")).toBe(8);
   });
 
   it("reads log batches workerd wrote", async () => {
@@ -106,12 +106,12 @@ describe("P60 workerd's cluster format", () => {
     const state = await replayObject(2, (key) => files.get(key), [...files.keys()]);
     expect(state.next).toBe(3);
     expect([...state.databases.keys()]).toEqual(["db"]);
-    expect(kvValue(state.databases.get("db")!, "n")).toBe(11);
+    expect(kvValue(state.databases.get("db") as Uint8Array, "n")).toBe(11);
   });
 
   it("writes snapshots and batches it reads back the same", async () => {
     const db = fixture("snapshot-zd-zf.gz");
-    const image = (await decodeSnapshot(db)).databases.get(0)!;
+    const image = (await decodeSnapshot(db)).databases.get(0) as Uint8Array;
     const facet = new Uint8Array(4096).fill(7);
     const snap = await encodeSnapshot({
       session: 5,
