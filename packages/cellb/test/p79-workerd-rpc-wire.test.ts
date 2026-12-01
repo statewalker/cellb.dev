@@ -1,5 +1,10 @@
 import * as $ from "capnp-es";
 import { describe, expect, it } from "vitest";
+import {
+  type ByteStream,
+  clusterAcceptor,
+  connectAuthHeader,
+} from "../src/workerd-peer/connect.js";
 import { byteStreamInto } from "../src/workerd-peer/http.js";
 import { type Client, PromisedCap, RpcConnection } from "../src/workerd-peer/rpc.js";
 import {
@@ -81,5 +86,57 @@ describe("P79 CellB's Cap'n Proto RPC as kj reads it", () => {
     await body.write((p) => p._initBytes(1).copyBuffer(new Uint8Array([4]))).promise();
     await body.end().promise();
     expect([...new Uint8Array(await new Response(stream).arrayBuffer())]).toEqual([1, 2, 3, 4]);
+  });
+
+  /** An in-memory stream: what it was sent, and whether it was closed. */
+  function memStream() {
+    const sent: string[] = [];
+    const data: ((b: Uint8Array) => void)[] = [];
+    const closes: (() => void)[] = [];
+    let closed = false;
+    const stream: ByteStream = {
+      write: (b) => sent.push(new TextDecoder().decode(b)),
+      onData: (cb) => data.push(cb),
+      onClose: (cb) => closes.push(cb),
+      close: () => {
+        if (closed) return;
+        closed = true;
+        for (const c of closes) c();
+      },
+    };
+    return {
+      stream,
+      push: (text: string) => {
+        for (const cb of data) cb(new TextEncoder().encode(text));
+      },
+      sent,
+      closed: () => closed,
+    };
+  }
+  const NODE = "ab".repeat(16);
+  const KEY = "p79-cluster-key-".repeat(3);
+  const boot = () => new PromisedCap(new Promise(() => {})) as Client;
+
+  it("the acceptor closes a stream whose CONNECT head grows past its limit", async () => {
+    const accept = clusterAcceptor({ node: NODE, key: KEY, advertise: () => "127.0.0.1:1" });
+    const s = memStream();
+    const done = accept(s.stream, boot);
+    for (let i = 0; i < 20; i++) s.push("x".repeat(1024)); // no blank line, ever
+    expect(await done).toBeUndefined();
+    expect(s.closed()).toBe(true);
+  });
+
+  it("a CONNECT replayed while the first is being checked opens no second session", async () => {
+    const accept = clusterAcceptor({ node: NODE, key: KEY, advertise: () => "127.0.0.1:1" });
+    const head = `CONNECT cluster:1 HTTP/1.1\r\nhost: cluster:1\r\ncf-cluster-auth: ${await connectAuthHeader(KEY, NODE, "127.0.0.1:1")}\r\n\r\n`;
+    const a = memStream();
+    const b = memStream();
+    const both = Promise.all([accept(a.stream, boot), accept(b.stream, boot)]);
+    a.push(head);
+    b.push(head); // the same bytes, before the first MAC check settles
+    const conns = await both;
+    expect(conns.filter(Boolean)).toHaveLength(1);
+    expect([...a.sent, ...b.sent].filter((t) => t.startsWith("HTTP/1.1 200"))).toHaveLength(1);
+    for (const c of conns) c?.close();
   });
 });

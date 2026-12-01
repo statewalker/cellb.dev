@@ -87,12 +87,16 @@ export function browserClusterNode(
             resolve();
           } else if (m.incoming)
             void wsStream(`${base}/accept?id=${m.incoming}`)
-              .then((s) => accept(s, bootstrap))
-              .then((conn) => {
-                if (!conn) return;
-                sessions.add(conn);
-                conn.onClosed(() => sessions.delete(conn));
-              })
+              .then((s) =>
+                accept(s, bootstrap).then(
+                  (conn) => {
+                    if (!conn) return; // refused: the acceptor closed it
+                    sessions.add(conn);
+                    conn.onClosed(() => sessions.delete(conn));
+                  },
+                  () => s.close(),
+                ),
+              )
               .catch(() => {});
         };
       });

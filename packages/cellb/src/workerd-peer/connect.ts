@@ -58,19 +58,39 @@ export function sessionOverStream(stream: ByteStream, bootstrap?: Client): RpcCo
   return conn;
 }
 
-/** Reads an HTTP head (to the blank line); resolves with it and the bytes after it. */
-function readHead(
-  stream: ByteStream,
-): Promise<{ head: string; rest: Uint8Array; feed: (cb: (b: Uint8Array) => void) => void }> {
+const HEAD_LIMIT = 8192;
+const HEAD_TIMEOUT_MS = 10_000;
+
+/**
+ * Reads an HTTP head (to the blank line); resolves with it and the bytes after it. A head over
+ * 8 KiB, or not complete within 10 s, closes the stream.
+ */
+function readHead(stream: ByteStream): Promise<{
+  head: string;
+  rest: Uint8Array;
+  feed: (cb: (b: Uint8Array) => void) => void;
+}> {
   return new Promise((resolve, reject) => {
     let buf = new Uint8Array(0);
     let done = false;
     let sink: ((b: Uint8Array) => void) | undefined;
     const early: Uint8Array[] = [];
+    let failed = false;
+    const fail = (why: string) => {
+      if (done) return;
+      done = true;
+      failed = true;
+      clearTimeout(timer);
+      buf = new Uint8Array(0);
+      stream.close();
+      reject(new Error(why));
+    };
+    const timer = setTimeout(() => fail("no complete HTTP head in time"), HEAD_TIMEOUT_MS);
+    (timer as { unref?: () => void }).unref?.();
     stream.onData((b) => {
       if (done) {
         if (sink) sink(b);
-        else early.push(b);
+        else if (!failed) early.push(b); // a failed head drops what follows
         return;
       }
       const next = new Uint8Array(buf.length + b.length);
@@ -80,23 +100,24 @@ function readHead(
       const text = dec.decode(buf);
       const end = text.indexOf("\r\n\r\n");
       if (end < 0) {
-        if (buf.length > 8192) reject(new Error("HTTP head too long"));
+        if (buf.length > HEAD_LIMIT) fail("HTTP head too long");
         return;
       }
       done = true;
+      clearTimeout(timer);
       const headBytes = enc.encode(text.slice(0, end + 4)).length;
+      const rest = buf.subarray(headBytes);
+      buf = new Uint8Array(0);
       resolve({
         head: text.slice(0, end),
-        rest: buf.subarray(headBytes),
+        rest,
         feed: (cb) => {
           sink = cb;
           for (const e of early.splice(0)) cb(e);
         },
       });
     });
-    stream.onClose(() => {
-      if (!done) reject(new Error("closed during CONNECT"));
-    });
+    stream.onClose(() => fail("closed during CONNECT"));
   });
 }
 
@@ -154,7 +175,7 @@ export function clusterAcceptor(o: { node: string; key: string; advertise: () =>
     stream: ByteStream,
     bootstrap: () => Client,
   ): Promise<RpcConnection | undefined> => {
-    const got = await readHead(stream).catch(() => undefined);
+    const got = await readHead(stream).catch(() => undefined); // (closed by readHead)
     if (!got) return undefined;
     const refuse = () => {
       stream.write(enc.encode("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n"));
@@ -183,11 +204,16 @@ export function clusterAcceptor(o: { node: string; key: string; advertise: () =>
       Math.abs(now - Number(ms)) > AUTH_WINDOW_MS
     )
       return refuse();
+    // Taken before the (asynchronous) MAC check, so a replay arriving meanwhile is refused;
+    // given back if the MAC is wrong.
+    nonces.set(nonce, now);
     const want = hex(await mac(o.key, node, o.advertise(), ms, nonce));
     let diff = want.length ^ tag.length;
     for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ tag.charCodeAt(i);
-    if (diff) return refuse();
-    nonces.set(nonce, now);
+    if (diff) {
+      nonces.delete(nonce);
+      return refuse();
+    }
     stream.write(enc.encode("HTTP/1.1 200 OK\r\n\r\n"));
     return sessionOverStream(after(stream, got.rest, got.feed), bootstrap());
   };

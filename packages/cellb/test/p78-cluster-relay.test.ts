@@ -118,4 +118,23 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     });
     expect(closed).toBe(1008);
   });
+
+  it("the relay refuses a browser page of another origin, and takes its own", async () => {
+    // Browsers apply no CORS to WebSockets: without this, any site could reach the LAN through it.
+    const { WebSocket: WsClient } = await import("ws");
+    const base = (await relay()).replace("http", "ws");
+    const host = new URL(base).host;
+    const open = (origin: string) =>
+      new Promise<string>((done) => {
+        const ws = new WsClient(`${base}/listen`, { origin });
+        ws.on("open", () => {
+          ws.close();
+          done("open");
+        });
+        ws.on("unexpected-response", (_q, res) => done(String(res.statusCode)));
+        ws.on("error", () => done("error"));
+      });
+    expect(await open("https://evil.example")).toBe("403");
+    expect(await open(`http://${host}`)).toBe("open");
+  });
 });

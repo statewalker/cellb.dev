@@ -10,7 +10,9 @@
  *   WS <path>/accept?id=<id>            that peer's connection, piped (its CONNECT included)
  *
  * Only targets `allow` accepts are dialed: by default loopback and private addresses, the
- * addresses cluster nodes listen on.
+ * addresses cluster nodes listen on. Browsers apply no CORS to WebSockets, so a page of any site
+ * could otherwise open them: a browser's upgrade is refused unless its `Origin` is this server's
+ * own (its `Host`) or one of `origins`. Clients that send no `Origin` (not browsers) pass.
  */
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
@@ -62,12 +64,27 @@ export function attachClusterBridge(
     host?: string;
     /** Which `host:port` targets may be dialed. */
     allow?: (target: string) => boolean;
+    /** Page origins allowed besides this server's own (e.g. "https://app.example"). */
+    origins?: string[];
+    /** Ports open at once for browser nodes (default 16). */
+    maxListeners?: number;
   } = {},
 ): ClusterBridge {
   const path = (o.path ?? "/cluster").replace(/\/$/, "");
   const host = o.host ?? "127.0.0.1";
   const allow = o.allow ?? ((t: string) => privateHost(split(t).host));
   const wss = new WebSocketServer({ noServer: true });
+  const maxListeners = o.maxListeners ?? 16;
+  const originAllowed = (req: IncomingMessage) => {
+    const origin = req.headers.origin;
+    if (!origin) return true; // not a browser
+    if (o.origins?.includes(origin)) return true;
+    try {
+      return new URL(origin).host === req.headers.host;
+    } catch {
+      return false;
+    }
+  };
   const pending = new Map<string, Socket>();
   const listeners = new Set<import("node:net").Server>();
 
@@ -75,6 +92,10 @@ export function attachClusterBridge(
     const url = new URL(req.url ?? "/", "http://bridge");
     if (!url.pathname.startsWith(`${path}/`)) return; // someone else's upgrade
     const op = url.pathname.slice(path.length + 1);
+    if (!originAllowed(req) || (op === "listen" && listeners.size >= maxListeners)) {
+      raw.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+      return;
+    }
     wss.handleUpgrade(req, raw, head, (ws) => {
       ws.binaryType = "nodebuffer";
       if (op === "dial") {
