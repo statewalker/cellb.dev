@@ -24,5 +24,6 @@ export function filesApiLtxLog(files: FilesApi, opts: FilesApiLtxLogOptions = {}
     ltxLog(filesApiObjectStore(files, root), { defaultEpoch: opts.epoch ?? 0, compact: true }),
     { intervalMs: opts.intervalMs, onError: opts.onError },
   );
-  return { durability: log, backup: log };
+  // celld's LTX layout: a runtime on it keeps celld's ids and tables (docs/workerd-format.md).
+  return { format: "celld" as const, durability: log, backup: log };
 }

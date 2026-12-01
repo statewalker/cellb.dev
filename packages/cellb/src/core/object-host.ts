@@ -246,8 +246,9 @@ export class ObjectHost {
       (name, cls, env, id, props) => {
         const facet = new ObjectHost({
           ...opts,
-          // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs)
-          cellKey: `${opts.cellKey}/facets/${facetSegment(name)}`,
+          // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs);
+          // workerd's facet lane: <parent's>/<name, URI-encoded>/ (cluster/log.rs facet_prefix)
+          cellKey: `${opts.cellKey}/facets/${facetSegment(name, opts.format)}`,
           id,
           cls,
           env,
@@ -735,7 +736,13 @@ interface FacetTarget {
 }
 
 function createFacets(
-  parent: { id: DurableObjectId; env: unknown; cellKey: string; epoch?: () => number | undefined },
+  parent: {
+    id: DurableObjectId;
+    env: unknown;
+    cellKey: string;
+    epoch?: () => number | undefined;
+    format?: StorageFormat;
+  },
   spawn: (
     name: string,
     cls: DurableObjectClass,
@@ -788,7 +795,7 @@ function createFacets(
           if ("isolated" in r)
             return isolated(
               r.isolated,
-              `${parent.cellKey}/facets/${facetSegment(name)}`,
+              `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`,
               // The facet's own `ctx.id` (partyserver's `this.name` reads its name).
               info.id instanceof DurableObjectIdClass ? info.id.name : undefined,
             );
@@ -858,7 +865,21 @@ export class DurableObjectRoutingError extends Error {
   readonly ownerGone: boolean;
 }
 
-/** celld's path segment for a facet name: the first 16 bytes of SHA-256(name), hex. */
-export function facetSegment(name: string): string {
+/**
+ * A facet's path segment: celld's, the first 16 bytes of SHA-256(name) in hex; in workerd's
+ * format, the name with every byte but `A-Za-z0-9` written `%XX`. (The bucket names the facet's
+ * lane from it as workerd does, `workerdFacetLane`; escaping `-_.~` too keeps the cell's file
+ * name, `[^\w.-]` as `_`, one per facet.)
+ */
+export function facetSegment(name: string, format: StorageFormat = "celld"): string {
+  if (format === "workerd") {
+    let out = "";
+    for (const b of new TextEncoder().encode(name))
+      out +=
+        (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+          ? String.fromCharCode(b)
+          : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
+    return out;
+  }
   return bytesToHex(sha256(new TextEncoder().encode(name)).subarray(0, 16));
 }

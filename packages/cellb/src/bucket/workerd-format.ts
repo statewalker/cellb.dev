@@ -87,6 +87,36 @@ export async function workerdActorIdFromName(uniqueKey: string, name: string): P
   return hex(a) + hex(b);
 }
 
+/**
+ * A facet's part of a lane name (workerd `cluster/log.rs` `facet_prefix`): every byte of the name
+ * but `A-Za-z0-9-_.~` as `%XX`, then `/`. The root's lane is `db`, facet `a`'s `a/db`.
+ */
+export function workerdFacetPart(name: string): string {
+  let out = "";
+  for (const b of enc.encode(name))
+    out +=
+      (b >= 48 && b <= 57) ||
+      (b >= 65 && b <= 90) ||
+      (b >= 97 && b <= 122) ||
+      b === 45 ||
+      b === 95 ||
+      b === 46 ||
+      b === 126
+        ? String.fromCharCode(b)
+        : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
+  return `${out}/`;
+}
+/** A percent-encoded name back to its text. */
+export function percentDecode(s: string): string {
+  const bytes: number[] = [];
+  for (let i = 0; i < s.length; i++)
+    if (s[i] === "%") {
+      bytes.push(Number.parseInt(s.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else bytes.push(s.charCodeAt(i));
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
 /** `do/<namespace>/<actor>/`, relative to the bucket's `v1/`. */
 export async function workerdObjectPrefix(uniqueKey: string, actorHex: string): Promise<string> {
   return `do/${await workerdNamespaceHash(uniqueKey)}/${actorHex}/`;

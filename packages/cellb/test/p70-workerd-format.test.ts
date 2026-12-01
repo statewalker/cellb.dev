@@ -14,12 +14,15 @@ import {
   gunzip,
   parseAscendingKey,
   parseDescendingKey,
+  percentDecode,
   replayObject,
   type WorkerdFrame,
   workerdActorIdFromName,
+  workerdFacetPart,
   workerdNamespaceHash,
   workerdObjectPrefix,
 } from "../src/bucket/workerd-format.js";
+import { facetSegment } from "../src/core/object-host.js";
 
 // Recorded from workerd 2026-11-29 in cluster mode on RustFS (statewalker/cellb.dev#269): the
 // object `alice` of class Counter in script `b` after 11 increments, as its newest session left
@@ -173,5 +176,21 @@ describe("P70 workerd's cluster format", () => {
     expect(frames[1].kind === "initialize" && frames[1].image).toEqual(facet);
     expect(frames[2]).toMatchObject({ first: 5, commit: 3 });
     expect(frames[2].kind === "pages" && frames[2].pages[0].data).toEqual(page);
+  });
+
+  it("names facet lanes as workerd does, from cell keys that stay one file per facet", () => {
+    // workerd cluster/log.rs facet_prefix: A-Za-z0-9-_.~ kept, every other byte %XX.
+    expect(workerdFacetPart("child box")).toBe("child%20box/");
+    expect(workerdFacetPart("a-b_c.d~e")).toBe("a-b_c.d~e/");
+    expect(workerdFacetPart("é/x")).toBe("%C3%A9%2Fx/");
+    for (const name of ["child box", "a-b_c.d~e", "é/x", "a_20b", "%41"]) {
+      const seg = facetSegment(name, "workerd");
+      expect(seg).toMatch(/^[A-Za-z0-9%]*$/);
+      expect(percentDecode(seg)).toBe(name);
+    }
+    // The cell's file name maps [^\w.-] to "_": distinct facets keep distinct files.
+    const file = (n: string) => facetSegment(n, "workerd").replace(/[^\w.-]/g, "_");
+    expect(file("a b")).not.toBe(file("a_20b"));
+    expect(facetSegment("child")).toMatch(/^[0-9a-f]{32}$/); // celld's: a hash
   });
 });

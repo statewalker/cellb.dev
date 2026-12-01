@@ -65,9 +65,34 @@ export default {
 };
 `;
 
-function project(): string {
+// A facet whose name workerd URI-encodes in its lane name ("child%20box/db").
+const FACETS = `
+import { DurableObject } from "cloudflare:workers";
+export class Child extends DurableObject {
+  async bump() {
+    const n = ((await this.ctx.storage.get("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    return n;
+  }
+}
+export class Counter extends DurableObject {
+  async fetch() {
+    const child = this.ctx.facets.get("child box", () => ({ class: this.ctx.exports.Child }));
+    const own = ((await this.ctx.storage.get("visits")) ?? 0) + 1;
+    await this.ctx.storage.put("visits", own);
+    return Response.json({ facet: await child.bump(), parent: own });
+  }
+}
+export default {
+  fetch(request, env) {
+    return env.COUNTER.getByName("p").fetch(request);
+  },
+};
+`;
+
+function project(code = WORKER): string {
   const dir = mkdtempSync(join(tmpdir(), "p11o-"));
-  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(join(dir, "index.js"), code);
   writeFileSync(
     join(dir, "wrangler.json"),
     JSON.stringify({
@@ -301,4 +326,26 @@ describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd'
     expect(await c2.get("/alarms/frank")).toBe('["frank"]');
     await c2.stop();
   }, 180_000);
+
+  it("facets move with their object, in lanes named as workerd names them", async () => {
+    const dir = project(FACETS);
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    expect(JSON.parse(await w.get("/"))).toEqual({ facet: 1, parent: 1 });
+    expect(JSON.parse(await w.get("/"))).toEqual({ facet: 2, parent: 2 });
+    await w.stop();
+
+    const c = await cellb(dir, prefix);
+    expect(JSON.parse(await c.get("/"))).toEqual({ facet: 3, parent: 3 });
+    await c.stop();
+
+    const w2 = await workerd(dir, prefix, key);
+    expect(JSON.parse(await w2.get("/"))).toEqual({ facet: 4, parent: 4 });
+    await w2.stop();
+
+    const c2 = await cellb(dir, prefix);
+    expect(JSON.parse(await c2.get("/"))).toEqual({ facet: 5, parent: 5 });
+    await c2.stop();
+  }, 120_000);
 });

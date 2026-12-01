@@ -7,11 +7,13 @@ import {
   descendingKey,
   encodeBatch,
   encodeSnapshot,
+  percentDecode,
   replayObject,
   type WorkerdFrame,
   type WorkerdNodeRecord,
   type WorkerdOwnerRecord,
   type WorkerdPage,
+  workerdFacetPart,
   workerdNamespaceHash,
   workerdUniqueKey,
 } from "./workerd-format.js";
@@ -28,8 +30,8 @@ import {
  *   v1/do/<ns>/<actor>/snapshot/<s>/<f>   the state a session starts from, and compactions
  *   v1/do/<ns>/<actor>/log/<s>/<end>      one batch per commit: each changed database's pages
  *
- * An object's databases are lanes: the root's `db`, and a facet's `<segment>/db`, where the
- * segment is CellB's facet key (the SHA-256 of the facet's name), not workerd's URI-encoded name.
+ * An object's databases are lanes, named as workerd names them: the root's `db`, facet `a`'s
+ * `a/db`, its facet `b`'s `a/b/db` (names URI-encoded).
  * A commit is acknowledged once its batch is in the bucket and own.json still names this
  * session (workerd's rule), and only while this node's lease holds (self-fencing).
  *
@@ -92,7 +94,9 @@ function splitCellKey(cellKey: string): {
     root: `${className}/${id}`,
     className,
     id,
-    lane: segs.length ? `${segs.join("/")}/db` : "db",
+    // CellB's facet segments are the facet's name percent-encoded (object-host.ts facetSegment);
+    // the lane is named as workerd names it.
+    lane: `${segs.map((seg) => workerdFacetPart(percentDecode(seg))).join("")}db`,
   };
 }
 
