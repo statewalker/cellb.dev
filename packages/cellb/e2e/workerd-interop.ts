@@ -82,6 +82,18 @@ export async function relayServer() {
 }
 
 export async function workerd(dir: string, prefix: string, key: string) {
+  // Suites start workerd instances in parallel: a port picked free can be taken by another one
+  // before this one binds it, so a start that fails is tried again on fresh ports.
+  let last = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const started = await startWorkerd(dir, prefix, key);
+    if (started.node) return started.node;
+    last = started.log;
+  }
+  throw new Error(`workerd did not start:\n${last.slice(-2000)}`);
+}
+
+async function startWorkerd(dir: string, prefix: string, key: string) {
   const [http, cluster] = await freePorts(2);
   const p: ChildProcess = spawn(
     WORKERD,
@@ -115,19 +127,25 @@ export async function workerd(dir: string, prefix: string, key: string) {
   let log = "";
   p.stdout?.on("data", (d) => (log += d));
   p.stderr?.on("data", (d) => (log += d));
+  // Ready once THIS process says it listens and its cluster port answers (another instance on
+  // a port it lost would answer the port alone).
   for (let i = 0; i < 150; i++) {
-    const ok = await fetch(`http://127.0.0.1:${cluster}/ready`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (ok) break;
-    if (p.exitCode !== null) break;
+    if (p.exitCode !== null || p.signalCode !== null) break;
+    if (log.includes("Listening")) {
+      const ok = await fetch(`http://127.0.0.1:${cluster}/ready`).then(
+        (r) => r.ok,
+        () => false,
+      );
+      if (ok) break;
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
-  if (p.exitCode !== null || !log.includes("Listening"))
-    throw new Error(`workerd did not start:\n${log.slice(-2000)}`);
+  if (p.exitCode !== null || p.signalCode !== null || !log.includes("Listening")) {
+    p.kill("SIGKILL");
+    return { log, node: undefined };
+  }
   const base = `http://127.0.0.1:${http}`;
-  return {
+  const node = {
     p,
     base,
     log: () => log,
@@ -154,6 +172,7 @@ export async function workerd(dir: string, prefix: string, key: string) {
         p.kill("SIGTERM");
       }),
   };
+  return { log, node };
 }
 
 export async function cellb(
