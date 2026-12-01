@@ -20,19 +20,20 @@ celld.
 
 ```ts
 // Node: objects on an S3 bucket that workerd instances share.
-import { loadProject, s3ObjectStore, workerdBucket } from "@statewalker/cellb/node";
+import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import { loadProject } from "@statewalker/cellb/node";
 const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
   scriptName: "my-worker", // the wrangler `name`: workerd's uniqueKey is <name>-<Class>
 });
 const project = await loadProject("./my-worker", { bucket });
 
-// Browser: the same layout in OPFS, IndexedDB or S3.
-const project = await loadProject("/apps/my-worker/", {
+// Browser (loadProject from "@statewalker/cellb/browser"): the same layout in OPFS, IndexedDB or S3.
+const inTab = await loadProject("/apps/my-worker/", {
   bucket: { opfs: "fleet", node: "tab-1", format: "workerd" },
 });
 
 // No bucket: workerd's ids and tables in the local SQLite files only.
-const project = await loadProject("./my-worker", { format: "workerd" });
+const local = await loadProject("./my-worker", { format: "workerd" });
 ```
 
 ## Sharing a bucket with workerd
