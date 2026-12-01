@@ -122,6 +122,34 @@ describe("P77 workerd's ownership and log rules", () => {
     await b.stop();
   });
 
+  it("advertising an address while the first lease write is on its way: one record, no error", async () => {
+    // Answers come back late, as from S3: a write lands before its caller hears of it.
+    const inner = memoryObjectStore();
+    const late = () => new Promise((r) => setTimeout(r, 20));
+    const store: ObjectStore = {
+      get: (k) => inner.get(k),
+      list: (p) => inner.list(p),
+      delete: (k) => inner.delete(k),
+      async put(k, b, c, a) {
+        try {
+          const etag = await inner.put(k, b, c, a);
+          await late();
+          return etag;
+        } catch (e) {
+          await late();
+          throw e;
+        }
+      },
+    };
+    const a = node(store, "aaaa");
+    const first = a.stub("ann").add("one"); // the first claim writes the node record
+    await new Promise((r) => setTimeout(r, 5));
+    await a.bucket.advertise("10.0.0.1:7000");
+    expect(await first).toBe(1);
+    expect((await json(inner, "v1/nodes/aaaa.json")).address).toBe("10.0.0.1:7000");
+    await a.stop();
+  });
+
   it("an object whose last frames cannot be uploaded is not handed over", async () => {
     const f = flaky(memoryObjectStore());
     const a = node(f.store, "aaaa");

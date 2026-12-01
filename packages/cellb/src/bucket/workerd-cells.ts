@@ -177,7 +177,17 @@ export function workerdBucket(
    * write refused, or whose answer was lost, is settled by reading the record back: if it holds
    * this instance's latest write, it landed; another instance's record means this node lost it.
    */
-  const putLease = async (expires = now() + ttl, draining = false) => {
+  let leaseWrites: Promise<unknown> = Promise.resolve();
+  /** One write of the record at a time: each is conditional on the version the last one wrote. */
+  const putLease = (expires?: number, draining = false): Promise<void> => {
+    const run = leaseWrites.then(
+      () => writeLease(expires ?? now() + ttl, draining),
+      () => writeLease(expires ?? now() + ttl, draining),
+    );
+    leaseWrites = run.catch(() => {});
+    return run;
+  };
+  const writeLease = async (expires: number, draining: boolean) => {
     const write = ++writes;
     const record: WorkerdNodeRecord = {
       node,

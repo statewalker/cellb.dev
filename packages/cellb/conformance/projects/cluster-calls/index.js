@@ -1,0 +1,88 @@
+import { DurableObject } from "cloudflare:workers";
+
+// Which runtime answers: workerd says so in navigator.userAgent.
+const runtime = () => (globalThis.navigator?.userAgent === "Cloudflare-Workers" ? "workerd" : "cellb");
+
+// Values of several kinds, carried through every hop and returned.
+const PAYLOAD = () => ({
+  map: new Map([["k", 1], [2, new Set(["x", null])]]),
+  date: new Date(0),
+  bytes: new Uint8Array([1, 2, 3, 250]),
+  nested: { a: [1, "two", null, { deep: true }], big: 2n ** 70n, f: -0.5 },
+});
+const plain = (v) =>
+  JSON.parse(
+    JSON.stringify(v, (_k, x) =>
+      x instanceof Map
+        ? { map: [...x].map(([k, y]) => [k, y instanceof Set ? { set: [...y] } : y]) }
+        : typeof x === "bigint"
+          ? { bigint: String(x) }
+          : x instanceof Uint8Array
+            ? { bytes: [...x] }
+            : x,
+    ),
+  );
+
+export class Hop extends DurableObject {
+  /** Pins where the object was created (which node first served it). */
+  place(where) {
+    this.ctx.storage.kv.put("where", where);
+    return { name: this.ctx.id.name, where, runtime: runtime() };
+  }
+  /** Records this hop, then calls the next object of `path` (object to object), and so on. */
+  async hop(path, payload, trail = []) {
+    const n = (this.ctx.storage.kv.get("n") ?? 0) + 1;
+    this.ctx.storage.kv.put("n", n);
+    const me = { name: this.ctx.id.name, where: this.ctx.storage.kv.get("where") ?? null, runtime: runtime(), n };
+    const next = [...trail, me];
+    if (!path.length) return { trail: next, payload };
+    return this.env.HOP.getByName(path[0]).hop(path.slice(1), payload, next);
+  }
+  /** Fails at the end of `path`: the error comes back through every hop. */
+  async fail(path) {
+    if (!path.length) throw new RangeError(`refused by ${this.ctx.id.name}`);
+    return this.env.HOP.getByName(path[0]).fail(path.slice(1));
+  }
+  /** An HTTP request object to object: `fetch` of the next object, with a body. */
+  async fetch(request) {
+    const url = new URL(request.url);
+    const rest = url.searchParams.get("path") ? url.searchParams.get("path").split(",") : [];
+    const body = await request.text();
+    const me = `${this.ctx.id.name}@${this.ctx.storage.kv.get("where") ?? "?"}`;
+    if (!rest.length)
+      return new Response(`${body} > ${me}`, { status: 201, headers: { "x-last": this.ctx.id.name } });
+    const next = new URL("http://do/");
+    if (rest.length > 1) next.searchParams.set("path", rest.slice(1).join(","));
+    return this.env.HOP.getByName(rest[0]).fetch(new Request(next, { method: "POST", body: `${body} > ${me}` }));
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const op = url.pathname.slice(1);
+    const path = (url.searchParams.get("path") ?? "").split(",").filter(Boolean);
+    try {
+      if (op === "place")
+        return Response.json(await env.HOP.getByName(path[0]).place(url.searchParams.get("where")));
+      if (op === "hop") {
+        const r = await env.HOP.getByName(path[0]).hop(path.slice(1), PAYLOAD());
+        return Response.json({ trail: r.trail, payload: plain(r.payload), same: plain(r.payload).nested.big.bigint === String(2n ** 70n) });
+      }
+      if (op === "fail")
+        return env.HOP.getByName(path[0]).fail(path.slice(1)).then(
+          () => new Response("no error"),
+          (e) => new Response(`${e.name}: ${e.message}`),
+        );
+      if (op === "fetch") {
+        const next = new URL("http://do/");
+        if (path.length > 1) next.searchParams.set("path", path.slice(1).join(","));
+        const r = await env.HOP.getByName(path[0]).fetch(new Request(next, { method: "POST", body: "start" }));
+        return new Response(`${r.status} ${r.headers.get("x-last")} ${await r.text()}`);
+      }
+      return new Response("not found", { status: 404 });
+    } catch (e) {
+      return new Response(`${e?.name}: ${e?.message}`, { status: 500 });
+    }
+  },
+};

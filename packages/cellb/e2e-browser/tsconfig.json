@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "allowImportingTsExtensions": true },
-  "include": ["./*.ts", "./probes/*.ts"]
+  "include": ["./*.ts", "./probes/*.ts", "../test/workerd-module.d.ts"]
 }

@@ -20,6 +20,8 @@ import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals } from "../node-compat/install.js";
+import { browserClusterNode } from "../workerd-peer/browser-peers.js";
+import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import { browserModuleLoader } from "./browser-modules.js";
 import * as workersModule from "./cloudflare-workers.js";
 import type { ServiceResolver } from "./service-bindings.js";
@@ -60,6 +62,14 @@ export type BrowserBucket = BucketKind & {
    * a bucket workerd instances share. Not for an `ltx` directory, which is celld's LTX.
    */
   format?: StorageFormat;
+  /**
+   * With workerd's format: this browser as a live node of the workerd cluster (alongside workerd
+   * instances and CellB nodes). It calls objects other nodes own and serves its own to them,
+   * through `bridge`, a relay that pipes WebSockets to their TCP cluster ports
+   * (`attachClusterBridge` from `@statewalker/cellb/node`, e.g. `/cluster` on the page's
+   * server). `key` is the cluster's key (workerd's WORKERD_CLUSTER_KEY); the relay never sees it.
+   */
+  cluster?: { key: string; bridge: string };
 };
 type BucketKind =
   | {
@@ -411,7 +421,15 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           })
         : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
+  const cluster =
+    shared && "advertise" in shared && opts.bucket?.cluster
+      ? browserClusterNode(shared as unknown as WorkerdCluster, {
+          ...opts.bucket.cluster,
+          scriptName: opts.config.name ?? "worker",
+        })
+      : undefined;
   const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
+    peers: cluster?.peers,
     format: opts.bucket?.format ?? opts.format,
     bindings: await loadProjectBindings(opts.config),
     openSql,
@@ -437,6 +455,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     containers: opts.containers,
   });
   scope.bind(runtime);
+  const serving = cluster ? await cluster.serve(runtime) : undefined;
   return {
     runtime,
     unsupported,
@@ -446,6 +465,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
       (openSql as { exportFiles?: () => [string, Uint8Array][] }).exportFiles?.() ?? [],
     close: async () => {
       await runtime.close();
+      serving?.close();
+      cluster?.peers.close();
       openSql.release(); // the pool's files, for the next worker that opens it
     },
   };

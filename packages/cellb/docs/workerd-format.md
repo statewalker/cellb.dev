@@ -100,9 +100,35 @@ WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
   cellb serve ./my-worker --format workerd --listen 0.0.0.0:8080 --internal-listen 10.0.0.2:7000
 ```
 
-`e2e/p11o-workerd-rustfs.test.ts` runs the real workerd (the pinned `workerd` devDependency) and
-CellB on one RustFS bucket through all of it; `test/p75-workerd-peers.test.ts` runs CellB nodes
-against each other through the same protocol.
+A browser is a node too. It cannot open or accept TCP connections, so a relay pipes WebSockets to
+the peers' cluster ports. The relay holds no key: the browser makes and checks the CONNECT's MAC
+itself (`src/workerd-peer/connect.ts`). `attachClusterBridge` mounts the relay on a Node HTTP
+server, the page's own server for instance. It dials only private addresses by default.
+
+```ts
+// The page's server (Node):
+import { attachClusterBridge } from "@statewalker/cellb/node";
+attachClusterBridge(httpServer); // WebSockets under /cluster
+
+// The browser:
+await loadProject("/built/my-worker/", {
+  bucket: {
+    s3: { endpoint, bucket: "b", prefix: "app", ...keys },
+    node: instanceId, // 32 hex digits, as workerd's
+    format: "workerd",
+    cluster: { key: clusterKey, bridge: "/cluster" },
+  },
+});
+```
+
+Tests:
+- `e2e/p11o-workerd-rustfs.test.ts` runs the real workerd (the pinned `workerd` devDependency) and
+  CellB on one RustFS bucket through all of it.
+- `e2e/p11q-workerd-cluster-calls.test.ts` and `e2e-browser/workerd-cluster.spec.ts` make every
+  runtime call every other: workerd, CellB on Node, and CellB relayed (in Chromium for the spec).
+  Each chain of object-to-object stub calls, HTTP requests and errors crosses every ordered pair.
+- `test/p75-workerd-peers.test.ts` and `test/p78-cluster-relay.test.ts` run CellB nodes against
+  each other through the same protocol, over TCP and through the relay.
 
 ## What differs from workerd
 

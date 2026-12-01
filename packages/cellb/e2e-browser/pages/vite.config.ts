@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import type { Server } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Plugin, searchForWorkspaceRoot } from "vite";
+import { attachClusterBridge } from "../../src/workerd-peer/node-bridge.js";
 
 /**
  * Directories the dev server may serve. pnpm keeps packages in the WORKSPACE root's
@@ -87,9 +89,20 @@ const builtFolders: Plugin = {
   },
 };
 
+/**
+ * The relay a page's cellb uses to be a live node of a workerd cluster (node-bridge.ts):
+ * WebSockets under /cluster piped to the peers' TCP cluster ports.
+ */
+const clusterRelay: Plugin = {
+  name: "cluster-relay",
+  configureServer(server) {
+    if (server.httpServer) attachClusterBridge(server.httpServer as Server);
+  },
+};
+
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [isolatedLabs, builtFolders],
+  plugins: [isolatedLabs, builtFolders, clusterRelay],
   // sqlite-wasm must not be pre-bundled (it locates its .wasm next to its module).
   optimizeDeps: {
     exclude: ["@sqlite.org/sqlite-wasm", "sqlite-vec-wasm-demo"],

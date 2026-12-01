@@ -25,6 +25,19 @@ export function captureLogs(): string[] {
   return logs;
 }
 
+let held: Awaited<ReturnType<typeof browserProjectRuntime>> | undefined;
+/** The runtime a `hold` run left running: a request to it, or its stop. */
+export async function heldRequest(path: string | null): Promise<string> {
+  if (!held) throw new Error("no node is running");
+  if (path === null) {
+    await held.close();
+    held = undefined;
+    return "stopped";
+  }
+  const r = await held.runtime.fetch(new Request(`http://browser${path}`));
+  return `${r.status} ${await r.text()}`;
+}
+
 export async function runProject(job: {
   name: string;
   scenario: string;
@@ -48,6 +61,8 @@ export async function runProject(job: {
         secretAccessKey: string;
         node: string;
         format?: "celld" | "workerd";
+        /** With workerd's format: a live node of the cluster, through the page's relay. */
+        cluster?: { key: string; bridge: string };
       }
     | { opfs: string; node: string; format?: "celld" | "workerd" }
     | { idb: string; node: string; format?: "celld" | "workerd" };
@@ -55,6 +70,8 @@ export async function runProject(job: {
   paths?: string[];
   /** The OPFS SQLite pool (default: a fresh one per run); a node's own pool persists across runs. */
   pool?: string;
+  /** Keep the runtime running after `paths` (a live cluster node): `held()` reaches it. */
+  hold?: boolean;
 }) {
   const vec = job.config.compatibility_flags?.includes("sqlite_vec");
   // sqlite_vec needs a SQLite WASM build with sqlite-vec compiled in (no Emscripten options).
@@ -92,6 +109,7 @@ export async function runProject(job: {
               node: b.node,
               leaseTtlMs: 3_000,
               format: b.format,
+              cluster: b.cluster,
             },
   });
   const { runtime, unsupported } = host;
@@ -105,6 +123,10 @@ export async function runProject(job: {
         await new Promise((r) => setTimeout(r, 500));
       }
       answers.push(text);
+    }
+    if (job.hold) {
+      held = host;
+      return { answers };
     }
     await host.close();
     return { answers };

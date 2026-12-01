@@ -57,8 +57,6 @@ export {
   type ServiceResolver,
   ServiceUnavailableError,
 } from "./project/service-bindings.js";
-export {
-  startWorkerdClusterPort,
-  type WorkerdCluster,
-  workerdPeers,
-} from "./workerd-peer/peers.js";
+export { attachClusterBridge } from "./workerd-peer/node-bridge.js";
+export { startWorkerdClusterPort, workerdPeers } from "./workerd-peer/node-peers.js";
+export { type WorkerdCluster, workerdDebugPort } from "./workerd-peer/peers.js";

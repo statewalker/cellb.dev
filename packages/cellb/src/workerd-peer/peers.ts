@@ -10,9 +10,10 @@
  *       .jsRpcSession() → JsRpcTarget.call(method, args)   stub calls (V8-serialized values)
  *       .runAlarm(time, retry)                             an alarm fired on another node
  *
- * `workerdPeers` is the runtime's `peers` (the calling side); `startWorkerdClusterPort` serves
- * this node's own objects to workerd peers (the answering side) and publishes its address in the
- * node record. Both need the cluster's key (workerd's WORKERD_CLUSTER_KEY).
+ * `workerdPeers` is the runtime's `peers` (the calling side); `workerdDebugPort` is what this
+ * node serves its own objects with (the answering side). Neither holds a socket: `dial` opens a
+ * session and a transport serves the debug port — TCP on Node (node-peers.ts), a relay to TCP in
+ * a browser (browser-peers.ts). Both need the cluster's key (workerd's WORKERD_CLUSTER_KEY).
  *
  * Values cross as V8 serialization; stubs, functions and streams inside them are refused, as
  * they are between CellB nodes.
@@ -23,8 +24,7 @@ import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/obje
 import type { CellRuntime } from "../core/runtime.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { fetchVia, httpService } from "./http.js";
-import { type ClusterPort, dialPeer, startClusterPort } from "./node-cluster.js";
-import { type Client, PromisedCap, RpcError } from "./rpc.js";
+import { type Client, PromisedCap, type RpcConnection, RpcError } from "./rpc.js";
 import { HttpService$Client } from "./schema/capnp/compat/http-over-capnp.js";
 import {
   EventDispatcher$Client,
@@ -50,10 +50,17 @@ const notImplemented = (what: string) => async () => {
   throw new RpcError(`${what} is not supported by CellB`, "unimplemented");
 };
 
+/** Opens an RPC session to instance `node` at `address` (CONNECT with the cluster key's MAC). */
+export type DialPeer = (o: {
+  address: string;
+  node: string;
+  key: string;
+}) => Promise<RpcConnection>;
+
 /** The runtime's `peers` in a cluster with workerd instances. */
 export function workerdPeers(
   bucket: WorkerdCluster,
-  o: { key: string; scriptName?: string },
+  o: { key: string; scriptName?: string; dial: DialPeer },
 ): NonNullable<import("../core/runtime.js").CellRuntimeOptions["peers"]> & {
   /** Ends the sessions to peers. */
   close(): void;
@@ -66,7 +73,7 @@ export function workerdPeers(
     const k = `${node}@${address}`;
     let s = sessions.get(k);
     if (!s) {
-      s = dialPeer({ address, node, key: o.key }).then((conn) => {
+      s = o.dial({ address, node, key: o.key }).then((conn) => {
         conns.add(conn);
         conn.onClosed(() => {
           sessions.delete(k);
@@ -86,7 +93,12 @@ export function workerdPeers(
       return new DurableObjectRoutingError(cellKey, { cause: e });
     if (e instanceof RpcError) {
       // A failure of the object's code: an Error as workerd reports it ("Error: message").
-      const m = /^(?:jsg\.)?(\w*Error): ([\s\S]*)$/.exec(e.message);
+      // (kj's tunneled form: "remote." for each worker it crossed, then "jsg." or a failed
+      // expectation's "expected …; jsg." — workerd's tunneledErrorType.)
+      const m =
+        /^(?:remote\.)*(?:(?:expected|broken\.)[^;]*; )?(?:jsg(?:-internal)?\.)?(\w*Error): ([\s\S]*)$/.exec(
+          e.message,
+        );
       const err = new Error(m ? m[2] : e.message);
       if (m) err.name = m[1];
       return err;
@@ -193,17 +205,18 @@ const notHere = (e: unknown): boolean => {
 const asRpcError = (cellKey: string, e: unknown): Error =>
   notHere(e)
     ? RpcError.moved(`${cellKey} is not owned by this node`)
-    : new RpcError(`${(e as Error)?.name ?? "Error"}: ${(e as Error)?.message ?? String(e)}`);
+    : // "jsg.": an error workerd throws to the caller's code as it was (its tunneled form);
+      // without it, workerd shows the caller an internal error.
+      new RpcError(`jsg.${(e as Error)?.name ?? "Error"}: ${(e as Error)?.message ?? String(e)}`);
 
 /**
- * Serves this runtime's objects to workerd peers on a cluster port, and publishes its address in
- * this node's record so peers find it.
+ * What this runtime serves its objects to workerd peers with: the bootstrap of each session a
+ * peer opens (a `WorkerdDebugPort`), whatever carries it.
  */
-export async function startWorkerdClusterPort(
+export function workerdDebugPort(
   runtime: CellRuntime,
-  bucket: WorkerdCluster,
-  o: { key: string; host?: string; port?: number; advertise?: string; scriptName?: string },
-): Promise<ClusterPort> {
+  o: { scriptName?: string } = {},
+): () => Client {
   const service = o.scriptName;
   const actor = (className: string, actorId: string) => {
     const cellKey = `${className}/${actorId}`;
@@ -299,22 +312,13 @@ export async function startWorkerdClusterPort(
       }),
     );
   };
-  const port = await startClusterPort({
-    node: bucket.node,
-    key: o.key,
-    host: o.host,
-    port: o.port,
-    advertise: o.advertise,
-    bootstrap: () =>
-      new WorkerdDebugPort$Server({
-        async getActor(params, results) {
-          if (service && params.service !== service)
-            throw new RpcError(`no service ${params.service} here`);
-          results.actor = actor(params.entrypoint, params.actorId);
-        },
-        getEntrypoint: notImplemented("getEntrypoint (deployments)"),
-      }) as unknown as Client,
-  });
-  await bucket.advertise(o.advertise ?? port.address);
-  return port;
+  return () =>
+    new WorkerdDebugPort$Server({
+      async getActor(params, results) {
+        if (service && params.service !== service)
+          throw new RpcError(`no service ${params.service} here`);
+        results.actor = actor(params.entrypoint, params.actorId);
+      },
+      getEntrypoint: notImplemented("getEntrypoint (deployments)"),
+    }) as unknown as Client;
 }

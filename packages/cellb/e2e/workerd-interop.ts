@@ -1,12 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import workerdBinary from "workerd";
-import { s3ObjectStore, workerdBucket } from "../src/index.js";
+import { browserClusterNode, s3ObjectStore, workerdBucket } from "../src/index.js";
 import {
+  attachClusterBridge,
   loadNodeProject,
   nodeSqliteOpener,
   startWorkerdClusterPort,
@@ -20,7 +22,11 @@ import { freePorts } from "../test/free-port.js";
 // interop run (`pnpm interop`), or with WORKERD_INTEROP=1 alone.
 // The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
 // without stopping workerd.
-const WORKERD = workerdBinary;
+// (Under Playwright's loader the default import arrives as the CommonJS module object.)
+const WORKERD: string =
+  typeof workerdBinary === "string"
+    ? workerdBinary
+    : (workerdBinary as unknown as { default: string }).default;
 export const ENDPOINT = process.env.RUSTFS_ENDPOINT ?? "";
 export const BUCKET = process.env.TEST_BUCKET ?? "";
 export const KEYS = { accessKeyId: "rustfsadmin", secretAccessKey: "rustfssecret" };
@@ -49,6 +55,32 @@ export function project(code: string, classes = ["Counter"]): string {
 }
 
 /** A workerd cluster instance on `s3://<run bucket>/<prefix>`. */
+/** A copy of a conformance project for workerd (`wrangler.json`, no comments). */
+export function conformanceProject(name: string): string {
+  const from = join(import.meta.dirname, "../conformance/projects", name);
+  const dir = mkdtempSync(join(tmpdir(), `${name}-`));
+  cpSync(from, dir, { recursive: true });
+  const jsonc = readFileSync(join(dir, "wrangler.jsonc"), "utf8");
+  writeFileSync(join(dir, "wrangler.json"), jsonc.replace(/^\s*\/\/.*$/gm, ""));
+  rmSync(join(dir, "wrangler.jsonc"));
+  return dir;
+}
+
+/** An HTTP server with the cluster relay at `/cluster` (what a page's server offers). */
+export async function relayServer() {
+  const server = createServer((_q, r) => r.writeHead(404).end());
+  const bridge = attachClusterBridge(server);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}/cluster`,
+    close: () =>
+      new Promise<void>((r) => {
+        bridge.close();
+        server.close(() => r());
+      }),
+  };
+}
+
 export async function workerd(dir: string, prefix: string, key: string) {
   const [http, cluster] = await freePorts(2);
   const p: ChildProcess = spawn(
@@ -130,7 +162,14 @@ export async function cellb(
   leaseTtlMs = 20_000,
   wakePollMs = 30_000,
   clusterKey?: string,
+  o: {
+    /** The script name the namespaces derive from (the project's `name`). */
+    scriptName?: string;
+    /** Reach and serve peers through this relay (a socketless node's way), not over TCP. */
+    relay?: string;
+  } = {},
 ) {
+  const scriptName = o.scriptName ?? "p11o";
   const store = s3ObjectStore({
     endpoint: ENDPOINT,
     bucket: BUCKET,
@@ -138,9 +177,13 @@ export async function cellb(
     region: "us-east-1",
     ...KEYS,
   });
-  const bucket = workerdBucket(store, { scriptName: "p11o", leaseTtlMs });
+  const bucket = workerdBucket(store, { scriptName, leaseTtlMs });
+  const relayed =
+    clusterKey && o.relay
+      ? browserClusterNode(bucket, { key: clusterKey, scriptName, bridge: o.relay })
+      : undefined;
   const peers = clusterKey
-    ? workerdPeers(bucket, { key: clusterKey, scriptName: "p11o" })
+    ? (relayed?.peers ?? workerdPeers(bucket, { key: clusterKey, scriptName }))
     : undefined;
   const { runtime } = await loadNodeProject(dir, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
@@ -150,9 +193,11 @@ export async function cellb(
     // In a live cluster with workerd: reach workerd's objects, and serve ours to it.
     peers,
   });
-  const port = clusterKey
-    ? await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName: "p11o" })
-    : undefined;
+  const port = !clusterKey
+    ? undefined
+    : relayed
+      ? await relayed.serve(runtime)
+      : await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName });
   return {
     bucket,
     runtime,
