@@ -197,7 +197,8 @@ describe("P77 workerd's ownership and log rules", () => {
     const store = memoryObjectStore();
     let t = Date.now();
     const a = node(store, "aaaa", { now: () => t, leaseTtlMs: 10_000 });
-    await a.stub("ivy").arm(t + 50);
+    // A minute out: due only on the test's clock, never on the runtime's real timer.
+    await a.stub("ivy").arm(t + 60_000);
     await a.bucket.flush();
     // Another node owns it now, alive.
     const prefix = await prefixOf("ivy");
@@ -220,7 +221,7 @@ describe("P77 workerd's ownership and log rules", () => {
       ),
     );
     const entries = () => store.list("v1/alarms/aaaa/");
-    t += 100;
+    t += 60_100;
     await a.bucket.durability?.wakes?.(["Notes"]);
     expect(await entries()).toHaveLength(1); // first seen elsewhere: kept
     t += 11_000;
