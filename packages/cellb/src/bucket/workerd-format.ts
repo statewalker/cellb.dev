@@ -568,12 +568,25 @@ export async function replayObject(
   for (const { k } of batches) {
     const raw = await read(k);
     if (!raw) throw new Error(`workerd format: ${k} is gone`);
+    // workerd's Replica (log.rs): a frame covers first..=sequence (a merged run's page frames,
+    // one per lane, share that range and its fate); one the log already covers is skipped, one
+    // that starts past the next frame means frames are missing.
+    let run: { first: number; last: number; applies: boolean } | undefined;
     for (const f of await decodeBatch(raw)) {
-      if (f.sequence < next) continue;
-      if (f.sequence !== next)
-        throw new Error(`workerd format: the log is missing frames before ${f.sequence}`);
-      next = f.sequence + 1;
-      applyFrame(byNumber, f);
+      const last = f.sequence;
+      const first = f.kind === "pages" ? f.first : last;
+      let applies: boolean;
+      if (run && run.first === first && run.last === last) applies = run.applies;
+      else if (last < next) applies = false;
+      else if (first > next)
+        throw new Error(`workerd format: the log is missing frames before ${first}`);
+      else {
+        // Pages a frame before already applied are rewritten with the same or newer versions.
+        next = last + 1;
+        applies = true;
+      }
+      run = { first, last, applies };
+      if (applies) applyFrame(byNumber, f);
     }
   }
   const databases = new Map<string, Uint8Array>();

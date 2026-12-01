@@ -193,4 +193,104 @@ describe("P70 workerd's cluster format", () => {
     expect(file("a b")).not.toBe(file("a_20b"));
     expect(facetSegment("child")).toMatch(/^[0-9a-f]{32}$/); // celld's: a hash
   });
+
+  it("replays workerd's merged batches: one frame per database for a run of commits", async () => {
+    // workerd uploads several commits as one batch (log::merge): per lane, one pages frame
+    // whose range first..=sequence spans the run, the same range for every lane in it.
+    const page = (n: number, fill: number) => ({ number: n, data: new Uint8Array(512).fill(fill) });
+    const files = new Map<string, Uint8Array>([
+      [
+        "log/zf/a1",
+        await encodeBatch([
+          {
+            session: 0,
+            sequence: 0,
+            lane: 0,
+            kind: "newLane",
+            name: "db",
+            laneKind: "sqlitePages",
+          },
+        ]),
+      ],
+      [
+        "log/zf/a4",
+        await encodeBatch([
+          {
+            session: 0,
+            sequence: 1,
+            lane: 1,
+            kind: "newLane",
+            name: "a/db",
+            laneKind: "sqlitePages",
+          },
+          // commits 2..=3 merged: lane 0 and lane 1 each get one frame with that range
+          {
+            session: 0,
+            sequence: 3,
+            lane: 0,
+            kind: "pages",
+            first: 2,
+            commit: 1,
+            pages: [page(1, 7)],
+          },
+          {
+            session: 0,
+            sequence: 3,
+            lane: 1,
+            kind: "pages",
+            first: 2,
+            commit: 1,
+            pages: [page(1, 8)],
+          },
+        ]),
+      ],
+      [
+        "log/zf/a5",
+        await encodeBatch([
+          // a frame the run above already covers is skipped
+          {
+            session: 0,
+            sequence: 3,
+            lane: 0,
+            kind: "pages",
+            first: 3,
+            commit: 1,
+            pages: [page(1, 1)],
+          },
+          {
+            session: 0,
+            sequence: 4,
+            lane: 0,
+            kind: "pages",
+            first: 4,
+            commit: 1,
+            pages: [page(1, 9)],
+          },
+        ]),
+      ],
+    ]);
+    const state = await replayObject(0, (k) => files.get(k), [...files.keys()]);
+    expect(state.next).toBe(5);
+    expect(state.databases.get("db")?.[0]).toBe(9);
+    expect(state.databases.get("a/db")?.[0]).toBe(8);
+
+    // A run that starts past the next frame: frames are missing.
+    const gap = new Map([
+      [
+        "log/zf/a3",
+        await encodeBatch([
+          {
+            session: 0,
+            sequence: 2,
+            lane: 0,
+            kind: "pages",
+            first: 1,
+            commit: 1,
+            pages: [page(1, 1)],
+          },
+        ]),
+      ],
+    ]);
+    await expect(replayObject(0, (k) => gap.get(k), [...gap.keys()])).rejects.toThrow(/missing/);
+  });
 });
