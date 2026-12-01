@@ -106,6 +106,9 @@ export function workerdBucket(
 ): CellStorage & {
   format: "workerd";
   node: string;
+  nodeAddress(node: string): Promise<string | undefined>;
+  locate(cellKey: string): Promise<{ node: string; address: string } | undefined>;
+  advertise(address: string): Promise<void>;
   flush(cellKey?: string): Promise<void>;
   close(): Promise<void>;
 } {
@@ -127,10 +130,12 @@ export function workerdBucket(
   let leaseReady: Promise<void> | undefined;
   let fenceAll = new AbortController();
   const leaseKey = `${V1}nodes/${node}.json`;
+  /** Where peers reach this node (its cluster port), published in its record. */
+  let address = opts.address ?? "127.0.0.1:1";
   const putLease = async (expires = now() + ttl, draining = false) => {
     const record: WorkerdNodeRecord = {
       node,
-      address: opts.address ?? "127.0.0.1:1",
+      address,
       expires_ms: expires,
       instance,
       draining,
@@ -442,9 +447,32 @@ export function workerdBucket(
     },
   };
 
+  /** A live node's address, from its record (undefined: no live record). */
+  const nodeAddress = async (peer: string) => {
+    const rec = await readJson<WorkerdNodeRecord>(`${V1}nodes/${peer}.json`);
+    return rec && rec.value.expires_ms > now() && !rec.value.draining
+      ? rec.value.address
+      : undefined;
+  };
+
   return {
     format: "workerd",
     node,
+    nodeAddress,
+    /** The live node other than this one that owns the object, and where to reach it. */
+    async locate(cellKey: string): Promise<{ node: string; address: string } | undefined> {
+      const prefix = await prefixOf(splitCellKey(cellKey).root);
+      const own = await readJson<WorkerdOwnerRecord>(`${prefix}own.json`);
+      const owner = own?.value.node;
+      if (!owner || owner === node) return undefined;
+      const at = await nodeAddress(owner);
+      return at ? { node: owner, address: at } : undefined;
+    },
+    /** Publishes where workerd peers reach this node (its cluster port). */
+    async advertise(addr: string) {
+      address = addr;
+      if (leaseReady) await putLease();
+    },
     ownership,
     durability,
     backup: durability,

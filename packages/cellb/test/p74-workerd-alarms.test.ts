@@ -91,8 +91,14 @@ describe("P74 workerd's alarm index", () => {
     expect(Sleeper.fired).toEqual([{ node: "bbbb", name: "bob" }]);
     // The entry moved under B, then went once the alarm had run.
     expect(await keys(store, "v1/alarms/aaaa/")).toEqual([]);
-    await b.bucket.durability?.wakes?.(["Sleeper"]);
-    expect(await keys(store, "v1/alarms/bbbb/")).toEqual([]);
+    // The handler's commit clears the alarm, then its entry goes at the next round.
+    let left = ["?"];
+    for (let i = 0; i < 40 && left.length; i++) {
+      await b.bucket.durability?.wakes?.(["Sleeper"]);
+      left = await keys(store, "v1/alarms/bbbb/");
+      if (left.length) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(left).toEqual([]);
     await b.stop();
   });
 });

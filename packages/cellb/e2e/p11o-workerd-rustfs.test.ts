@@ -7,7 +7,12 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { s3ObjectStore, workerdBucket } from "../src/index.js";
-import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import {
+  loadNodeProject,
+  nodeSqliteOpener,
+  startWorkerdClusterPort,
+  workerdPeers,
+} from "../src/node.js";
 import { freePorts } from "../test/free-port.js";
 
 // The real workerd (the pinned `workerd` devDependency, `workerd serve --experimental` in
@@ -38,6 +43,12 @@ export class Counter extends DurableObject {
   visits() {
     return this.ctx.storage.sql.exec("SELECT count(*) AS c FROM visits").one().c;
   }
+  async fetch(request) {
+    const n = this.increment();
+    return new Response("n=" + n + " body=" + (await request.text()) + " via=" + request.headers.get("x-via"), {
+      headers: { "x-served-by": globalThis.navigator?.userAgent ?? "?" },
+    });
+  }
   async arm(inMs) {
     await this.ctx.storage.setAlarm(Date.now() + inMs);
     return "armed";
@@ -58,6 +69,7 @@ export default {
     const stub = env.COUNTER.getByName(name);
     if (op === "inc") return new Response(String(await stub.increment()));
     if (op === "visits") return new Response(String(await stub.visits()));
+    if (op === "fetch") return stub.fetch(new Request("http://do/" + name, { method: "POST", body: "hello " + name, headers: { "x-via": "worker" } }));
     if (op === "arm") return new Response(String(await stub.arm(Number(url.searchParams.get("in")))));
     if (op === "alarms") return new Response(JSON.stringify(await stub.alarms()));
     return new Response("not found", { status: 404 });
@@ -157,7 +169,9 @@ async function workerd(dir: string, prefix: string, key: string) {
     p,
     log: () => log,
     get: async (path: string) => {
-      const r = await fetch(base + path);
+      const r = await fetch(base + path).catch((e) => {
+        throw new Error(`workerd ${path}: ${e.message}\n${log.slice(-2500)}`);
+      });
       const text = await r.text();
       if (!r.ok) throw new Error(`workerd ${path}: ${r.status} ${text}\n${log.slice(-1500)}`);
       return text;
@@ -179,7 +193,13 @@ async function workerd(dir: string, prefix: string, key: string) {
   };
 }
 
-async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000, wakePollMs = 30_000) {
+async function cellb(
+  dir: string,
+  prefix: string,
+  leaseTtlMs = 20_000,
+  wakePollMs = 30_000,
+  clusterKey?: string,
+) {
   const store = s3ObjectStore({
     endpoint: ENDPOINT,
     bucket: BUCKET,
@@ -193,7 +213,12 @@ async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000, wakePollM
     files: new MemFilesApi(),
     storage: bucket,
     wakePollMs,
+    // In a live cluster with workerd: reach workerd's objects, and serve ours to it.
+    peers: clusterKey ? workerdPeers(bucket, { key: clusterKey, scriptName: "p11o" }) : undefined,
   });
+  const port = clusterKey
+    ? await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName: "p11o" })
+    : undefined;
   return {
     bucket,
     get: async (path: string) => {
@@ -205,6 +230,7 @@ async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000, wakePollM
     /** A clean stop: final snapshots, objects released, the node record removed. */
     stop: async () => {
       await runtime.close();
+      await port?.close();
       await bucket.close();
     },
     /**
@@ -347,5 +373,35 @@ describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd'
     const c2 = await cellb(dir, prefix);
     expect(JSON.parse(await c2.get("/"))).toEqual({ facet: 5, parent: 5 });
     await c2.stop();
+  }, 120_000);
+
+  it("live nodes of both runtimes reach each other's objects: stub calls and fetch", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const c = await cellb(dir, prefix, 20_000, 30_000, key);
+
+    // workerd owns alice; cellb's worker calls it (JS RPC, then fetch) over the cluster port.
+    expect(await w.get("/inc/alice")).toBe("1");
+    expect(await c.get("/inc/alice")).toBe("2");
+    expect(await c.get("/fetch/alice")).toBe("n=3 body=hello alice via=worker");
+    expect(await w.get("/visits/alice")).toBe("3");
+
+    // cellb owns bob; workerd's worker calls it on cellb's cluster port.
+    expect(await c.get("/inc/bob")).toBe("1");
+    // workerd learns of a node from its listing of node records, once a lease round: until then
+    // it fails a request for an object the new node owns.
+    let n = "";
+    for (let i = 0; i < 30 && !n; i++) {
+      n = await w.get("/inc/bob").catch(() => "");
+      if (!n) await new Promise((r) => setTimeout(r, 1_000));
+    }
+    expect(n).toBe("2");
+    expect(await w.get("/fetch/bob")).toBe("n=3 body=hello bob via=worker");
+    expect(await c.get("/visits/bob")).toBe("3");
+
+    await c.stop();
+    await w.stop();
   }, 120_000);
 });

@@ -69,8 +69,8 @@ export class WorkerdAlarmIndex {
     want: (cur: number | undefined) => number | undefined,
   ): Promise<void> {
     const k = `${namespace}/${actor}`;
-    let a = this.#armed.get(k);
-    if (!a) this.#armed.set(k, (a = {}));
+    const a = this.#armed.get(k) ?? {};
+    this.#armed.set(k, a);
     a.want = want(a.want);
     if (name !== undefined) a.name = name;
     const at = a.want;
@@ -84,8 +84,8 @@ export class WorkerdAlarmIndex {
     const e = this.#entry(namespace, actor, at);
     await this.#store.put(keyOf(this.#node, e), enc.encode(name ?? ""));
     const k = `${namespace}/${actor}`;
-    let a = this.#armed.get(k);
-    if (!a) this.#armed.set(k, (a = {}));
+    const a = this.#armed.get(k) ?? {};
+    this.#armed.set(k, a);
     // Keep the earlier of the one written and the one indexed meanwhile.
     if (a.indexed && a.indexed.at <= at) this.#stale.push(e);
     else {
@@ -163,7 +163,7 @@ export class WorkerdAlarmIndex {
         if ((await assignee(serving, e)) !== this.#node) continue;
         try {
           const body = await this.#store.get(keyOf(node, e));
-          const name = body && body.body.length ? dec.decode(body.body) : undefined;
+          const name = body?.body.length ? dec.decode(body.body) : undefined;
           const k = `${e.namespace}/${e.actor}`;
           const indexed = this.#armed.get(k)?.indexed?.at;
           if (indexed === undefined || e.at < indexed)
