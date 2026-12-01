@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
-import { memoryObjectStore, type ObjectStore, workerdBucket } from "../src/index.js";
+import {
+  createWebSocketClass,
+  memoryObjectStore,
+  type ObjectStore,
+  workerdBucket,
+} from "../src/index.js";
 import {
   loadNodeProject,
   nodeSqliteOpener,
@@ -25,6 +30,13 @@ export class Counter extends DurableObject {
   echo(value) { return { value, name: this.ctx.id.name ?? null }; }
   fail() { throw new TypeError("no such thing"); }
   async fetch(request) {
+    if (request.headers.get("upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const server = pair[1];
+      server.accept();
+      server.addEventListener("message", (e) => server.send("echo " + e.data + " #" + this.increment()));
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     return new Response("n=" + this.increment() + " " + request.method + " " + (await request.text()), {
       status: 201,
       headers: { "x-object": "counter", "set-cookie": "a=1" },
@@ -39,6 +51,7 @@ export default {
     if (op === "inc") return new Response(String(await stub.increment(Number(url.searchParams.get("by") ?? 1))));
     if (op === "echo") return Response.json(await stub.echo({ a: [1, "two", null], d: new Date(0) }));
     if (op === "fail") return stub.fail().then(() => new Response("?"), (e) => new Response(e.name + ": " + e.message));
+    if (op === "ws") return stub.fetch(request);
     if (op === "fetch") return stub.fetch(new Request("http://do/" + name, { method: "POST", body: "x".repeat(Number(url.searchParams.get("size") ?? 5)) }));
     return new Response("not found", { status: 404 });
   },
@@ -119,5 +132,29 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     const r = await b.get("/inc/dave");
     expect(r.status).toBe(500);
     expect(r.text).toMatch(/refused|unreachable/i);
+  }, 30_000);
+
+  it("a WebSocket to an object on another node crosses as one, both ways", async () => {
+    const store = memoryObjectStore();
+    const a = await node(store);
+    const b = await node(store);
+    expect((await a.get("/inc/erin")).text).toBe("1");
+    const WS = createWebSocketClass((url, p) => b.runtime.connectWebSocket(url, p));
+    const ws = new WS("ws://cellb/ws/erin");
+    const got: string[] = [];
+    await new Promise<void>((ok, fail) => {
+      ws.onopen = () => ok();
+      ws.onerror = () => fail(new Error("websocket error"));
+    });
+    const next = () =>
+      new Promise<string>((r) => (ws.onmessage = (e: MessageEvent) => r(String(e.data))));
+    for (const m of ["one", "two"]) {
+      const reply = next();
+      ws.send(m);
+      got.push(await reply);
+    }
+    expect(got).toEqual(["echo one #2", "echo two #3"]);
+    ws.close(1000, "done");
+    expect((await a.get("/inc/erin")).text).toBe("4");
   }, 30_000);
 });

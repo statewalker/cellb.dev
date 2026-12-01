@@ -6,6 +6,8 @@
  * (kj's flow control).
  */
 
+import { cellSocket } from "../peer/celld-peer.js";
+import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { setPipeline } from "./rpc.js";
 import { ByteStream$Client, ByteStream$Server } from "./schema/capnp/compat/byte-stream.js";
 import {
@@ -21,6 +23,8 @@ import {
   HttpService_ClientRequestContext$Server,
   type HttpService$Client,
   HttpService$Server,
+  WebSocket$Client,
+  WebSocket$Server,
 } from "./schema/capnp/compat/http-over-capnp.js";
 
 /** `CommonHeaderName` by number ($commonText). */
@@ -147,13 +151,75 @@ function readHeaders(list: { length: number; get(i: number): HttpHeader }): Head
   return out;
 }
 /** The headers to send (iteration yields each Set-Cookie on its own). */
-const sendable = (headers: Headers): [string, string][] => {
+const sendable = (headers: Headers, upgrade = false): [string, string][] => {
   const out: [string, string][] = [];
   headers.forEach((v, k) => {
-    if (!HOP.has(k)) out.push([k, v]);
+    // kj tells a WebSocket request by its Upgrade header.
+    if (!HOP.has(k) || (upgrade && (k === "upgrade" || k === "connection"))) out.push([k, v]);
   });
   return out;
 };
+const isUpgrade = (h: Headers) => h.get("upgrade")?.toLowerCase() === "websocket";
+const closeCode = (c: number) => (c >= 1000 && c !== 1005 && c !== 1006 ? c : 1000);
+interface LocalSocket {
+  send(d: string | ArrayBuffer | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(t: string, f: (e: Event) => void): void;
+}
+
+/** Sends a local socket's messages and close to a peer's WebSocket, in order. */
+function forward(local: LocalSocket, remote: WebSocket$Client): void {
+  let chain: Promise<unknown> = Promise.resolve();
+  const queue = (f: () => Promise<unknown>) => {
+    chain = chain.then(f, f);
+  };
+  local.addEventListener("message", (e) => {
+    const d = (e as MessageEvent).data;
+    if (typeof d === "string")
+      queue(() =>
+        remote
+          .sendText((p) => {
+            p.text = d;
+          })
+          .promise(),
+      );
+    else {
+      const b = d instanceof Uint8Array ? d : new Uint8Array(d as ArrayBuffer);
+      queue(() =>
+        remote
+          .sendData((p) => {
+            p._initData(b.length).copyBuffer(b);
+          })
+          .promise(),
+      );
+    }
+  });
+  local.addEventListener("close", (e) => {
+    const c = e as CloseEvent;
+    queue(() =>
+      remote
+        .close((p) => {
+          p.code = closeCode(c.code);
+          p.reason = c.reason ?? "";
+        })
+        .promise(),
+    );
+  });
+}
+/** A WebSocket capability delivering the peer's messages to a local socket. */
+function deliverTo(local: LocalSocket): WebSocket$Server {
+  return new WebSocket$Server({
+    async sendText(params) {
+      local.send(params.text);
+    },
+    async sendData(params) {
+      local.send(params.data.toUint8Array().slice());
+    },
+    async close(params) {
+      local.close(closeCode(params.code), params.reason);
+    },
+  });
+}
 
 /** A ByteStream this side hosts, feeding a ReadableStream (with kj's substreams). */
 function byteStreamInto(): { stream: ReadableStream<Uint8Array>; server: ByteStream$Server } {
@@ -251,8 +317,23 @@ export function fetchVia(http: HttpService$Client, req: Request): Promise<Respon
           }),
         );
       },
-      async startWebSocket() {
-        throw new Error("WebSockets over the cluster port are not supported yet");
+      async startWebSocket(params, results) {
+        // The peer accepted the upgrade: a WebSocketPair whose server end is bridged to the
+        // peer's socket; the caller gets the 101 with the other end.
+        const pair = new WebSocketPair();
+        const [client, server] = [pair[0], pair[1]];
+        server.accept();
+        forward(server as unknown as LocalSocket, params.upSocket);
+        results.downSocket = new WebSocket$Client(deliverTo(server as unknown as LocalSocket));
+        answered = true;
+        const protocol = readHeaders(params.headers).get("sec-websocket-protocol");
+        resolve(
+          new CellsResponse(null, {
+            status: 101,
+            webSocket: client,
+            headers: protocol ? { "Sec-WebSocket-Protocol": protocol } : {},
+          }) as Response,
+        );
       },
     });
     const length = req.headers.get("content-length");
@@ -266,7 +347,7 @@ export function fetchVia(http: HttpService$Client, req: Request): Promise<Respon
         r.methodName = req.method;
       }
       r.url = req.url;
-      const headers = sendable(req.headers);
+      const headers = sendable(req.headers, isUpgrade(req.headers));
       writeHeaders(r._initHeaders(headers.length), headers);
       if (!hasBody) r.bodySize.fixed = 0n;
       else if (length !== null) r.bodySize.fixed = BigInt(length);
@@ -311,6 +392,28 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
       } as RequestInit);
       // The response is sent while this call's return waits for the body (kj's order).
       const res = await handler(req);
+      const ws = (res as Response & { webSocket?: CfWebSocket | null }).webSocket;
+      if (res.status === 101 && ws) {
+        // The object accepted the upgrade: its end of the pair is bridged to the peer's socket.
+        const cell = cellSocket(
+          res as Response & { webSocket: CfWebSocket },
+          req.headers.get("sec-websocket-protocol") ?? undefined,
+        );
+        await new Promise<void>((ok, fail) => {
+          cell.addEventListener("open", () => ok());
+          cell.addEventListener("error", () => fail(new Error("the object's WebSocket failed")));
+        });
+        const protocol = res.headers.get("sec-websocket-protocol");
+        const start = context.startWebSocket((p) => {
+          const h: [string, string][] = protocol ? [["sec-websocket-protocol", protocol]] : [];
+          writeHeaders(p._initHeaders(h.length), h);
+          p.upSocket = new WebSocket$Client(deliverTo(cell as unknown as LocalSocket));
+        });
+        forward(cell as unknown as LocalSocket, start.getDownSocket());
+        // The request lasts as long as the socket.
+        await new Promise<void>((done) => cell.addEventListener("close", () => done()));
+        return;
+      }
       const out = sendable(res.headers);
       const length = res.headers.get("content-length");
       const start = context.startResponse((p) => {

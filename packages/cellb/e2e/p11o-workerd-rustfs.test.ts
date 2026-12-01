@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
-import { s3ObjectStore, workerdBucket } from "../src/index.js";
+import { createWebSocketClass, s3ObjectStore, workerdBucket } from "../src/index.js";
 import {
   loadNodeProject,
   nodeSqliteOpener,
@@ -44,6 +44,13 @@ export class Counter extends DurableObject {
     return this.ctx.storage.sql.exec("SELECT count(*) AS c FROM visits").one().c;
   }
   async fetch(request) {
+    if (request.headers.get("upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const server = pair[1];
+      server.accept();
+      server.addEventListener("message", (e) => server.send("echo " + e.data + " #" + this.increment()));
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     const n = this.increment();
     return new Response("n=" + n + " body=" + (await request.text()) + " via=" + request.headers.get("x-via"), {
       headers: { "x-served-by": globalThis.navigator?.userAgent ?? "?" },
@@ -69,6 +76,7 @@ export default {
     const stub = env.COUNTER.getByName(name);
     if (op === "inc") return new Response(String(await stub.increment()));
     if (op === "visits") return new Response(String(await stub.visits()));
+    if (op === "ws") return stub.fetch(request);
     if (op === "fetch") return stub.fetch(new Request("http://do/" + name, { method: "POST", body: "hello " + name, headers: { "x-via": "worker" } }));
     if (op === "arm") return new Response(String(await stub.arm(Number(url.searchParams.get("in")))));
     if (op === "alarms") return new Response(JSON.stringify(await stub.alarms()));
@@ -167,6 +175,7 @@ async function workerd(dir: string, prefix: string, key: string) {
   const base = `http://127.0.0.1:${http}`;
   return {
     p,
+    base,
     log: () => log,
     get: async (path: string) => {
       const r = await fetch(base + path).catch((e) => {
@@ -221,6 +230,7 @@ async function cellb(
     : undefined;
   return {
     bucket,
+    runtime,
     get: async (path: string) => {
       const r = await runtime.fetch(new Request(`http://cellb${path}`));
       const text = await r.text();
@@ -400,6 +410,52 @@ describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd'
     expect(n).toBe("2");
     expect(await w.get("/fetch/bob")).toBe("n=3 body=hello bob via=worker");
     expect(await c.get("/visits/bob")).toBe("3");
+
+    await c.stop();
+    await w.stop();
+  }, 120_000);
+
+  it("WebSockets cross between live nodes of both runtimes", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const c = await cellb(dir, prefix, 20_000, 30_000, key);
+    const talk = async (ws: WebSocket, messages: string[]) => {
+      await new Promise<void>((ok, fail) => {
+        ws.onopen = () => ok();
+        ws.onerror = () => fail(new Error("websocket error"));
+      });
+      const got: string[] = [];
+      for (const m of messages) {
+        const reply = new Promise<string>(
+          (r) => (ws.onmessage = (e: MessageEvent) => r(String(e.data))),
+        );
+        ws.send(m);
+        got.push(await reply);
+      }
+      ws.close(1000, "done");
+      return got;
+    };
+
+    // workerd owns gina; a socket opened on cellb reaches it.
+    expect(await w.get("/inc/gina")).toBe("1");
+    const CellbWS = createWebSocketClass((url, p) => c.runtime.connectWebSocket(url, p));
+    expect(await talk(new CellbWS("ws://cellb/ws/gina") as WebSocket, ["a", "b"])).toEqual([
+      "echo a #2",
+      "echo b #3",
+    ]);
+
+    // cellb owns hank; a socket opened on workerd reaches it (once workerd lists cellb's node).
+    expect(await c.get("/inc/hank")).toBe("1");
+    let n = "";
+    for (let i = 0; i < 30 && !n; i++) {
+      n = await w.get("/inc/hank").catch(() => "");
+      if (!n) await new Promise((r) => setTimeout(r, 1_000));
+    }
+    expect(n).toBe("2");
+    const ws = new WebSocket(`${w.base.replace("http", "ws")}/ws/hank`);
+    expect(await talk(ws, ["c", "d"])).toEqual(["echo c #3", "echo d #4"]);
 
     await c.stop();
     await w.stop();
