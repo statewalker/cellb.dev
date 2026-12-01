@@ -17,7 +17,7 @@ const USAGE = `Usage:
   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] [--endpoint URL] [--region REGION]
               [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT]
               [--node NAME] [--lease-ttl MS] [--data DIR] [--durability fleet|bucket]
-              [--containers MODULE]
+              [--containers MODULE] [--format celld|workerd] [--cluster-key KEY]
 
     Runs the project as a node of a celld fleet: the same bucket, ownership records and peer
     tunnel as \`celld --bucket\`, so celld and cellb nodes serve one set of cells together.
@@ -27,7 +27,11 @@ const USAGE = `Usage:
     write once follower nodes hold it, "bucket" once the bucket does. --containers
     (CELLB_CONTAINERS): a module whose default export makes the container engine for the
     project's \`containers\` classes (Wasmer or Lifo); a cell's container runs on its owner.
-    SIGTERM or SIGINT releases the node's cells and leaves the fleet.`;
+    SIGTERM or SIGINT releases the node's cells and leaves the fleet.
+    --format workerd: a node of a workerd cluster instead (\`workerd serve --cluster-addr\`):
+    workerd's bucket layout, and workerd's cluster port at --internal-listen, keyed by
+    --cluster-key (WORKERD_CLUSTER_KEY); the bucket defaults to WORKERD_CLUSTER_BUCKET and the
+    endpoint to AWS_ENDPOINT_URL.`;
 
 /** Runs the command line `args` (without node and the script); returns the exit code. */
 export async function main(args: string[]): Promise<number> {

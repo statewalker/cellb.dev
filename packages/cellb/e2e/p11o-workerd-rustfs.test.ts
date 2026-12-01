@@ -217,13 +217,16 @@ async function cellb(
     ...KEYS,
   });
   const bucket = workerdBucket(store, { scriptName: "p11o", leaseTtlMs });
+  const peers = clusterKey
+    ? workerdPeers(bucket, { key: clusterKey, scriptName: "p11o" })
+    : undefined;
   const { runtime } = await loadNodeProject(dir, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
     files: new MemFilesApi(),
     storage: bucket,
     wakePollMs,
     // In a live cluster with workerd: reach workerd's objects, and serve ours to it.
-    peers: clusterKey ? workerdPeers(bucket, { key: clusterKey, scriptName: "p11o" }) : undefined,
+    peers,
   });
   const port = clusterKey
     ? await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName: "p11o" })
@@ -241,6 +244,7 @@ async function cellb(
     stop: async () => {
       await runtime.close();
       await port?.close();
+      peers?.close();
       await bucket.close();
     },
     /**
@@ -459,5 +463,82 @@ describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd'
 
     await c.stop();
     await w.stop();
+  }, 120_000);
+
+  it("cellb serve --format workerd joins a workerd cluster", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const [listen, internal] = await freePorts(2);
+    const cli = spawn(
+      process.execPath,
+      [
+        join(import.meta.dirname, "../test/cellb-cli.mjs"),
+        "serve",
+        dir,
+        "--format",
+        "workerd",
+        "--bucket",
+        `s3://${BUCKET}/${prefix}`,
+        "--endpoint",
+        ENDPOINT,
+        "--listen",
+        `127.0.0.1:${listen}`,
+        "--internal-listen",
+        `127.0.0.1:${internal}`,
+      ],
+      {
+        env: {
+          ...process.env,
+          WORKERD_CLUSTER_KEY: key,
+          AWS_ACCESS_KEY_ID: KEYS.accessKeyId,
+          AWS_SECRET_ACCESS_KEY: KEYS.secretAccessKey,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let log = "";
+    cli.stdout?.on("data", (d) => (log += d));
+    cli.stderr?.on("data", (d) => (log += d));
+    const base = `http://127.0.0.1:${listen}`;
+    const get = async (path: string) => {
+      const r = await fetch(base + path);
+      const text = await r.text();
+      if (!r.ok) throw new Error(`cellb serve ${path}: ${r.status} ${text}\n${log.slice(-1500)}`);
+      return text;
+    };
+    try {
+      for (let i = 0; i < 100; i++) {
+        if (
+          await fetch(`${base}/visits/nobody`).then(
+            () => true,
+            () => false,
+          )
+        )
+          break;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      const t0 = Date.now();
+      const at = (m: string) => process.env.P11O_TRACE && console.log(`${Date.now() - t0} ms ${m}`);
+      at("ready");
+      expect(await w.get("/inc/alice")).toBe("1");
+      at("alice on workerd");
+      expect(await get("/inc/alice")).toBe("2"); // workerd's object, through cellb serve
+      at("alice through cellb serve");
+      expect(await get("/inc/bob")).toBe("1"); // cellb serve's own
+      at("bob on cellb serve");
+      let n = "";
+      for (let i = 0; i < 30 && !n; i++) {
+        n = await w.get("/inc/bob").catch(() => "");
+        if (!n) await new Promise((r) => setTimeout(r, 1_000));
+      }
+      expect(n).toBe("2");
+    } finally {
+      if (process.env.P11O_TRACE) console.log(log.slice(-2000));
+      cli.kill("SIGTERM");
+      await new Promise((r) => cli.once("exit", r));
+      await w.stop();
+    }
   }, 120_000);
 });

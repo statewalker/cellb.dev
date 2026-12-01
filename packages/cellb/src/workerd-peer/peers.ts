@@ -54,16 +54,24 @@ const notImplemented = (what: string) => async () => {
 export function workerdPeers(
   bucket: WorkerdCluster,
   o: { key: string; scriptName?: string },
-): NonNullable<import("../core/runtime.js").CellRuntimeOptions["peers"]> {
+): NonNullable<import("../core/runtime.js").CellRuntimeOptions["peers"]> & {
+  /** Ends the sessions to peers. */
+  close(): void;
+} {
   const service = o.scriptName ?? "worker";
   /** One session per peer instance, dropped when it closes. */
   const sessions = new Map<string, Promise<WorkerdDebugPort$Client>>();
+  const conns = new Set<{ close(): void }>();
   const session = (node: string, address: string) => {
     const k = `${node}@${address}`;
     let s = sessions.get(k);
     if (!s) {
       s = dialPeer({ address, node, key: o.key }).then((conn) => {
-        conn.onClosed(() => sessions.delete(k));
+        conns.add(conn);
+        conn.onClosed(() => {
+          sessions.delete(k);
+          conns.delete(conn);
+        });
         return new WorkerdDebugPort$Client(conn.bootstrap() as never);
       });
       s.catch(() => sessions.delete(k));
@@ -86,6 +94,10 @@ export function workerdPeers(
     return e as Error;
   };
   return {
+    close() {
+      for (const c of [...conns]) c.close();
+      sessions.clear();
+    },
     async ownerOf(cellKey) {
       return (await bucket.locate(cellKey))?.node;
     },

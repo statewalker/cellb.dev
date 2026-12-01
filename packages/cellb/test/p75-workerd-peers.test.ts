@@ -12,6 +12,7 @@ import {
 import {
   loadNodeProject,
   nodeSqliteOpener,
+  parseServeArgs,
   startWorkerdClusterPort,
   workerdPeers,
 } from "../src/node.js";
@@ -78,16 +79,18 @@ afterEach(async () => {
 
 async function node(store: ObjectStore, key = KEY) {
   const bucket = workerdBucket(store, { scriptName: "p75" });
+  const peers = workerdPeers(bucket, { key, scriptName: "p75" });
   const { runtime } = await loadNodeProject(dir, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p75-db-")), { pageCapture: true }),
     files: new MemFilesApi(),
     storage: bucket,
-    peers: workerdPeers(bucket, { key, scriptName: "p75" }),
+    peers,
   });
   const port = await startWorkerdClusterPort(runtime, bucket, { key, scriptName: "p75" });
   const stop = async () => {
     await runtime.close();
     await port.close();
+    peers.close();
     await bucket.close();
   };
   stops.push(stop);
@@ -157,4 +160,25 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     ws.close(1000, "done");
     expect((await a.get("/inc/erin")).text).toBe("4");
   }, 30_000);
+
+  it("cellb serve takes --format workerd with workerd's environment", () => {
+    const env = {
+      WORKERD_CLUSTER_BUCKET: "s3://b/app",
+      WORKERD_CLUSTER_KEY: "k".repeat(64),
+      AWS_ENDPOINT_URL: "http://127.0.0.1:9000",
+    };
+    expect(parseServeArgs(["proj", "--format", "workerd"], env)).toMatchObject({
+      dir: "proj",
+      format: "workerd",
+      clusterKey: "k".repeat(64),
+      bucket: { name: "b", prefix: "app" },
+      endpoint: "http://127.0.0.1:9000",
+    });
+    expect(() => parseServeArgs(["--format", "workerd", "--bucket", "s3://b"], {})).toThrow(
+      /cluster-key/,
+    );
+    expect(() => parseServeArgs(["--format", "x", "--bucket", "s3://b"], {})).toThrow(/--format/);
+    // celld's stays the default, with celld's variables.
+    expect(parseServeArgs([], { CELLD_BUCKET: "s3://c" }).format).toBeUndefined();
+  });
 });
