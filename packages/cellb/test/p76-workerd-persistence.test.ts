@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import {
   type runInDurableObject,
   workerdBucket,
 } from "../src/index.js";
-import { nodeSqliteOpener } from "../src/node.js";
+import { nodeSqliteOpener, sqliteObjectStore } from "../src/node.js";
 
 class Notes extends DurableObject {
   add(text: string) {
@@ -40,7 +40,9 @@ type Stub = Parameters<typeof runInDurableObject>[0] & {
 };
 /** A node whose cells' SQLite files live in `dir` (persistent local copies) over `store`. */
 const node = (store: ObjectStore, name: string, dir: string, compactAfter = 4) => {
-  const bucket = workerdBucket(store, { scriptName: "s", node: name, compactAfter });
+  // The record of which local copies the bucket vouches for lives beside them.
+  const localCopies = sqliteObjectStore(join(dir, "__cellb-copies.sqlite"));
+  const bucket = workerdBucket(store, { scriptName: "s", node: name, compactAfter, localCopies });
   const rt = createCellRuntime({
     worker: { Notes, default: {} },
     durableObjects: { NOTES: { className: "Notes" } },
@@ -136,4 +138,68 @@ describe("P76 workerd format: a bounded bucket, persistent local copies", () => 
     const f = await files(store, await prefixOf("cat"));
     expect(f).toEqual({ snapshots: [expect.any(String)], logs: [] });
   });
+
+  it("a restart keeps the node's own copy when nobody wrote since, without a download", async () => {
+    const store = counting(memoryObjectStore());
+    const dir = mkdtempSync(join(tmpdir(), "p76-keep-"));
+    const a = node(store, "aaaa", dir);
+    for (let i = 1; i <= 6; i++) await a.stub("dan").add(`d${i}`);
+    await a.stop();
+
+    store.reads.length = 0;
+    const a2 = node(store, "aaaa", dir);
+    expect(await a2.stub("dan").dump()).toEqual({
+      n: 6,
+      notes: ["d1", "d2", "d3", "d4", "d5", "d6"],
+    });
+    // Its copy was current: no snapshot or batch of the object was read from the bucket.
+    expect(store.reads.filter((k) => /\/(snapshot|log)\//.test(k))).toEqual([]);
+    expect(await a2.stub("dan").add("d7")).toBe(7);
+    await a2.stop();
+
+    // The new session's snapshot (uploaded from the copy) restores elsewhere as well.
+    const b = node(store, "bbbb", mkdtempSync(join(tmpdir(), "p76-")));
+    expect((await b.stub("dan").dump()).notes).toHaveLength(7);
+    await b.stop();
+  });
+
+  it("a crash leaves no record: the next open restores from the bucket", async () => {
+    const store = counting(memoryObjectStore());
+    const dir = mkdtempSync(join(tmpdir(), "p76-crash-"));
+    const a = node(store, "aaaa", dir);
+    await a.stub("eve").add("e1");
+    await a.stop();
+    const a2 = node(store, "aaaa", dir, 1_000);
+    expect(await a2.stub("eve").add("e2")).toBe(2); // opens from its copy, deletes the record
+    // A crash: the process dies holding the object. Its files as the crash leaves them (a copy
+    // taken while it runs, as SQLite's WAL makes them consistent); then the node restarts there.
+    await a2.bucket.flush();
+    const after = mkdtempSync(join(tmpdir(), "p76-crashed-"));
+    cpSync(dir, after, { recursive: true });
+    await a2.bucket.close(); // its lease ends: the node is dead to the others
+
+    // It restarts as a new instance (workerd's ids are new each start) on the files it left.
+    store.reads.length = 0;
+    const a3 = node(store, "aaa3", after);
+    // own.json still names the dead instance: the next epoch recovers its session from the bucket.
+    expect(await a3.stub("eve").dump()).toEqual({ n: 2, notes: ["e1", "e2"] });
+    expect(store.reads.some((k) => /\/(snapshot|log)\//.test(k))).toBe(true);
+    await a3.stop();
+    await a2.stop(); // its lease lapsed: it writes nothing
+  });
 });
+
+/** A store that records the keys read from it. */
+function counting(inner: ObjectStore): ObjectStore & { reads: string[] } {
+  const reads: string[] = [];
+  return {
+    reads,
+    get: (k) => {
+      reads.push(k);
+      return inner.get(k);
+    },
+    put: (k, b, c, a) => inner.put(k, b, c, a),
+    list: (p) => inner.list(p),
+    delete: (k) => inner.delete(k),
+  };
+}

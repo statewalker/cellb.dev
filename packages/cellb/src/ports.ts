@@ -188,7 +188,15 @@ export interface BackupInfo {
  */
 export interface CellBackup {
   save(cellKey: string, image: Uint8Array, info: BackupInfo): Promise<void>;
-  load?(cellKey: string): Promise<Uint8Array | undefined>;
+  /**
+   * The cell's image to restore, or undefined for none. `local`, when the host's own copy of the
+   * cell is not empty, reads it: a storage that knows the copy is current (workerdBucket, as
+   * workerd skips the restore of an object it held) answers "keep", and the host keeps it.
+   */
+  load?(
+    cellKey: string,
+    local?: () => Uint8Array | undefined,
+  ): Promise<Uint8Array | undefined | "keep">;
   /** Transaction-log segments after `afterLogSeq`, in order (replayed after `load`). */
   replay?(cellKey: string, afterLogSeq: number): AsyncIterable<CommitChanges>;
   intervalMs?: number;

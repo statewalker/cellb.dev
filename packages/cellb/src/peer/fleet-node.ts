@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import type { ObjectStore } from "../bucket/object-store.js";
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
+import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
 import type { CellRuntime } from "../core/runtime.js";
@@ -316,7 +318,15 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       });
     })();
   const scriptName = readWranglerConfig(o.dir).name ?? "worker";
-  const bucket = workerdBucket(store, { node, leaseTtlMs: o.leaseTtlMs, scriptName });
+  // With a data directory, the cells' SQLite files persist there, and so does the record of which
+  // of them the bucket still vouches for: a restart keeps them instead of restoring each object.
+  if (o.data) mkdirSync(o.data, { recursive: true });
+  const bucket = workerdBucket(store, {
+    node,
+    leaseTtlMs: o.leaseTtlMs,
+    scriptName,
+    localCopies: o.data ? sqliteObjectStore(join(o.data, "__cellb-copies.sqlite")) : undefined,
+  });
   const peers = workerdPeers(bucket, { key: o.clusterKey, scriptName });
   const project = await loadNodeProject(o.dir, {
     openSql: nodeSqliteOpener(o.data, { pageCapture: true }),

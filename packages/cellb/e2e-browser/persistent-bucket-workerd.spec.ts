@@ -32,6 +32,22 @@ for (const kind of ["idb", "opfs"] as const)
     expect(await run("tab-b", inc(2))).toEqual([71, 72]);
     expect(await run("tab-c", inc(1))).toEqual([73]);
     expect(await run("tab-a", inc(1), pool)).toEqual([74]); // its stale local copy loses
+    // Its clean stop recorded which session its copy holds (beside its OPFS pool) ...
+    const records = () =>
+      page.evaluate(async (dir) => {
+        const out: string[] = [];
+        const walk = async (h: FileSystemDirectoryHandle, path: string) => {
+          for await (const [n, c] of (h as any).entries())
+            if (c.kind === "directory") await walk(c, `${path}${n}/`);
+            else out.push(`${path}${n}`);
+        };
+        await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle(dir), "");
+        return out;
+      }, `${pool}-copies`);
+    expect((await records()).filter((k) => k.startsWith("copies/"))).toHaveLength(1);
+    // ... so its next run keeps that copy (nobody wrote since) and continues from it.
+    expect(await run("tab-a", inc(2), pool)).toEqual([75, 76]);
+    expect(await run("tab-b", inc(1))).toEqual([77]);
 
     // What the bucket holds for the object: one session, one snapshot.
     const keys: string[] = await page.evaluate(

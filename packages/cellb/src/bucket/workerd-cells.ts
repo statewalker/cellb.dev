@@ -7,6 +7,7 @@ import {
   descendingKey,
   encodeBatch,
   encodeSnapshot,
+  parseAscendingKey,
   parseDescendingKey,
   percentDecode,
   replayObject,
@@ -52,19 +53,37 @@ export interface WorkerdBucketOptions {
   uniqueKey?: (className: string) => string;
   /** Batches after which a session gets a new snapshot (default 64). */
   compactAfter?: number;
+  /**
+   * A store on this node's own persistent storage (beside the cells' SQLite files) that records,
+   * per object this node released cleanly, the session and frame its local copy holds. Opening the
+   * object again, here or after a restart, then keeps that copy instead of restoring it from the
+   * bucket, if the bucket shows nobody wrote since (workerd skips the restore of an object it held
+   * the same way, within a process). Without it, every open restores from the bucket.
+   */
+  localCopies?: ObjectStore;
   now?: () => number;
 }
 
+/** A database of an object: its lane number and size (no copy of it is kept in memory). */
 interface Lane {
   n: number;
   pageSize: number;
   pageCount: number;
-  /** The lane's database, as the log has it now. */
-  bytes: Uint8Array;
 }
 interface Obj {
   prefix: string;
   epoch: number;
+  /** The session this epoch recovers (the last one opened; 0: none). */
+  from: number;
+  /** The claim's version of own.json, for the opening write. */
+  claimEtag: string;
+  /** Set once the session is open (its snapshot in, own.json naming it); what the root got. */
+  opening?: Promise<Uint8Array | undefined | "keep">;
+  opened: boolean;
+  /** Facets' databases restored with the root, until each facet opens (then dropped). */
+  pending: Map<string, Uint8Array>;
+  /** A commit failed to reach the bucket: the local copy may be ahead of it. */
+  failed: boolean;
   next: number;
   lanes: Map<string, Lane>;
   batches: number;
@@ -200,11 +219,29 @@ export function workerdBucket(
   // ---- objects this node owns
   const objects = new Map<string, Obj>();
 
-  const snapshotOf = (o: Obj) => {
+  /** A snapshot of `databases` (by lane name) at the session's current frame. */
+  const snapshotOf = (o: Obj, databases: Map<string, Uint8Array>) => {
     const lanes: ({ name: string; bytes: Uint8Array } | undefined)[] = [];
-    for (const [name, l] of o.lanes) lanes[l.n] = { name, bytes: l.bytes };
+    for (const [name, l] of o.lanes) {
+      const bytes = databases.get(name);
+      if (bytes) lanes[l.n] = { name, bytes };
+    }
     return encodeSnapshot({ session: o.epoch, frame: o.next, lanes: [...lanes] });
   };
+  /** The object's files of session `session` (keys relative to its prefix). */
+  const sessionKeys = async (o: Obj, session: number) => {
+    const s = descendingKey(session);
+    return (await store.list(`${o.prefix}snapshot/${s}/`))
+      .concat(await store.list(`${o.prefix}log/${s}/`))
+      .map((k) => k.slice(o.prefix.length));
+  };
+  /** Session `session` replayed from the bucket: every database, in memory for the moment. */
+  const replay = async (o: Obj, session: number) =>
+    replayObject(
+      session,
+      async (k) => (await store.get(o.prefix + k))?.body,
+      await sessionKeys(o, session),
+    );
   /** Deletes `keys` in the background; `o.cleaning` settles once they are gone (or failed). */
   const remove = (o: Obj, keys: string[]) => {
     if (!keys.length) return;
@@ -216,9 +253,9 @@ export function workerdBucket(
    * The session's state as one snapshot at the current frame; once it is in the bucket, the files
    * it covers go (workerd's compaction), so a restore reads one file and the bucket stays bounded.
    */
-  const putSnapshot = async (o: Obj) => {
+  const putSnapshot = async (o: Obj, databases: Map<string, Uint8Array>) => {
     const key = `${o.prefix}snapshot/${descendingKey(o.epoch)}/${descendingKey(o.next)}`;
-    const bytes = await snapshotOf(o);
+    const bytes = await snapshotOf(o, databases);
     await store.put(key, bytes, { ifNoneMatch: "*" });
     const covered = o.files.filter((f) => f.frame <= o.next && f.key !== key).map((f) => f.key);
     o.files = [...o.files.filter((f) => f.frame > o.next), { key, frame: o.next }];
@@ -226,6 +263,17 @@ export function workerdBucket(
     o.logBytes = 0;
     o.imageBytes = bytes.length;
     remove(o, covered);
+  };
+  /**
+   * Compaction: the session's state as one snapshot, from `image` (the root's database at the
+   * current frame, when it is the only one) or else rebuilt from the bucket's files, as workerd
+   * rebuilds it from its log; nothing of it stays in memory.
+   */
+  const compact = async (o: Obj, image?: Uint8Array) => {
+    const single = o.lanes.size === 1 && o.lanes.has("db");
+    const databases =
+      image && single ? new Map([["db", image]]) : (await replay(o, o.epoch)).databases;
+    await putSnapshot(o, databases);
   };
   /** Every file of the sessions before `o`'s (workerd's prune_older): a superseded owner's too. */
   const pruneOlder = async (o: Obj) => {
@@ -270,18 +318,15 @@ export function workerdBucket(
         if (e instanceof PreconditionFailedError) return undefined; // another node won the race
         throw e;
       }
-      // Recover the last opened session, then start ours from a snapshot of it.
-      const keys = claim.from
-        ? (await store.list(`${prefix}snapshot/${descendingKey(claim.from)}/`))
-            .concat(await store.list(`${prefix}log/${descendingKey(claim.from)}/`))
-            .map((k) => k.slice(prefix.length))
-        : [];
-      const state = claim.from
-        ? await replayObject(claim.from, async (k) => (await store.get(prefix + k))?.body, keys)
-        : { databases: new Map<string, Uint8Array>(), lanes: new Map<string, number>(), next: 0 };
+      // Claimed: the session opens with the first load (restore or reuse, then its snapshot).
       const o: Obj = {
         prefix,
         epoch: claim.epoch,
+        from: claim.from,
+        claimEtag: etag,
+        opened: false,
+        pending: new Map(),
+        failed: false,
         next: 0,
         lanes: new Map(),
         batches: 0,
@@ -293,26 +338,7 @@ export function workerdBucket(
         ownEtag: etag,
         lost: new AbortController(),
       };
-      for (const [name, bytes] of state.databases) {
-        const pageSize = bytes.length ? pageSizeOf(bytes) : 4096;
-        o.lanes.set(name, {
-          n: state.lanes.get(name) ?? o.lanes.size,
-          pageSize,
-          pageCount: bytes.length / pageSize,
-          bytes,
-        });
-      }
-      await putSnapshot(o);
-      const opened: WorkerdOwnerRecord = { node, epoch: claim.epoch, from: claim.epoch };
-      try {
-        o.ownEtag = await store.put(key, enc.encode(JSON.stringify(opened)), { ifMatch: etag });
-      } catch (e) {
-        if (e instanceof PreconditionFailedError) return undefined; // taken over meanwhile
-        throw e;
-      }
       objects.set(cellKey, o);
-      // The session is open: the ones before it are history.
-      o.cleaning = o.cleaning.then(() => pruneOlder(o)).catch(() => {});
       const fenced = fenceAll.signal;
       const lost = o.lost;
       fenced.addEventListener("abort", () => lost.abort(fenced.reason), { once: true });
@@ -321,21 +347,38 @@ export function workerdBucket(
         epoch: claim.epoch,
         lost: lost.signal,
         release: async () => {
+          await o.opening?.catch(() => {});
           await o.chain.catch(() => {});
           objects.delete(cellKey);
           await o.cleaning;
-          if (lost.signal.aborted) return;
-          // workerd's clean stop: a snapshot of the final state, then the record released.
-          if (o.batches > 0) {
-            await putSnapshot(o).catch(() => {});
-            await o.cleaning;
-          }
+          // A node whose lease lapsed (or was fenced) writes nothing more: another may own it now.
+          if (lost.signal.aborted || !o.opened || !authorized()) return;
+          // workerd's clean stop: the session as one snapshot (from the final save's image, or
+          // rebuilt from the bucket), then the record released.
+          let folded = o.batches === 0;
+          if (!folded)
+            folded = await compact(o).then(
+              () => true,
+              () => false,
+            );
+          await o.cleaning;
           const rec = await readJson<WorkerdOwnerRecord>(key);
-          if (rec?.value.node === node && rec.value.epoch === o.epoch)
-            await store
-              .put(key, enc.encode(JSON.stringify({ node: "", epoch: o.epoch, from: o.epoch })), {
-                ifMatch: rec.etag,
-              })
+          if (rec?.value.node !== node || rec.value.epoch !== o.epoch) return;
+          const released = await store
+            .put(key, enc.encode(JSON.stringify({ node: "", epoch: o.epoch, from: o.epoch })), {
+              ifMatch: rec.etag,
+            })
+            .then(
+              () => true,
+              () => false,
+            );
+          // This node's copy holds the session's last snapshot: a later open may keep it.
+          if (released && folded && !o.failed && o.lanes.size <= 1)
+            await opts.localCopies
+              ?.put(
+                copyKey(cellKey),
+                enc.encode(JSON.stringify({ session: o.epoch, frame: o.next })),
+              )
               .catch(() => {});
         },
       };
@@ -356,7 +399,7 @@ export function workerdBucket(
       const used = new Set([...o.lanes.values()].map((l) => l.n));
       let n = 0;
       while (used.has(n)) n++;
-      lane = { n, pageSize, pageCount: 0, bytes: new Uint8Array() };
+      lane = { n, pageSize, pageCount: 0 };
       o.lanes.set(laneName, lane);
       frames.push({
         session: o.epoch,
@@ -381,11 +424,6 @@ export function workerdBucket(
       commit: pageCount,
       pages: list,
     });
-    const size = pageCount * pageSize;
-    const bytes = lane.bytes.length === size ? lane.bytes : new Uint8Array(size);
-    if (bytes !== lane.bytes) bytes.set(lane.bytes.subarray(0, Math.min(size, lane.bytes.length)));
-    for (const p of list) bytes.set(p.data, (p.number - 1) * pageSize);
-    lane.bytes = bytes;
     lane.pageSize = pageSize;
     lane.pageCount = pageCount;
     return frames;
@@ -441,25 +479,26 @@ export function workerdBucket(
       const o = objects.get(root);
       if (!o) throw new Error(`${cellKey}: not owned by this node`);
       const run = o.chain.then(async () => {
+        await o.opening;
         if (!authorized())
           throw new Error(`${cellKey}: this node's lease has lapsed; the write is refused`);
         let pageSize: number;
         let pageCount: number;
         let pages: Map<number, Uint8Array>;
         const known = o.lanes.get(lane);
+        const imageOf = async () =>
+          typeof info.image === "function" ? await info.image() : info.image;
         if (info.pages && known) {
           ({ pageSize, pageCount, pages } = info.pages);
         } else {
-          const image = typeof info.image === "function" ? await info.image() : info.image;
+          // A new database, or a driver that hooks no pages: every page of it.
+          const image = await imageOf();
           if (!image) return;
           pageSize = pageSizeOf(image);
           pageCount = image.length / pageSize;
           pages = new Map();
-          for (let p = 1; p <= pageCount; p++) {
-            const cur = image.subarray((p - 1) * pageSize, p * pageSize);
-            const prev = known?.bytes.subarray((p - 1) * pageSize, p * pageSize);
-            if (!prev || prev.length !== pageSize || !sameBytes(prev, cur)) pages.set(p, cur);
-          }
+          for (let p = 1; p <= pageCount; p++)
+            pages.set(p, image.subarray((p - 1) * pageSize, p * pageSize));
         }
         if (known && pages.size === 0 && known.pageCount === pageCount) return;
         const frames = commitFrames(o, lane, pageSize, pageCount, pages);
@@ -476,20 +515,125 @@ export function workerdBucket(
         }
         // Compacted once the log since the snapshot outgrows it (workerd), or every compactAfter.
         if (++o.batches >= compactAfter || (o.imageBytes > 0 && o.logBytes >= o.imageBytes))
-          await putSnapshot(o);
+          await compact(o, lane === "db" ? await imageOf() : undefined);
       });
-      o.chain = run.catch(() => {});
+      o.chain = run.catch(() => {
+        o.failed = true;
+      });
       return run;
     },
-    async save(_cellKey: string, _image: Uint8Array, _info: BackupInfo) {
-      // Every commit is already in the bucket; a session compacts itself (compactAfter).
-    },
-    async load(cellKey: string) {
+    async save(cellKey: string, image: Uint8Array, _info: BackupInfo) {
+      // The runtime's backup of an object whose root is its only database (its final one when
+      // it closes): the session folds into a snapshot of it, with no download.
       const { root, lane } = splitCellKey(cellKey);
-      const bytes = objects.get(root)?.lanes.get(lane)?.bytes;
-      return bytes?.length ? toRollback(bytes.slice()) : undefined;
+      const o = objects.get(root);
+      if (!o || lane !== "db" || !o.opened || o.lanes.size !== 1) return;
+      const run = o.chain.then(async () => {
+        if (o.batches > 0 && !o.failed && authorized()) await compact(o, image);
+      });
+      o.chain = run.catch(() => {});
+      await run;
+    },
+    async load(cellKey: string, local?: () => Uint8Array | undefined) {
+      const { root, lane } = splitCellKey(cellKey);
+      const o = objects.get(root);
+      if (!o) return undefined;
+      if (lane === "db") {
+        if (!o.opening) {
+          o.opening = open(o, cellKey, local);
+          o.opening.catch((e) => o.lost.abort(e));
+        }
+        if (!o.opened) return o.opening;
+        // Open already (a database closed and reopened empty): the session's state now.
+        await o.chain;
+        const bytes = (await replay(o, o.epoch)).databases.get("db");
+        return bytes?.length ? toRollback(bytes) : undefined;
+      }
+      await o.opening;
+      const bytes = o.pending.get(lane);
+      if (bytes) {
+        o.pending.delete(lane);
+        return toRollback(bytes);
+      }
+      if (!o.lanes.has(lane)) return undefined;
+      await o.chain;
+      const now = (await replay(o, o.epoch)).databases.get(lane);
+      return now?.length ? toRollback(now) : undefined;
     },
   };
+
+  /**
+   * Opens the session an object was claimed for: from this node's own copy when the record of
+   * its last clean release shows the bucket holds nothing newer (workerd keeps a dormant object's
+   * file the same way), else restored from the session it recovers; then its opening snapshot,
+   * then own.json naming it open.
+   */
+  const open = async (
+    o: Obj,
+    cellKey: string,
+    local?: () => Uint8Array | undefined,
+  ): Promise<Uint8Array | undefined | "keep"> => {
+    const copy = opts.localCopies
+      ? await opts.localCopies.get(copyKey(cellKey)).catch(() => undefined)
+      : undefined;
+    // Gone before this node writes again: should it crash, its copy is not vouched for.
+    if (copy) await opts.localCopies?.delete(copyKey(cellKey)).catch(() => {});
+    let databases = new Map<string, Uint8Array>();
+    let result: Uint8Array | undefined | "keep";
+    const kept = copy && local ? await current(o, JSON.parse(dec.decode(copy.body))) : false;
+    const image = kept ? local?.() : undefined;
+    if (image?.length) {
+      databases.set("db", image);
+      o.lanes.set("db", {
+        n: 0,
+        pageSize: pageSizeOf(image),
+        pageCount: image.length / pageSizeOf(image),
+      });
+      result = "keep";
+    } else if (o.from) {
+      const state = await replay(o, o.from);
+      databases = state.databases;
+      for (const [name, bytes] of databases) {
+        const pageSize = bytes.length ? pageSizeOf(bytes) : 4096;
+        o.lanes.set(name, {
+          n: state.lanes.get(name) ?? o.lanes.size,
+          pageSize,
+          pageCount: bytes.length / pageSize,
+        });
+      }
+      const root = databases.get("db");
+      result = root?.length ? toRollback(root.slice()) : undefined;
+      for (const [name, bytes] of databases) if (name !== "db") o.pending.set(name, bytes);
+    }
+    await putSnapshot(o, databases);
+    const key = `${o.prefix}own.json`;
+    const opened: WorkerdOwnerRecord = { node, epoch: o.epoch, from: o.epoch };
+    try {
+      o.ownEtag = await store.put(key, enc.encode(JSON.stringify(opened)), {
+        ifMatch: o.claimEtag,
+      });
+    } catch (e) {
+      throw e instanceof PreconditionFailedError
+        ? new Error(`${cellKey}: taken over before its session opened`)
+        : e;
+    }
+    o.opened = true;
+    // The session is open: the ones before it are history.
+    o.cleaning = o.cleaning.then(() => pruneOlder(o)).catch(() => {});
+    return result;
+  };
+  /** Whether the bucket still holds exactly what this node's copy holds (`session`, `frame`). */
+  const current = async (o: Obj, c: { session: number; frame: number }) => {
+    if (o.from !== c.session) return false; // a later session opened since
+    const keys = await sessionKeys(o, c.session);
+    const snaps = keys.filter((k) => k.startsWith("snapshot/")).sort();
+    const newest = snaps[0] ? parseDescendingKey(snaps[0].split("/")[2]) : -1;
+    const later = keys.some(
+      (k) => k.startsWith("log/") && parseAscendingKey(k.split("/")[2]) > c.frame,
+    );
+    return newest === c.frame && !later;
+  };
+  const copyKey = (cellKey: string) => `copies/${splitCellKey(cellKey).root}.json`;
 
   /** A live node's address, from its record (undefined: no live record). */
   const nodeAddress = async (peer: string) => {
@@ -531,6 +675,7 @@ export function workerdBucket(
       closed = true;
       if (renew) clearTimeout(renew);
       validUntil = 0;
+      await Promise.all([...objects.values()].map((o) => o.opening?.catch(() => {})));
       await Promise.all([...objects.values()].map((o) => o.chain));
       await Promise.all([...objects.values()].map((o) => o.cleaning));
       await alarmIndex.tidy().catch(() => {});
@@ -543,10 +688,4 @@ export function workerdBucket(
       store.close?.();
     },
   };
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }

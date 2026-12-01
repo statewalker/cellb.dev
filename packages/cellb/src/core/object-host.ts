@@ -502,7 +502,10 @@ export class ObjectHost {
     const d = this.#driver;
     const empty = Number(d.exec("SELECT count(*) FROM sqlite_master", []).rows[0][0]) === 0;
     if (!empty && !rebuild) return;
-    const image = await load?.(this.cellKey);
+    // The local copy, offered to a storage that can tell whether it is current.
+    const local = !empty && d.image ? () => d.image?.() : undefined;
+    const image = await load?.(this.cellKey, local);
+    if (image === "keep") return;
     if (image) {
       if (!d.restore) throw new Error("SyncSqlDriver has no restore(): cannot restore a backup");
       d.restore(image);
