@@ -47,8 +47,9 @@ export async function runProject(job: {
         accessKeyId: string;
         secretAccessKey: string;
         node: string;
+        format?: "celld" | "workerd";
       }
-    | { opfs: string; node: string };
+    | { opfs: string; node: string; format?: "celld" | "workerd" };
   /** Fetch these paths and answer their texts (with `bucket`: retrying while another node still owns the cell). */
   paths?: string[];
   /** The OPFS SQLite pool (default: a fresh one per run); a node's own pool persists across runs. */
@@ -75,7 +76,7 @@ export async function runProject(job: {
     bucket: !b
       ? undefined
       : "opfs" in b
-        ? { opfs: b.opfs, node: b.node, leaseTtlMs: 3_000 }
+        ? { opfs: b.opfs, node: b.node, leaseTtlMs: 3_000, format: b.format }
         : {
             s3: {
               endpoint: b.endpoint,
@@ -87,6 +88,7 @@ export async function runProject(job: {
             },
             node: b.node,
             leaseTtlMs: 3_000,
+            format: b.format,
           },
   });
   const { runtime, unsupported } = host;

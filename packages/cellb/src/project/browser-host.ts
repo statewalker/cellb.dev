@@ -12,7 +12,9 @@ import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
 import { filesApiObjectStore, type ObjectStore } from "../bucket/object-store.js";
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
+import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
@@ -51,7 +53,15 @@ export { populatesProcessEnv, processEnvOf };
  *   are atomic only within one writer, so one tab or worker at a time should own its cells.
  * - `store`: any ObjectStore.
  */
-export type BrowserBucket =
+export type BrowserBucket = BucketKind & {
+  /**
+   * How cells are kept in the bucket: celld's layout (default) or workerd's cluster layout
+   * (`workerdBucket`: snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto), so
+   * a bucket workerd instances share. Not for an `ltx` directory, which is celld's LTX.
+   */
+  format?: StorageFormat;
+};
+type BucketKind =
   | {
       s3: {
         endpoint: string;
@@ -372,7 +382,13 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const store = opts.bucket && !("ltx" in opts.bucket) ? await bucketStore(opts.bucket) : undefined;
   const shared =
     opts.bucket && store
-      ? celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
+      ? opts.bucket.format === "workerd"
+        ? workerdBucket(store, {
+            node: opts.bucket.node,
+            leaseTtlMs: opts.bucket.leaseTtlMs,
+            scriptName: opts.config.name ?? "worker",
+          })
+        : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
   const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
     bindings: await loadProjectBindings(opts.config),
