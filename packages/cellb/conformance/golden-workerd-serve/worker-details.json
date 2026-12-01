@@ -41,10 +41,7 @@
         "values": {
           "date": true,
           "map": true,
-          "bytes": [
-            1,
-            2
-          ],
+          "bytes": [1, 2],
           "big": "bigint",
           "undef": true
         },
@@ -72,9 +69,7 @@
       "contentType": "application/json",
       "body": {
         "hasCf": "object",
-        "keys": [
-          "clientIp"
-        ]
+        "keys": ["clientIp"]
       }
     },
     {

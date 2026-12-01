@@ -6,27 +6,16 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "getManyUndefinedKey": [
-          [
-            "a",
-            1
-          ]
-        ],
+        "getManyUndefinedKey": [["a", 1]],
         "putManyUndefinedValue": "undefined",
         "deleteManyMissing": 1,
         "listStartAndStartAfter": "TypeError: list() cannot be called with both start and startAfter values.",
         "listOptionsNotMutated": true,
         "txnSeesUncommitted": "new",
-        "txnListIncludesNew": [
-          "t",
-          "t2"
-        ],
+        "txnListIncludesNew": ["t", "t2"],
         "txnDeleteReportsNew": true,
         "txnReturnValue": {
-          "ok": [
-            1,
-            2
-          ]
+          "ok": [1, 2]
         },
         "putThenDeleteAllSameTurn": "undefined"
       }

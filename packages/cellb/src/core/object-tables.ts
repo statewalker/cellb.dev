@@ -86,14 +86,21 @@ const tryRead = <T>(fn: () => T): T | undefined => {
 };
 
 function rangeSql(key: string, range: KvRange, where: string[], params: unknown[]): string {
-  if (range.start !== undefined) where.push(`${key} >= ?`), params.push(range.start);
-  if (range.startAfter !== undefined) where.push(`${key} > ?`), params.push(range.startAfter);
-  if (range.end !== undefined) where.push(`${key} < ?`), params.push(range.end);
+  const add = (clause: string, ...values: unknown[]) => {
+    where.push(clause);
+    params.push(...values);
+  };
+  if (range.start !== undefined) add(`${key} >= ?`, range.start);
+  if (range.startAfter !== undefined) add(`${key} > ?`, range.startAfter);
+  if (range.end !== undefined) add(`${key} < ?`, range.end);
   if (range.prefix !== undefined)
-    where.push(`substr(${key}, 1, ?) = ?`), params.push(range.prefix.length, range.prefix);
+    add(`substr(${key}, 1, ?) = ?`, range.prefix.length, range.prefix);
   let q = where.length ? ` WHERE ${where.join(" AND ")}` : "";
   q += ` ORDER BY ${key} ${range.reverse ? "DESC" : "ASC"}`;
-  if (range.limit !== undefined) (q += " LIMIT ?"), params.push(range.limit);
+  if (range.limit !== undefined) {
+    q += " LIMIT ?";
+    params.push(range.limit);
+  }
   return q;
 }
 

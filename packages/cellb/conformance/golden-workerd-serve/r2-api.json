@@ -82,18 +82,12 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "r1": [
-          2,
-          3
-        ],
+        "r1": [2, 3],
         "r1range": {
           "offset": 1,
           "length": 2
         },
-        "r2": [
-          4,
-          5
-        ],
+        "r2": [4, 5],
         "r2range": {
           "offset": 3,
           "length": 2
@@ -113,29 +107,13 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "all": [
-          "docs/a.txt",
-          "docs/b.json",
-          "docs/sub/c.bin",
-          "top.txt"
-        ],
+        "all": ["docs/a.txt", "docs/b.json", "docs/sub/c.bin", "top.txt"],
         "allTruncated": false,
-        "docs": [
-          "docs/a.txt",
-          "docs/b.json"
-        ],
-        "docsPrefixes": [
-          "docs/sub/"
-        ],
-        "page": [
-          "docs/a.txt",
-          "docs/b.json"
-        ],
+        "docs": ["docs/a.txt", "docs/b.json"],
+        "docsPrefixes": ["docs/sub/"],
+        "page": ["docs/a.txt", "docs/b.json"],
         "pageTruncated": true,
-        "rest": [
-          "docs/sub/c.bin",
-          "top.txt"
-        ],
+        "rest": ["docs/sub/c.bin", "top.txt"],
         "withMeta": [
           [
             "docs/a.txt",
@@ -155,9 +133,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "left": [
-          "docs/sub/c.bin"
-        ],
+        "left": ["docs/sub/c.bin"],
         "gone": null
       }
     }

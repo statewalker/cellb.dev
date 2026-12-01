@@ -14,11 +14,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "attempts": [
-          0,
-          1,
-          2
-        ],
+        "attempts": [0, 1, 2],
         "done": {
           "retryCount": 2,
           "isRetry": true

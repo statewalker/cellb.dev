@@ -21,6 +21,12 @@ class Counter extends DurableObject {
   }
 }
 
+type Stub = Parameters<typeof runInDurableObject>[0] & { increment(): Promise<number> };
+interface Namespace {
+  getByName(name: string): Stub;
+  idFromName(name: string): { toString(): string };
+  get(id: { toString(): string }): Stub;
+}
 const setup = (dir: string, clock = new FakeClock(Date.now())) => {
   const rt = createCellRuntime({
     worker: { Counter, default: {} },
@@ -30,7 +36,8 @@ const setup = (dir: string, clock = new FakeClock(Date.now())) => {
     format: "workerd",
     clock,
   });
-  return { rt, clock, stub: (n: string) => (rt.env.COUNTER as any).getByName(n) };
+  const ns = rt.env.COUNTER as Namespace;
+  return { rt, clock, ns, stub: (n: string) => ns.getByName(n) };
 };
 
 const tables = (path: string) => {
@@ -43,17 +50,17 @@ const tables = (path: string) => {
   return { db, rows };
 };
 
-describe("P61 objects in workerd's format", () => {
+describe("P71 objects in workerd's format", () => {
   it("are addressed by workerd's ids", async () => {
-    const { rt } = setup(mkdtempSync(join(tmpdir(), "p61-")));
-    const id = (rt.env.COUNTER as any).idFromName("alice").toString();
+    const { rt, ns } = setup(mkdtempSync(join(tmpdir(), "p71-")));
+    const id = ns.idFromName("alice").toString();
     expect(id).toBe(await workerdActorIdFromName("b-Counter", "alice"));
     expect(id).toBe("dca20044531f411dba123ded8d652bb04fb7f74fd67b2b347500a7eed153bf7f");
     await rt.close();
   });
 
   it("keep KV and the alarm in workerd's tables", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "p61-"));
+    const dir = mkdtempSync(join(tmpdir(), "p71-"));
     const { rt, clock, stub } = setup(dir);
     expect(await stub("alice").increment()).toBe(1);
     expect(await stub("alice").increment()).toBe(2);
@@ -90,7 +97,7 @@ describe("P61 objects in workerd's format", () => {
   });
 
   it("fire a restored alarm with the object's name, and clear it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "p61-"));
+    const dir = mkdtempSync(join(tmpdir(), "p71-"));
     const clock = new FakeClock(Date.now());
     const first = setup(dir, clock);
     await runInDurableObject(first.stub("bob"), async (_o, ctx) => {
@@ -101,8 +108,8 @@ describe("P61 objects in workerd's format", () => {
     Counter.alarms = [];
     const second = setup(dir, clock);
     // Woken by id alone: the name comes back from the object's metadata.
-    const id = (second.rt.env.COUNTER as any).idFromName("bob");
-    await runInDurableObject((second.rt.env.COUNTER as any).get(id), async () => {});
+    const id = second.ns.idFromName("bob");
+    await runInDurableObject(second.ns.get(id), async () => {});
     await clock.advance(2_000);
     await second.rt.drain?.();
     expect(Counter.alarms).toEqual(["bob"]);
@@ -113,7 +120,7 @@ describe("P61 objects in workerd's format", () => {
   });
 
   it("deleteAll() empties KV and drops the application's tables", async () => {
-    const { rt, stub } = setup(mkdtempSync(join(tmpdir(), "p61-")));
+    const { rt, stub } = setup(mkdtempSync(join(tmpdir(), "p71-")));
     await runInDurableObject(stub("carol"), async (_o, ctx) => {
       ctx.storage.sql.exec("CREATE TABLE t (x)");
       ctx.storage.kv.put("k", 1);

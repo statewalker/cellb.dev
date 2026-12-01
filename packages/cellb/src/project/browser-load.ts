@@ -128,6 +128,7 @@ async function run(
     importCells: options.importCells,
     filesDir: `${data}-files`,
     bucket: options.bucket,
+    format: options.format,
     ai: options.ai,
     containers: options.containers,
     isolateScript,

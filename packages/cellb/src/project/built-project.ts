@@ -67,6 +67,11 @@ export interface LoadProjectOptions<Bucket = unknown> {
   data?: string;
   /** A fleet bucket: a `BrowserBucket` in browsers, a `CellStorage` on Node. */
   bucket?: Bucket;
+  /**
+   * The objects' storage format: celld's (default) or workerd's (its ids and tables; with a
+   * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own.
+   */
+  format?: "celld" | "workerd";
   /** The OpenAI-compatible endpoint behind the project's `ai` binding (Workers AI). */
   ai?: WorkersAiOptions;
   /** Browser only: an initialized SQLite WASM module (default: loads `@sqlite.org/sqlite-wasm`). */

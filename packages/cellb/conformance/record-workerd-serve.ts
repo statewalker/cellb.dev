@@ -10,7 +10,15 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -38,7 +46,10 @@ const freePort = () =>
     });
   });
 
-async function serve(dir: string) {
+async function serve(source: string) {
+  // From a copy: workerd's bundler writes .wrangler/ next to the config.
+  const dir = mkdtempSync(join(tmpdir(), "workerd-project-"));
+  cpSync(source, dir, { recursive: true });
   const port = await freePort();
   const data = mkdtempSync(join(tmpdir(), "workerd-serve-"));
   const proc = spawn(
@@ -73,6 +84,7 @@ async function serve(dir: string) {
       proc.kill("SIGINT");
       await new Promise((r) => proc.once("exit", r));
       rmSync(data, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
     },
   };
 }

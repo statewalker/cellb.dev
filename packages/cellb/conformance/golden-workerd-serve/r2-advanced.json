@@ -33,10 +33,7 @@
         "type": "application/x-test",
         "tail": "aabc",
         "length": 5242882,
-        "partNumbers": [
-          1,
-          2
-        ],
+        "partNumbers": [1, 2],
         "abortedGone": true,
         "md5": false
       }

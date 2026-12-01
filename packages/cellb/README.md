@@ -468,6 +468,8 @@ docs/               topic pages
   without a log or backup would come back empty; a cell whose last changes are not backed up yet
   stays open until they are.
 
+Objects can be kept in workerd's format instead of celld's, in a bucket that `workerd serve`
+instances share ([docs/workerd-format.md](docs/workerd-format.md)).
 What cellb does not do yet is in [docs/gaps.md](docs/gaps.md); how it matches celld is in
 [docs/celld-compatibility.md](docs/celld-compatibility.md), and service by service (KV, D1, R2,
 Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, and what is not, is in

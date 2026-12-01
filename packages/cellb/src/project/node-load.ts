@@ -123,6 +123,7 @@ function nodeHost(options: NodeLoadProjectOptions): Omit<ProjectHost, "loadModul
     }),
     files,
     storage: options.bucket,
+    format: options.format,
     ai: options.ai,
     containers: options.containers,
     services: options.services,

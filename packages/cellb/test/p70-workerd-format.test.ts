@@ -29,7 +29,7 @@ const fixture = (name: string) =>
     readFileSync(new URL(`./fixtures/workerd-cluster/alice/${name}`, import.meta.url)),
   );
 
-const dir = mkdtempSync(join(tmpdir(), "p60-"));
+const dir = mkdtempSync(join(tmpdir(), "p70-"));
 let files = 0;
 function kvValue(db: Uint8Array, key: string): unknown {
   const path = join(dir, `${files++}.sqlite`);
@@ -40,7 +40,7 @@ function kvValue(db: Uint8Array, key: string): unknown {
   return deserialize(Buffer.from(row.value));
 }
 
-describe("P60 workerd's cluster format", () => {
+describe("P70 workerd's cluster format", () => {
   it("numbers its keys as workerd does", () => {
     expect([0, 1, 2, 15, 16, 0x1234].map(ascendingKey)).toEqual([
       "a0",

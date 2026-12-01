@@ -23,11 +23,7 @@
           "tse": true
         },
         "events": {
-          "seen": [
-            1,
-            "once:1",
-            2
-          ],
+          "seen": [1, "once:1", 2],
           "count": 1
         },
         "path": {

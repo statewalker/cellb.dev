@@ -199,10 +199,7 @@
           ],
           "errors": []
         },
-        "left": [
-          "instance.not_found",
-          "instance.not_found"
-        ]
+        "left": ["instance.not_found", "instance.not_found"]
       }
     }
   ]

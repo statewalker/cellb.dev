@@ -33,19 +33,24 @@ class Counter extends DurableObject {
   }
 }
 
+type CounterStub = Parameters<typeof runInDurableObject>[0] & {
+  increment(): Promise<number>;
+  visits(): Promise<number>;
+};
 const node = (store: ObjectStore, name: string) => {
   const bucket = workerdBucket(store, { scriptName: "b", node: name, leaseTtlMs: 4_000 });
   const rt = createCellRuntime({
     worker: { Counter, default: {} },
     durableObjects: { COUNTER: { className: "Counter" } },
-    openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p62-")), { pageCapture: true }),
+    openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p72-")), { pageCapture: true }),
     scriptName: "b",
     storage: bucket,
   });
-  return { rt, bucket, stub: (n: string) => (rt.env.COUNTER as any).getByName(n) };
+  const ns = rt.env.COUNTER as { getByName(n: string): CounterStub };
+  return { rt, bucket, stub: (n: string) => ns.getByName(n) };
 };
 
-const dir = mkdtempSync(join(tmpdir(), "p62-db-"));
+const dir = mkdtempSync(join(tmpdir(), "p72-db-"));
 let files = 0;
 function kv(db: Uint8Array, key: string) {
   const path = join(dir, `${files++}.sqlite`);
@@ -56,7 +61,7 @@ function kv(db: Uint8Array, key: string) {
   return deserialize(Buffer.from(row.value));
 }
 
-describe("P62 the workerd bucket", () => {
+describe("P72 the workerd bucket", () => {
   it("takes its format from the storage, and writes workerd's layout", async () => {
     const store = memoryObjectStore();
     const a = node(store, "aaaa");

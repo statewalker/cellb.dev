@@ -115,6 +115,8 @@ type BucketKind =
 
 export interface BrowserProjectOptions {
   config: WranglerConfig;
+  /** The objects' format when `bucket` names none (default celld's): ids and tables. */
+  format?: StorageFormat;
   /** Cells to write into the OPFS pool before the runtime opens any (#199). */
   importCells?: { files: readonly [string, Uint8Array][]; overwrite?: boolean };
   /**
@@ -382,7 +384,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const store = opts.bucket && !("ltx" in opts.bucket) ? await bucketStore(opts.bucket) : undefined;
   const shared =
     opts.bucket && store
-      ? opts.bucket.format === "workerd"
+      ? (opts.bucket.format ?? opts.format) === "workerd"
         ? workerdBucket(store, {
             node: opts.bucket.node,
             leaseTtlMs: opts.bucket.leaseTtlMs,
@@ -391,6 +393,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
   const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
+    format: opts.bucket?.format ?? opts.format,
     bindings: await loadProjectBindings(opts.config),
     openSql,
     files,

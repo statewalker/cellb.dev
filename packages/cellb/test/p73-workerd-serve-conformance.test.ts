@@ -110,7 +110,7 @@ async function target(name: string): Promise<Target> {
 }
 
 vi.setConfig({ maxConcurrency: 4 });
-describe.concurrent("P63 cellb in workerd's format vs recorded workerd serve", () => {
+describe.concurrent("P73 cellb in workerd's format vs recorded workerd serve", () => {
   for (const name of Object.keys(scenarios).filter((n) => existsSync(join(dir, `${n}.json`)))) {
     const scenario = scenarios[name];
     const wait =
