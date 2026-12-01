@@ -1,0 +1,159 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { deserialize } from "node:v8";
+import { describe, expect, it } from "vitest";
+import {
+  ascendingKey,
+  decodeBatch,
+  decodeSnapshot,
+  descendingKey,
+  encodeBatch,
+  encodeSnapshot,
+  parseAscendingKey,
+  parseDescendingKey,
+  replayObject,
+  workerdActorIdFromName,
+  workerdNamespaceHash,
+  workerdObjectPrefix,
+} from "../src/bucket/workerd-format.js";
+
+// Recorded from workerd 2026-11-29 in cluster mode on RustFS (statewalker/cellb.dev#269): the
+// object `alice` of class Counter in script `b` after 11 increments, as its newest session left
+// it in the bucket: the session's opening snapshot and three log batches.
+const fixture = (name: string) =>
+  new Uint8Array(
+    readFileSync(new URL(`./fixtures/workerd-cluster/alice/${name}`, import.meta.url)),
+  );
+
+const dir = mkdtempSync(join(tmpdir(), "p60-"));
+let files = 0;
+function kvValue(db: Uint8Array, key: string): unknown {
+  const path = join(dir, `${files++}.sqlite`);
+  writeFileSync(path, db);
+  const d = new DatabaseSync(path, { readOnly: true });
+  const row = d.prepare("SELECT value FROM _cf_KV WHERE key = ?").get(key) as { value: Uint8Array };
+  d.close();
+  return deserialize(Buffer.from(row.value));
+}
+
+describe("P60 workerd's cluster format", () => {
+  it("numbers its keys as workerd does", () => {
+    expect([0, 1, 2, 15, 16, 0x1234].map(ascendingKey)).toEqual([
+      "a0",
+      "a1",
+      "a2",
+      "af",
+      "b10",
+      "d1234",
+    ]);
+    expect([0, 1, 2, 15, 16].map(descendingKey)).toEqual(["zf", "ze", "zd", "z0", "yef"]);
+    for (const n of [0, 1, 2, 15, 16, 255, 0x1234, 2 ** 32 - 1]) {
+      expect(parseAscendingKey(ascendingKey(n))).toBe(n);
+      expect(parseDescendingKey(descendingKey(n))).toBe(n);
+    }
+    // Sorting by key sorts ascending numbers up and descending numbers down.
+    const nums = [0, 1, 9, 10, 15, 16, 255, 256, 4096];
+    expect(nums.map(ascendingKey).sort()).toEqual(nums.map(ascendingKey));
+    expect(nums.map(descendingKey).sort()).toEqual([...nums].reverse().map(descendingKey));
+  });
+
+  it("addresses objects as workerd does", async () => {
+    expect(await workerdNamespaceHash("b-Counter")).toBe("atFeDIWEdPyfZq1_IsdNsQ");
+    expect(await workerdActorIdFromName("b-Counter", "alice")).toBe(
+      "dca20044531f411dba123ded8d652bb04fb7f74fd67b2b347500a7eed153bf7f",
+    );
+    expect(await workerdActorIdFromName("c-Counter", "alice")).toBe(
+      "da9288f2fcb80294063152c953a98d51a43012a09cbe07c0e8821f1671f60d30",
+    );
+    expect(await workerdObjectPrefix("b-Counter", "dca2")).toBe("do/atFeDIWEdPyfZq1_IsdNsQ/dca2/");
+  });
+
+  it("reads a snapshot workerd wrote", async () => {
+    const snap = await decodeSnapshot(fixture("snapshot-zd-zf.gz"));
+    expect(snap.session).toBe(2);
+    expect(snap.frame).toBe(0);
+    expect(snap.lanes).toEqual([{ name: "db", kind: "sqlite", databaseSize: 8192 }]);
+    expect(snap.databases.get(0)?.length).toBe(8192);
+    expect(kvValue(snap.databases.get(0)!, "n")).toBe(8);
+  });
+
+  it("reads log batches workerd wrote", async () => {
+    const frames = await decodeBatch(fixture("log-zd-a1.gz"));
+    expect(frames).toHaveLength(1);
+    const [f] = frames;
+    expect(f).toMatchObject({
+      session: 2,
+      sequence: 0,
+      lane: 0,
+      kind: "pages",
+      first: 0,
+      commit: 2,
+    });
+    expect(f.kind === "pages" && f.pages.map((p) => [p.number, p.data.length])).toEqual([
+      [2, 4096],
+    ]);
+  });
+
+  it("replays an object's session to the state workerd served", async () => {
+    const files = new Map<string, Uint8Array>([
+      ["snapshot/zd/zf", fixture("snapshot-zd-zf.gz")],
+      ["log/zd/a1", fixture("log-zd-a1.gz")],
+      ["log/zd/a2", fixture("log-zd-a2.gz")],
+      ["log/zd/a3", fixture("log-zd-a3.gz")],
+    ]);
+    const state = await replayObject(2, (key) => files.get(key), [...files.keys()]);
+    expect(state.next).toBe(3);
+    expect([...state.databases.keys()]).toEqual(["db"]);
+    expect(kvValue(state.databases.get("db")!, "n")).toBe(11);
+  });
+
+  it("writes snapshots and batches it reads back the same", async () => {
+    const db = fixture("snapshot-zd-zf.gz");
+    const image = (await decodeSnapshot(db)).databases.get(0)!;
+    const facet = new Uint8Array(4096).fill(7);
+    const snap = await encodeSnapshot({
+      session: 5,
+      frame: 3,
+      lanes: [
+        { name: "db", bytes: image },
+        { name: "a/db", bytes: facet },
+      ],
+    });
+    const back = await decodeSnapshot(snap);
+    expect(back).toMatchObject({ session: 5, frame: 3 });
+    expect(back.lanes.map((l) => [l.name, l.databaseSize])).toEqual([
+      ["db", 8192],
+      ["a/db", 4096],
+    ]);
+    expect(back.databases.get(1)).toEqual(facet);
+
+    const page = new Uint8Array(4096).fill(9);
+    const batch = await encodeBatch([
+      { session: 5, sequence: 3, lane: 2, kind: "newLane", name: "b/db" },
+      { session: 5, sequence: 4, lane: 2, kind: "initialize", image: facet },
+      {
+        session: 5,
+        sequence: 5,
+        lane: 0,
+        kind: "pages",
+        first: 5,
+        commit: 3,
+        pages: [{ number: 3, data: page }],
+      },
+      { session: 5, sequence: 6, lane: 1, kind: "deleteLane" },
+    ]);
+    const frames = await decodeBatch(batch);
+    expect(frames.map((f) => [f.sequence, f.lane, f.kind])).toEqual([
+      [3, 2, "newLane"],
+      [4, 2, "initialize"],
+      [5, 0, "pages"],
+      [6, 1, "deleteLane"],
+    ]);
+    expect(frames[0]).toMatchObject({ name: "b/db" });
+    expect(frames[1].kind === "initialize" && frames[1].image).toEqual(facet);
+    expect(frames[2]).toMatchObject({ first: 5, commit: 3 });
+    expect(frames[2].kind === "pages" && frames[2].pages[0].data).toEqual(page);
+  });
+});
