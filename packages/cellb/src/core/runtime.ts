@@ -29,6 +29,7 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
+import type { StorageFormat } from "./object-tables.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
@@ -127,6 +128,12 @@ export interface CellRuntimeOptions {
   sqlExtensions?: string[];
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
+  /**
+   * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
+   * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
+   * and must match the storage's (`celldBucket` or `workerdBucket`).
+   */
+  format?: StorageFormat;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
 }
@@ -387,6 +394,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+          format: opts.format,
           container: containerOf(className, cellKey, id),
         });
         hosts.set(cellKey, h);
@@ -395,7 +403,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     hostsByClass.set(className, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[className] ?? namespaceKey(opts.scriptName ?? "worker", className);
+      opts.namespaceKeys?.[className] ??
+      namespaceKey(opts.scriptName ?? "worker", className, opts.format);
     env[binding] = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${className}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, className, id);
@@ -526,7 +535,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     localNamespaces.set(
       binding,
       new DurableObjectNamespace(
-        opts.namespaceKeys?.[className] ?? namespaceKey(opts.scriptName ?? "worker", className),
+        opts.namespaceKeys?.[className] ??
+          namespaceKey(opts.scriptName ?? "worker", className, opts.format),
         (id) => {
           const cellKey = `${className}/${id.toString()}`;
           return localEndpoint(

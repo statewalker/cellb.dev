@@ -1,8 +1,8 @@
 import type { ValueCodec } from "../ports.js";
 import { serialize } from "../v8/serialize.js";
 import { nativeAsyncContext } from "./async-context.js";
-import { CELLD_SCHEMA } from "./celld-schema.js";
 import type { InputGate } from "./gates.js";
+import { type Exec, type ObjectTables, objectTables } from "./object-tables.js";
 import type { SqlStorage } from "./sql-storage.js";
 
 export interface ListOptions {
@@ -26,43 +26,41 @@ const withoutStoredStubs = (v: unknown): unknown =>
         : v;
 
 /**
- * Synchronous KV API of SQLite-backed objects (`ctx.storage.kv`), stored as celld stores it:
- * `_cf_KV(scope, k, v)` with the cell's scope and V8-serialized values (celld-schema.ts).
+ * Synchronous KV API of SQLite-backed objects (`ctx.storage.kv`), with V8-serialized values, in
+ * the object's internal tables as celld or workerd lays them out (object-tables.ts).
  */
 export class SyncKvStorage {
   #sql: SqlStorage;
   #codec: ValueCodec;
   #ready = false;
-  readonly scope: string;
-  /** The name the object was addressed by: recorded as celld's _cf_METADATA.actor_name. */
+  /** The object's internal tables. */
+  readonly tables: ObjectTables;
+  /** The name the object was addressed by: recorded in the tables' metadata. */
   actorName: string | undefined;
+  readonly exec: Exec;
 
-  constructor(sql: SqlStorage, codec: ValueCodec, scope = "") {
+  constructor(
+    sql: SqlStorage,
+    codec: ValueCodec,
+    tables: ObjectTables = objectTables("celld", ""),
+  ) {
     this.#sql = sql;
     this.#codec = codec;
-    this.scope = scope;
+    this.tables = tables;
+    this.exec = (q, params) => sql.internalExec(q, params);
     sql.rolledBack.add(() => {
       this.#ready = false; // the table may have been created inside the rolled-back transaction
     });
   }
   #init(): void {
     if (this.#ready) return;
-    for (const ddl of CELLD_SCHEMA) this.#sql.internalExec(ddl);
-    if (this.actorName !== undefined)
-      this.#sql.internalExec(
-        "INSERT OR IGNORE INTO _cf_METADATA (scope, actor_name) VALUES (?, ?)",
-        [this.scope, this.actorName],
-      );
+    this.tables.init(this.exec, this.actorName);
     this.#ready = true;
   }
   get<T = unknown>(key: string): T | undefined {
     this.#init();
-    const r = this.#sql.internalExec("SELECT v FROM _cf_KV WHERE scope = ? AND k = ?", [
-      this.scope,
-      key,
-    ]);
-    if (!r.rows.length) return undefined;
-    return this.#codec.decode(new Uint8Array(r.rows[0][0] as ArrayBuffer)) as T;
+    const v = this.tables.kvGet(this.exec, key);
+    return v === undefined ? undefined : (this.#codec.decode(v) as T);
   }
   put(key: string, value: unknown): void {
     this.#init();
@@ -84,19 +82,12 @@ export class SyncKvStorage {
       );
     }
     this.#sql.checkWrite();
-    this.#sql.internalExec("INSERT OR REPLACE INTO _cf_KV (scope, k, v) VALUES (?, ?, ?)", [
-      this.scope,
-      key,
-      this.#codec.encode(value),
-    ]);
+    this.tables.kvPut(this.exec, key, this.#codec.encode(value));
   }
   delete(key: string): boolean {
     this.#init();
     this.#sql.checkWrite();
-    return (
-      this.#sql.internalExec("DELETE FROM _cf_KV WHERE scope = ? AND k = ?", [this.scope, key])
-        .rowsWritten > 0
-    );
+    return this.tables.kvDelete(this.exec, key);
   }
   /**
    * Only one list() iterator is live at a time, as in workerd: a new call invalidates the
@@ -123,24 +114,12 @@ export class SyncKvStorage {
   #listGeneration = 0;
   *#rows<T>(opts: ListOptions): IterableIterator<[string, T]> {
     this.#init();
-    const where: string[] = ["scope = ?"];
-    const params: unknown[] = [this.scope];
-    if (opts.start !== undefined) where.push("k >= ?"), params.push(opts.start);
-    if (opts.startAfter !== undefined) where.push("k > ?"), params.push(opts.startAfter);
-    if (opts.end !== undefined) where.push("k < ?"), params.push(opts.end);
-    if (opts.prefix !== undefined)
-      where.push("substr(k, 1, ?) = ?"), params.push(opts.prefix.length, opts.prefix);
-    let q = "SELECT k, v FROM _cf_KV";
-    q += ` WHERE ${where.join(" AND ")}`;
-    q += ` ORDER BY k ${opts.reverse ? "DESC" : "ASC"}`;
-    if (opts.limit !== undefined) (q += " LIMIT ?"), params.push(opts.limit);
-    for (const [k, v] of this.#sql.internalExec(q, params).rows)
-      yield [k as string, this.#codec.decode(new Uint8Array(v as ArrayBuffer)) as T];
+    for (const [k, v] of this.tables.kvList(this.exec, opts)) yield [k, this.#codec.decode(v) as T];
   }
   deleteAll(): void {
     this.#init();
     this.#sql.checkWrite();
-    this.#sql.internalExec("DELETE FROM _cf_KV WHERE scope = ?", [this.scope]);
+    this.tables.kvDeleteAll(this.exec);
   }
 }
 
@@ -377,12 +356,7 @@ export class DurableObjectStorage extends AsyncKvApi {
   #metaReady = false;
   #meta(): void {
     if (this.#metaReady) return;
-    for (const ddl of CELLD_SCHEMA) this.sql.internalExec(ddl);
-    if (this.kv.actorName !== undefined)
-      this.sql.internalExec(
-        "INSERT OR IGNORE INTO _cf_METADATA (scope, actor_name) VALUES (?, ?)",
-        [this.kv.scope, this.kv.actorName],
-      );
+    this.kv.tables.init(this.kv.exec, this.kv.actorName);
     this.#metaReady = true;
   }
   /**
@@ -391,14 +365,7 @@ export class DurableObjectStorage extends AsyncKvApi {
    */
   alarmRowSync(): { at: number; retry: number; counted: number; generation: string } | null {
     this.#meta();
-    const r = this.sql.internalExec(
-      // generation is a 64-bit random(): read as text (beyond JS's safe integers)
-      "SELECT at_ms, retry, counted_retry, CAST(generation AS TEXT) FROM _cf_ALARM WHERE scope = ?",
-      [this.kv.scope],
-    ).rows[0];
-    return r
-      ? { at: Number(r[0]), retry: Number(r[1]), counted: Number(r[2]), generation: String(r[3]) }
-      : null;
+    return this.kv.tables.alarm(this.kv.exec);
   }
   /** The alarm being handled: getAlarm() reads null until the handler changes the alarm. */
   #active: { generation: string } | undefined;
@@ -419,18 +386,12 @@ export class DurableObjectStorage extends AsyncKvApi {
     const cur = this.alarmRowSync();
     if (!cur || cur.generation !== fired.generation) return cur?.at ?? null;
     if (succeeded) {
-      this.sql.internalExec("DELETE FROM _cf_ALARM WHERE scope = ? AND at_ms = ?", [
-        this.kv.scope,
-        fired.at,
-      ]);
+      this.kv.tables.deleteAlarm(this.kv.exec, fired.at);
     } else if (cur.counted >= 6) {
-      this.sql.internalExec("DELETE FROM _cf_ALARM WHERE scope = ?", [this.kv.scope]);
+      this.kv.tables.deleteAlarm(this.kv.exec);
     } else {
       const at = now + 2_000 * 2 ** Math.min(Math.max(cur.retry, 0), 6);
-      this.sql.internalExec(
-        "UPDATE _cf_ALARM SET at_ms = ?, retry = retry + 1, counted_retry = counted_retry + 1 WHERE scope = ?",
-        [at, this.kv.scope],
-      );
+      this.kv.tables.retryAlarm(this.kv.exec, at);
     }
     const after = this.alarmRowSync()?.at ?? null;
     this.onAlarmChange(after);
@@ -442,7 +403,7 @@ export class DurableObjectStorage extends AsyncKvApi {
     if (row && this.#active && this.#active.generation === row.generation) return null;
     return row ? row.at : null;
   }
-  /** One alarm per object, in celld's `_cf_ALARM` (same transaction as the event's writes). */
+  /** One alarm per object, in the object's tables (same transaction as the event's writes). */
   getAlarm(_opts?: unknown): Promise<number | null> {
     return this.op(() => this.alarmSync());
   }
@@ -452,21 +413,14 @@ export class DurableObjectStorage extends AsyncKvApi {
     const at = Number.isNaN(n) ? 0 : n;
     return this.writeOp(() => {
       this.#meta();
-      this.sql.internalExec(
-        // celld's statement: counters reset, a new random generation
-        "INSERT INTO _cf_ALARM(scope,at_ms,retry,counted_retry,generation) VALUES(?,?,0,0,random()) ON CONFLICT(scope) DO UPDATE SET at_ms=excluded.at_ms, retry=0, counted_retry=0, generation=random()",
-        [this.kv.scope, at],
-      );
+      this.kv.tables.setAlarm(this.kv.exec, at);
       this.onAlarmChange(at);
     });
   }
   /** setAlarm() inside a synchronous transaction (celld's harness ops). */
   setAlarmSync(at: number): void {
     this.#meta();
-    this.sql.internalExec(
-      "INSERT INTO _cf_ALARM(scope,at_ms,retry,counted_retry,generation) VALUES(?,?,0,0,random()) ON CONFLICT(scope) DO UPDATE SET at_ms=excluded.at_ms, retry=0, counted_retry=0, generation=random()",
-      [this.kv.scope, at],
-    );
+    this.kv.tables.setAlarm(this.kv.exec, at);
     this.onAlarmChange(at);
   }
   deleteAlarm(_opts?: unknown): Promise<void> {
@@ -474,7 +428,7 @@ export class DurableObjectStorage extends AsyncKvApi {
   }
   clearAlarmSync(): void {
     this.#meta();
-    this.sql.internalExec("DELETE FROM _cf_ALARM WHERE scope = ?", [this.kv.scope]);
+    this.kv.tables.deleteAlarm(this.kv.exec);
     this.onAlarmChange(null);
   }
 }

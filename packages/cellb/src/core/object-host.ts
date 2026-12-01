@@ -20,6 +20,7 @@ import {
   isClassHandle,
 } from "./handles.js";
 import { type DurableObjectId, DurableObjectId as DurableObjectIdClass } from "./id.js";
+import { type ObjectTables, objectTables, type StorageFormat } from "./object-tables.js";
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
@@ -155,6 +156,8 @@ export class ObjectHost {
     sqlExtensions?: string[];
     /** storage.deleteAll() keeps the alarm (`delete_all_preserves_alarm`). */
     deleteAllPreservesAlarm?: boolean;
+    /** Whose layout the object's internal tables follow (default celld's). */
+    format?: StorageFormat;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
     container?: () => Container;
     /**
@@ -215,8 +218,10 @@ export class ObjectHost {
       },
       { capture: !!opts.durability.captureChanges },
     );
-    // The cell's scope in celld's tables ("Class:idhex"), so its database is celld's format.
-    const kv = new SyncKvStorage(this.#sql, opts.codec, scopeOf(opts.cellKey));
+    // The object's tables as celld (rows under the cell's scope "Class:idhex") or workerd lays
+    // them out, so its database reads the same in that runtime.
+    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
+    const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
     if (opts.onAlarmChange) storage.onAlarmChange = opts.onAlarmChange;
@@ -289,7 +294,7 @@ export class ObjectHost {
         // truth: a local file kept from an earlier ownership is older than what other owners
         // wrote since, and may hold commits that never became durable.
         await this.#catchUp(this.#epoch !== undefined);
-        if (opts.facet) this.#rescope(scopeOf(opts.cellKey));
+        if (opts.facet) this.#tables.rescope(this.#exec);
         else {
           this.#initWake();
           this.#scheduleRestoredAlarm(opts.onAlarmChange);
@@ -558,7 +563,8 @@ export class ObjectHost {
    * row per cell carrying the writer epoch; triggers bump its sequence on every alarm change.
    */
   #initWake(): void {
-    if (!this.#epoch || !this.#opts.durability.publishWake) return;
+    if (!this.#epoch || !this.#opts.durability.publishWake || this.#tables.format !== "celld")
+      return;
     const scope = scopeOf(this.cellKey);
     for (const ddl of CELLD_SCHEMA) this.#driver.exec(ddl, []);
     this.#driver.exec(
@@ -575,15 +581,12 @@ export class ObjectHost {
    * which otherwise only hears of alarms set here (or of a later wake-index poll).
    */
   #scheduleRestoredAlarm(onAlarmChange?: (at: number) => void): void {
-    let at: unknown;
-    try {
-      at = this.#driver.exec("SELECT at_ms FROM _cf_ALARM WHERE scope = ?", [scopeOf(this.cellKey)])
-        .rows[0]?.[0];
-    } catch {
-      return; // no alarm table: the cell never had an alarm
-    }
-    if (at != null) onAlarmChange?.(Number(at));
+    const at = this.#tables.storedAlarm(this.#exec);
+    if (at != null) onAlarmChange?.(at);
   }
+  #tables: ObjectTables;
+  /** The driver as the tables' statement runner (no `_cf_` check: these are internal reads). */
+  readonly #exec = (sql: string, params: unknown[] = []) => this.#driver.exec(sql, params);
   #wakeSeq: number | undefined;
   #wakeRow(): { epoch: number; sequence: number; at: number | null } | undefined {
     try {
@@ -622,30 +625,12 @@ export class ObjectHost {
    */
   #nameFromMetadata(state: { id: DurableObjectId }): void {
     if (this.#opts.facet) return;
-    const scope = scopeOf(this.cellKey);
     // Reading only: no DDL or write outside a logged transaction (a changeset log replays
     // only what it captured). The name is recorded with the cell's first storage write.
     if (state.id.name !== undefined) return;
-    try {
-      const r = this.#driver.exec("SELECT actor_name FROM _cf_METADATA WHERE scope = ?", [scope])
-        .rows[0];
-      if (r?.[0] != null)
-        (state as { id: DurableObjectId }).id = new DurableObjectIdClass(
-          state.id.toString(),
-          String(r[0]),
-        );
-    } catch {
-      // no _cf_METADATA yet
-    }
-  }
-
-  #rescope(scope: string): void {
-    for (const table of ["_cf_KV", "_cf_ALARM", "_cf_METADATA"])
-      try {
-        this.#driver.exec(`UPDATE ${table} SET scope = ? WHERE scope <> ?`, [scope, scope]);
-      } catch {
-        // table not created yet
-      }
+    const name = this.#tables.storedName(this.#exec);
+    if (name !== undefined)
+      (state as { id: DurableObjectId }).id = new DurableObjectIdClass(state.id.toString(), name);
   }
 
   // ---- hibernation ---------------------------------------------------------------------

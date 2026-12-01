@@ -14,6 +14,8 @@ export interface CellRouterOptions {
   /** Durable Object binding → class name, as in wrangler config. */
   bindings: Record<string, string>;
   /** The Worker script's name: ids derive from it (default "worker", as the runtime's). */
+  /** The ids' derivation, as the runtime's `format` (default celld). */
+  format?: "celld" | "workerd";
   scriptName?: string;
   /** Called when a request needs a shard that has no live link (e.g. ask pages to re-attach). */
   onMissingShard?: (shard: number) => void;
@@ -270,7 +272,7 @@ export class CellRouter {
     if (!className) throw new Error(`Unknown Durable Object binding "${binding}"`);
     const hex = target.startsWith("name:")
       ? idFromName(
-          namespaceKey(this.#opts.scriptName ?? "worker", className),
+          namespaceKey(this.#opts.scriptName ?? "worker", className, this.#opts.format),
           target.slice(5),
         ).toString()
       : target.slice(3);

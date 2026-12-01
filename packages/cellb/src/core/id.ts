@@ -26,7 +26,14 @@ export class DurableObjectId {
  * key = SHA-256(namespace key); id = HMAC(key, name)[0..16] ‖ HMAC(key, first half)[0..16].
  * The second half authenticates the first, so idFromString() rejects ids of other namespaces.
  */
-export function namespaceKey(scriptName: string, className: string): string {
+export function namespaceKey(
+  scriptName: string,
+  className: string,
+  format: "celld" | "workerd" = "celld",
+): string {
+  // workerd's `uniqueKey` of a wrangler.json class (cli/wrangler.rs): the same derivation over it
+  // gives workerd's ids (ActorIdFactoryImpl).
+  if (format === "workerd") return `${scriptName}-${className}`;
   return `cells:v1:${scriptName.length}:${scriptName}:${className}`;
 }
 
