@@ -72,7 +72,7 @@ export class WorkerdAlarmIndex {
     const a = this.#armed.get(k) ?? {};
     this.#armed.set(k, a);
     a.want = want(a.want);
-    if (name !== undefined) a.name = name;
+    a.name = name; // as workerd: the arm says the name, none included
     const at = a.want;
     if (at === undefined || (a.indexed && a.indexed.at <= at)) return; // later or cleared: tidy
     await this.#put(namespace, actor, at, a.name);

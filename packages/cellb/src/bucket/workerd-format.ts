@@ -486,6 +486,8 @@ export async function decodeSnapshot(gz: Uint8Array): Promise<WorkerdSnapshot> {
   let at = first.value.end;
   lanes.forEach((l, n) => {
     if (l.kind !== "sqlite") return;
+    if (at + l.databaseSize > buf.length)
+      throw new Error(`workerd format: a truncated snapshot (lane ${l.name})`);
     databases.set(n, buf.slice(at, at + l.databaseSize));
     at += l.databaseSize;
   });

@@ -121,6 +121,8 @@ export async function startClusterPort(o: {
   port?: number;
   bootstrap: () => Client;
 }): Promise<ClusterPort> {
+  // workerd peers dial only instance ids (16 bytes, hex).
+  if (!isNodeId(o.node)) throw new Error(`${o.node} is not a workerd instance id (32 hex digits)`);
   const nonces = new Map<string, number>();
   const sockets = new Set<Socket>();
   let advertise = o.advertise ?? "";
@@ -146,12 +148,22 @@ export async function startClusterPort(o: {
       socket.end(`HTTP/1.1 ${status}\r\ncontent-length: 0\r\n\r\n`);
     };
     const auth = String(req.headers[AUTH_HEADER] ?? "");
-    const [node, ms, nonce, tag] = auth.split(".");
+    const parts = auth.split(".");
+    const [node, ms, nonce, tag] = parts;
     const now = Date.now();
     for (const [n, at] of nonces) if (now - at > 2 * AUTH_WINDOW_MS) nonces.delete(n);
-    if (node !== o.node || !nonce || !tag || nonces.has(nonce))
+    // `<node>.<ms>.<nonce>.<hex MAC>`, nothing more (workerd's check_connect_auth).
+    if (
+      parts.length !== 4 ||
+      !isNodeId(node) ||
+      !/^[0-9a-f]+$/.test(nonce ?? "") ||
+      !/^[0-9a-f]{64}$/.test(tag ?? "")
+    )
+      return refuse("403 Forbidden", "malformed");
+    if (node !== o.node || nonces.has(nonce))
       return refuse("403 Forbidden", `for ${node}, this is ${o.node}`);
-    if (Math.abs(now - Number(ms)) > AUTH_WINDOW_MS) return refuse("403 Forbidden", "clock");
+    if (!/^\d+$/.test(ms) || Math.abs(now - Number(ms)) > AUTH_WINDOW_MS)
+      return refuse("403 Forbidden", "clock");
     const want = mac(o.key, node, advertise, Number(ms), nonce);
     const got = Buffer.from(tag, "hex");
     if (got.length !== want.length || !timingSafeEqual(got, want))

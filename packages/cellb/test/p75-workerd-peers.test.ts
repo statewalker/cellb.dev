@@ -181,4 +181,51 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     // celld's stays the default, with celld's variables.
     expect(parseServeArgs([], { CELLD_BUCKET: "s3://c" }).format).toBeUndefined();
   });
+
+  it("the cluster port refuses malformed, stale, replayed or misdirected CONNECTs", async () => {
+    const { connectAuth } = await import("../src/workerd-peer/node-cluster.js");
+    const { createHmac } = await import("node:crypto");
+    const { connect } = await import("node:net");
+    const a = await node(memoryObjectStore());
+    const [host, port] = [a.port.address.split(":")[0], Number(a.port.address.split(":")[1])];
+    const send = (auth: string) =>
+      new Promise<string>((ok) => {
+        const s = connect(port, host, () =>
+          s.write(
+            `CONNECT cluster:1 HTTP/1.1\r\nhost: cluster:1\r\ncf-cluster-auth: ${auth}\r\n\r\n`,
+          ),
+        );
+        s.once("data", (d) => {
+          ok(d.toString().split("\r\n")[0]);
+          s.destroy();
+        });
+      });
+    const mac = (n: string, target: string, ms: string, nonce: string) =>
+      createHmac("sha256", KEY)
+        .update(`workerd cluster connect v2\n${n}\n${target}\n${ms}\n${nonce}`)
+        .digest("hex");
+    const me = a.bucket.node;
+    const good = connectAuth(KEY, me, a.port.address);
+    expect(await send(good)).toBe("HTTP/1.1 200 OK");
+    expect(await send(good)).toMatch(/403/); // the same nonce again
+    const nonce = "ab".repeat(16);
+    expect(await send(`${me}.NaN.${nonce}.${mac(me, a.port.address, "NaN", nonce)}`)).toMatch(
+      /403/,
+    );
+    const old = String(Date.now() - 120_000);
+    expect(await send(`${me}.${old}.${nonce}.${mac(me, a.port.address, old, nonce)}`)).toMatch(
+      /403/,
+    );
+    const ms = String(Date.now());
+    expect(await send(`${me}.${ms}.${nonce}.${mac(me, a.port.address, ms, nonce)}.x`)).toMatch(
+      /403/,
+    );
+    expect(await send(`${me}.${ms}.${nonce}.${mac(me, "10.0.0.9:7000", ms, nonce)}`)).toMatch(
+      /403/,
+    );
+    const other = "0".repeat(32);
+    expect(await send(`${other}.${ms}.${nonce}.${mac(other, a.port.address, ms, nonce)}`)).toMatch(
+      /403/,
+    );
+  }, 30_000);
 });

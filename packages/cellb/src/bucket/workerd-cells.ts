@@ -84,6 +84,8 @@ interface Obj {
   pending: Map<string, Uint8Array>;
   /** A commit failed to reach the bucket: the local copy may be ahead of it. */
   failed: boolean;
+  /** Frames committed here but not in the bucket yet: they go again with the next batch. */
+  unsent: WorkerdFrame[];
   next: number;
   lanes: Map<string, Lane>;
   batches: number;
@@ -106,6 +108,15 @@ const randomHex = (n: number) =>
   Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
+
+/** `Class/id[/facets/seg[/facets/seg2]]` → the root's key and the database's lane name. */
+/** This node's record now names another live instance: it is no longer this node's. */
+class LeaseLost extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message, { cause });
+    this.name = "LeaseLost";
+  }
+}
 
 /** `Class/id[/facets/seg[/facets/seg2]]` → the root's key and the database's lane name. */
 function splitCellKey(cellKey: string): {
@@ -159,25 +170,54 @@ export function workerdBucket(
   const leaseKey = `${V1}nodes/${node}.json`;
   /** Where peers reach this node (its cluster port), published in its record. */
   let address = opts.address ?? "127.0.0.1:1";
+  /** The renewal on its way, if any (close() waits for it before its own write). */
+  let renewing: Promise<void> = Promise.resolve();
+  /**
+   * Writes this node's record (workerd's registry): conditional on the version last written. A
+   * write refused, or whose answer was lost, is settled by reading the record back: if it holds
+   * this instance's latest write, it landed; another instance's record means this node lost it.
+   */
   const putLease = async (expires = now() + ttl, draining = false) => {
+    const write = ++writes;
     const record: WorkerdNodeRecord = {
       node,
       address,
       expires_ms: expires,
       instance,
       draining,
-      write: ++writes,
+      write,
     };
     const t = now();
-    leaseEtag = await store.put(
-      leaseKey,
-      enc.encode(JSON.stringify(record)),
-      leaseEtag === undefined ? { ifNoneMatch: "*" } : { ifMatch: leaseEtag },
-    );
-    // Stop acknowledging a little before the record expires: a peer may take over at expiry.
-    if (!draining) validUntil = t + ttl - Math.min(1_000, ttl / 4);
+    const body = enc.encode(JSON.stringify(record));
+    try {
+      leaseEtag = await store.put(
+        leaseKey,
+        body,
+        leaseEtag === undefined ? { ifNoneMatch: "*" } : { ifMatch: leaseEtag },
+      );
+    } catch (e) {
+      const cur = await store.get(leaseKey).catch(() => undefined);
+      const rec = cur ? (JSON.parse(dec.decode(cur.body)) as WorkerdNodeRecord) : undefined;
+      if (cur && rec?.instance === instance && rec.write === write)
+        leaseEtag = cur.etag; // landed
+      else if (
+        cur &&
+        leaseEtag === undefined &&
+        rec &&
+        (rec.instance === instance || rec.expires_ms <= now())
+      ) {
+        // A record under this name from an earlier process, expired: this one takes it over.
+        leaseEtag = await store.put(leaseKey, body, { ifMatch: cur.etag });
+      } else if (cur && rec?.instance !== instance && rec?.expires_ms && rec.expires_ms > now())
+        throw new LeaseLost(`node ${node}: another instance holds its record`, e);
+      else throw e;
+    }
+    // Stop acknowledging well before the record expires (workerd: twice the clock skew allowed),
+    // since another node may take the objects over at expiry.
+    if (!draining) validUntil = t + ttl - Math.min(4_000, ttl / 4);
   };
   const fence = (reason: unknown) => {
+    validUntil = 0; // no claim and no write until a renewal lands
     const was = fenceAll;
     fenceAll = new AbortController();
     was.abort(reason);
@@ -187,14 +227,20 @@ export function workerdBucket(
       const tick = () => {
         if (closed) return;
         renew = setTimeout(() => {
-          putLease().then(tick, (e) => {
-            fence(e);
+          renewing = putLease().then(tick, (e) => {
+            // Lost to another instance: fenced now. Otherwise (the bucket unreachable) retry
+            // until the lease nearly lapses, when authorized() stops writes by itself; a lapse
+            // fences the objects, as workerd's keeper does.
+            if (e instanceof LeaseLost || now() >= validUntil) fence(e);
             tick();
           });
         }, ttl / 3);
         (renew as { unref?: () => void }).unref?.();
       };
       tick();
+    });
+    leaseReady.catch(() => {
+      leaseReady = undefined; // the next claim tries again
     });
     return leaseReady;
   };
@@ -285,6 +331,18 @@ export function workerdBucket(
       }
     remove(o, older);
   };
+  /** Uploads the unsent frames as one batch ending at the current frame. */
+  const upload = async (o: Obj) => {
+    if (!o.unsent.length) return;
+    const end = o.next;
+    const batchKey = `${o.prefix}log/${descendingKey(o.epoch)}/${ascendingKey(end)}`;
+    const batch = await encodeBatch(o.unsent);
+    await store.put(batchKey, batch, { ifNoneMatch: "*" });
+    o.unsent = [];
+    o.failed = false;
+    o.files.push({ key: batchKey, frame: end });
+    o.logBytes += batch.length;
+  };
   /** own.json still names our session (after an upload: workerd's acknowledgement rule). */
   const stillOurs = async (o: Obj) => {
     const cur = await readJson<WorkerdOwnerRecord>(`${o.prefix}own.json`);
@@ -327,6 +385,7 @@ export function workerdBucket(
         opened: false,
         pending: new Map(),
         failed: false,
+        unsent: [],
         next: 0,
         lanes: new Map(),
         batches: 0,
@@ -353,6 +412,16 @@ export function workerdBucket(
           await o.cleaning;
           // A node whose lease lapsed (or was fenced) writes nothing more: another may own it now.
           if (lost.signal.aborted || !o.opened || !authorized()) return;
+          // Frames not in the bucket yet go first; if they cannot, the object is not handed
+          // over (its record keeps naming this node until the lease lapses, as after a crash).
+          if (
+            o.unsent.length &&
+            !(await upload(o).then(
+              () => true,
+              () => false,
+            ))
+          )
+            return;
           // workerd's clean stop: the session as one snapshot (from the final save's image, or
           // rebuilt from the bucket), then the record released.
           let folded = o.batches === 0;
@@ -436,6 +505,8 @@ export function workerdBucket(
     const [, , ns, actor] = prefix.split("/"); // v1/do/<ns>/<actor>/
     return { ns, actor };
   };
+  /** Objects whose due alarm another live node owns: since when, and which owner. */
+  const elsewhere = new Map<string, { owner: string; since: number }>();
   /** Namespace hashes of the runtime's classes, for wake hints. */
   const classOfNs = new Map<string, string>();
 
@@ -463,8 +534,41 @@ export function workerdBucket(
       const serving = live.filter((r) => !r.draining).map((r) => r.node);
       const recorded = new Set(records.map((r) => r.node));
       const dead = records.filter((r) => r.expires_ms <= t).map((r) => r.node);
-      const orphans = (await alarmIndex.nodes()).filter((n) => !recorded.has(n));
+      // Nodes with entries but no record: confirmed by reading their record now (one that
+      // registered since the listing is not an orphan; workerd's `recorded`).
+      const orphans: string[] = [];
+      for (const n of await alarmIndex.nodes())
+        if (
+          !recorded.has(n) &&
+          n !== node &&
+          !(await store.get(`${V1}nodes/${n}.json`).catch(() => 1))
+        )
+          orphans.push(n);
       if (serving.length) await alarmIndex.adopt(serving, [...dead, ...orphans]);
+      await alarmIndex.tidy();
+      // An alarm due here for an object a live node elsewhere owns: that owner indexed it when
+      // it opened the object, unless it died first; past a lease's grace the entry goes
+      // (workerd's Index::elsewhere).
+      for (const w of alarmIndex.wanted()) {
+        if (w.at > t) continue;
+        const k = `${w.namespace}/${w.actor}`;
+        const own = await readJson<WorkerdOwnerRecord>(
+          `${V1}do/${w.namespace}/${w.actor}/own.json`,
+        );
+        const owner = own?.value.node;
+        const live =
+          owner && owner !== node && records.some((r) => r.node === owner && r.expires_ms > t);
+        if (!live) {
+          elsewhere.delete(k);
+          continue;
+        }
+        const seen = elsewhere.get(k);
+        if (!seen || seen.owner !== owner) elsewhere.set(k, { owner, since: t });
+        else if (t >= seen.since + ttl) {
+          elsewhere.delete(k);
+          await alarmIndex.arm(w.namespace, w.actor, undefined, null);
+        }
+      }
       await alarmIndex.tidy();
       const hints = [];
       for (const w of alarmIndex.wanted()) {
@@ -501,13 +605,9 @@ export function workerdBucket(
             pages.set(p, image.subarray((p - 1) * pageSize, p * pageSize));
         }
         if (known && pages.size === 0 && known.pageCount === pageCount) return;
-        const frames = commitFrames(o, lane, pageSize, pageCount, pages);
-        const end = o.next;
-        const batchKey = `${o.prefix}log/${descendingKey(o.epoch)}/${ascendingKey(end)}`;
-        const batch = await encodeBatch(frames);
-        await store.put(batchKey, batch, { ifNoneMatch: "*" });
-        o.files.push({ key: batchKey, frame: end });
-        o.logBytes += batch.length;
+        // With the frames an earlier, failed upload left (workerd stages from its last upload).
+        o.unsent.push(...commitFrames(o, lane, pageSize, pageCount, pages));
+        await upload(o);
         if (!(await stillOurs(o))) {
           const err = new Error(`${cellKey}: taken over by another node; the write is refused`);
           o.lost.abort(err);
@@ -523,13 +623,14 @@ export function workerdBucket(
       return run;
     },
     async save(cellKey: string, image: Uint8Array, _info: BackupInfo) {
+      // (Only with every commit in the bucket: a snapshot must not run ahead of the log.)
       // The runtime's backup of an object whose root is its only database (its final one when
       // it closes): the session folds into a snapshot of it, with no download.
       const { root, lane } = splitCellKey(cellKey);
       const o = objects.get(root);
       if (!o || lane !== "db" || !o.opened || o.lanes.size !== 1) return;
       const run = o.chain.then(async () => {
-        if (o.batches > 0 && !o.failed && authorized()) await compact(o, image);
+        if (o.batches > 0 && !o.unsent.length && authorized()) await compact(o, image);
       });
       o.chain = run.catch(() => {});
       await run;
@@ -638,9 +739,8 @@ export function workerdBucket(
   /** A live node's address, from its record (undefined: no live record). */
   const nodeAddress = async (peer: string) => {
     const rec = await readJson<WorkerdNodeRecord>(`${V1}nodes/${peer}.json`);
-    return rec && rec.value.expires_ms > now() && !rec.value.draining
-      ? rec.value.address
-      : undefined;
+    // A draining owner still serves what it owns until it hands it off (workerd routes there).
+    return rec && rec.value.expires_ms > now() ? rec.value.address : undefined;
   };
 
   return {
@@ -675,6 +775,8 @@ export function workerdBucket(
       closed = true;
       if (renew) clearTimeout(renew);
       validUntil = 0;
+      // A renewal on its way would land after the final write and keep the record live.
+      await renewing.catch(() => {});
       await Promise.all([...objects.values()].map((o) => o.opening?.catch(() => {})));
       await Promise.all([...objects.values()].map((o) => o.chain));
       await Promise.all([...objects.values()].map((o) => o.cleaning));
