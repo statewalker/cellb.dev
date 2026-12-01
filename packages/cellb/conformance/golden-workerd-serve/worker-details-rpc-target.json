@@ -1,0 +1,16 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /rpc-target",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "target": [
+          1,
+          2
+        ]
+      }
+    }
+  ]
+}

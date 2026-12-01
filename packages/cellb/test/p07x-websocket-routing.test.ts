@@ -5,6 +5,7 @@ import { Worker } from "node:worker_threads";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { idFromName, namespaceKey } from "../src/core/id.js";
+import { defaultStorageFormat } from "../src/core/object-tables.js";
 import {
   CellRouter,
   createWebSocketClass,
@@ -72,8 +73,13 @@ describe("P07x WebSocket routing: control ports carry socket ports between route
   const roomIn = (shard: number, tag: string) => {
     for (let i = 0; ; i++)
       if (
-        shardOf(idFromName(namespaceKey("worker", "Room"), `${tag}${i}`).toString(), SHARDS) ===
-        shard
+        shardOf(
+          idFromName(
+            namespaceKey("worker", "Room", defaultStorageFormat()),
+            `${tag}${i}`,
+          ).toString(),
+          SHARDS,
+        ) === shard
       )
         return `${tag}${i}`;
   };

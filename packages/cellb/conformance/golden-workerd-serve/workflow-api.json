@@ -1,0 +1,209 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /create?id=s1&kind=steps",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "s1"
+      }
+    },
+    {
+      "request": "GET /create?id=e1&kind=event",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "e1"
+      }
+    },
+    {
+      "request": "GET /create?id=r1&kind=retry",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "r1"
+      }
+    },
+    {
+      "request": "GET /create?id=r2&kind=retry2",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "r2"
+      }
+    },
+    {
+      "request": "GET /create?id=f1&kind=fail",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "f1"
+      }
+    },
+    {
+      "request": "GET /create?id=l1&kind=long",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "l1"
+      }
+    },
+    {
+      "request": "GET /status?id=e1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "waiting",
+        "output": null
+      }
+    },
+    {
+      "request": "GET /status?id=l1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "waiting",
+        "output": null
+      }
+    },
+    {
+      "request": "GET /event?id=e1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sent": true
+      }
+    },
+    {
+      "request": "GET /terminate?id=l1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "op": "terminate",
+        "status": "terminated"
+      }
+    },
+    {
+      "request": "GET /status?id=s1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "a": 1,
+          "b": 2,
+          "stepARuns": 1
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=e1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "approved": {
+            "by": "ada"
+          },
+          "type": "approve"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=r1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "always fails"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=r2",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "always fails"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=f1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "TypeError",
+          "message": "bad input"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=l1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "terminated",
+        "output": null
+      }
+    },
+    {
+      "request": "GET /delete?id=s1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "after": "instance.not_found"
+      }
+    },
+    {
+      "request": "GET /create?id=d1&kind=long",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "d1"
+      }
+    },
+    {
+      "request": "GET /create?id=d2&kind=long",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "d2"
+      }
+    },
+    {
+      "request": "GET /delete-batch?ids=d1,d2",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "deleted": [
+            {
+              "id": "d1"
+            },
+            {
+              "id": "d2"
+            }
+          ],
+          "errors": []
+        },
+        "left": [
+          "instance.not_found",
+          "instance.not_found"
+        ]
+      }
+    }
+  ]
+}

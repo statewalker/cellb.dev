@@ -1,0 +1,114 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /throw",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "GET /not-response",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "GET /rpc",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "boom": {
+          "name": "RangeError",
+          "message": "out of range",
+          "code": null
+        },
+        "values": {
+          "date": true,
+          "map": true,
+          "bytes": [
+            1,
+            2
+          ],
+          "big": "bigint",
+          "undef": true
+        },
+        "fn": "function",
+        "missing": {
+          "name": "TypeError",
+          "message": "The RPC receiver does not implement the method \"nope\".",
+          "code": null
+        },
+        "objectThrow": {
+          "name": "Error",
+          "message": "object fetch failed",
+          "code": null
+        }
+      }
+    },
+    {
+      "request": "GET /cf",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hasCf": "object",
+        "keys": [
+          "clientIp"
+        ]
+      }
+    },
+    {
+      "request": "GET /headers",
+      "headers": {
+        "location": null,
+        "set-cookie": "a=1, b=2",
+        "x-multi": "1, 2"
+      },
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "h"
+    },
+    {
+      "request": "GET /redirect",
+      "headers": {
+        "location": "https://example.com/target",
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 301,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /passthrough",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 500,
+      "contentType": null,
+      "body": ""
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { idFromName, namespaceKey } from "../core/id.js";
+import { defaultStorageFormat } from "../core/object-tables.js";
 import { shardOf } from "../core/shard.js";
 import { errorResponse, stripControl } from "../transport/cells-http.js";
 import { H, type Send } from "../transport/cells-link.js";
@@ -272,7 +273,11 @@ export class CellRouter {
     if (!className) throw new Error(`Unknown Durable Object binding "${binding}"`);
     const hex = target.startsWith("name:")
       ? idFromName(
-          namespaceKey(this.#opts.scriptName ?? "worker", className, this.#opts.format),
+          namespaceKey(
+            this.#opts.scriptName ?? "worker",
+            className,
+            this.#opts.format ?? defaultStorageFormat(),
+          ),
           target.slice(5),
         ).toString()
       : target.slice(3);

@@ -1,0 +1,53 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /greeting",
+      "status": 404,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "Not found."
+    },
+    {
+      "request": "PUT /greeting",
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /greeting",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "hello"
+    },
+    {
+      "request": "PUT /greeting",
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /greeting",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "hello again ✓"
+    },
+    {
+      "request": "DELETE /greeting",
+      "status": 204,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /greeting",
+      "status": 404,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "Not found."
+    },
+    {
+      "request": "GET /",
+      "status": 400,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "Use /KEY."
+    }
+  ]
+}

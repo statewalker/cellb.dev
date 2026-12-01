@@ -11,6 +11,17 @@ import { CELLD_SCHEMA } from "./celld-schema.js";
  */
 export type StorageFormat = "celld" | "workerd";
 
+/**
+ * The format of a runtime that names none and whose storage names none:
+ * `CELLB_STORAGE_FORMAT=workerd` in the environment (Node), else celld's. It lets one test
+ * suite run on both formats.
+ */
+export function defaultStorageFormat(): StorageFormat {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  return env?.CELLB_STORAGE_FORMAT === "workerd" ? "workerd" : "celld";
+}
+
 /** A statement runner: the storage's internal one (no `_cf_` check). */
 export type Exec = (
   sql: string,

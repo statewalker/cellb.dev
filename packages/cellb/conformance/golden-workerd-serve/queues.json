@@ -1,0 +1,27 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /job-1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "queued": {
+          "path": "/job-1",
+          "createdAt": "<string>"
+        }
+      }
+    },
+    {
+      "request": "GET /job-2/fail",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "queued": {
+          "path": "/job-2/fail",
+          "createdAt": "<string>"
+        }
+      }
+    }
+  ]
+}

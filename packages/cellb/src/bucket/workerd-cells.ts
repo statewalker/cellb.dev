@@ -1,0 +1,425 @@
+import type { BackupInfo, CellBackup, CellDurability, CellStorage, Lease } from "../ports.js";
+import { pageSizeOf, toRollback } from "./celld-format.js";
+import { type ObjectStore, PreconditionFailedError } from "./object-store.js";
+import {
+  ascendingKey,
+  descendingKey,
+  encodeBatch,
+  encodeSnapshot,
+  replayObject,
+  type WorkerdFrame,
+  type WorkerdNodeRecord,
+  type WorkerdOwnerRecord,
+  type WorkerdPage,
+  workerdNamespaceHash,
+  workerdUniqueKey,
+} from "./workerd-format.js";
+
+/**
+ * Objects stored as workerd's cluster stores them (workerd `server/cluster/`, format in
+ * workerd-format.ts), so CellB and workerd instances share one bucket: an object written by
+ * either is continued by the other once its owner released it (a clean stop) or its owner's
+ * lease expired.
+ *
+ *   v1/nodes/<node>.json                  this node's lease, renewed every ttl/3
+ *   v1/do/<ns>/<actor>/own.json           claimed with the next epoch (conditional write),
+ *                                         opened (`from` = epoch) once the session's snapshot is in
+ *   v1/do/<ns>/<actor>/snapshot/<s>/<f>   the state a session starts from, and compactions
+ *   v1/do/<ns>/<actor>/log/<s>/<end>      one batch per commit: each changed database's pages
+ *
+ * An object's databases are lanes: the root's `db`, and a facet's `<segment>/db`, where the
+ * segment is CellB's facet key (the SHA-256 of the facet's name), not workerd's URI-encoded name.
+ * A commit is acknowledged once its batch is in the bucket and own.json still names this
+ * session (workerd's rule), and only while this node's lease holds (self-fencing).
+ *
+ * Not here: workerd's peer protocol (a request for an object a live workerd node owns is not
+ * forwarded; the claim is refused), its bucket alarm index (`v1/alarms/`), and deployments.
+ */
+export interface WorkerdBucketOptions {
+  /** This node's name: 16 random bytes in hex by default, as workerd's. */
+  node?: string;
+  /** Where workerd peers would reach this node (`host:port`); published in its node record. */
+  address?: string;
+  /** The node lease's length (default 20 s, as workerd's). */
+  leaseTtlMs?: number;
+  /** The script's name, for workerd's `uniqueKey` (`<script>-<Class>`); default "worker". */
+  scriptName?: string;
+  /** A class's `uniqueKey`, when it is not `<script>-<Class>`. */
+  uniqueKey?: (className: string) => string;
+  /** Batches after which a session gets a new snapshot (default 64). */
+  compactAfter?: number;
+  now?: () => number;
+}
+
+interface Lane {
+  n: number;
+  pageSize: number;
+  pageCount: number;
+  /** The lane's database, as the log has it now. */
+  bytes: Uint8Array;
+}
+interface Obj {
+  prefix: string;
+  epoch: number;
+  next: number;
+  lanes: Map<string, Lane>;
+  batches: number;
+  /** Writes of this object in order: a batch's frames continue the last one's sequence. */
+  chain: Promise<void>;
+  ownEtag: string;
+  lost: AbortController;
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const randomHex = (n: number) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+/** `Class/id[/facets/seg[/facets/seg2]]` → the root's key and the database's lane name. */
+function splitCellKey(cellKey: string): {
+  root: string;
+  className: string;
+  id: string;
+  lane: string;
+} {
+  const [className, id, ...rest] = cellKey.split("/");
+  const segs: string[] = [];
+  for (let i = 0; i + 1 < rest.length; i += 2) if (rest[i] === "facets") segs.push(rest[i + 1]);
+  return {
+    root: `${className}/${id}`,
+    className,
+    id,
+    lane: segs.length ? `${segs.join("/")}/db` : "db",
+  };
+}
+
+export function workerdBucket(
+  store: ObjectStore & { close?(): void },
+  opts: WorkerdBucketOptions = {},
+): CellStorage & {
+  format: "workerd";
+  node: string;
+  flush(cellKey?: string): Promise<void>;
+  close(): Promise<void>;
+} {
+  const now = opts.now ?? (() => Date.now());
+  const ttl = opts.leaseTtlMs ?? 20_000;
+  const compactAfter = opts.compactAfter ?? 64;
+  const node = opts.node ?? randomHex(16);
+  const uniqueKey =
+    opts.uniqueKey ?? ((cls: string) => workerdUniqueKey(opts.scriptName ?? "worker", cls));
+  const instance = Number.parseInt(randomHex(6), 16);
+  const V1 = "v1/";
+
+  // ---- this node's lease
+  let closed = false;
+  let validUntil = 0;
+  let writes = 0;
+  let leaseEtag: string | undefined;
+  let renew: ReturnType<typeof setTimeout> | undefined;
+  let leaseReady: Promise<void> | undefined;
+  let fenceAll = new AbortController();
+  const leaseKey = `${V1}nodes/${node}.json`;
+  const putLease = async (expires = now() + ttl, draining = false) => {
+    const record: WorkerdNodeRecord = {
+      node,
+      address: opts.address ?? "127.0.0.1:1",
+      expires_ms: expires,
+      instance,
+      draining,
+      write: ++writes,
+    };
+    const t = now();
+    leaseEtag = await store.put(
+      leaseKey,
+      enc.encode(JSON.stringify(record)),
+      leaseEtag === undefined ? { ifNoneMatch: "*" } : { ifMatch: leaseEtag },
+    );
+    // Stop acknowledging a little before the record expires: a peer may take over at expiry.
+    if (!draining) validUntil = t + ttl - Math.min(1_000, ttl / 4);
+  };
+  const fence = (reason: unknown) => {
+    const was = fenceAll;
+    fenceAll = new AbortController();
+    was.abort(reason);
+  };
+  const ensureLease = () => {
+    leaseReady ??= putLease().then(() => {
+      const tick = () => {
+        if (closed) return;
+        renew = setTimeout(() => {
+          putLease().then(tick, (e) => {
+            fence(e);
+            tick();
+          });
+        }, ttl / 3);
+        (renew as { unref?: () => void }).unref?.();
+      };
+      tick();
+    });
+    return leaseReady;
+  };
+  const authorized = () => !closed && now() < validUntil;
+
+  // ---- addressing
+  const prefixes = new Map<string, Promise<string>>();
+  const prefixOf = (root: string) => {
+    let p = prefixes.get(root);
+    if (!p) {
+      const { className, id } = splitCellKey(root);
+      p = workerdNamespaceHash(uniqueKey(className)).then((ns) => `${V1}do/${ns}/${id}/`);
+      prefixes.set(root, p);
+    }
+    return p;
+  };
+  const readJson = async <T>(key: string) => {
+    const o = await store.get(key);
+    return o ? { value: JSON.parse(dec.decode(o.body)) as T, etag: o.etag } : undefined;
+  };
+
+  // ---- objects this node owns
+  const objects = new Map<string, Obj>();
+
+  const snapshotOf = (o: Obj) => {
+    const lanes: ({ name: string; bytes: Uint8Array } | undefined)[] = [];
+    for (const [name, l] of o.lanes) lanes[l.n] = { name, bytes: l.bytes };
+    return encodeSnapshot({ session: o.epoch, frame: o.next, lanes: [...lanes] });
+  };
+  const putSnapshot = async (o: Obj) => {
+    await store.put(
+      `${o.prefix}snapshot/${descendingKey(o.epoch)}/${descendingKey(o.next)}`,
+      await snapshotOf(o),
+      { ifNoneMatch: "*" },
+    );
+    o.batches = 0;
+  };
+  /** own.json still names our session (after an upload: workerd's acknowledgement rule). */
+  const stillOurs = async (o: Obj) => {
+    const cur = await readJson<WorkerdOwnerRecord>(`${o.prefix}own.json`);
+    return !!cur && cur.value.node === node && cur.value.epoch === o.epoch;
+  };
+
+  const ownership: Lease = {
+    async tryAcquire(cellKey) {
+      await ensureLease();
+      if (!authorized()) throw new Error(`node ${node}: lease lapsed; ${cellKey} is not claimed`);
+      const prefix = await prefixOf(cellKey);
+      const key = `${prefix}own.json`;
+      const cur = await readJson<WorkerdOwnerRecord>(key);
+      let claim: WorkerdOwnerRecord;
+      let etag: string;
+      try {
+        if (!cur) {
+          claim = { node, epoch: 1, from: 0 };
+          etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifNoneMatch: "*" });
+        } else {
+          const holder = cur.value.node;
+          if (holder && holder !== node) {
+            const lease = await readJson<WorkerdNodeRecord>(`${V1}nodes/${holder}.json`);
+            if (lease && lease.value.expires_ms > now()) return undefined; // a live owner
+          }
+          // workerd's successor(): the next epoch, recovering the last one that opened.
+          claim = { node, epoch: cur.value.epoch + 1, from: cur.value.from };
+          etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifMatch: cur.etag });
+        }
+      } catch (e) {
+        if (e instanceof PreconditionFailedError) return undefined; // another node won the race
+        throw e;
+      }
+      // Recover the last opened session, then start ours from a snapshot of it.
+      const keys = claim.from
+        ? (await store.list(`${prefix}snapshot/${descendingKey(claim.from)}/`))
+            .concat(await store.list(`${prefix}log/${descendingKey(claim.from)}/`))
+            .map((k) => k.slice(prefix.length))
+        : [];
+      const state = claim.from
+        ? await replayObject(claim.from, async (k) => (await store.get(prefix + k))?.body, keys)
+        : { databases: new Map<string, Uint8Array>(), lanes: new Map<string, number>(), next: 0 };
+      const o: Obj = {
+        prefix,
+        epoch: claim.epoch,
+        next: 0,
+        lanes: new Map(),
+        batches: 0,
+        chain: Promise.resolve(),
+        ownEtag: etag,
+        lost: new AbortController(),
+      };
+      for (const [name, bytes] of state.databases) {
+        const pageSize = bytes.length ? pageSizeOf(bytes) : 4096;
+        o.lanes.set(name, {
+          n: state.lanes.get(name) ?? o.lanes.size,
+          pageSize,
+          pageCount: bytes.length / pageSize,
+          bytes,
+        });
+      }
+      await putSnapshot(o);
+      const opened: WorkerdOwnerRecord = { node, epoch: claim.epoch, from: claim.epoch };
+      try {
+        o.ownEtag = await store.put(key, enc.encode(JSON.stringify(opened)), { ifMatch: etag });
+      } catch (e) {
+        if (e instanceof PreconditionFailedError) return undefined; // taken over meanwhile
+        throw e;
+      }
+      objects.set(cellKey, o);
+      const fenced = fenceAll.signal;
+      const lost = o.lost;
+      fenced.addEventListener("abort", () => lost.abort(fenced.reason), { once: true });
+      return {
+        name: cellKey,
+        epoch: claim.epoch,
+        lost: lost.signal,
+        release: async () => {
+          await o.chain.catch(() => {});
+          objects.delete(cellKey);
+          if (lost.signal.aborted) return;
+          // workerd's clean stop: a snapshot of the final state, then the record released.
+          if (o.batches > 0) await putSnapshot(o).catch(() => {});
+          const rec = await readJson<WorkerdOwnerRecord>(key);
+          if (rec?.value.node === node && rec.value.epoch === o.epoch)
+            await store
+              .put(key, enc.encode(JSON.stringify({ node: "", epoch: o.epoch, from: o.epoch })), {
+                ifMatch: rec.etag,
+              })
+              .catch(() => {});
+        },
+      };
+    },
+  };
+
+  /** A database's frames for one commit, against the lane's last state. */
+  function commitFrames(
+    o: Obj,
+    laneName: string,
+    pageSize: number,
+    pageCount: number,
+    pages: Map<number, Uint8Array>,
+  ): WorkerdFrame[] {
+    const frames: WorkerdFrame[] = [];
+    let lane = o.lanes.get(laneName);
+    if (!lane) {
+      const used = new Set([...o.lanes.values()].map((l) => l.n));
+      let n = 0;
+      while (used.has(n)) n++;
+      lane = { n, pageSize, pageCount: 0, bytes: new Uint8Array() };
+      o.lanes.set(laneName, lane);
+      frames.push({
+        session: o.epoch,
+        sequence: o.next++,
+        lane: n,
+        kind: "newLane",
+        name: laneName,
+        laneKind: "sqlitePages",
+      });
+    }
+    const list: WorkerdPage[] = [...pages]
+      .filter(([p]) => p <= pageCount)
+      .sort(([a], [b]) => a - b)
+      .map(([number, data]) => ({ number, data: data.slice() }));
+    const sequence = o.next++;
+    frames.push({
+      session: o.epoch,
+      sequence,
+      lane: lane.n,
+      kind: "pages",
+      first: sequence,
+      commit: pageCount,
+      pages: list,
+    });
+    const size = pageCount * pageSize;
+    const bytes = lane.bytes.length === size ? lane.bytes : new Uint8Array(size);
+    if (bytes !== lane.bytes) bytes.set(lane.bytes.subarray(0, Math.min(size, lane.bytes.length)));
+    for (const p of list) bytes.set(p.data, (p.number - 1) * pageSize);
+    lane.bytes = bytes;
+    lane.pageSize = pageSize;
+    lane.pageCount = pageCount;
+    return frames;
+  }
+
+  const durability: CellDurability & CellBackup = {
+    capturePages: true,
+    async committed(cellKey, info) {
+      const { root, lane } = splitCellKey(cellKey);
+      const o = objects.get(root);
+      if (!o) throw new Error(`${cellKey}: not owned by this node`);
+      const run = o.chain.then(async () => {
+        if (!authorized())
+          throw new Error(`${cellKey}: this node's lease has lapsed; the write is refused`);
+        let pageSize: number;
+        let pageCount: number;
+        let pages: Map<number, Uint8Array>;
+        const known = o.lanes.get(lane);
+        if (info.pages && known) {
+          ({ pageSize, pageCount, pages } = info.pages);
+        } else {
+          const image = typeof info.image === "function" ? await info.image() : info.image;
+          if (!image) return;
+          pageSize = pageSizeOf(image);
+          pageCount = image.length / pageSize;
+          pages = new Map();
+          for (let p = 1; p <= pageCount; p++) {
+            const cur = image.subarray((p - 1) * pageSize, p * pageSize);
+            const prev = known?.bytes.subarray((p - 1) * pageSize, p * pageSize);
+            if (!prev || prev.length !== pageSize || !sameBytes(prev, cur)) pages.set(p, cur);
+          }
+        }
+        if (known && pages.size === 0 && known.pageCount === pageCount) return;
+        const frames = commitFrames(o, lane, pageSize, pageCount, pages);
+        const end = o.next;
+        await store.put(
+          `${o.prefix}log/${descendingKey(o.epoch)}/${ascendingKey(end)}`,
+          await encodeBatch(frames),
+          { ifNoneMatch: "*" },
+        );
+        if (!(await stillOurs(o))) {
+          const err = new Error(`${cellKey}: taken over by another node; the write is refused`);
+          o.lost.abort(err);
+          throw err;
+        }
+        if (++o.batches >= compactAfter) await putSnapshot(o);
+      });
+      o.chain = run.catch(() => {});
+      return run;
+    },
+    async save(_cellKey: string, _image: Uint8Array, _info: BackupInfo) {
+      // Every commit is already in the bucket; a session compacts itself (compactAfter).
+    },
+    async load(cellKey: string) {
+      const { root, lane } = splitCellKey(cellKey);
+      const bytes = objects.get(root)?.lanes.get(lane)?.bytes;
+      return bytes?.length ? toRollback(bytes.slice()) : undefined;
+    },
+  };
+
+  return {
+    format: "workerd",
+    node,
+    ownership,
+    durability,
+    backup: durability,
+    objects: store,
+    async flush(cellKey?: string) {
+      const os = cellKey
+        ? [objects.get(splitCellKey(cellKey).root)].filter((o): o is Obj => !!o)
+        : [...objects.values()];
+      await Promise.all(os.map((o) => o.chain));
+    },
+    async close() {
+      closed = true;
+      if (renew) clearTimeout(renew);
+      validUntil = 0;
+      await Promise.all([...objects.values()].map((o) => o.chain));
+      if (leaseReady) await store.delete(leaseKey).catch(() => {});
+      store.close?.();
+    },
+  };
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}

@@ -166,7 +166,7 @@ interface QueueDispatcher {
 }
 
 export interface ProjectHost
-  extends Pick<CellRuntimeOptions, "openSql" | "storage" | "clock" | "peers" | "route"> {
+  extends Pick<CellRuntimeOptions, "openSql" | "storage" | "clock" | "peers" | "route" | "format"> {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
   /** Runs each loaded Worker in its own realm (celld isolates); classes still use `loadModules`. */
@@ -396,6 +396,7 @@ export function createProjectRuntime(
       __Queue: "cells:v1:queue:__Queue",
     },
     storage: host.storage,
+    format: host.format,
     clock: host.clock,
     peers: host.peers,
     route: host.route,

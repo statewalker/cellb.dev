@@ -1,0 +1,35 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /count",
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "POST /",
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "POST /",
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "GET /count",
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "GET /",
+      "status": 500,
+      "contentType": null,
+      "body": "Internal Server Error"
+    }
+  ]
+}

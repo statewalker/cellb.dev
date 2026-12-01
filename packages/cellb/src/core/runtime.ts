@@ -29,7 +29,7 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
-import type { StorageFormat } from "./object-tables.js";
+import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
@@ -195,6 +195,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
   const storage = opts.storage ?? {};
   const { backup, ownership } = storage;
+  // The objects' format: as asked, else the storage's own, else the environment's default.
+  const format = opts.format ?? storage.format ?? defaultStorageFormat();
   const durability: CellDurability = storage.durability ?? { committed: () => Promise.resolve() };
   // V8 serialization: storage values in celld's (and workerd's) format.
   const codec = opts.codec ?? v8Codec;
@@ -394,7 +396,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
-          format: opts.format,
+          format,
           container: containerOf(className, cellKey, id),
         });
         hosts.set(cellKey, h);
@@ -404,7 +406,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     hostsByClass.set(className, hostFor);
     const nsKey =
       opts.namespaceKeys?.[className] ??
-      namespaceKey(opts.scriptName ?? "worker", className, opts.format);
+      namespaceKey(opts.scriptName ?? "worker", className, format);
     env[binding] = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${className}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, className, id);
@@ -536,7 +538,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       binding,
       new DurableObjectNamespace(
         opts.namespaceKeys?.[className] ??
-          namespaceKey(opts.scriptName ?? "worker", className, opts.format),
+          namespaceKey(opts.scriptName ?? "worker", className, format),
         (id) => {
           const cellKey = `${className}/${id.toString()}`;
           return localEndpoint(

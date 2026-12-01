@@ -189,6 +189,8 @@ export interface CellBackup {
  * then calls `close()`.
  */
 export interface CellStorage {
+  /** The objects' format this storage holds (celldBucket: celld, workerdBucket: workerd). */
+  format?: "celld" | "workerd";
   durability?: CellDurability;
   backup?: CellBackup;
   /** Per-cell ownership: each object takes this lease before it opens (fencing epoch → log). */
