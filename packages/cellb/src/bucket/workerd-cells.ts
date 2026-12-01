@@ -617,9 +617,12 @@ export function workerdBucket(
         // The batch is durable: a failed compaction does not fail the commit (the next one, or
         // the release, compacts again), as workerd compacts off the acknowledgement path.
         if (++o.batches >= compactAfter || (o.imageBytes > 0 && o.logBytes >= o.imageBytes))
-          await compact(o, lane === "db" ? await imageOf() : undefined).catch((e) =>
-            console.warn(`${cellKey}: compaction failed, retried later: ${e}`),
-          );
+          await (async () => {
+            // The image may fail to read now (another event's transaction holds the file):
+            // the snapshot is then rebuilt from the bucket.
+            const image = lane === "db" ? await imageOf().catch(() => undefined) : undefined;
+            await compact(o, image);
+          })().catch((e) => console.warn(`${cellKey}: compaction failed, retried later: ${e}`));
       });
       o.chain = run.catch(() => {
         o.failed = true;

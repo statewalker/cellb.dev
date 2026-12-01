@@ -68,7 +68,7 @@ function flaky(inner: ObjectStore) {
 const node = (
   store: ObjectStore,
   name: string,
-  o: { leaseTtlMs?: number; now?: () => number } = {},
+  o: { leaseTtlMs?: number; now?: () => number; compactAfter?: number } = {},
 ) => {
   const bucket = workerdBucket(store, { scriptName: "s", node: name, ...o });
   const rt = createCellRuntime({
@@ -106,6 +106,19 @@ describe("P77 workerd's ownership and log rules", () => {
     await a.stop();
     const b = node(f.store, "bbbb");
     expect(await b.stub("ann").notes()).toEqual(["one", "two", "three"]);
+    await b.stop();
+  });
+
+  it("a compaction that fails after its batch is in the bucket does not fail the commit", async () => {
+    const f = flaky(memoryObjectStore());
+    const a = node(f.store, "aaaa", { compactAfter: 1 });
+    expect(await a.stub("ada").add("one")).toBe(1);
+    f.fail(/\/snapshot\//, false, 3); // every compaction's snapshot upload, for a while
+    expect(await a.stub("ada").add("two")).toBe(2);
+    expect(await a.stub("ada").add("three")).toBe(3);
+    await a.stop();
+    const b = node(f.store, "bbbb");
+    expect(await b.stub("ada").notes()).toEqual(["one", "two", "three"]);
     await b.stop();
   });
 
