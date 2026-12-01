@@ -579,9 +579,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           if (!known.has(w.className) || alarmRuns.has(w.cellKey)) continue;
           if (w.name !== undefined) wakeNames.set(w.cellKey, w.name);
           alarms.set(
-              { cellKey: w.cellKey, className: w.className, idHex: w.cellKey.split("/")[1] },
-              w.at,
-            );
+            { cellKey: w.cellKey, className: w.className, idHex: w.cellKey.split("/")[1] },
+            w.at,
+          );
         }
       } catch {
         // the index is unavailable for now: next poll

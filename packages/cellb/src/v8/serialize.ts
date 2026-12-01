@@ -59,6 +59,22 @@ export interface HostObjects {
   decode(bytes: Uint8Array): unknown;
 }
 
+/** workerd's ErrorTag (jsg/ser.c++), by number. */
+const WORKERD_ERRORS: Record<number, string> = {
+  1: "Error",
+  2: "TypeError",
+  3: "RangeError",
+  4: "ReferenceError",
+  5: "SyntaxError",
+  6: "CompileError",
+  7: "LinkError",
+  8: "RuntimeError",
+  10: "EvalError",
+  11: "URIError",
+  12: "AggregateError",
+  13: "SuppressedError",
+};
+
 const VIEW_TAGS: [string, number][] = [
   ["Int8Array", 0x62],
   ["Uint8Array", 0x42],
@@ -395,6 +411,65 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
     objs.push(view);
     return view;
   };
+  /**
+   * workerd's host objects (`\\`, then a tag): a native error under its enhanced error
+   * serialization (tag 10: the error's kind, its name when not a standard one, its message, an
+   * object of its other own properties), a DOMException (24) or a QuotaExceededError (25).
+   */
+  const workerdHostObject = (): unknown => {
+    const tag = varint();
+    const id = objs.length;
+    objs.push(undefined); // V8 numbers the host object before what it holds
+    const str = () => {
+      const len = varint();
+      const text = new TextDecoder().decode(bytes.subarray(o, o + len));
+      o += len;
+      return text;
+    };
+    const assign = (e: object, props: unknown) => {
+      if (props && typeof props === "object")
+        for (const [k, v] of Object.entries(props))
+          Object.defineProperty(e, k, { value: v, writable: true, configurable: true });
+    };
+    if (tag === 10) {
+      const kind = varint();
+      const name = kind === 0 ? String(read()) : undefined;
+      const message = String(read());
+      const g = globalThis as Record<string, unknown>;
+      const Ctor = (g[WORKERD_ERRORS[kind] ?? "Error"] ?? Error) as new (m: string) => Error;
+      const e =
+        kind === 12
+          ? new (AggregateError as never as new (a: [], m: string) => Error)([], message)
+          : new Ctor(message);
+      if (name !== undefined)
+        Object.defineProperty(e, "name", { value: name, writable: true, configurable: true });
+      objs[id] = e;
+      assign(e, read());
+      return e;
+    }
+    if (tag === 24 || tag === 25) {
+      const name = str();
+      const message = str();
+      const hasStack = varint();
+      const stack = hasStack === 1 ? read() : undefined;
+      if (tag === 25) {
+        const flags = varint();
+        if (flags & 1) varint();
+        if (flags & 2) varint();
+      }
+      const e = new DOMException(message, name);
+      if (stack !== undefined)
+        Object.defineProperty(e, "stack", { value: stack, writable: true, configurable: true });
+      objs[id] = e;
+      const count = varint();
+      for (let i = 0; i < count; i++) {
+        const k = String(read());
+        Object.defineProperty(e, k, { value: read(), writable: true, configurable: true });
+      }
+      return e;
+    }
+    throw new Error(`v8: workerd host object with tag ${tag} is not supported`);
+  };
   const read = (): unknown => {
     const t = tag();
     switch (t) {
@@ -542,12 +617,20 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
         return buffer;
       }
       case T.host: {
-        if (!host) throw new Error("v8: a host object, and no decoder for it");
+        // CellB's own: a length, then a serialization of its own (version byte 0xFF first).
+        // workerd's (jsg/ser.c++): a tag, then values inline; its errors are read here.
+        const start = o;
         const n = varint();
-        const v = host.decode(bytes.slice(o, o + n));
-        o += n;
-        objs.push(v);
-        return v;
+        // (A workerd name of 255+ bytes could start 0xFF too; its next byte is then below 13.)
+        if (bytes[o] === T.version && bytes[o + 1] >= 13) {
+          if (!host) throw new Error("v8: a host object, and no decoder for it");
+          const v = host.decode(bytes.slice(o, o + n));
+          o += n;
+          objs.push(v);
+          return v;
+        }
+        o = start;
+        return workerdHostObject();
       }
       case T.error: {
         let message = "";

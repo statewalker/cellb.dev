@@ -88,4 +88,72 @@ describe("P12 V8 value serialization in TypeScript", () => {
     expect(() => serialize(() => 1)).toThrow(/could not be cloned/);
     expect(() => serialize({ f: Symbol("x") })).toThrow(/could not be cloned/);
   });
+
+  // workerd writes errors as host objects under enhanced error serialization, and DOMExceptions
+  // always (jsg/ser.c++): `\\`, a tag, then values inline. Bytes as workerd lays them out.
+  it("reads workerd's error host objects", () => {
+    const enc = new TextEncoder();
+    const oneByte = (t: string) => [0x22, t.length, ...enc.encode(t)];
+    // A RangeError (kind 3) with an own property `code: 7`, inside an array beside it.
+    const range = deserialize(
+      new Uint8Array([
+        0xff,
+        0x0f,
+        0x41,
+        0x02, // version 15, dense array of 2
+        0x5c,
+        0x0a,
+        0x03,
+        ...oneByte("bad 11"),
+        0x6f,
+        ...oneByte("code"),
+        0x49,
+        0x0e,
+        0x7b,
+        0x01,
+        0x5e,
+        0x01, // the second: a back-reference to the error (object 1)
+        0x24,
+        0x00,
+        0x02,
+      ]),
+    ) as [RangeError & { code: number }, unknown];
+    expect(range[0]).toBeInstanceOf(RangeError);
+    expect(range[0].message).toBe("bad 11");
+    expect(range[0].code).toBe(7);
+    expect(range[1]).toBe(range[0]);
+    // A custom name (kind 0, the name first), no other properties.
+    const custom = deserialize(
+      new Uint8Array([
+        0xff,
+        0x0f,
+        0x5c,
+        0x0a,
+        0x00,
+        ...oneByte("MyError"),
+        ...oneByte("m"),
+        0x6f,
+        0x7b,
+        0x00,
+      ]),
+    ) as Error;
+    expect([custom.name, custom.message]).toEqual(["MyError", "m"]);
+    // A DOMException (tag 24): name and message length-delimited, no stack, no properties.
+    const dom = deserialize(
+      new Uint8Array([
+        0xff,
+        0x0f,
+        0x5c,
+        0x18,
+        0x0d,
+        ...enc.encode("AbortError..."),
+        0x02,
+        ...enc.encode("hi"),
+        0x00,
+        0x00,
+      ]),
+    ) as DOMException;
+    expect(dom).toBeInstanceOf(DOMException);
+    expect([dom.name, dom.message]).toEqual(["AbortError...", "hi"]);
+  });
 });

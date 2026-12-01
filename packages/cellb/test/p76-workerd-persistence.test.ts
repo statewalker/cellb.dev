@@ -1,8 +1,13 @@
-import { cpSync, mkdtempSync, readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { workerdActorIdFromName, workerdNamespaceHash } from "../src/bucket/workerd-format.js";
+import {
+  replayObject,
+  workerdActorIdFromName,
+  workerdNamespaceHash,
+} from "../src/bucket/workerd-format.js";
 import {
   createCellRuntime,
   DurableObject,
@@ -23,6 +28,15 @@ class Notes extends DurableObject {
     this.ctx.storage.kv.put("n", n);
     return n;
   }
+  /** Freed pages and a rewritten index: a VACUUM INTO image would lay this out otherwise. */
+  fragment() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS frag (id INTEGER PRIMARY KEY, v TEXT)");
+    sql.exec("CREATE INDEX IF NOT EXISTS frag_v ON frag(v)");
+    for (let i = 0; i < 300; i++)
+      sql.exec("INSERT INTO frag (v) VALUES (?)", `value ${i} `.repeat(20));
+    sql.exec("DELETE FROM frag WHERE id % 3 = 0");
+  }
   dump() {
     return {
       n: this.ctx.storage.kv.get("n"),
@@ -36,6 +50,7 @@ class Notes extends DurableObject {
 
 type Stub = Parameters<typeof runInDurableObject>[0] & {
   add(t: string): Promise<number>;
+  fragment(): Promise<void>;
   dump(): Promise<{ n: number; notes: string[] }>;
 };
 /** A node whose cells' SQLite files live in `dir` (persistent local copies) over `store`. */
@@ -53,6 +68,7 @@ const node = (store: ObjectStore, name: string, dir: string, compactAfter = 4) =
   const ns = rt.env.NOTES as { getByName(n: string): Stub };
   return {
     bucket,
+    rt,
     stub: (n: string) => ns.getByName(n),
     stop: async () => {
       await rt.close();
@@ -70,7 +86,58 @@ const files = async (store: ObjectStore, prefix: string) => {
   };
 };
 
+/** The object's database as a reader of the bucket rebuilds it: integrity and row count. */
+async function fromBucket(store: ObjectStore, name: string) {
+  const prefix = await prefixOf(name);
+  const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}own.json`))?.body));
+  const keys = (await store.list(prefix)).map((k) => k.slice(prefix.length));
+  const state = await replayObject(
+    own.epoch,
+    async (k) => (await store.get(prefix + k))?.body,
+    keys,
+  );
+  const file = join(mkdtempSync(join(tmpdir(), "p76-replay-")), "db.sqlite");
+  writeFileSync(file, state.databases.get("db") ?? new Uint8Array());
+  const db = new DatabaseSync(file);
+  try {
+    return {
+      integrity: db.prepare("PRAGMA integrity_check").get()?.integrity_check,
+      rows: db.prepare("SELECT count(*) AS c FROM frag").get()?.c,
+    };
+  } finally {
+    db.close();
+  }
+}
+
 describe("P76 workerd format: a bounded bucket, persistent local copies", () => {
+  it("a backup folds the real file into the log, not a VACUUM INTO image: replays stay sound", async () => {
+    const store = memoryObjectStore();
+    const a = node(store, "aaaa", mkdtempSync(join(tmpdir(), "p76-")), 1000);
+    await a.stub("fay").fragment();
+    await a.stub("fay").add("one");
+    await a.rt.backupNow(); // what the runtime's interval backup does
+    await a.stub("fay").add("two");
+    await a.stub("fay").add("three");
+    await a.bucket.flush();
+    expect(await fromBucket(store, "fay")).toEqual({ integrity: "ok", rows: 200 });
+    await a.stop();
+  });
+
+  it("a kept local copy opens the session page for page: later frames replay onto it", async () => {
+    const store = memoryObjectStore();
+    const dir = mkdtempSync(join(tmpdir(), "p76-"));
+    const a = node(store, "aaaa", dir, 1000);
+    await a.stub("gil").fragment();
+    await a.stub("gil").add("one");
+    await a.stop();
+    const b = node(store, "aaaa", dir, 1000); // the same node again: its copy is kept
+    await b.stub("gil").add("two");
+    await b.stub("gil").add("three");
+    await b.bucket.flush();
+    expect(await fromBucket(store, "gil")).toEqual({ integrity: "ok", rows: 200 });
+    await b.stop();
+  });
+
   it("compaction deletes what a snapshot covers; a new session prunes the older ones", async () => {
     const store = memoryObjectStore();
     const a = node(store, "aaaa", mkdtempSync(join(tmpdir(), "p76-")));

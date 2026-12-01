@@ -9,8 +9,8 @@
       "!conformance/celld-examples",
       "!conformance/projects",
       "!conformance/workerd-tests",
-      "!vendor",
-      "!src/workerd-peer/schema"
+      "!src/workerd-peer/schema",
+      "!test/fixtures/workerd-cluster"
     ]
   }
 }

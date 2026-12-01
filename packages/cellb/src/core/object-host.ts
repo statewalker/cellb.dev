@@ -326,7 +326,9 @@ export class ObjectHost {
     } catch {
       // no _cf_LOG yet
     }
-    const image = this.#driver.image();
+    // Page for page (a storage may fold it into a page log whose later frames come from the
+    // real file: a VACUUM INTO image has another layout); VACUUM INTO without a page image.
+    const image = this.#driver.pageImage?.() ?? this.#driver.image();
     this.#saving = b
       .save(this.cellKey, image, { seq, takenAt: now, reason, logSeq })
       .then(
@@ -503,7 +505,8 @@ export class ObjectHost {
     const empty = Number(d.exec("SELECT count(*) FROM sqlite_master", []).rows[0][0]) === 0;
     if (!empty && !rebuild) return;
     // The local copy, offered to a storage that can tell whether it is current.
-    const local = !empty && d.image ? () => d.image?.() : undefined;
+    // Page for page: the storage's later frames come from this file, not a VACUUM INTO image.
+    const local = !empty && d.image ? () => d.pageImage?.() ?? d.image?.() : undefined;
     const image = await load?.(this.cellKey, local);
     if (image === "keep") return;
     if (image) {
