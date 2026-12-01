@@ -68,7 +68,10 @@ export function attachClusterBridge(
     allow?: (target: string) => boolean;
     /** Page origins allowed besides this server's own (e.g. "https://app.example"). */
     origins?: string[];
-    /** Host names this server is reached by besides loopback and `host` (e.g. "app.example"). */
+    /**
+     * Host names this server is reached by besides loopback and `host`: bare names, no port,
+     * IPv6 in brackets (e.g. "app.example", "10.0.0.5", "[fd00::5]").
+     */
     hosts?: string[];
     /** Ports open at once for browser nodes (default 16). */
     maxListeners?: number;

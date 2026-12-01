@@ -103,7 +103,13 @@ WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
 A browser is a node too. It cannot open or accept TCP connections, so a relay pipes WebSockets to
 the peers' cluster ports. The relay holds no key: the browser makes and checks the CONNECT's MAC
 itself (`src/workerd-peer/connect.ts`). `attachClusterBridge` mounts the relay on a Node HTTP
-server, the page's own server for instance. It dials only private addresses by default.
+server, the page's own server for instance. By default it:
+- dials only private addresses;
+- takes a browser's upgrade only from a page of the same origin;
+- requires the server to be reached by a loopback name or the address it is bound to.
+
+For a server reached by another name, list that name in `hosts` (for example `"app.example"`),
+and list other page origins in `origins`. This also refuses DNS-rebinding pages.
 
 ```ts
 // The page's server (Node):
