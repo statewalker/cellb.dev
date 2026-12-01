@@ -125,10 +125,23 @@ export interface CellDurability {
    */
   publishWake?(
     cellKey: string,
-    wake: { epoch: number; sequence: number; at: number | null },
+    wake: {
+      epoch: number;
+      sequence: number;
+      at: number | null;
+      /** The name the object was addressed by (workerd's index carries it). */
+      name?: string;
+      /** The alarm the object came with as it opened here, rather than one it set. */
+      opened?: boolean;
+    },
   ): Promise<void>;
-  /** Alarms published in the shared wake index (by any node), so this node can fire them. */
-  wakes?(): Promise<{ cellKey: string; className: string; at: number }[]>;
+  /**
+   * Alarms published in the shared wake index (by any node), so this node can fire them.
+   * `classNames` are the runtime's classes (workerd's index keys a namespace by a hash).
+   */
+  wakes?(
+    classNames?: string[],
+  ): Promise<{ cellKey: string; className: string; at: number; name?: string }[]>;
   /** Asks the runtime for the whole database image after each commit (page-level logs: LTX). */
   readonly capturePages?: boolean;
   /** Asks the runtime to capture each transaction's changes (transaction-log durability). */

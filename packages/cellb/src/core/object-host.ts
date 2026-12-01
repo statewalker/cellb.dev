@@ -582,8 +582,23 @@ export class ObjectHost {
    */
   #scheduleRestoredAlarm(onAlarmChange?: (at: number) => void): void {
     const at = this.#tables.storedAlarm(this.#exec);
-    if (at != null) onAlarmChange?.(at);
+    this.#publishedAt = at;
+    if (at == null) return;
+    onAlarmChange?.(at);
+    // workerd's alarm index: the alarm the object came with is indexed under this node
+    // (only ever earlier), as workerd does when an object opens.
+    const publish = this.#opts.durability.publishWake;
+    if (publish && this.#tables.format === "workerd" && this.#epoch)
+      void publish(this.cellKey, {
+        epoch: this.#epoch,
+        sequence: 0,
+        at,
+        name: this.state?.id.name ?? this.#tables.storedName(this.#exec),
+        opened: true,
+      }).catch(() => {});
   }
+  /** The alarm last published to workerd's index (or found on open). */
+  #publishedAt: number | null = null;
   #tables: ObjectTables;
   /** The driver as the tables' statement runner (no `_cf_` check: these are internal reads). */
   readonly #exec = (sql: string, params: unknown[] = []) => this.#driver.exec(sql, params);
@@ -611,6 +626,14 @@ export class ObjectHost {
   #wakeAfterCommit(): (() => Promise<void>) | undefined {
     const publish = this.#opts.durability.publishWake;
     if (!publish || this.#opts.facet || !this.#epoch) return undefined;
+    if (this.#tables.format === "workerd") {
+      // workerd's alarm index (no _cf_WAKE): publish when the stored alarm changed.
+      const at = this.#tables.storedAlarm(this.#exec);
+      if (at === this.#publishedAt) return undefined;
+      this.#publishedAt = at;
+      const wake = { epoch: this.#epoch, sequence: 0, at, name: this.state?.id.name };
+      return () => publish(this.cellKey, wake);
+    }
     const row = this.#wakeRow();
     if (!row || row.sequence === this.#wakeSeq) return undefined;
     this.#wakeSeq = row.sequence;

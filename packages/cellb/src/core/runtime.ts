@@ -268,6 +268,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
   // while the previous handler still runs waits for it.
   const alarmRuns = new Map<string, Promise<void>>();
+  /** Names that wake hints carried, by cell key. */
+  const wakeNames = new Map<string, string>();
   const ownedRetries = new Map<string, number>();
   function fireAlarm(e: AlarmEntry): Promise<void> {
     const prev = alarmRuns.get(e.cellKey) ?? Promise.resolve();
@@ -287,7 +289,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   async function fireAlarmNow(e: AlarmEntry): Promise<void> {
     const hostFor = hostsByClass.get(e.className);
     if (!hostFor) return;
-    const host = hostFor(new DurableObjectId(e.idHex));
+    // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
+    const host = hostFor(new DurableObjectId(e.idHex, wakeNames.get(e.cellKey)));
     try {
       await host.deliver(async (obj, state) => {
         // A wake (local timer, or an entry of the shared wake index) is a hint: the stored
@@ -572,12 +575,14 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     const known = new Set(Object.values(bindingClasses));
     const poll = async () => {
       try {
-        for (const w of await wakes.call(storage.durability))
-          if (known.has(w.className) && !alarmRuns.has(w.cellKey))
-            alarms.set(
+        for (const w of await wakes.call(storage.durability, [...known])) {
+          if (!known.has(w.className) || alarmRuns.has(w.cellKey)) continue;
+          if (w.name !== undefined) wakeNames.set(w.cellKey, w.name);
+          alarms.set(
               { cellKey: w.cellKey, className: w.className, idHex: w.cellKey.split("/")[1] },
               w.at,
             );
+        }
       } catch {
         // the index is unavailable for now: next poll
       }

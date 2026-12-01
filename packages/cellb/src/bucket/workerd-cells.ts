@@ -1,6 +1,7 @@
 import type { BackupInfo, CellBackup, CellDurability, CellStorage, Lease } from "../ports.js";
 import { pageSizeOf, toRollback } from "./celld-format.js";
 import { type ObjectStore, PreconditionFailedError } from "./object-store.js";
+import { WorkerdAlarmIndex } from "./workerd-alarms.js";
 import {
   ascendingKey,
   descendingKey,
@@ -339,8 +340,51 @@ export function workerdBucket(
     return frames;
   }
 
+  // ---- workerd's alarm index
+  const alarmIndex = new WorkerdAlarmIndex(store, node);
+  const addressOf = async (cellKey: string) => {
+    const prefix = await prefixOf(splitCellKey(cellKey).root);
+    const [, , ns, actor] = prefix.split("/"); // v1/do/<ns>/<actor>/
+    return { ns, actor };
+  };
+  /** Namespace hashes of the runtime's classes, for wake hints. */
+  const classOfNs = new Map<string, string>();
+
   const durability: CellDurability & CellBackup = {
     capturePages: true,
+    async publishWake(cellKey, w) {
+      const { ns, actor } = await addressOf(cellKey);
+      if (w.opened && w.at !== null) await alarmIndex.opened(ns, actor, w.name, w.at);
+      else await alarmIndex.arm(ns, actor, w.name, w.at);
+    },
+    async wakes(classNames = []) {
+      for (const cls of classNames)
+        if (![...classOfNs.values()].includes(cls))
+          classOfNs.set(await workerdNamespaceHash(uniqueKey(cls)), cls);
+      await ensureLease();
+      // One round of workerd's alarm loop: who is live, adopt this node's share of the dead
+      // nodes' (and orphans') alarms, then bring this node's entries in line.
+      const t = now();
+      const records: WorkerdNodeRecord[] = [];
+      for (const key of await store.list(`${V1}nodes/`)) {
+        const o = await store.get(key).catch(() => undefined);
+        if (o) records.push(JSON.parse(dec.decode(o.body)) as WorkerdNodeRecord);
+      }
+      const live = records.filter((r) => r.expires_ms > t);
+      const serving = live.filter((r) => !r.draining).map((r) => r.node);
+      const recorded = new Set(records.map((r) => r.node));
+      const dead = records.filter((r) => r.expires_ms <= t).map((r) => r.node);
+      const orphans = (await alarmIndex.nodes()).filter((n) => !recorded.has(n));
+      if (serving.length) await alarmIndex.adopt(serving, [...dead, ...orphans]);
+      await alarmIndex.tidy();
+      const hints = [];
+      for (const w of alarmIndex.wanted()) {
+        const className = classOfNs.get(w.namespace);
+        if (className)
+          hints.push({ cellKey: `${className}/${w.actor}`, className, at: w.at, name: w.name });
+      }
+      return hints;
+    },
     async committed(cellKey, info) {
       const { root, lane } = splitCellKey(cellKey);
       const o = objects.get(root);
@@ -412,7 +456,13 @@ export function workerdBucket(
       if (renew) clearTimeout(renew);
       validUntil = 0;
       await Promise.all([...objects.values()].map((o) => o.chain));
-      if (leaseReady) await store.delete(leaseKey).catch(() => {});
+      await alarmIndex.tidy().catch(() => {});
+      if (leaseReady) {
+        // A node that indexes alarms keeps its record, expired, until a survivor adopts them
+        // (workerd's registry keeps a dead node's record while it has alarms).
+        if (alarmIndex.holding) await putLease(now(), true).catch(() => {});
+        else await store.delete(leaseKey).catch(() => {});
+      }
       store.close?.();
     },
   };

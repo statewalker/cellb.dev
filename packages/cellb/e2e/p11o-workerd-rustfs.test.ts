@@ -38,6 +38,18 @@ export class Counter extends DurableObject {
   visits() {
     return this.ctx.storage.sql.exec("SELECT count(*) AS c FROM visits").one().c;
   }
+  async arm(inMs) {
+    await this.ctx.storage.setAlarm(Date.now() + inMs);
+    return "armed";
+  }
+  async alarm() {
+    const fired = this.ctx.storage.kv.get("fired") ?? [];
+    fired.push(this.ctx.id.name ?? null);
+    this.ctx.storage.kv.put("fired", fired);
+  }
+  alarms() {
+    return this.ctx.storage.kv.get("fired") ?? [];
+  }
 }
 export default {
   async fetch(request, env) {
@@ -46,6 +58,8 @@ export default {
     const stub = env.COUNTER.getByName(name);
     if (op === "inc") return new Response(String(await stub.increment()));
     if (op === "visits") return new Response(String(await stub.visits()));
+    if (op === "arm") return new Response(String(await stub.arm(Number(url.searchParams.get("in")))));
+    if (op === "alarms") return new Response(JSON.stringify(await stub.alarms()));
     return new Response("not found", { status: 404 });
   },
 };
@@ -140,7 +154,7 @@ async function workerd(dir: string, prefix: string, key: string) {
   };
 }
 
-async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000) {
+async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000, wakePollMs = 30_000) {
   const store = s3ObjectStore({
     endpoint: ENDPOINT,
     bucket: BUCKET,
@@ -153,6 +167,7 @@ async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000) {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
     files: new MemFilesApi(),
     storage: bucket,
+    wakePollMs,
   });
   return {
     bucket,
@@ -261,4 +276,29 @@ describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd'
     expect(await c.get("/visits/dave")).toBe("3");
     await c.stop();
   }, 120_000);
+
+  it("an alarm armed on cellb fires on workerd after cellb stops, and the other way round", async () => {
+    // Nothing touches the object between arming and the check: the alarm must have fired
+    // through the index (a survivor adopting the stopped node's entry), not because the check
+    // opened the object.
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+
+    // cellb arms, stops (its entry stays under its expired record); workerd adopts and fires it.
+    const c = await cellb(dir, prefix);
+    expect(await c.get("/arm/eve?in=2000")).toBe("armed");
+    await c.stop();
+    const w = await workerd(dir, prefix, key);
+    await new Promise((r) => setTimeout(r, 14_000)); // workerd's alarm rounds: every 5 s
+    expect(await w.get("/alarms/eve")).toBe('["eve"]');
+
+    // workerd arms, stops cleanly; cellb adopts its entry and fires it, named.
+    expect(await w.get("/arm/frank?in=2000")).toBe("armed");
+    await w.stop();
+    const c2 = await cellb(dir, prefix, 20_000, 500);
+    await new Promise((r) => setTimeout(r, 6_000));
+    expect(await c2.get("/alarms/frank")).toBe('["frank"]');
+    await c2.stop();
+  }, 180_000);
 });
