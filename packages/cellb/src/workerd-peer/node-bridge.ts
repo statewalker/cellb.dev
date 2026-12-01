@@ -12,7 +12,9 @@
  * Only targets `allow` accepts are dialed: by default loopback and private addresses, the
  * addresses cluster nodes listen on. Browsers apply no CORS to WebSockets, so a page of any site
  * could otherwise open them: a browser's upgrade is refused unless its `Origin` is this server's
- * own (its `Host`) or one of `origins`. Clients that send no `Origin` (not browsers) pass.
+ * own (its `Host`) or one of `origins`. Clients that send no `Origin` (not browsers) pass. And
+ * every upgrade must name this server by a name it knows (`Host`: loopback, the bound `host`, or
+ * one of `hosts`): a page whose DNS name was rebound to this machine sends its own name.
  */
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
@@ -66,6 +68,8 @@ export function attachClusterBridge(
     allow?: (target: string) => boolean;
     /** Page origins allowed besides this server's own (e.g. "https://app.example"). */
     origins?: string[];
+    /** Host names this server is reached by besides loopback and `host` (e.g. "app.example"). */
+    hosts?: string[];
     /** Ports open at once for browser nodes (default 16). */
     maxListeners?: number;
   } = {},
@@ -75,7 +79,24 @@ export function attachClusterBridge(
   const allow = o.allow ?? ((t: string) => privateHost(split(t).host));
   const wss = new WebSocketServer({ noServer: true });
   const maxListeners = o.maxListeners ?? 16;
+  const knownHosts = new Set(
+    [
+      "localhost",
+      "127.0.0.1",
+      "[::1]",
+      host.includes(":") ? `[${host}]` : host,
+      ...(o.hosts ?? []),
+    ].map((h) => h.toLowerCase()),
+  );
+  const hostKnown = (req: IncomingMessage) => {
+    try {
+      return knownHosts.has(new URL(`http://${req.headers.host ?? ""}`).hostname.toLowerCase());
+    } catch {
+      return false;
+    }
+  };
   const originAllowed = (req: IncomingMessage) => {
+    if (!hostKnown(req)) return false; // DNS rebinding: another site's name for this machine
     const origin = req.headers.origin;
     if (!origin) return true; // not a browser
     if (o.origins?.includes(origin)) return true;

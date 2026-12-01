@@ -124,9 +124,12 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     const { WebSocket: WsClient } = await import("ws");
     const base = (await relay()).replace("http", "ws");
     const host = new URL(base).host;
-    const open = (origin: string) =>
+    const open = (origin: string, hostHeader?: string) =>
       new Promise<string>((done) => {
-        const ws = new WsClient(`${base}/listen`, { origin });
+        const ws = new WsClient(`${base}/listen`, {
+          origin,
+          ...(hostHeader ? { headers: { host: hostHeader } } : {}),
+        });
         ws.on("open", () => {
           ws.close();
           done("open");
@@ -136,5 +139,8 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
       });
     expect(await open("https://evil.example")).toBe("403");
     expect(await open(`http://${host}`)).toBe("open");
+    // DNS rebinding: the attacker's name, resolved to this machine, as Host and Origin alike.
+    const rebound = `rebind.attacker.example:${new URL(base).port}`;
+    expect(await open(`http://${rebound}`, rebound)).toBe("403");
   });
 });
