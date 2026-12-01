@@ -317,16 +317,18 @@ export type WorkerdFrame = FrameBase &
 // tag is u16 slot 6 and its members share u32 slots 4–5 (word 2) and pointer 0.
 const FRAME_DW = 4;
 const FRAME_PW = 1;
+// A union's members are numbered by their first field's ordinal (groups: their lowest), not by
+// the order they are declared in.
 const WHICH = {
-  newLane: 0,
-  cloneLane: 1,
-  deleteLane: 2,
-  write: 3,
-  obsolete7: 4,
-  consume: 5,
-  initialize: 6,
-  setReplicaInformation: 7,
-  pages: 8,
+  newLane: 0, // @3
+  deleteLane: 1, // @4
+  write: 2, // @5
+  obsolete7: 3, // @7
+  consume: 4, // @8
+  initialize: 5, // @9
+  setReplicaInformation: 6, // @12
+  cloneLane: 7, // @13
+  pages: 8, // @15
 } as const;
 // LaneDescription: name pointer 0; the kind's tag u16 slot 0 (sqlite 0, …, sqlitePages 3).
 const LANE_KINDS = ["sqlite", "journal", "replicaInformation", "sqlitePages"] as const;

@@ -11,9 +11,11 @@ import {
   descendingKey,
   encodeBatch,
   encodeSnapshot,
+  gunzip,
   parseAscendingKey,
   parseDescendingKey,
   replayObject,
+  type WorkerdFrame,
   workerdActorIdFromName,
   workerdNamespaceHash,
   workerdObjectPrefix,
@@ -107,6 +109,22 @@ describe("P60 workerd's cluster format", () => {
     expect(state.next).toBe(3);
     expect([...state.databases.keys()]).toEqual(["db"]);
     expect(kvValue(state.databases.get("db") as Uint8Array, "n")).toBe(11);
+  });
+
+  it("numbers a frame's kind as Cap'n Proto does: by its first field's ordinal", async () => {
+    const page = new Uint8Array(8).fill(1);
+    const kinds: [WorkerdFrame, number][] = [
+      [{ session: 1, sequence: 0, lane: 0, kind: "newLane", name: "db" }, 0],
+      [{ session: 1, sequence: 1, lane: 0, kind: "deleteLane" }, 1],
+      [{ session: 1, sequence: 2, lane: 0, kind: "initialize", image: page }, 5],
+      [{ session: 1, sequence: 3, lane: 0, kind: "pages", first: 3, commit: 1, pages: [] }, 8],
+    ];
+    for (const [frame, tag] of kinds) {
+      const raw = await gunzip(await encodeBatch([frame]));
+      // Stream header (8 bytes), root pointer (8), data word 1 (session, sequence), then the
+      // tag: u16 slot 6 of the struct, bytes 12–13 of its data.
+      expect(new DataView(raw.buffer, raw.byteOffset).getUint16(8 + 8 + 12, true)).toBe(tag);
+    }
   });
 
   it("writes snapshots and batches it reads back the same", async () => {

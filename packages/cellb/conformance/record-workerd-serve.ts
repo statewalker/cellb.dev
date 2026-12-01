@@ -8,12 +8,14 @@
  * whether workerd agrees with celld's golden. Projects that workerd serve refuses (a binding it
  * does not serve, a celld-only flag) are skipped and listed.
  */
+
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import workerdBinary from "workerd";
 import { startReferenceServer } from "../test/ws-reference-server.ts";
 import { httpTarget } from "./http-target.ts";
 import { projectDir } from "./projects.ts";
@@ -21,7 +23,9 @@ import { alignDocumentedDifferences, runScenario, scenarios } from "./scenarios.
 
 const here = import.meta.dirname;
 const root = resolve(here, "../../..");
-const bin = resolve(here, "../node_modules/.bin/workerd");
+// The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
+// without stopping workerd.
+const bin = workerdBinary;
 const out = resolve(here, "golden-workerd-serve");
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(scenarios);
 mkdirSync(out, { recursive: true });

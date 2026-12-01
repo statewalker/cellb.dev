@@ -1,0 +1,264 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import workerdBinary from "workerd";
+import { s3ObjectStore, workerdBucket } from "../src/index.js";
+import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { freePorts } from "../test/free-port.js";
+
+// The real workerd (the pinned `workerd` devDependency, `workerd serve --experimental` in
+// cluster mode) and CellB on ONE S3 bucket served by a local RustFS, in workerd's format
+// (statewalker/cellb.dev#269): an object moves between them through workerd's ownership
+// records, its log and snapshots, after a clean stop of its owner and after its owner's lease
+// expired. Runs with the run's bucket: the global setup (test/test-bucket.ts) provides RustFS
+// (RUSTFS_ENDPOINT) and the bucket (TEST_BUCKET) for the interop run (`pnpm interop`), or with
+// WORKERD_INTEROP=1 alone (no celld needed).
+// The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
+// without stopping workerd.
+const WORKERD = workerdBinary;
+const ENDPOINT = process.env.RUSTFS_ENDPOINT ?? "";
+const BUCKET = process.env.TEST_BUCKET ?? "";
+const KEYS = { accessKeyId: "rustfsadmin", secretAccessKey: "rustfssecret" };
+const enabled = !!BUCKET;
+
+const WORKER = `
+import { DurableObject } from "cloudflare:workers";
+export class Counter extends DurableObject {
+  increment() {
+    const n = (this.ctx.storage.kv.get("n") ?? 0) + 1;
+    this.ctx.storage.kv.put("n", n);
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS visits (n INTEGER, by TEXT)");
+    this.ctx.storage.sql.exec("INSERT INTO visits VALUES (?, ?)", n, globalThis.navigator?.userAgent ?? "?");
+    return n;
+  }
+  visits() {
+    return this.ctx.storage.sql.exec("SELECT count(*) AS c FROM visits").one().c;
+  }
+}
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const [, op, name] = url.pathname.split("/");
+    const stub = env.COUNTER.getByName(name);
+    if (op === "inc") return new Response(String(await stub.increment()));
+    if (op === "visits") return new Response(String(await stub.visits()));
+    return new Response("not found", { status: 404 });
+  },
+};
+`;
+
+function project(): string {
+  const dir = mkdtempSync(join(tmpdir(), "p11o-"));
+  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(
+    join(dir, "wrangler.json"),
+    JSON.stringify({
+      name: "p11o",
+      main: "index.js",
+      compatibility_date: "2026-10-01",
+      durable_objects: { bindings: [{ name: "COUNTER", class_name: "Counter" }] },
+      migrations: [{ tag: "v1", new_sqlite_classes: ["Counter"] }],
+    }),
+  );
+  return dir;
+}
+
+/** A workerd cluster instance on `s3://<run bucket>/<prefix>`. */
+async function workerd(dir: string, prefix: string, key: string) {
+  const [http, cluster] = await freePorts(2);
+  const p: ChildProcess = spawn(
+    WORKERD,
+    [
+      "serve",
+      "--experimental",
+      join(dir, "wrangler.json"),
+      "-s",
+      `http=127.0.0.1:${http}`,
+      "--cluster-addr",
+      `127.0.0.1:${cluster}`,
+      "--data-dir",
+      mkdtempSync(join(tmpdir(), "p11o-wd-")),
+    ],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        // workerd bundles wrangler projects with esbuild: the workspace's own.
+        WORKERD_ESBUILD: createRequire(import.meta.url).resolve("esbuild/bin/esbuild"),
+        WORKERD_CLUSTER_KEY: key,
+        WORKERD_CLUSTER_BUCKET: `s3://${BUCKET}/${prefix}`,
+        AWS_ENDPOINT_URL: ENDPOINT,
+        AWS_REGION: "us-east-1",
+        AWS_ACCESS_KEY_ID: KEYS.accessKeyId,
+        AWS_SECRET_ACCESS_KEY: KEYS.secretAccessKey,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let log = "";
+  p.stdout?.on("data", (d) => (log += d));
+  p.stderr?.on("data", (d) => (log += d));
+  for (let i = 0; i < 150; i++) {
+    const ok = await fetch(`http://127.0.0.1:${cluster}/ready`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (ok) break;
+    if (p.exitCode !== null) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  if (p.exitCode !== null || !log.includes("Listening"))
+    throw new Error(`workerd did not start:\n${log.slice(-2000)}`);
+  const base = `http://127.0.0.1:${http}`;
+  return {
+    p,
+    log: () => log,
+    get: async (path: string) => {
+      const r = await fetch(base + path);
+      const text = await r.text();
+      if (!r.ok) throw new Error(`workerd ${path}: ${r.status} ${text}\n${log.slice(-1500)}`);
+      return text;
+    },
+    /** SIGKILL: workerd dies holding its objects; its lease runs out (about 20 s). */
+    kill: () =>
+      new Promise<void>((r) => {
+        if (p.exitCode !== null || p.signalCode !== null) return r();
+        p.once("exit", () => r());
+        p.kill("SIGKILL");
+      }),
+    /** SIGTERM: workerd drains and hands its objects off (releases them). */
+    stop: () =>
+      new Promise<void>((r) => {
+        if (p.exitCode !== null || p.signalCode !== null) return r();
+        p.once("exit", () => r());
+        p.kill("SIGTERM");
+      }),
+  };
+}
+
+async function cellb(dir: string, prefix: string, leaseTtlMs = 20_000) {
+  const store = s3ObjectStore({
+    endpoint: ENDPOINT,
+    bucket: BUCKET,
+    prefix,
+    region: "us-east-1",
+    ...KEYS,
+  });
+  const bucket = workerdBucket(store, { scriptName: "p11o", leaseTtlMs });
+  const { runtime } = await loadNodeProject(dir, {
+    openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
+    files: new MemFilesApi(),
+    storage: bucket,
+  });
+  return {
+    bucket,
+    get: async (path: string) => {
+      const r = await runtime.fetch(new Request(`http://cellb${path}`));
+      const text = await r.text();
+      if (!r.ok) throw new Error(`cellb ${path}: ${r.status} ${text}`);
+      return text;
+    },
+    /** A clean stop: final snapshots, objects released, the node record removed. */
+    stop: async () => {
+      await runtime.close();
+      await bucket.close();
+    },
+    /**
+     * A crash: the node stops (no renewal, no node record) and releases nothing, so its objects
+     * stay claimed by a node that is no longer live.
+     */
+    crash: async () => {
+      await bucket.flush();
+      await bucket.close();
+    },
+  };
+}
+
+const clusterKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+
+describe.skipIf(!enabled)("P11o workerd and cellb on one RustFS bucket, workerd's format", () => {
+  it("an object moves workerd → cellb → workerd on clean stops", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+
+    const w1 = await workerd(dir, prefix, key);
+    expect(await w1.get("/inc/alice")).toBe("1");
+    expect(await w1.get("/inc/alice")).toBe("2");
+    expect(await w1.get("/inc/alice")).toBe("3");
+    await w1.stop();
+    if (process.env.P11O_DEBUG) {
+      const st = s3ObjectStore({
+        endpoint: ENDPOINT,
+        bucket: BUCKET,
+        prefix,
+        region: "us-east-1",
+        ...KEYS,
+      });
+      for (const k of await st.list("v1/"))
+        console.log(
+          k,
+          k.endsWith(".json") ? new TextDecoder().decode((await st.get(k))?.body) : "",
+        );
+    }
+
+    const c = await cellb(dir, prefix);
+    expect(await c.get("/inc/alice")).toBe("4");
+    expect(await c.get("/visits/alice")).toBe("4");
+    expect(await c.get("/inc/bob")).toBe("1"); // born on cellb
+    expect(await c.get("/inc/bob")).toBe("2");
+    await c.stop();
+
+    const w2 = await workerd(dir, prefix, key);
+    expect(await w2.get("/inc/alice")).toBe("5");
+    expect(await w2.get("/visits/alice")).toBe("5");
+    expect(await w2.get("/inc/bob")).toBe("3");
+    await w2.stop();
+
+    const c2 = await cellb(dir, prefix);
+    expect(await c2.get("/inc/alice")).toBe("6");
+    expect(await c2.get("/inc/bob")).toBe("4");
+    await c2.stop();
+  }, 120_000);
+
+  it("workerd takes an object over from a cellb node that died holding it", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const c = await cellb(dir, prefix, 3_000);
+    expect(await c.get("/inc/carol")).toBe("1");
+    expect(await c.get("/inc/carol")).toBe("2");
+    await c.crash();
+
+    const w = await workerd(dir, prefix, key);
+    expect(await w.get("/inc/carol")).toBe("3");
+    await w.stop();
+  }, 120_000);
+
+  it("cellb takes an object over from a workerd node that died holding it", async () => {
+    const dir = project();
+    const prefix = `p11o-${Math.random().toString(36).slice(2, 8)}`;
+    const w = await workerd(dir, prefix, clusterKey());
+    expect(await w.get("/inc/dave")).toBe("1");
+    expect(await w.get("/inc/dave")).toBe("2");
+    await w.kill();
+
+    const c = await cellb(dir, prefix);
+    // Refused while workerd's lease is live, taken once it has run out.
+    let answer = "";
+    for (let i = 0; i < 60 && !answer; i++) {
+      answer = await c.get("/inc/dave").catch(() => "");
+      if (!answer) await new Promise((r) => setTimeout(r, 1_000));
+    }
+    expect(answer).toBe("3");
+    expect(await c.get("/visits/dave")).toBe("3");
+    await c.stop();
+  }, 120_000);
+});
