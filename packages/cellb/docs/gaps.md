@@ -190,9 +190,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 
 ## In workerd's storage format
 
-What differs from workerd when objects are kept in its format (a request for an object a live
-workerd node owns is not forwarded, facets' lane names, the bucket alarm index, behaviour where
-CellB follows celld) is in [Storage formats](workerd-format.md#what-differs-from-workerd).
+What differs from workerd when objects are kept in its format and nodes of both runtimes share a
+cluster (behaviour where CellB follows celld, values of cross-runtime stub calls, the `ltx`
+browser storage) is in [Storage formats](workerd-format.md#what-differs-from-workerd).
 
 ## Out of scope, on purpose
 

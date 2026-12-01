@@ -39,19 +39,43 @@ const local = await loadProject("./my-worker", { format: "workerd" });
 ## Sharing a bucket with workerd
 
 `workerd serve --experimental wrangler.json --cluster-addr …` with `WORKERD_CLUSTER_BUCKET` set to
-the same bucket and prefix forms a cluster whose objects CellB continues, and the other way round:
+the same bucket and prefix forms a cluster with CellB nodes in this format:
 
-- **A clean stop** of either releases its objects (`own.json` names no node); the next to open one
-  claims the next epoch and restores the last session: its newest snapshot and the batches after it.
-- **A crash**: the other takes the object over once the dead node's lease has run out (workerd's
-  is about 20 s; `workerdBucket`'s `leaseTtlMs`, 20 s by default).
-- **While a live node owns an object, the other refuses it.** workerd forwards a request for an
-  object another workerd instance owns over its peer protocol (an HTTP `CONNECT`, then a Cap'n Proto
-  RPC session); CellB speaks neither side of it, so between the two runtimes an object moves only by
-  release or lease expiry.
+- **Objects move** on a clean stop of their owner (it releases them: `own.json` names no node) and
+  when a dead owner's lease runs out (workerd's is about 20 s; `workerdBucket`'s `leaseTtlMs`,
+  20 s by default). The next node to open one claims the next epoch and restores the last session.
+- **Alarms move with them**: both runtimes keep workerd's alarm index (`v1/alarms/…`), so a node
+  fires the alarms of a node that stopped or died with its objects idle (`ctx.id.name` included).
+- **Live nodes reach each other's objects** over workerd's cluster port: an HTTP `CONNECT` with a
+  MAC by the cluster key, then a Cap'n Proto RPC session (`src/workerd-peer/`): `fetch`, WebSocket
+  upgrades and stub calls go to the owner, whichever runtime it is.
+
+```ts
+// Node: a CellB node in a workerd cluster.
+import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import { loadNodeProject, nodeSqliteOpener, startWorkerdClusterPort, workerdPeers } from "@statewalker/cellb/node";
+const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
+  scriptName: "my-worker",
+});
+const peers = workerdPeers(bucket, { key: process.env.WORKERD_CLUSTER_KEY, scriptName: "my-worker" });
+const { runtime } = await loadNodeProject("./my-worker", {
+  openSql: nodeSqliteOpener("./data", { pageCapture: true }),
+  storage: bucket,
+  peers,
+});
+await startWorkerdClusterPort(runtime, bucket, { key: process.env.WORKERD_CLUSTER_KEY, port: 7000 });
+```
+
+Or, from the command line, next to `workerd serve` nodes:
+
+```bash
+WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
+  cellb serve ./my-worker --format workerd --listen 0.0.0.0:8080 --internal-listen 10.0.0.2:7000
+```
 
 `e2e/p11o-workerd-rustfs.test.ts` runs the real workerd (the pinned `workerd` devDependency) and
-CellB on one RustFS bucket through all three cases.
+CellB on one RustFS bucket through all of it; `test/p75-workerd-peers.test.ts` runs CellB nodes
+against each other through the same protocol.
 
 ## What differs from workerd
 
@@ -59,11 +83,13 @@ CellB on one RustFS bucket through all three cases.
   workerd disagree (error wording, KV, D1, Queues, Workflows, static assets, R2).
   `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
   against its recording (`conformance/record-workerd-serve.ts`): 43 agree, and the rest are pinned
-  there with their reasons.
-- **Facets** are lanes of their root object, named by CellB's facet key (the SHA-256 of the facet's
-  name), not by workerd's URI-encoded name: workerd restores them, but as facets of other names.
-- **Alarms of objects nobody holds.** workerd keeps an alarm index in the bucket (`v1/alarms/…`);
-  `workerdBucket` neither writes nor reads it, so an alarm fires when its object is next opened on
-  a CellB node, or on a workerd node that has the index entry.
+  there with their reasons (statewalker/cellb.dev#274).
+- **A new node is unknown to workerd until its next listing** of node records (once a lease round):
+  until then, a workerd node fails a request for an object the new node owns.
+- **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
+  functions and streams inside them are refused, as between CellB nodes.
+- **The `ltx` browser storage** (the LTX VFS) is celld's LTX only (statewalker/cellb.dev#271); the
+  other browser buckets (`opfs`, `idb`, `s3`, `store`) take `format: "workerd"`.
 - **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.
-- The `ltx` browser storage (the LTX VFS) is celld's LTX only.
+- Not served on CellB's cluster port: workerd's deployments (`getEntrypoint`, `v1/deploy/`),
+  queues, cron, traces and tail streams over it.
