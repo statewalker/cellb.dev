@@ -43,6 +43,10 @@ jobs:
         run: pnpm run typecheck
       - name: Unit tests
         run: pnpm run test:unit
+      - name: Unit tests in workerd's storage format
+        run: pnpm run test:unit
+        env:
+          CELLB_STORAGE_FORMAT: workerd
       - name: Build
         run: pnpm run build
       - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright

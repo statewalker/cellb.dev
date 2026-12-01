@@ -1,0 +1,143 @@
+/**
+ * Runs scenarios on the real workerd (`workerd serve`, the pinned `workerd` devDependency),
+ * straight from each project's wrangler.jsonc, and writes the transcripts to
+ * conformance/golden-workerd-serve/<name>.json:
+ *   npx tsx conformance/record-workerd-serve.ts [name...]
+ * It is the judge of CellB's `workerd` storage format (ids from workerd's `uniqueKey`, workerd's
+ * tables), where Miniflare's (record-workerd.ts) derives other ids. It prints, per scenario,
+ * whether workerd agrees with celld's golden. Projects that workerd serve refuses (a binding it
+ * does not serve, a celld-only flag) are skipped and listed.
+ */
+
+import { spawn } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import workerdBinary from "workerd";
+import { startReferenceServer } from "../test/ws-reference-server.ts";
+import { httpTarget } from "./http-target.ts";
+import { projectDir } from "./projects.ts";
+import { alignDocumentedDifferences, runScenario, scenarios } from "./scenarios.ts";
+
+const here = import.meta.dirname;
+const root = resolve(here, "../../..");
+// The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
+// without stopping workerd.
+const bin = workerdBinary;
+const out = resolve(here, "golden-workerd-serve");
+const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(scenarios);
+mkdirSync(out, { recursive: true });
+
+const freePort = () =>
+  new Promise<number>((res) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => res(port));
+    });
+  });
+
+async function serve(source: string) {
+  // From a copy: workerd's bundler writes .wrangler/ next to the config.
+  const dir = mkdtempSync(join(tmpdir(), "workerd-project-"));
+  cpSync(source, dir, { recursive: true });
+  const port = await freePort();
+  const data = mkdtempSync(join(tmpdir(), "workerd-serve-"));
+  const proc = spawn(
+    bin,
+    [
+      "serve",
+      "--experimental",
+      join(dir, "wrangler.jsonc"),
+      "-s",
+      `http=127.0.0.1:${port}`,
+      "--data-dir",
+      data,
+    ],
+    { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  const ready = new Promise<void>((res, rej) => {
+    const onData = (b: Buffer) => {
+      output += b.toString();
+      if (output.includes("Listening on")) res();
+    };
+    proc.stdout.on("data", onData);
+    proc.stderr.on("data", onData);
+    proc.on("exit", (code) => rej(new Error(`workerd exited (${code}): ${output.trim()}`)));
+    setTimeout(() => rej(new Error(`workerd did not start: ${output.trim()}`)), 30_000);
+  });
+  await ready;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    output: () => output,
+    stop: async () => {
+      proc.kill("SIGINT");
+      await new Promise((r) => proc.once("exit", r));
+      rmSync(data, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+const version = (await new Promise<string>((res) => {
+  const p = spawn(bin, ["--version"]);
+  let s = "";
+  p.stdout.on("data", (b) => (s += b));
+  p.on("exit", () => res(s.trim()));
+})) as string;
+
+const summary = { agree: [] as string[], differ: [] as string[], skipped: [] as string[] };
+for (const name of names) {
+  const scenario = scenarios[name];
+  const ref = scenario.wsServer ? await startReferenceServer() : undefined;
+  let server: Awaited<ReturnType<typeof serve>> | undefined;
+  try {
+    server = await serve(projectDir(name));
+    const transcript = JSON.parse(
+      JSON.stringify(
+        await runScenario(
+          httpTarget(server.origin, ref ? `ws://127.0.0.1:${ref.port}` : undefined),
+          scenario,
+        ),
+      )
+        .split(root)
+        .join("{root}"),
+    );
+    writeFileSync(
+      join(out, `${name}.json`),
+      `${JSON.stringify({ workerd: version, transcript }, null, 2)}\n`,
+    );
+    const goldenFile = resolve(here, "golden", `${name}.json`);
+    const celld = existsSync(goldenFile)
+      ? JSON.parse(readFileSync(goldenFile, "utf8")).transcript
+      : undefined;
+    if (celld && isDeepStrictEqual(alignDocumentedDifferences(transcript, celld), celld)) {
+      summary.agree.push(name);
+      console.log(`✓ ${name} agrees with celld`);
+    } else {
+      summary.differ.push(name);
+      console.log(`~ ${name}: differs from celld`);
+    }
+  } catch (e) {
+    summary.skipped.push(name);
+    console.log(`- ${name}: ${(e as Error).message.split("\n").slice(0, 2).join(" ")}`);
+  } finally {
+    await server?.stop();
+    await ref?.close();
+  }
+}
+console.log(
+  `\n${summary.agree.length} agree, ${summary.differ.length} differ, ${summary.skipped.length} skipped`,
+);
+console.log(`differ: ${summary.differ.join(" ")}`);
+console.log(`skipped: ${summary.skipped.join(" ")}`);

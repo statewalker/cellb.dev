@@ -1,0 +1,98 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /validate",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bigMessage": "Error: Queue send failed: Payload Too Large",
+        "negativeDelay": {
+          "metadata": {
+            "metrics": {
+              "backlogCount": 1,
+              "backlogBytes": 1,
+              "oldestMessageTimestamp": "<string>"
+            }
+          }
+        },
+        "hugeDelay": {
+          "metadata": {
+            "metrics": {
+              "backlogCount": 2,
+              "backlogBytes": 2,
+              "oldestMessageTimestamp": "<string>"
+            }
+          }
+        },
+        "maxDelay": {
+          "metadata": {
+            "metrics": {
+              "backlogCount": 3,
+              "backlogBytes": 3,
+              "oldestMessageTimestamp": "<string>"
+            }
+          }
+        },
+        "badType": "TypeError: Unsupported queue message content type: yaml",
+        "fn": {
+          "metadata": {
+            "metrics": {
+              "backlogCount": 4,
+              "backlogBytes": 12,
+              "oldestMessageTimestamp": "<string>"
+            }
+          }
+        },
+        "jsonUndefined": "TypeError: Message body cannot be undefined",
+        "emptyBatch": "TypeError: sendBatch() requires at least one message",
+        "batch101": "Error: Queue sendBatch failed: Payload Too Large",
+        "batchBytes": "Error: Queue sendBatch failed: Payload Too Large",
+        "sendResult": "object"
+      }
+    },
+    {
+      "request": "GET /send",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sent": 4
+      }
+    },
+    {
+      "request": "GET /log",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "k": "ArrayBuffer:1,2,3",
+          "shape": "ArrayBuffer:1,2,3",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        },
+        {
+          "k": "json",
+          "shape": "{\"k\":\"json\",\"d\":\"1970-01-01T00:00:00.000Z\"}",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        },
+        {
+          "k": "text body",
+          "shape": "\"text body\"",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        },
+        {
+          "k": "v8",
+          "shape": "v8:1970-01-01T00:00:00.000Z:Map",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        }
+      ]
+    }
+  ]
+}

@@ -123,6 +123,14 @@ export async function signV4(
   return h;
 }
 
+// A browser may answer a GET from its HTTP cache (heuristic freshness), so a record read back
+// (own.json after a commit) could be an old copy. Workers reject the field without a flag.
+const noStore: RequestInit =
+  (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent ===
+  "Cloudflare-Workers"
+    ? {}
+    : { cache: "no-store" };
+
 export function s3ObjectStore(o: S3Options): ObjectStore {
   const f = o.fetch ?? fetch;
   const base = `${o.endpoint.replace(/\/$/, "")}/${o.bucket}`;
@@ -138,6 +146,7 @@ export function s3ObjectStore(o: S3Options): ObjectStore {
     body?: Uint8Array,
   ) =>
     f(url, {
+      ...noStore,
       method,
       headers: await signV4(method, signed(url), headers, body, o),
       body: body as BodyInit | undefined,

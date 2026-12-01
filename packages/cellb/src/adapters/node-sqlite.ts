@@ -170,6 +170,7 @@ export class NodeSqliteDriver implements SyncSqlDriver {
       return { columnNames, rows: [], rowsWritten: Number(r.changes) };
     }
     stmt.setReturnArrays(true);
+    stmt.setReadBigInts(true); // node:sqlite throws past 2^53 otherwise; fromSqlite rounds
     const rows = (stmt.all(...args) as unknown as unknown[][]).map((row) => row.map(fromSqlite));
     return { columnNames, rows, rowsWritten: 0 };
   }
@@ -190,10 +191,13 @@ export class NodeSqliteDriver implements SyncSqlDriver {
   inTransaction(): boolean {
     return (this.#db as unknown as { isTransaction: boolean }).isTransaction;
   }
+  /** As workerd: the pages in use (freelist pages left out), in bytes. */
   databaseSize(): number {
-    const [pc] = this.exec("PRAGMA page_count", []).rows[0] as [number];
-    const [ps] = this.exec("PRAGMA page_size", []).rows[0] as [number];
-    return Number(pc) * Number(ps);
+    const [used, size] = this.exec(
+      "SELECT (SELECT * FROM pragma_page_count) - (SELECT * FROM pragma_freelist_count), (SELECT * FROM pragma_page_size)",
+      [],
+    ).rows[0] as [number, number];
+    return Number(used) * Number(size);
   }
   close(): void {
     this.#db.close();
@@ -312,6 +316,8 @@ function toSqlite(v: unknown): unknown {
 }
 /** Workers return BLOBs as ArrayBuffer. */
 function fromSqlite(v: unknown): unknown {
+  // As workerd: an INTEGER is a double, rounded past 2^53 (no BigInt, no error).
+  if (typeof v === "bigint") return Number(v);
   if (v instanceof Uint8Array) return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength);
   return v;
 }

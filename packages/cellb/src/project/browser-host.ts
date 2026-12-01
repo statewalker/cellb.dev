@@ -12,7 +12,9 @@ import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
 import { filesApiObjectStore, type ObjectStore } from "../bucket/object-store.js";
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
+import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
@@ -51,7 +53,15 @@ export { populatesProcessEnv, processEnvOf };
  *   are atomic only within one writer, so one tab or worker at a time should own its cells.
  * - `store`: any ObjectStore.
  */
-export type BrowserBucket =
+export type BrowserBucket = BucketKind & {
+  /**
+   * How cells are kept in the bucket: celld's layout (default) or workerd's cluster layout
+   * (`workerdBucket`: snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto), so
+   * a bucket workerd instances share. Not for an `ltx` directory, which is celld's LTX.
+   */
+  format?: StorageFormat;
+};
+type BucketKind =
   | {
       s3: {
         endpoint: string;
@@ -68,8 +78,8 @@ export type BrowserBucket =
   | { opfs: string; node: string; leaseTtlMs?: number }
   /**
    * `idb`: a bucket in this origin's IndexedDB (atomic conditional writes across tabs and
-   * workers). Cells then run SQLite in memory and persist through the bucket's page-level logs:
-   * no OPFS pool, so any number of workers can serve cells at once.
+   * workers). Cells run in the worker's OPFS pool, as without a bucket, and persist through the
+   * bucket's page-level logs (in memory only where OPFS has no synchronous access).
    */
   | { idb: string; node: string; leaseTtlMs?: number }
   /**
@@ -105,6 +115,8 @@ export type BrowserBucket =
 
 export interface BrowserProjectOptions {
   config: WranglerConfig;
+  /** The objects' format when `bucket` names none (default celld's): ids and tables. */
+  format?: StorageFormat;
   /** Cells to write into the OPFS pool before the runtime opens any (#199). */
   importCells?: { files: readonly [string, Uint8Array][]; overwrite?: boolean };
   /**
@@ -157,6 +169,17 @@ export interface BrowserProjectOptions {
   ai?: WorkersAiOptions;
   /** The container engine for the project's `containers` (e.g. Wasmer, from @statewalker/cellb-containers). */
   containers?: ContainerEngine;
+}
+
+/** An OPFS directory beside a pool, recording its databases' sessions (workerdBucket). */
+async function localCopiesOf(pool: string): Promise<ObjectStore> {
+  const root = await navigator.storage.getDirectory();
+  return filesApiObjectStore(
+    new BrowserFilesApi({
+      rootHandle: await root.getDirectoryHandle(`${pool}-copies`, { create: true }),
+    }),
+    "",
+  );
 }
 
 async function bucketStore(b: BrowserBucket): Promise<ObjectStore> {
@@ -336,15 +359,21 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           ),
           opts.ownDatabasesScope,
         )
-      : opts.bucket && "idb" in opts.bucket
-        ? Object.assign(wasmMemoryOpener(opts.sqlite3 as never), {
+      : // Cells' databases persist in the OPFS pool, a bucket or not (an `idb` bucket included):
+        // a database lives on disk, not in memory, and a reload finds it there.
+        await sahpoolOpener(opts.sqlite3 as never, {
+          name: opts.pool,
+          initialCapacity: 64, // grows on demand (sahpoolOpener)
+        }).catch((e) => {
+          if (!(opts.bucket && "idb" in opts.bucket)) throw e;
+          // No OPFS synchronous access here (outside a worker, say): in memory, restored from
+          // the bucket on every open.
+          console.warn(`cellb: no OPFS pool (${(e as Error)?.message ?? e}); cells run in memory`);
+          return Object.assign(wasmMemoryOpener(opts.sqlite3 as never), {
             release() {},
             reserve: async (n: number) => n,
-          })
-        : await sahpoolOpener(opts.sqlite3 as never, {
-            name: opts.pool,
-            initialCapacity: 64, // grows on demand (sahpoolOpener)
           });
+        });
   // Cells moved here from another host (#199): into the pool before the runtime opens any.
   if (opts.importCells) {
     const into = (
@@ -372,9 +401,18 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const store = opts.bucket && !("ltx" in opts.bucket) ? await bucketStore(opts.bucket) : undefined;
   const shared =
     opts.bucket && store
-      ? celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
+      ? (opts.bucket.format ?? opts.format) === "workerd"
+        ? workerdBucket(store, {
+            node: opts.bucket.node,
+            leaseTtlMs: opts.bucket.leaseTtlMs,
+            scriptName: opts.config.name ?? "worker",
+            // Beside the pool: which of its databases the bucket still vouches for.
+            localCopies: "importFiles" in openSql ? await localCopiesOf(opts.pool) : undefined,
+          })
+        : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
   const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
+    format: opts.bucket?.format ?? opts.format,
     bindings: await loadProjectBindings(opts.config),
     openSql,
     files,

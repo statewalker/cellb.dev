@@ -188,6 +188,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `dist/` (`publishConfig.exports`). `scripts/pack-check.mjs` checks the built package in CI, so a
   change that only breaks the build shows up there and not in the workspace's tests.
 
+## In workerd's storage format
+
+What differs from workerd when objects are kept in its format and nodes of both runtimes share a
+cluster (behaviour where CellB follows celld, values of cross-runtime stub calls, the `ltx`
+browser storage) is in [Storage formats](workerd-format.md#what-differs-from-workerd).
+
 ## Out of scope, on purpose
 
 - **Limits per object** (CPU time, memory, storage size).

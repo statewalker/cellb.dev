@@ -1,0 +1,14 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /?skip=binaryMessageDeliveredAsArrayBuffer,binaryMessageDeliveredAsBlob,binaryTypeDefaultsToBlob,binaryTypeSetterValid,binaryTypeSwitchMidStream,binaryTypeWebSocketPairDefault,closeCode1000Succeeds,closeCode3000To4999Succeeds,closeCodeSpecInvalid,closeReasonExact123Bytes,closeReasonMultibyteExceeds,closeReasonTooLong,duplicateProtocols,emptyProtocolsArray,invalidProtocolToken,singleProtocolString",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "binaryTypeSetterInvalid": "ok",
+        "closeReasonUSVString": "ok"
+      }
+    }
+  ]
+}

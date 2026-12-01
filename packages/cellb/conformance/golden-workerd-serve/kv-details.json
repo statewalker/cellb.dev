@@ -1,0 +1,29 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "emptyKey": "TypeError: Key name cannot be empty.",
+        "dotKey": "TypeError: \".\" is not allowed as a key name.",
+        "longKey": "Error: KV PUT failed: 414 UTF-8 encoded length of 513 exceeds key length limit of 512.",
+        "maxKey": "ok",
+        "bigMeta": "Error: KV PUT failed: 413 Metadata length of 1108 exceeds limit of 1024.",
+        "shortTtl": "Error: KV PUT failed: 400 Invalid expiration_ttl of 30. Expiration TTL must be at least 60.",
+        "pastExpiration": "Error: KV PUT failed: 400 Invalid expiration of 1. Please specify integer greater than the current number of seconds since the UNIX epoch.",
+        "cacheTtl": "Error: KV GET failed: 400 Invalid cache_ttl of 10. Cache TTL must be at least 30.",
+        "listLimit": "Error: KV GET failed: 400 Invalid key_count_limit of 1001. Please specify an integer less than 1000.",
+        "bulkTooMany": "Error: KV GET_BULK failed: 400 You can request a maximum of 100 keys",
+        "bulkBadType": "Error: KV GET_BULK failed: 400 \"arrayBuffer\" is not a valid type. Use \"json\" or \"text\"",
+        "getMissingWithMeta": {
+          "value": null,
+          "metadata": null,
+          "cacheStatus": "MISS"
+        },
+        "deleteMissing": "ok"
+      }
+    }
+  ]
+}

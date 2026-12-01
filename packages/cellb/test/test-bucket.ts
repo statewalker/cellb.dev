@@ -10,14 +10,15 @@ export const RUSTFS_KEYS = { accessKeyId: "rustfsadmin", secretAccessKey: "rustf
 
 /**
  * The S3 bucket of one test run (vitest's and Playwright's global setup): sets
- * RUSTFS_ENDPOINT and TEST_BUCKET for the tests. Only the celld tests use S3, so without
- * CELLD_BIN it does nothing. RUSTFS_ENDPOINT, when set, is reused (CI, interop-env.sh);
+ * RUSTFS_ENDPOINT and TEST_BUCKET for the tests. Only the celld and workerd interop tests use
+ * S3, so without CELLD_BIN or WORKERD_INTEROP it does nothing. RUSTFS_ENDPOINT, when set, is reused (CI, interop-env.sh);
  * otherwise a RustFS from interop-env.sh's cache runs on a free port with a temp data dir,
  * and the returned function stops it. The bucket, `cellb-<random>`, is left in place: a
  * shared RustFS keeps it, a temp one goes with its data dir.
  */
 export async function setupTestBucket(): Promise<() => void> {
-  if (!process.env.CELLD_BIN || process.env.TEST_BUCKET) return () => {};
+  if (!(process.env.CELLD_BIN || process.env.WORKERD_INTEROP) || process.env.TEST_BUCKET)
+    return () => {};
   let stop = () => {};
   let endpoint = process.env.RUSTFS_ENDPOINT;
   if (!endpoint) {

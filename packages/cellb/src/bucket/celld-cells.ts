@@ -474,6 +474,7 @@ export function celldBucket(store: ObjectStore & { close?(): void }, opts: Celld
   });
 
   return {
+    format: "celld" as const,
     ownership,
     durability,
     backup: durability,

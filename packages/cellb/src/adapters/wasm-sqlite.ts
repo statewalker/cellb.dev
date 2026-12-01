@@ -176,10 +176,13 @@ export class WasmSqliteDriver implements SyncSqlDriver {
     const pointer = (this.#db as unknown as { pointer: number }).pointer;
     return this.#capi!.sqlite3_get_autocommit(pointer) === 0;
   }
+  /** As workerd: the pages in use (freelist pages left out), in bytes. */
   databaseSize(): number {
-    const pc = this.exec("PRAGMA page_count", []).rows[0][0];
-    const ps = this.exec("PRAGMA page_size", []).rows[0][0];
-    return Number(pc) * Number(ps);
+    const [used, size] = this.exec(
+      "SELECT (SELECT * FROM pragma_page_count) - (SELECT * FROM pragma_freelist_count), (SELECT * FROM pragma_page_size)",
+      [],
+    ).rows[0] as [number, number];
+    return Number(used) * Number(size);
   }
   close(): void {
     this.#db.close();
@@ -192,6 +195,8 @@ function toSqlite(v: unknown): unknown {
   return v === undefined ? null : v;
 }
 function fromSqlite(v: unknown): unknown {
+  // As workerd: an INTEGER is a double, rounded past 2^53 (no BigInt, no error).
+  if (typeof v === "bigint") return Number(v);
   if (v instanceof Uint8Array) return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength);
   return v;
 }

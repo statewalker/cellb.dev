@@ -29,6 +29,7 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
+import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
@@ -127,6 +128,12 @@ export interface CellRuntimeOptions {
   sqlExtensions?: string[];
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
+  /**
+   * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
+   * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
+   * and must match the storage's (`celldBucket` or `workerdBucket`).
+   */
+  format?: StorageFormat;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
 }
@@ -188,6 +195,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
   const storage = opts.storage ?? {};
   const { backup, ownership } = storage;
+  // The objects' format: as asked, else the storage's own, else the environment's default.
+  const format = opts.format ?? storage.format ?? defaultStorageFormat();
   const durability: CellDurability = storage.durability ?? { committed: () => Promise.resolve() };
   // V8 serialization: storage values in celld's (and workerd's) format.
   const codec = opts.codec ?? v8Codec;
@@ -259,6 +268,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
   // while the previous handler still runs waits for it.
   const alarmRuns = new Map<string, Promise<void>>();
+  /** Names that wake hints carried, by cell key. */
+  const wakeNames = new Map<string, string>();
   const ownedRetries = new Map<string, number>();
   function fireAlarm(e: AlarmEntry): Promise<void> {
     const prev = alarmRuns.get(e.cellKey) ?? Promise.resolve();
@@ -278,7 +289,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   async function fireAlarmNow(e: AlarmEntry): Promise<void> {
     const hostFor = hostsByClass.get(e.className);
     if (!hostFor) return;
-    const host = hostFor(new DurableObjectId(e.idHex));
+    // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
+    const host = hostFor(new DurableObjectId(e.idHex, wakeNames.get(e.cellKey)));
     try {
       await host.deliver(async (obj, state) => {
         // A wake (local timer, or an entry of the shared wake index) is a hint: the stored
@@ -387,6 +399,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+          format,
           container: containerOf(className, cellKey, id),
         });
         hosts.set(cellKey, h);
@@ -395,7 +408,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     hostsByClass.set(className, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[className] ?? namespaceKey(opts.scriptName ?? "worker", className);
+      opts.namespaceKeys?.[className] ??
+      namespaceKey(opts.scriptName ?? "worker", className, format);
     env[binding] = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${className}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, className, id);
@@ -526,7 +540,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     localNamespaces.set(
       binding,
       new DurableObjectNamespace(
-        opts.namespaceKeys?.[className] ?? namespaceKey(opts.scriptName ?? "worker", className),
+        opts.namespaceKeys?.[className] ??
+          namespaceKey(opts.scriptName ?? "worker", className, format),
         (id) => {
           const cellKey = `${className}/${id.toString()}`;
           return localEndpoint(
@@ -560,12 +575,14 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     const known = new Set(Object.values(bindingClasses));
     const poll = async () => {
       try {
-        for (const w of await wakes.call(storage.durability))
-          if (known.has(w.className) && !alarmRuns.has(w.cellKey))
-            alarms.set(
-              { cellKey: w.cellKey, className: w.className, idHex: w.cellKey.split("/")[1] },
-              w.at,
-            );
+        for (const w of await wakes.call(storage.durability, [...known])) {
+          if (!known.has(w.className) || alarmRuns.has(w.cellKey)) continue;
+          if (w.name !== undefined) wakeNames.set(w.cellKey, w.name);
+          alarms.set(
+            { cellKey: w.cellKey, className: w.className, idHex: w.cellKey.split("/")[1] },
+            w.at,
+          );
+        }
       } catch {
         // the index is unavailable for now: next poll
       }

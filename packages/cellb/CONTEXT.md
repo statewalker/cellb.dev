@@ -17,6 +17,13 @@ can move between celld and CellB. The pinned version is 0.6.3.
 Cloudflare's open-source Workers runtime, a native binary. Where celld and workerd disagree on
 something CellB supports, such as stubs passed by reference, CellB follows workerd.
 
+**Storage format**:
+Whose layout an object's state follows: celld's (the default) or workerd's. It decides the
+object's ids, the tables inside its database and, with a bucket, the bucket's layout
+(`celldBucket` or `workerdBucket`), so the object reads the same in that runtime
+([docs/workerd-format.md](docs/workerd-format.md)).
+_Avoid_: storage mode, backend
+
 **Miniflare**:
 Cloudflare's local simulator for Workers, built on workerd. CellB vendors its D1 simulator (its KV simulator is vendored
 too, but unused: KV runs celld's code).

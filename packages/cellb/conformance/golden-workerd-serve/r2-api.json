@@ -1,0 +1,141 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /put",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "key": "docs/a.txt",
+        "size": 5,
+        "etag": "<string>",
+        "httpEtag": "<string>",
+        "httpMetadata": {
+          "contentType": "text/plain",
+          "cacheControl": "max-age=60"
+        },
+        "customMetadata": {
+          "owner": "ada"
+        },
+        "uploadedIsDate": true,
+        "versionIsString": true
+      }
+    },
+    {
+      "request": "GET /head",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "a": {
+          "key": "docs/a.txt",
+          "size": 5,
+          "etag": "<string>",
+          "httpEtag": "<string>",
+          "httpMetadata": {
+            "contentType": "text/plain",
+            "cacheControl": "max-age=60"
+          },
+          "customMetadata": {
+            "owner": "ada"
+          },
+          "range": {
+            "offset": 0,
+            "length": 5
+          },
+          "uploadedIsDate": true,
+          "versionIsString": true
+        },
+        "missing": null
+      }
+    },
+    {
+      "request": "GET /get",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "key": "docs/a.txt",
+        "size": 5,
+        "etag": "<string>",
+        "httpEtag": "<string>",
+        "httpMetadata": {
+          "contentType": "text/plain",
+          "cacheControl": "max-age=60"
+        },
+        "customMetadata": {
+          "owner": "ada"
+        },
+        "range": {
+          "offset": 0,
+          "length": 5
+        },
+        "uploadedIsDate": true,
+        "versionIsString": true,
+        "text": "alpha",
+        "headers": {
+          "cache-control": "max-age=60",
+          "content-type": "text/plain"
+        }
+      }
+    },
+    {
+      "request": "GET /range",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "r1": [2, 3],
+        "r1range": {
+          "offset": 1,
+          "length": 2
+        },
+        "r2": [4, 5],
+        "r2range": {
+          "offset": 3,
+          "length": 2
+        }
+      }
+    },
+    {
+      "request": "GET /json",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "b": 1
+      }
+    },
+    {
+      "request": "GET /list",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "all": ["docs/a.txt", "docs/b.json", "docs/sub/c.bin", "top.txt"],
+        "allTruncated": false,
+        "docs": ["docs/a.txt", "docs/b.json"],
+        "docsPrefixes": ["docs/sub/"],
+        "page": ["docs/a.txt", "docs/b.json"],
+        "pageTruncated": true,
+        "rest": ["docs/sub/c.bin", "top.txt"],
+        "withMeta": [
+          [
+            "docs/a.txt",
+            {
+              "contentType": "text/plain",
+              "cacheControl": "max-age=60"
+            },
+            {
+              "owner": "ada"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "request": "GET /delete",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "left": ["docs/sub/c.bin"],
+        "gone": null
+      }
+    }
+  ]
+}

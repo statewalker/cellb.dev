@@ -1,0 +1,37 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "remainders": [
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function",
+          "TypeError: sql.ingest is not a function"
+        ],
+        "writes": "TypeError: sql.ingest is not a function",
+        "trigger": "TypeError: sql.ingest is not a function",
+        "afterWrites": [],
+        "syntax": "TypeError: sql.ingest is not a function",
+        "misspelled": "TypeError: sql.ingest is not a function",
+        "noTable": "TypeError: sql.ingest is not a function",
+        "constraint": "TypeError: sql.ingest is not a function",
+        "partly": "TypeError: sql.ingest is not a function",
+        "afterPartly": [],
+        "transaction": "TypeError: sql.ingest is not a function",
+        "internal": "TypeError: sql.ingest is not a function",
+        "parameter": "TypeError: sql.ingest is not a function",
+        "notString": "TypeError: sql.ingest is not a function"
+      }
+    }
+  ]
+}

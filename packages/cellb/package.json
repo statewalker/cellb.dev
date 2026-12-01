@@ -115,6 +115,7 @@
     "acorn": "^8.19.0",
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
+    "capnp-es": "0.0.17",
     "events": "^3.3.0",
     "path-browserify": "^1.0.1",
     "sqlite-vec": "^0.1.9",
@@ -165,6 +166,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
+    "workerd": "1.20261129.1",
     "zod": "^3.25.0"
   }
 }

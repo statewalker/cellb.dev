@@ -34,6 +34,9 @@ async function target(
     openSql: nodeSqliteOpener(),
     files: new MemFilesApi(),
     storage: { objects: bucketStore },
+    // Judged by celld's recordings: celld's ids and tables, whatever the run's default format.
+    // P73 runs the workerd format against workerd's (statewalker/cellb.dev#269).
+    format: "celld",
   });
   const WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
   return {

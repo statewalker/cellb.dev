@@ -1,0 +1,11 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "The cron runs once a minute.\n"
+    }
+  ]
+}

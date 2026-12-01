@@ -20,6 +20,7 @@ import {
   isClassHandle,
 } from "./handles.js";
 import { type DurableObjectId, DurableObjectId as DurableObjectIdClass } from "./id.js";
+import { type ObjectTables, objectTables, type StorageFormat } from "./object-tables.js";
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
@@ -155,6 +156,8 @@ export class ObjectHost {
     sqlExtensions?: string[];
     /** storage.deleteAll() keeps the alarm (`delete_all_preserves_alarm`). */
     deleteAllPreservesAlarm?: boolean;
+    /** Whose layout the object's internal tables follow (default celld's). */
+    format?: StorageFormat;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
     container?: () => Container;
     /**
@@ -215,8 +218,10 @@ export class ObjectHost {
       },
       { capture: !!opts.durability.captureChanges },
     );
-    // The cell's scope in celld's tables ("Class:idhex"), so its database is celld's format.
-    const kv = new SyncKvStorage(this.#sql, opts.codec, scopeOf(opts.cellKey));
+    // The object's tables as celld (rows under the cell's scope "Class:idhex") or workerd lays
+    // them out, so its database reads the same in that runtime.
+    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
+    const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
     if (opts.onAlarmChange) storage.onAlarmChange = opts.onAlarmChange;
@@ -241,8 +246,9 @@ export class ObjectHost {
       (name, cls, env, id, props) => {
         const facet = new ObjectHost({
           ...opts,
-          // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs)
-          cellKey: `${opts.cellKey}/facets/${facetSegment(name)}`,
+          // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs);
+          // workerd's facet lane: <parent's>/<name, URI-encoded>/ (cluster/log.rs facet_prefix)
+          cellKey: `${opts.cellKey}/facets/${facetSegment(name, opts.format)}`,
           id,
           cls,
           env,
@@ -289,7 +295,7 @@ export class ObjectHost {
         // truth: a local file kept from an earlier ownership is older than what other owners
         // wrote since, and may hold commits that never became durable.
         await this.#catchUp(this.#epoch !== undefined);
-        if (opts.facet) this.#rescope(scopeOf(opts.cellKey));
+        if (opts.facet) this.#tables.rescope(this.#exec);
         else {
           this.#initWake();
           this.#scheduleRestoredAlarm(opts.onAlarmChange);
@@ -320,7 +326,9 @@ export class ObjectHost {
     } catch {
       // no _cf_LOG yet
     }
-    const image = this.#driver.image();
+    // Page for page (a storage may fold it into a page log whose later frames come from the
+    // real file: a VACUUM INTO image has another layout); VACUUM INTO without a page image.
+    const image = this.#driver.pageImage?.() ?? this.#driver.image();
     this.#saving = b
       .save(this.cellKey, image, { seq, takenAt: now, reason, logSeq })
       .then(
@@ -496,7 +504,11 @@ export class ObjectHost {
     const d = this.#driver;
     const empty = Number(d.exec("SELECT count(*) FROM sqlite_master", []).rows[0][0]) === 0;
     if (!empty && !rebuild) return;
-    const image = await load?.(this.cellKey);
+    // The local copy, offered to a storage that can tell whether it is current.
+    // Page for page: the storage's later frames come from this file, not a VACUUM INTO image.
+    const local = !empty && d.image ? () => d.pageImage?.() ?? d.image?.() : undefined;
+    const image = await load?.(this.cellKey, local);
+    if (image === "keep") return;
     if (image) {
       if (!d.restore) throw new Error("SyncSqlDriver has no restore(): cannot restore a backup");
       d.restore(image);
@@ -558,7 +570,8 @@ export class ObjectHost {
    * row per cell carrying the writer epoch; triggers bump its sequence on every alarm change.
    */
   #initWake(): void {
-    if (!this.#epoch || !this.#opts.durability.publishWake) return;
+    if (!this.#epoch || !this.#opts.durability.publishWake || this.#tables.format !== "celld")
+      return;
     const scope = scopeOf(this.cellKey);
     for (const ddl of CELLD_SCHEMA) this.#driver.exec(ddl, []);
     this.#driver.exec(
@@ -575,15 +588,27 @@ export class ObjectHost {
    * which otherwise only hears of alarms set here (or of a later wake-index poll).
    */
   #scheduleRestoredAlarm(onAlarmChange?: (at: number) => void): void {
-    let at: unknown;
-    try {
-      at = this.#driver.exec("SELECT at_ms FROM _cf_ALARM WHERE scope = ?", [scopeOf(this.cellKey)])
-        .rows[0]?.[0];
-    } catch {
-      return; // no alarm table: the cell never had an alarm
-    }
-    if (at != null) onAlarmChange?.(Number(at));
+    const at = this.#tables.storedAlarm(this.#exec);
+    this.#publishedAt = at;
+    if (at == null) return;
+    onAlarmChange?.(at);
+    // workerd's alarm index: the alarm the object came with is indexed under this node
+    // (only ever earlier), as workerd does when an object opens.
+    const publish = this.#opts.durability.publishWake;
+    if (publish && this.#tables.format === "workerd" && this.#epoch)
+      void publish(this.cellKey, {
+        epoch: this.#epoch,
+        sequence: 0,
+        at,
+        name: this.state?.id.name ?? this.#tables.storedName(this.#exec),
+        opened: true,
+      }).catch(() => {});
   }
+  /** The alarm last published to workerd's index (or found on open). */
+  #publishedAt: number | null = null;
+  #tables: ObjectTables;
+  /** The driver as the tables' statement runner (no `_cf_` check: these are internal reads). */
+  readonly #exec = (sql: string, params: unknown[] = []) => this.#driver.exec(sql, params);
   #wakeSeq: number | undefined;
   #wakeRow(): { epoch: number; sequence: number; at: number | null } | undefined {
     try {
@@ -608,6 +633,14 @@ export class ObjectHost {
   #wakeAfterCommit(): (() => Promise<void>) | undefined {
     const publish = this.#opts.durability.publishWake;
     if (!publish || this.#opts.facet || !this.#epoch) return undefined;
+    if (this.#tables.format === "workerd") {
+      // workerd's alarm index (no _cf_WAKE): publish when the stored alarm changed.
+      const at = this.#tables.storedAlarm(this.#exec);
+      if (at === this.#publishedAt) return undefined;
+      this.#publishedAt = at;
+      const wake = { epoch: this.#epoch, sequence: 0, at, name: this.state?.id.name };
+      return () => publish(this.cellKey, wake);
+    }
     const row = this.#wakeRow();
     if (!row || row.sequence === this.#wakeSeq) return undefined;
     this.#wakeSeq = row.sequence;
@@ -622,30 +655,12 @@ export class ObjectHost {
    */
   #nameFromMetadata(state: { id: DurableObjectId }): void {
     if (this.#opts.facet) return;
-    const scope = scopeOf(this.cellKey);
     // Reading only: no DDL or write outside a logged transaction (a changeset log replays
     // only what it captured). The name is recorded with the cell's first storage write.
     if (state.id.name !== undefined) return;
-    try {
-      const r = this.#driver.exec("SELECT actor_name FROM _cf_METADATA WHERE scope = ?", [scope])
-        .rows[0];
-      if (r?.[0] != null)
-        (state as { id: DurableObjectId }).id = new DurableObjectIdClass(
-          state.id.toString(),
-          String(r[0]),
-        );
-    } catch {
-      // no _cf_METADATA yet
-    }
-  }
-
-  #rescope(scope: string): void {
-    for (const table of ["_cf_KV", "_cf_ALARM", "_cf_METADATA"])
-      try {
-        this.#driver.exec(`UPDATE ${table} SET scope = ? WHERE scope <> ?`, [scope, scope]);
-      } catch {
-        // table not created yet
-      }
+    const name = this.#tables.storedName(this.#exec);
+    if (name !== undefined)
+      (state as { id: DurableObjectId }).id = new DurableObjectIdClass(state.id.toString(), name);
   }
 
   // ---- hibernation ---------------------------------------------------------------------
@@ -727,7 +742,13 @@ interface FacetTarget {
 }
 
 function createFacets(
-  parent: { id: DurableObjectId; env: unknown; cellKey: string; epoch?: () => number | undefined },
+  parent: {
+    id: DurableObjectId;
+    env: unknown;
+    cellKey: string;
+    epoch?: () => number | undefined;
+    format?: StorageFormat;
+  },
   spawn: (
     name: string,
     cls: DurableObjectClass,
@@ -780,7 +801,7 @@ function createFacets(
           if ("isolated" in r)
             return isolated(
               r.isolated,
-              `${parent.cellKey}/facets/${facetSegment(name)}`,
+              `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`,
               // The facet's own `ctx.id` (partyserver's `this.name` reads its name).
               info.id instanceof DurableObjectIdClass ? info.id.name : undefined,
             );
@@ -850,7 +871,21 @@ export class DurableObjectRoutingError extends Error {
   readonly ownerGone: boolean;
 }
 
-/** celld's path segment for a facet name: the first 16 bytes of SHA-256(name), hex. */
-export function facetSegment(name: string): string {
+/**
+ * A facet's path segment: celld's, the first 16 bytes of SHA-256(name) in hex; in workerd's
+ * format, the name with every byte but `A-Za-z0-9` written `%XX`. (The bucket names the facet's
+ * lane from it as workerd does, `workerdFacetLane`; escaping `-_.~` too keeps the cell's file
+ * name, `[^\w.-]` as `_`, one per facet.)
+ */
+export function facetSegment(name: string, format: StorageFormat = "celld"): string {
+  if (format === "workerd") {
+    let out = "";
+    for (const b of new TextEncoder().encode(name))
+      out +=
+        (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+          ? String.fromCharCode(b)
+          : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
+    return out;
+  }
   return bytesToHex(sha256(new TextEncoder().encode(name)).subarray(0, 16));
 }

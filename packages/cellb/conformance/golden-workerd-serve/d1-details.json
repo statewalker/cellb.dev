@@ -1,0 +1,44 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /session",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bookmark": "01a2324abe64-00000002",
+        "writeMeta": {
+          "changes": 1,
+          "primary": true
+        },
+        "readCount": 1,
+        "readOnlyMeta": {
+          "last_row_id": 1,
+          "changes": 0
+        }
+      }
+    },
+    {
+      "request": "GET /refused",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "begin": "D1_EXEC_ERROR: Error in line 1: BEGIN: To execute a transaction, please use the state.storage.transaction() or state.sto",
+        "attach": "D1_ERROR: not authorized: SQLITE_AUTH",
+        "temp": "D1_ERROR: not authorized: SQLITE_AUTH",
+        "vacuum": "D1_ERROR: cannot VACUUM from within a transaction: SQLITE_ERROR",
+        "fts5": "ok"
+      }
+    },
+    {
+      "request": "GET /pitr",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "current": "string",
+        "forTime": "Error: This Durable Object's storage back-end does not implement point-in-time recovery.",
+        "restore": "Error: This Durable Object's storage back-end does not implement point-in-time recovery."
+      }
+    }
+  ]
+}

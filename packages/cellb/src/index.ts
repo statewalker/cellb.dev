@@ -16,6 +16,7 @@ export {
   PreconditionFailedError,
 } from "./bucket/object-store.js";
 export { type S3Options, s3ObjectStore } from "./bucket/s3-object-store.js";
+export { type WorkerdBucketOptions, workerdBucket } from "./bucket/workerd-cells.js";
 export { DurableObject, type ExecutionContext, WorkerEntrypoint } from "./core/durable-object.js";
 export {
   DurableObjectNamespace,
@@ -28,6 +29,7 @@ export {
   DurableObjectRoutingError,
   ObjectClosedError,
 } from "./core/object-host.js";
+export type { StorageFormat } from "./core/object-tables.js";
 export {
   type CellRuntime,
   type CellRuntimeOptions,

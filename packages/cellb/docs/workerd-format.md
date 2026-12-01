@@ -1,0 +1,122 @@
+# Storage formats: celld's or workerd's
+
+CellB keeps a Durable Object's state in one of two formats. The format decides three things at
+once, so an object written by one runtime reads the same in the other:
+
+| | `celld` (default) | `workerd` |
+|---|---|---|
+| Ids (`idFromName`) | namespace key `cells:v1:<len>:<script>:<Class>` | workerd's `uniqueKey`, `<script>-<Class>` |
+| Tables in the object's database | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_WAKE`, `_cf_FACETS` | `_cf_KV(key, value) WITHOUT ROWID`, `_cf_METADATA(key, value)` with the alarm at key 1 in nanoseconds |
+| Bucket layout | `celldBucket`: `cells/<Class>:<id>/own.json`, LTX files | `workerdBucket`: `v1/do/<ns>/<id>/own.json`, snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto |
+
+Both derive ids the same way (HMAC-SHA-256 keyed by the SHA-256 of the namespace key); only the
+key differs. KV values are V8-serialized in both.
+
+## Choosing one
+
+A runtime's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
+`workerdBucket` is workerd), the environment variable `CELLB_STORAGE_FORMAT=workerd` (Node), else
+celld.
+
+```ts
+// Node: objects on an S3 bucket that workerd instances share.
+import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import { loadProject } from "@statewalker/cellb/node";
+const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
+  scriptName: "my-worker", // the wrangler `name`: workerd's uniqueKey is <name>-<Class>
+});
+const project = await loadProject("./my-worker", { bucket });
+
+// Browser (loadProject from "@statewalker/cellb/browser"): the same layout in OPFS, IndexedDB or S3.
+const inTab = await loadProject("/apps/my-worker/", {
+  bucket: { opfs: "fleet", node: "tab-1", format: "workerd" },
+});
+
+// No bucket: workerd's ids and tables in the local SQLite files only.
+const local = await loadProject("./my-worker", { format: "workerd" });
+```
+
+## What a bucket holds, and for how long
+
+Per object, as workerd keeps it: a snapshot of every database when a session opens, then one
+batch per commit with only the pages it changed (each file gzipped Cap'n Proto). Once the batches
+since the last snapshot are as large as it (or after `compactAfter`, 64), a new snapshot replaces
+them and the files it covers are deleted; a clean stop folds the session into one snapshot; and
+once a new session opens, every file of the older ones goes. A restore reads one snapshot and the
+few batches after it.
+
+The cells' SQLite files live on the node's persistent storage, never only in memory: an OPFS pool
+in a browser (with any bucket, `idb` included; in memory only where OPFS has no synchronous
+access), a directory on Node (`nodeSqliteOpener(dir)`). The bucket keeps no copy of them either:
+commits ship the pages they changed, compaction snapshots the root's database from the runtime's
+image (or, for an object with facets, rebuilds from the bucket's files, as workerd rebuilds from
+its log), and a clean stop folds the session from the runtime's final image.
+
+A node keeps its own copy of an object when it can vouch for it, as workerd skips the restore of
+an object it held: after a clean release with every commit in the bucket, `workerdBucket` records
+(in its `localCopies` store, beside the SQLite files: `<pool>-copies` in OPFS, a file in
+`cellb serve`'s `--data` directory) the session and frame the copy holds. The next open, here or
+after a restart, keeps the copy if the bucket shows that session still the last opened one and
+nothing written past that frame, and uploads it as the new session's snapshot; otherwise it
+restores from the bucket, so a copy left behind never wins over writes another node made. The
+record is removed before the object writes again, so a crash never leaves a copy vouched for that
+the bucket does not hold. Objects with facets are always restored. workerd keeps that record in
+memory (its dormant objects); here it survives a restart.
+
+## Sharing a bucket with workerd
+
+`workerd serve --experimental wrangler.json --cluster-addr …` with `WORKERD_CLUSTER_BUCKET` set to
+the same bucket and prefix forms a cluster with CellB nodes in this format:
+
+- **Objects move** on a clean stop of their owner (it releases them: `own.json` names no node) and
+  when a dead owner's lease runs out (workerd's is about 20 s; `workerdBucket`'s `leaseTtlMs`,
+  20 s by default). The next node to open one claims the next epoch and restores the last session.
+- **Alarms move with them**: both runtimes keep workerd's alarm index (`v1/alarms/…`), so a node
+  fires the alarms of a node that stopped or died with its objects idle (`ctx.id.name` included).
+- **Live nodes reach each other's objects** over workerd's cluster port: an HTTP `CONNECT` with a
+  MAC by the cluster key, then a Cap'n Proto RPC session (`src/workerd-peer/`): `fetch`, WebSocket
+  upgrades and stub calls go to the owner, whichever runtime it is.
+
+```ts
+// Node: a CellB node in a workerd cluster.
+import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import { loadNodeProject, nodeSqliteOpener, startWorkerdClusterPort, workerdPeers } from "@statewalker/cellb/node";
+const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
+  scriptName: "my-worker",
+});
+const peers = workerdPeers(bucket, { key: process.env.WORKERD_CLUSTER_KEY, scriptName: "my-worker" });
+const { runtime } = await loadNodeProject("./my-worker", {
+  openSql: nodeSqliteOpener("./data", { pageCapture: true }),
+  storage: bucket,
+  peers,
+});
+await startWorkerdClusterPort(runtime, bucket, { key: process.env.WORKERD_CLUSTER_KEY, port: 7000 });
+```
+
+Or, from the command line, next to `workerd serve` nodes:
+
+```bash
+WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
+  cellb serve ./my-worker --format workerd --listen 0.0.0.0:8080 --internal-listen 10.0.0.2:7000
+```
+
+`e2e/p11o-workerd-rustfs.test.ts` runs the real workerd (the pinned `workerd` devDependency) and
+CellB on one RustFS bucket through all of it; `test/p75-workerd-peers.test.ts` runs CellB nodes
+against each other through the same protocol.
+
+## What differs from workerd
+
+- **Behaviour, not storage.** In the workerd format CellB still answers as celld where celld and
+  workerd disagree (error wording, KV, D1, Queues, Workflows, static assets, R2).
+  `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
+  against its recording (`conformance/record-workerd-serve.ts`): 43 agree, and the rest are pinned
+  there with their reasons (statewalker/cellb.dev#274).
+- **A new node is unknown to workerd until its next listing** of node records (once a lease round):
+  until then, a workerd node fails a request for an object the new node owns.
+- **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
+  functions and streams inside them are refused, as between CellB nodes.
+- **The `ltx` browser storage** (the LTX VFS) is celld's LTX only (statewalker/cellb.dev#271); the
+  other browser buckets (`opfs`, `idb`, `s3`, `store`) take `format: "workerd"`.
+- **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.
+- Not served on CellB's cluster port: workerd's deployments (`getEntrypoint`, `v1/deploy/`),
+  queues, cron, traces and tail streams over it.

@@ -1,0 +1,14 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bindingsInProps": "ok",
+        "storeServiceBinding": "ok"
+      }
+    }
+  ]
+}

@@ -125,10 +125,23 @@ export interface CellDurability {
    */
   publishWake?(
     cellKey: string,
-    wake: { epoch: number; sequence: number; at: number | null },
+    wake: {
+      epoch: number;
+      sequence: number;
+      at: number | null;
+      /** The name the object was addressed by (workerd's index carries it). */
+      name?: string;
+      /** The alarm the object came with as it opened here, rather than one it set. */
+      opened?: boolean;
+    },
   ): Promise<void>;
-  /** Alarms published in the shared wake index (by any node), so this node can fire them. */
-  wakes?(): Promise<{ cellKey: string; className: string; at: number }[]>;
+  /**
+   * Alarms published in the shared wake index (by any node), so this node can fire them.
+   * `classNames` are the runtime's classes (workerd's index keys a namespace by a hash).
+   */
+  wakes?(
+    classNames?: string[],
+  ): Promise<{ cellKey: string; className: string; at: number; name?: string }[]>;
   /** Asks the runtime for the whole database image after each commit (page-level logs: LTX). */
   readonly capturePages?: boolean;
   /** Asks the runtime to capture each transaction's changes (transaction-log durability). */
@@ -175,7 +188,15 @@ export interface BackupInfo {
  */
 export interface CellBackup {
   save(cellKey: string, image: Uint8Array, info: BackupInfo): Promise<void>;
-  load?(cellKey: string): Promise<Uint8Array | undefined>;
+  /**
+   * The cell's image to restore, or undefined for none. `local`, when the host's own copy of the
+   * cell is not empty, reads it: a storage that knows the copy is current (workerdBucket, as
+   * workerd skips the restore of an object it held) answers "keep", and the host keeps it.
+   */
+  load?(
+    cellKey: string,
+    local?: () => Uint8Array | undefined,
+  ): Promise<Uint8Array | undefined | "keep">;
   /** Transaction-log segments after `afterLogSeq`, in order (replayed after `load`). */
   replay?(cellKey: string, afterLogSeq: number): AsyncIterable<CommitChanges>;
   intervalMs?: number;
@@ -189,6 +210,8 @@ export interface CellBackup {
  * then calls `close()`.
  */
 export interface CellStorage {
+  /** The objects' format this storage holds (celldBucket: celld, workerdBucket: workerd). */
+  format?: "celld" | "workerd";
   durability?: CellDurability;
   backup?: CellBackup;
   /** Per-cell ownership: each object takes this lease before it opens (fencing epoch → log). */
