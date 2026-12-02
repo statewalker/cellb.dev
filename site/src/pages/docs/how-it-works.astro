@@ -7,14 +7,14 @@ import { docHref } from "@/lib/docs";
 <Docs title="How it works" description="CellB's core, its ports, ownership and durability.">
   <h1>How it works</h1>
   <p>
-    CellB has one runtime core that does not know where it runs, plus an adapter for each
-    platform. The same core runs a cell in a tab, in a Node process, or as one node of a celld
+    CellB has one runtime core that does not know where it runs, plus a host adapter for each
+    host. The same core runs a cell in a tab, in a Node process, or as one node of a celld
     fleet.
   </p>
 
   <h2>One core, ports for what differs</h2>
   <p>
-    The core reaches the platform only through a small set of ports. Each platform supplies its own
+    The core reaches its host only through a small set of ports. Each host adapter supplies its own
     implementation:
   </p>
   <table>
@@ -83,12 +83,12 @@ import { docHref } from "@/lib/docs";
   <h2>Loaded Workers get a realm of their own</h2>
   <p>
     In Node, a Worker Loader binding always runs each loaded Worker in an isolate of its own: a
-    worker thread. In a browser it does so when the host gives an <code>isolateScript</code>, which
+    worker thread. In a browser it does so when the host adapter gives an <code>isolateScript</code>, which
     the browser's <code>loadProject</code> sets by default: each loaded Worker then gets a
     Dedicated Worker. Without one (<code>browserProjectRuntime</code> and the shard functions
     unless you pass it), loaded code runs in the realm of the project's worker. In an isolate,
     plain values in its <code>env</code> are copied, and bindings become stubs back to the parent.
-    This is how a host runs plugin or agent-written code apart from its own globals; the
+    This is how a Worker runs plugin or agent-written code apart from its own globals; the
     <a href={docHref("packages/cellb/docs/services/dynamic-workers.md")}>Dynamic Workers</a> page
     has the details.
   </p>

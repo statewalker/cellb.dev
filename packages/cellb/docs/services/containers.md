@@ -14,7 +14,7 @@ Try both in a tab: [Python in Wasmer containers](https://cellb.dev/demos/contain
 [Two engines: Wasmer and Lifo](../../../containers/README.md#two-engines-wasmer-and-lifo) compares them.
 
 Containers are experimental in CellB. An object of a `containers` class gets `ctx.container` when
-the host gives the runtime a container engine and the class has an image for CellB in the
+the host adapter gives the runtime instance a container engine and the class has an image for CellB in the
 `cellb.containers` key of its wrangler config; otherwise the class is reported in `unsupported`,
 saying which of the two is missing.
 
@@ -63,7 +63,7 @@ export class PyRunner extends DurableObject {
 }
 ```
 
-The host gives the runtime an engine, once per node:
+The host adapter gives the runtime instance an engine, once per node:
 
 ```js
 import { loadProject } from "@statewalker/cellb/node"; // or /browser, in a worker
@@ -89,7 +89,7 @@ FilesApi mounted into a container).
 
 ## The object and its container
 
-Each cell of a container class has at most one container. The runtime keeps it per cell, not per
+Each cell of a container class has at most one container. The runtime instance keeps it per cell, not per
 object instance, so an object woken from hibernation or reset gets the same running container, as
 on celld. CellB's `ctx.container` (`@statewalker/cellb/container`) implements:
 
@@ -105,7 +105,7 @@ on celld. CellB's `ctx.container` (`@statewalker/cellb/container`) implements:
   on Cloudflare) is destroyed; the next `start()` starts a fresh one. Every call is activity, and
   so is a call still running (an `exec()`, a request through a port until its response, an open
   `connect()` socket); a WebSocket after its 101 is not, so keep a long-lived one alive with calls.
-- A `destroy()` during a `start()` destroys what that start brings up, and a closing runtime
+- A `destroy()` during a `start()` destroys what that start brings up, and a closing runtime instance
   starts no container: `project.close()` destroys every container of the project after its grace
   period.
 
@@ -121,7 +121,7 @@ For code an object receives (an agent's tool call, a user's script) rather than 
 a pool fits better than a container per object. `createContainerPool(engine, mounts, { image, size
 })` keeps `size` fresh sandboxes started; each `run({ argv, files, env, timeoutMs })` takes one,
 with the run's own FilesApi at `/data`, and the sandbox is destroyed afterwards, so nothing of a
-run reaches the next. The host provides it by name and objects call `containerPool(name).run(…)`:
+run reaches the next. The host adapter provides it by name and objects call `containerPool(name).run(…)`:
 
 ```js
 export class Workspace extends DurableObject {

@@ -113,7 +113,7 @@ const names = ["default", "alice", "bob"];
   if (!("locks" in navigator) || !navigator.storage?.getDirectory || !("serviceWorker" in navigator)) {
     roleEl.textContent = "unsupported browser";
     logEl.replaceChildren();
-    log("This browser lacks OPFS, Web Locks or ServiceWorkers, which cellb's browser host needs.");
+    log("This browser lacks OPFS, Web Locks or ServiceWorkers, which cellb's browser host adapter needs.");
   } else {
     // Every answer, from any tab, is shown in every tab.
     const peers = new BroadcastChannel("cellb.dev:demo:counter");

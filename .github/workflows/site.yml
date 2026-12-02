@@ -26,7 +26,7 @@ on:
       - "packages/cellb/conformance/**"
       # Rendered as /docs/… pages (site/src/lib/docs.ts).
       - "packages/cellb/docs/**/*.md"
-      - "packages/cellb/CONTEXT.md"
+      - "GLOSSARY.md"
       - "packages/cellb/bench/README.md"
       # The tools' pages (/docs/tools/…): the platform packages' READMEs.
       - "packages/*/README.md"
@@ -51,7 +51,7 @@ on:
       - "packages/cellb/src/**"
       - "packages/cellb/conformance/**"
       - "packages/cellb/docs/**/*.md"
-      - "packages/cellb/CONTEXT.md"
+      - "GLOSSARY.md"
       - "packages/cellb/bench/README.md"
       - "packages/*/README.md"
       - "examples/*/README.md"

@@ -493,7 +493,7 @@ const lifecycle = [
           Deno's server that runs Workers projects on a fleet of machines sharing one bucket;{" "}
           <a href={WORKERD} class="text-foreground underline-offset-4 hover:underline">workerd</a> is
           Cloudflare's open-source Workers runtime, which can form such a cluster too. A{" "}
-          <a href={docHref("packages/cellb/CONTEXT.md")} class="text-foreground underline-offset-4 hover:underline">cell</a>{" "}
+          <a href={docHref("GLOSSARY.md")} class="text-foreground underline-offset-4 hover:underline">cell</a>{" "}
           is one Durable Object instance: its name, its SQLite database, and exactly one owner at a
           time.
         </p>
@@ -556,7 +556,7 @@ const lifecycle = [
     <div class="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
       {[
         ["70", "recorded scenarios"],
-        ["2", "runtimes replayed: Node, Chromium"],
+        ["2", "hosts replayed: Node, Chromium"],
         ["5", "judged by workerd"],
         ["6", "known differences"],
       ].map(([n, label]) => (
@@ -664,8 +664,8 @@ const lifecycle = [
         <p class="font-mono text-sm text-primary">// where it runs</p>
         <h2 class="text-3xl font-semibold tracking-tight">One core, every host</h2>
         <p class="text-muted-foreground">
-          The runtime core knows nothing about its platform. Ports supply SQLite, storage, leases
-          and clocks; the package has one entry point per platform.
+          The runtime core knows nothing about its host. Ports supply SQLite, storage, leases
+          and clocks; the package has one entry point per host.
         </p>
       </div>
       <div class="mt-10 grid gap-4 md:grid-cols-2">
@@ -831,7 +831,7 @@ const lifecycle = [
         <p class="font-mono text-sm text-primary">// life of a cell</p>
         <h2 class="text-3xl font-semibold tracking-tight">One writer and no lost writes</h2>
         <p class="text-muted-foreground">
-          A cell is safe when only one runtime writes it at a time and every acknowledged write
+          A cell is safe when only one runtime instance writes it at a time and every acknowledged write
           can be restored somewhere else. On a shared bucket, CellB uses the ownership protocol of
           the runtime it shares it with, celld's or workerd's, to guarantee both.
         </p>

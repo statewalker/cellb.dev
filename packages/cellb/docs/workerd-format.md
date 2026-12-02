@@ -14,7 +14,7 @@ key differs. KV values are V8-serialized in both.
 
 ## Choosing one
 
-A runtime's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
+A runtime instance's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
 `workerdBucket` is workerd), the environment variable `CELLB_STORAGE_FORMAT=workerd` (Node), else
 celld.
 
@@ -48,9 +48,9 @@ few batches after it.
 The cells' SQLite files live on the node's persistent storage, never only in memory: an OPFS pool
 in a browser (with any bucket, `idb` included; in memory only where OPFS has no synchronous
 access), a directory on Node (`nodeSqliteOpener(dir)`). The bucket keeps no copy of them either:
-commits ship the pages they changed, compaction snapshots the root's database from the runtime's
+commits ship the pages they changed, compaction snapshots the root's database from the runtime instance's
 image (or, for an object with facets, rebuilds from the bucket's files, as workerd rebuilds from
-its log), and a clean stop folds the session from the runtime's final image.
+its log), and a clean stop folds the session from the runtime instance's final image.
 
 A node keeps its own copy of an object when it can vouch for it, as workerd skips the restore of
 an object it held: after a clean release with every commit in the bucket, `workerdBucket` records
@@ -100,7 +100,7 @@ WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
   cellb serve ./my-worker --format workerd --listen 0.0.0.0:8080 --internal-listen 10.0.0.2:7000
 ```
 
-A browser is a node too, and so is a worker or any runtime without sockets. It cannot open or
+A browser is a node too, and so is a worker or any runtime instance without sockets. It cannot open or
 accept TCP connections, so it reaches the cluster through a relay (`src/workerd-peer/relay.ts`):
 - one webrun-rpc port multiplexer runs over a webrun-wire message pipe, whether a WebSocket, a
   MessagePort to a page, worker or ServiceWorker that holds one, or another webrun-wire adapter;

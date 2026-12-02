@@ -1,6 +1,6 @@
 # Workers
 
-A Worker is a project's `main` module. Its `fetch` handler answers the requests the runtime
+A Worker is a project's `main` module. Its `fetch` handler answers the requests the runtime instance
 receives. CellB loads a project from its wrangler configuration (`wrangler.jsonc` plus its `main`)
 without changes. In Node, `loadNodeProject` bundles `main` with esbuild, as `celld deploy` does; in
 a browser, `browserProjectRuntime` runs it in a worker. A project with `assets` and no `main` is a
@@ -42,7 +42,7 @@ answers with celld's recording ([Conformance](../conformance.md)).
 ## Node and browsers give a Worker different globals
 
 - **In Node the project's Worker shares the host's realm and process.** `process.env` is the
-  host's, and code that writes to `globalThis` affects the whole runtime
+  host's, and code that writes to `globalThis` affects the whole runtime instance
   ([Security & isolation](../security.md)). Under `nodejs_compat`, the project's text `vars` are
   added to `process.env` wherever the host has not already set them.
 - **In a browser, `process.env` holds the project's text `vars`** under `nodejs_compat` (from

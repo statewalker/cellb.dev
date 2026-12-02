@@ -13,7 +13,7 @@ fails, and what differs in Firefox and WebKit.
 - **An opfs-sahpool pool is exclusive.** A second worker opening the same pool name fails with
   `NoModificationAllowedError`, so each worker gets its own pool.
 - **An opfs-sahpool pool has a fixed number of files until it grows**, and growing is asynchronous
-  while opening a database is not. `sahpoolOpener` gives the runtime `room(cellKey)`, and a cell's
+  while opening a database is not. `sahpoolOpener` gives the runtime instance `room(cellKey)`, and a cell's
   first event waits until the pool has room for it. It reserves three files per cell, the
   database, its journal and a spare, and an open cell keeps counting its journal until it has one
   (SQLite makes it at the cell's first write). At each open the pool grows in the background
@@ -67,10 +67,10 @@ page ── fetch("/app/…") ──► ServiceWorker (webrun-http-browser)
 `browserProjectRuntime` installs the Workers globals (`Response` that accepts status 101, a
 `Request` whose copies keep an upgrade's headers, `WebSocket`, `WebSocketPair`, `caches`,
 `HTMLRewriter`, and `Buffer`/`process` for `nodejs_compat`), imports the
-code and builds the runtime from the wrangler configuration. The code is either:
+code and builds the runtime instance from the wrangler configuration. The code is either:
 
 - `{ bundle }` — one ES module built for browsers, whose `cloudflare:workers` import and Workers
-  globals read what the runtime installs. `bundleWorkerForBrowser(entry, { nodeCompat })` from
+  globals read what the runtime instance installs. `bundleWorkerForBrowser(entry, { nodeCompat })` from
   `@statewalker/cellb/node` builds it: `cloudflare:workers` with the project's own `env` and
   `exports`, `cloudflare:email`, and with nodejs_compat the `node:*` polyfills (bare names such as
   `"path"` too). A Flue app built for Cloudflare runs this way (examples/flue).
@@ -162,7 +162,7 @@ more cores.
 
 - **A tab joins or leaves (`close()`):** the shards whose owner changes are handed over. The router
   stops sending the shard new requests (they wait for the next owner), lets the ones in flight
-  finish for up to `drainMs` (5 s). Then the old worker closes its runtime and gives up its OPFS
+  finish for up to `drainMs` (5 s). Then the old worker closes its runtime instance and gives up its OPFS
   pool, and the next owner opens the same pool, so the cells move with the shard. An open
   long-poll or SSE stream keeps the drain waiting for the full `drainMs`. Before it closes, the old worker
   closes its sockets with `1001` (going away), so their clients reconnect to the next owner at
@@ -261,7 +261,7 @@ const files = await openBrowserFilesApi({ /* showDirectoryPicker, a handle kept 
 
 // 1. The FilesApi stays where the app opened it, served over a port; the shard's store worker
 //    runs the store (LZ4, compaction) and calls the FilesApi by message. A port is used up by
-//    one runtime: a new `filesApiPort` per shard worker (and per restart of one).
+//    one runtime instance: a new `filesApiPort` per shard worker (and per restart of one).
 const { port } = filesApiPort(files);
 shard.postMessage({ bucket: { ltx: "my-project", node, files: { port } } }, [port]);
 
@@ -296,7 +296,7 @@ one's. All three ways are tested
 in Chromium (`e2e-browser/ltx-files.spec.ts`) and, with the shared buffer awaited instead of
 blocked on, in Node (`test/p39-files-rpc.test.ts`, `test/p40-ltx-store-files.test.ts`).
 
-**Several shards on one FilesApi.** A port serves one runtime, so `startProjectShards` takes
+**Several shards on one FilesApi.** A port serves one runtime instance, so `startProjectShards` takes
 `bucket` as a function too: each shard gets its own bucket, node name included, and the ports
 in it (`files: { port }`, `ltxStore.port`) travel with that shard's init:
 
@@ -317,8 +317,8 @@ for (const p of ports) p.close();
 
 The cells then belong to the FilesApi, not to a shard: a different number of shards opens them
 where the last ones left off (`e2e-browser/shards-files.spec.ts`). With more than one shard on
-one `ltx` storage, each runtime keeps its own databases apart, as `__cellb/s<shard>/alarms`
-(and `…/cron`). A single runtime keeps the plain `__cellb/alarms`, so its stored data stays
+one `ltx` storage, each runtime instance keeps its own databases apart, as `__cellb/s<shard>/alarms`
+(and `…/cron`). A single runtime instance keeps the plain `__cellb/alarms`, so its stored data stays
 where it was.
 
 #### A project at the origin's root: `root`
@@ -375,7 +375,7 @@ would be read half done.
 #### Importing cells: `importCells`
 
 The other way (#199), `loadProject(url, { data, importCells: { files, overwrite } })` writes
-cells into the OPFS pool before the runtime opens any: `exportCells()`' files from another
+cells into the OPFS pool before the runtime instance opens any: `exportCells()`' files from another
 browser, or the `*.sqlite` files of a Node data directory (`exportCellFiles(dir)`). The objects
 keep their ids (a name's `idFromName` is the same everywhere) and their data. The load fails when
 the pool already holds cells, unless `overwrite`, which deletes them and their journals first (a
@@ -397,7 +397,7 @@ so cells move between this browser, other browsers and celld
   WASM page hook), publishes their alarms in the wake index, and keeps R2 objects at
   `r2/<bucket>/<key>`;
 - stops acknowledging writes when its node lease could have lapsed (a frozen tab), and releases its
-  cells when the runtime closes.
+  cells when the runtime instance closes.
 
 The page signs each S3 request with SigV4 itself. There are two ways to let it reach the bucket.
 
@@ -511,7 +511,7 @@ within one writer.
   router stores them with the Cookie Store API (`src/project/browser-cookies.ts`). Cookies written
   by script cannot be `HttpOnly`. Chromium also lets a ServiceWorker read cookies only for its
   default URL, so every cookie is stored with `Path=/`. A `Response` built outside Worker code (`fetch()`'s, or
-  the platform's) still drops `Set-Cookie`.
+  the host's) still drops `Set-Cookie`.
 - **A `Request` arrives without `Upgrade` or `Sec-WebSocket-Protocol`.** Browsers drop forbidden
   headers from every `new Request()`. CellB carries them as own properties and `x-cellb-*` headers,
   and the `Request` global of Worker code carries them into its copies (`new Request(req)`, which

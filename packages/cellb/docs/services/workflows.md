@@ -68,7 +68,7 @@ Each instance is a cell `__Workflow.<script>:<id>` holding celld's records (`__w
 per completed step, V8-serialized) and an alarm that wakes it for its next step. A completed step's
 result is stored, so a resumed instance does not run it again.
 
-`e2e/p11f-celld-one-bucket.test.ts` takes one instance across three runtimes through one bucket.
+`e2e/p11f-celld-one-bucket.test.ts` takes one instance across three nodes through one bucket.
 Its first step runs on celld, the step after its sleep runs on CellB, and the step after its event
 runs on celld again. No step runs twice.
 

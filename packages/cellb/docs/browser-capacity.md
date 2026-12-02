@@ -3,7 +3,7 @@
 This page records what limits the number of cells one browser tab can run, measured in Chromium,
 and what each limit costs in memory. It covers one worker, many workers, and what changed when
 CellB stopped using SQLite WASM's defaults for cell connections. Words such as *cell* and *shard*
-are defined in the [Glossary](../CONTEXT.md); how a browser runs cells is in
+are defined in the [Glossary](../../../GLOSSARY.md); how a browser runs cells is in
 [Running in a browser](browser-host.md).
 
 ## How it was measured
@@ -17,7 +17,7 @@ Two probes in `e2e-browser/probes`, run against the capacity page (`e2e-browser/
   database closed, and wakes 500 of them. `CAPACITY_ROLLING=1` closes every database after each
   step instead.
 - `workers.probe.spec.ts`: how many workers one tab starts, each loading SQLite WASM and making a
-  runtime and one cell, and how many cells several workers hold together when each is grown
+  runtime instance and one cell, and how many cells several workers hold together when each is grown
   until it fails. Both tests stop before the machine has less than 2 GB left.
 
 ```sh
@@ -97,7 +97,7 @@ an OPFS pool without a bucket, a backup, or a changeset log. So the driver kept 
 page the cell had ever written, until its database closed.
 
 - **Now:** a commit with such storage drops the recorded pages (`object-host.ts`), and the
-  runtime's own `__cellb/` databases have no page hook. Node's driver captures pages only when
+  runtime instance's own `__cellb/` databases have no page hook. Node's driver captures pages only when
   asked (`pageCapture`), so it never had the problem.
 - **Measured** with the spread probe (`probes/spread/`; `pnpm probes:browser spread -g "stored
   volume"`), a profile on disk, 4 workers, 1 MiB per write:
@@ -124,7 +124,7 @@ page the cell had ever written, until its database closed.
 | 64 | 352 | 3,107 MB | 2,725 MB |
 | 125 | 602 | 5,338 MB | 4,921 MB |
 
-- **125 workers**, each with SQLite WASM, a runtime and one cell. The 126th failed with
+- **125 workers**, each with SQLite WASM, a runtime instance and one cell. The 126th failed with
   `RangeError: WebAssembly.Memory(): could not allocate memory`, with 9.9 GB of the machine's
   memory still free. This looks like a limit on address space rather than on memory. On 64-bit
   systems, V8 reserves address space for each WebAssembly memory (its maximum plus guard regions),

@@ -27,7 +27,7 @@ npm install @statewalker/cellb
 npm install esbuild   # for loadProject and cellb build on Node (an optional peer dependency)
 ```
 
-The package has three entry points, one per platform, and two more for bundling. Published, it is
+The package has three entry points, one per host, and two more for bundling. Published, it is
 JavaScript with type declarations (`dist/`, built by `scripts/build.mjs`); in this repository the
 entry points are the TypeScript sources, which cellb's tests and browser pages import directly
 (the examples, in a workspace of their own, use the published package).
@@ -58,12 +58,12 @@ Node 22.13 or later is needed for `node:sqlite`. `loadNodeProject` bundles a pro
   loss may lose the last commits. That allows about five times the writes. Measurements are in
   `bench/README.md`.
 
-A runtime is a `(Request) ⇒ Response` handler: mount `runtime.fetch` on `node:http`, a
+A runtime instance is a `(Request) ⇒ Response` handler: mount `runtime.fetch` on `node:http`, a
 ServiceWorker or a test, and call `runtime.close()` when done. `close()` aborts the signal of the
 requests in flight (the Worker's and its objects', as when a client goes away on Cloudflare: a long
 poll or an SSE stream ends), gives events still running and `waitUntil` work `closeGraceMs` (2 s) to
 finish, takes final backups, closes every database, then closes the storage. After that, the
-runtime answers requests with 503, and an object's code still running fails with
+runtime instance answers requests with 503, and an object's code still running fails with
 `ObjectClosedError` when it uses its storage or another object.
 
 ## Examples
@@ -254,7 +254,7 @@ answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/
 **Service bindings between fragments** (#192). A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,
 `fetch` and JS RPC, on Node and in a browser. Where a call runs follows the target's fragment DO:
-on the caller's shard it is JS RPC in the runtime, on another shard a request through the router
+on the caller's shard it is JS RPC in the runtime instance, on another shard a request through the router
 (MessagePorts), and on another host, by the route table the host is given, HTTP to
 `<url>/fragments/{id}/` or to `/peers/{peerId}/fragments/{id}/` through an HTTPeers gateway:
 
@@ -393,7 +393,7 @@ with Vite, `import isolateWorker from "@statewalker/cellb/isolate-worker?worker&
 [docs/browser-host.md](docs/browser-host.md) shows how requests reach this worker through a
 ServiceWorker, how to shard an origin, and how to put the cells on an S3 bucket shared with celld.
 
-### A runtime behind a MessagePort
+### A runtime instance behind a MessagePort
 
 ```ts
 import { connectRuntime, serveRuntime } from "@statewalker/cellb";
@@ -406,9 +406,9 @@ const res = await remote.fetch(new Request("http://local/counter/a")); // bodies
 
 ## Internals
 
-### One core, and ports for what differs per platform
+### One core, and ports for what differs per host
 
-`src/core` knows nothing about the platform. It depends on the ports in `src/ports.ts`: a
+`src/core` knows nothing about its host. It depends on the ports in `src/ports.ts`: a
 synchronous SQLite driver per cell, a `CellStorage` bundle (durability, backup, ownership, R2
 objects), a `Lease`, a `Clock`. The SQL port is synchronous because `ctx.storage.sql.exec()` is
 synchronous in Workers, and both drivers are synchronous underneath (`node:sqlite`, and SQLite WASM
@@ -425,7 +425,7 @@ src/bucket          object stores (S3, SQLite, memory, FilesApi), the LTX writer
 src/ltx             the LTX v3 codec (LZ4, CRC-64, xxHash32), page reads and compaction over a FilesApi,
                     the LTX store worker and its OPFS files (bucket: { ltx })
 src/v8              V8 serialization in TypeScript
-src/transport       the HTTP surface of a runtime, and links over ports
+src/transport       the HTTP surface of a runtime instance, and links over ports
 src/router          CellRouter and the shard worker (browser origins)
 src/ws              WebSocket client, WebSocketPair and 101 Response over MessagePorts
 src/project         wrangler projects for Node and browsers, the in-browser site, Workers globals
@@ -487,7 +487,7 @@ instances share ([docs/workerd-format.md](docs/workerd-format.md)).
 What cellb does not do yet is in [docs/gaps.md](docs/gaps.md); how it matches celld is in
 [docs/celld-compatibility.md](docs/celld-compatibility.md), and service by service (KV, D1, R2,
 Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, and what is not, is in
-[docs/security.md](docs/security.md). The vocabulary is in [CONTEXT.md](CONTEXT.md).
+[docs/security.md](docs/security.md). The vocabulary is in [GLOSSARY.md](../../GLOSSARY.md).
 
 ### Dependencies, and why
 
@@ -530,12 +530,12 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 - **`storage quota exceeded writing …`** or **`ltx: cell … is open in another tab or worker`** with
   `bucket: { ltx }`: the origin's storage is full, or another tab's store holds the cell. See
   [docs/browser-host.md](docs/browser-host.md#what-breaks).
-- **`A stub was used after it was disposed.`** Loaded code, or its host, called a stub of the other
+- **`A stub was used after it was disposed.`** Loaded code, or the Worker that loaded it, called a stub of the other
   side after `stub[Symbol.dispose]()`. A stub into a loaded Worker holds its value until disposed or
   garbage-collected ([docs/gaps.md](docs/gaps.md)).
 - **`DataCloneError: Functions, RpcTargets and stubs cannot be sent to another node …`** A call to
   an object owned by another tab, worker or peer carried one of them, as an argument or a result.
-  They pass by reference only within one runtime ([docs/gaps.md](docs/gaps.md)).
+  They pass by reference only within one runtime instance ([docs/gaps.md](docs/gaps.md)).
 - **`DataCloneError: Only ctx.exports.<name>({ props }) stubs and class handles can be stored.`** A
   Durable Object stub or an `RpcTarget` was put into storage; only `ctx.exports` handles with props
   are storable.

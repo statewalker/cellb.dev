@@ -1,8 +1,8 @@
 # Architecture
 
-CellB is one runtime core that does not know where it runs, plus adapters for each platform. This
+CellB is one runtime core that does not know where it runs, plus host adapters, one for each host. This
 page shows the layers, the path of a request, and where each `src` directory sits. Words such as
-*cell*, *owner* and *epoch* are defined in the [Glossary](../CONTEXT.md).
+*cell*, *owner* and *epoch* are defined in the [Glossary](../../../GLOSSARY.md).
 
 ## One core, ports for everything that differs
 
@@ -19,15 +19,15 @@ page shows the layers, the path of a request, and where each `src` directory sit
    SQLite WASM       log, backup
 ```
 
-`src/core` reaches the platform only through the ports in `src/ports.ts`. Besides them it imports
+`src/core` reaches its host only through the ports in `src/ports.ts`. Besides them it imports
 isomorphic code of its own: the HTTP surface of a stub (`transport/cells-link`), the V8 value codec
-(`v8/codec`) and the WebSocket upgrade over MessagePorts (`ws/server`, `ws/upgrade`). A platform
+(`v8/codec`) and the WebSocket upgrade over MessagePorts (`ws/server`, `ws/upgrade`). A host adapter
 supplies:
 
 | Port | What it is | Implementations |
 |---|---|---|
 | `OpenCellSql` → `SyncSqlDriver` | a synchronous SQLite database per cell | `nodeSqliteOpener` (node:sqlite), `sahpoolOpener` (SQLite WASM on OPFS), `wasmMemoryOpener` (SQLite WASM in memory), the LTX VFS (`bucket: { ltx }`: SQLite WASM reading a cell's LTX files page by page, [Running in a browser](browser-host.md)) |
-| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime closes | `celldBucket` (a fleet bucket), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
+| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime instance closes | `celldBucket` (a fleet bucket), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
 | `Lease` | per-cell ownership with an epoch and a "lost" signal | `celldBucket(...).ownership` |
 | `ObjectStore` | a bucket with conditional writes | `s3ObjectStore`, `sqliteObjectStore` (celld dev's local store), `memoryObjectStore`, `filesApiObjectStore`, `idbObjectStore` (IndexedDB) |
 | `Clock` | timers, injectable in tests | `systemClock` |
@@ -59,10 +59,10 @@ Request ─► runtime.fetch ─► Worker's fetch(req, env, ctx)
   `node:http` server or a test calls it the same way.
 - A stub is a Proxy: `fetch` goes to the object's `fetch` handler, any other property is an RPC
   call. Plain values in arguments and results are cloned; functions, `RpcTarget`s and stubs pass by
-  reference within one runtime, as on workerd (see [What breaks](#what-breaks) for other nodes).
+  reference within one runtime instance, as on workerd (see [What breaks](#what-breaks) for other nodes).
 - Every event for a cell goes through its object host's `deliver()`: the input gate, the implicit
   transaction, and the output gate wrap it (see [Ownership & durability](ownership-and-durability.md)).
-- Everything a remote caller can do with a runtime is HTTP, served by one handler,
+- Everything a remote caller can do with a runtime instance is HTTP, served by one handler,
   `cellsHttpHandler(runtime)`. Internal requests carry `x-cellb*` control headers (`describe`,
   `fetch`, `rpc`); a request without them is ingress. `remoteRuntime(send)` is the client side of
   any `send: (Request) ⇒ Response`; `serveRuntime(port)` and `connectRuntime(port)` put it on a
@@ -98,19 +98,19 @@ from `/node` runs one `loadNodeProject` per worker thread, linked the same way, 
 log optionally on a FilesApi of the main thread. The package
 [README](../README.md) has the full list of options.
 
-## Projects: a wrangler configuration becomes a runtime
+## Projects: a wrangler configuration becomes a runtime instance
 
 `createProjectRuntime(config, module, host)` reads the subset of `wrangler.jsonc` that celld
 deploys and builds the bindings: Durable Objects, KV, D1, R2, Queues, Workflows, assets, cron
-triggers, Worker Loaders, Workers AI (on an OpenAI-compatible endpoint the host names) and service
+triggers, Worker Loaders, Workers AI (on an OpenAI-compatible endpoint the host adapter names) and service
 bindings to the script's own entrypoints. It reports what it
-does not support in `unsupported` instead of ignoring it. The hosts differ only in how they load
+does not support in `unsupported` instead of ignoring it. The host adapters differ only in how they load
 `main` and what they pass as `host`:
 
 - `loadNodeProject(dir, host)` bundles `main` with esbuild and runs it in the Node process. Loaded
   Workers run in worker threads. The bundle's `cloudflare:workers` also exports the project's own
   `env` and `exports`, because code built for Cloudflare reads them at top level. While the module
-  is evaluated they hold the configuration's `vars`, and once the runtime exists they hold its
+  is evaluated they hold the configuration's `vars`, and once the runtime instance exists they hold its
   objects. A loaded Worker reads its own instead: its `WorkerCode.env` and stubs of its own
   entrypoints.
   `cloudflare:email` loads but cannot send. Under `nodejs_compat`, bare built-in names such as
@@ -128,7 +128,7 @@ Miniflare's D1 simulator with workerd's D1 client, vendored in `vendor/miniflare
 
 A Worker Loader binding (`env.LOADER.get(id, () => code)`) runs each loaded Worker in its own isolate,
 behind one MessagePort (`src/isolate/`): a worker thread in Node, always, and in a browser a
-Dedicated Worker when the runtime has an `isolateScript`. The browser `loadProject` sets one by
+Dedicated Worker when the runtime instance has an `isolateScript`. The browser `loadProject` sets one by
 default; `browserProjectRuntime` and the shard functions do not, and without it loaded Workers run
 in the project's realm ([Security & isolation](security.md#which-entry-points-isolate-loaded-workers)).
 
@@ -136,12 +136,12 @@ An isolate lasts as long as its handle. `dispose()` of what `env.LOADER.load(cod
 `env.LOADER.get(id, …)` returned ends it at once, as workerd does: the thread or Dedicated Worker is
 terminated, so a Worker that never yields stops too, and its calls in flight reject with
 `loaded Worker "<id>" was disposed`. A disposed `load()` handle refuses later calls; after
-`get(id)` is disposed, the next `get(id)` loads the code again. A host that runs code per call
+`get(id)` is disposed, the next `get(id)` loads the code again. A Worker that runs code per call
 (`load()` per run) disposes each handle when the run ends, or after its own timeout. Isolates still
-running end with the runtime's `close()`.
+running end with the runtime instance's `close()`.
 
 - Plain values in its `env` are copied; anything that cannot be cloned (a stub, a binding) becomes a
-  stub whose calls go back to the parent runtime.
+  stub whose calls go back to the parent runtime instance.
 - Calls cross the port with `@statewalker/webrun-rpc` (`callPort`/`listenPort` on a multiplexed
   port, with no timeout). An error thrown on one side arrives on the other with its own properties
   (`name`, `message`, `code`, …). A call returns an RpcPromise, and a call made on that result is
@@ -167,10 +167,10 @@ running end with the runtime's `close()`.
 |---|---|---|
 | `src/core` | core | runtime, namespaces and stubs, ids, object hosts, input/output gates, SQL and KV storage, alarms, celld's internal schema |
 | `src/ports.ts` | core | the port interfaces and `CellStorage` |
-| `src/adapters` | platform | SQL drivers (node:sqlite, SQLite WASM, the WASM page hook, the LTX VFS), FilesApi logs and backups |
+| `src/adapters` | host | SQL drivers (node:sqlite, SQLite WASM, the WASM page hook, the LTX VFS), FilesApi logs and backups |
 | `src/bucket` | storage | object stores (S3, SQLite, memory, FilesApi, IndexedDB), the LTX writer, `celldBucket` |
 | `src/ltx` | storage | the LTX v3 codec (LZ4, CRC-64, xxHash32); page reads over a FilesApi, the streaming writer and compaction (`ltx-pages`); the store a VFS talks to (`ltx-page-server`, `ltx-store-worker`) and its OPFS files (`opfs-sync-files`) |
-| `src/v8` | storage | V8 serialization in TypeScript, used on every platform (nothing imports `node:v8`) |
+| `src/v8` | storage | V8 serialization in TypeScript, used on every host (nothing imports `node:v8`) |
 | `src/transport` | links | the HTTP surface (`cellsHttpHandler`, `remoteRuntime`) and links over ports |
 | `src/router` | browser placement | `CellRouter` and the shard worker |
 | `src/ws` | WebSockets | the WHATWG client, `WebSocketPair` (its ends are webrun-http-browser's `ServerWebSocket` with workerd's semantics) and the 101 `Response` over MessagePorts, the control channel |
@@ -181,7 +181,7 @@ running end with the runtime's `close()`.
 | `src/node-compat` | projects | `node:*` modules for `nodejs_compat` in browsers |
 | `src/miniflare-compat` | projects | the shims that run Miniflare's vendored D1 simulator |
 
-The package's exports (`package.json`) are three entry points, one per platform, and five more:
+The package's exports (`package.json`) are three entry points, one per host, and five more:
 
 | Export | Source |
 |---|---|
@@ -203,7 +203,7 @@ Importing the isomorphic entry point loads no `node:` module, and a test checks 
   runtime, and into or out of a loaded Worker's isolate, they pass by reference, as on workerd
   (celld refuses them). See [Gaps](gaps.md#stubs-pass-by-reference-as-on-workerd-except-between-nodes).
 - **The project's own Worker sees the host's globals.** Only loaded Workers are isolated; code that
-  writes to `globalThis` in the main Worker affects the whole runtime.
+  writes to `globalThis` in the main Worker affects the whole runtime instance.
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with
   `x-cellb*` headers. Mount `runtime.fetch` (or `CellRouter.ingress`, which strips the headers) on
   public ingress, and `cellsHttpHandler` only on internal links.

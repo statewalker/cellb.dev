@@ -73,7 +73,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `durable_objects.bindings[].script_name`, `containers` without an engine or a `cellb.containers`
   image ([Containers](services/containers.md)), service bindings to other scripts outside a
   fragment host (a fragment host binds them, README "Service bindings between fragments"), the
-  Workers AI binding (`ai`) when the host names no OpenAI-compatible endpoint for it, queue
+  Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, and
   compatibility flags it does not know. Renaming a Flue agent renames its class, so it needs
   `renamed_classes`. Browser tabs log it (`cellb: project … shard …: unsupported: …`).
@@ -82,14 +82,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date). A Node host shares its real `process` with the Worker, so a variable the host process
   already set keeps its value there.
-- **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
+- **`waitUntil` of `cloudflare:workers` runs in the runtime instance's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.
 - **`node:crypto` in a browser has no signature checks.** `createPublicKey` returns a `KeyObject`
   (type and DER/PEM export), but `verify` and `createVerify` throw, because a synchronous check
   would need a pure-JS implementation. `node:module`'s `require` serves only the built-ins CellB polyfills.
 - **Workers AI is an OpenAI-compatible endpoint.** `env.AI.run()` serves text generation and
-  embeddings through the host's `ai` endpoint, with Workers AI model ids mapped to its models;
+  embeddings through the host adapter's `ai` endpoint, with Workers AI model ids mapped to its models;
   image, speech and classification models throw. `options.gateway` is ignored, and
   `env.AI.gateway()` throws.
 - **`env` and `exports` of `cloudflare:workers` are empty in a Worker loaded into a site
@@ -131,13 +131,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`test/p18-native-async-context.test.ts` runs this on an AsyncContext built from Node's own).
   Event listeners (`addEventListener`, MessagePort `onmessage`) do not carry stores, on Node
   either.
-- **An object's events start in the async context the runtime was made in.** A call to an object
+- **An object's events start in the async context the runtime instance was made in.** A call to an object
   is a new event, as on Cloudflare: the callee (and its constructor) does not see the caller's
   `AsyncLocalStorage` stores. Where Cloudflare has none, CellB has the stores that were current
-  when `createCellRuntime` ran, so a host can scope a whole runtime
+  when `createCellRuntime` ran, so a host adapter can scope a whole runtime instance
   (`test/p09-celld-conformance.test.ts` attributes each scenario's logs this way). On Node this needs `process.getBuiltinModule` (Node 22.3 and later);
   in a browser it goes through CellB's `node:async_hooks` polyfill.
-- **A browser runtime is one thread, and OPFS writes take most of its time.** Its cells
+- **A browser runtime instance is one thread, and OPFS writes take most of its time.** Its cells
   interleave, and each commit's SQLite I/O is synchronous on that thread. A Flue conversation turn (a prompt, a tool
   call, two model turns) makes 21 commits. In a CI-like container an OPFS write costs about
   0.75 ms whatever its size, and those writes are about 80% of the worker's time. To use more threads, spread the project over
@@ -156,8 +156,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   which a browser's `new Request()` drops; the host's own requests count as instances of it.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.**
   `WorkerCode.globalOutbound` itself is implemented: `null` blocks `fetch`, and a Fetcher
-  redirects it, both in the host's realm and in an isolate, where the request crosses back to the
-  host. It matches celld in the `runtime-api` project and passes `overrideGlobalOutbound` in
+  redirects it, both in the project's realm and in an isolate, where the request crosses back to the parent
+  runtime instance. It matches celld in the `runtime-api` project and passes `overrideGlobalOutbound` in
   `wd-worker-loader`. `inheritGlobalOutbound` cannot be run here: it needs the test Worker's own
   `globalOutbound`, a `.wd-test` setting with no wrangler equivalent, so on celld and CellB it
   would fetch `https://example.com` for real.
