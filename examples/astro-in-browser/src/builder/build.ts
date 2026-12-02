@@ -127,20 +127,34 @@ function recording(store: PackageStore, mounts: Map<string, Mount>): PackageStor
   };
 }
 
+/**
+ * The image route, as Astro injects it (assets/endpoint/config.js, statewalker/cellb.dev#303):
+ * always, at the configured route (Astro's default "/_image"; these builds' trailingSlash is
+ * "ignore", so no slash is added), served by the project's endpoint or Astro's generic one.
+ */
+export function imageEndpoint(image: { endpoint?: { entrypoint?: string; route?: string } }): {
+  route: string;
+  entrypoint: string;
+} {
+  return {
+    route: image.endpoint?.route ?? "/_image",
+    entrypoint: image.endpoint?.entrypoint ?? "astro/assets/endpoint/generic",
+  };
+}
+
 export async function buildAstroApp(opts: AstroBuildOptions): Promise<AstroBuildResult> {
   const started = Date.now();
   const log = opts.log ?? (() => {});
   const root = opts.root.replace(/\/$/, "") || "/";
   const integ = opts.integration;
   const image = (integ?.config.image ?? {}) as {
-    endpoint?: { entrypoint: string; route?: string };
+    endpoint?: { entrypoint?: string; route?: string };
   };
+  const imageRoute = imageEndpoint(image);
   const routes = sortRoutes([
     ...(await projectRoutes(opts.files, root)),
     ...(integ?.routes ?? []).map((r) => routeFromPattern(r.pattern, r.entrypoint)),
-    ...(image.endpoint
-      ? [routeFromPattern(image.endpoint.route ?? "/_image", image.endpoint.entrypoint)]
-      : []),
+    routeFromPattern(imageRoute.route, imageRoute.entrypoint),
   ]);
   opts.trace?.add("routes", `${routes.length} routes`, {
     routes: routes.map((r) => ({
