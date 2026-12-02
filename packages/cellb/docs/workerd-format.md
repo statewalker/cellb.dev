@@ -148,8 +148,8 @@ Tests:
 - **Behaviour, not storage.** In the workerd format CellB still answers as celld where celld and
   workerd disagree (error wording, KV, D1, Queues, Workflows, static assets, R2).
   `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
-  against its recording (`conformance/record-workerd-serve.ts`): 43 agree, and the rest are pinned
-  there with their reasons (statewalker/cellb.dev#274).
+  against its recording (`conformance/record-workerd-serve.ts`): 33 of 60 agree, and the rest are
+  pinned there with their reasons (statewalker/cellb.dev#274).
 - **A new node is unknown to workerd until its next listing** of node records (once a lease round):
   until then, a workerd node fails a request for an object the new node owns.
 - **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,

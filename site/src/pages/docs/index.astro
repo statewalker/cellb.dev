@@ -80,6 +80,27 @@ const { runtime, unsupported } = await loadNodeProject(dir, {
 console.log(unsupported); // configuration CellB does not support, e.g. []
 await runtime.fetch(new Request("http://localhost/increment?name=a"));
 await runtime.close(); // releases the cells, so celld can take them at once`;
+const clusterCode = `import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import {
+  loadNodeProject,
+  nodeSqliteOpener,
+  startWorkerdClusterPort,
+  workerdPeers,
+} from "@statewalker/cellb/node";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+
+const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
+  scriptName: "my-worker", // the wrangler name: workerd's uniqueKey is <name>-<Class>
+});
+const key = process.env.WORKERD_CLUSTER_KEY;
+const peers = workerdPeers(bucket, { key, scriptName: "my-worker" });
+const { runtime } = await loadNodeProject("./my-worker", {
+  openSql: nodeSqliteOpener("./data", { pageCapture: true }),
+  files: new MemFilesApi(),
+  storage: bucket,
+  peers,
+});
+await startWorkerdClusterPort(runtime, bucket, { key, scriptName: "my-worker", port: 7000 });`;
 const containersCode = `import { loadProject } from "@statewalker/cellb/node";
 import { wasmerContainerEngine } from "@statewalker/cellb-containers";
 import { Wasmer } from "@wasmer/sdk/node";
@@ -159,8 +180,8 @@ await project.close(); // destroys the project's containers`;
   <table>
     <thead><tr><th>Import</th><th>What it gives</th></tr></thead>
     <tbody>
-      <tr><td><code>@statewalker/cellb</code></td><td>The runtime (<code>createCellRuntime</code>, <code>createProjectRuntime</code> with <code>loadProjectBindings</code>), <code>DurableObject</code> and <code>WorkerEntrypoint</code>, the ports and <code>CellStorage</code>, <code>celldBucket</code>, the object stores (<code>s3ObjectStore</code>, <code>memoryObjectStore</code>, <code>filesApiObjectStore</code>), <code>filesApiLtxLog</code>, <code>filesApiChangeLog</code>, <code>filesApiBackup</code>, <code>wasmMemoryOpener</code> (in-memory SQLite WASM), links over ports, <code>CellRouter</code>, <code>createShardWorker</code>, the WebSocket classes, and the errors embedders catch</td></tr>
-      <tr><td><code>@statewalker/cellb/node</code></td><td><code>loadProject</code> and <code>buildProject</code> (the <code>cellb build</code> command), <code>nodeSqliteOpener</code>, <code>sqliteObjectStore</code> (celld dev's local bucket), <code>loadNodeProject</code>, <code>applyNodeD1Migrations</code>, and celld's peer protocol (<code>startCelldPeerServer</code>, <code>celldPeers</code>)</td></tr>
+      <tr><td><code>@statewalker/cellb</code></td><td>The runtime (<code>createCellRuntime</code>, <code>createProjectRuntime</code> with <code>loadProjectBindings</code>), <code>DurableObject</code> and <code>WorkerEntrypoint</code>, the ports and <code>CellStorage</code>, <code>celldBucket</code> and <code>workerdBucket</code>, <code>browserClusterNode</code> and <code>relayTransport</code> (a browser in a workerd cluster), the object stores (<code>s3ObjectStore</code>, <code>memoryObjectStore</code>, <code>filesApiObjectStore</code>), <code>filesApiLtxLog</code>, <code>filesApiChangeLog</code>, <code>filesApiBackup</code>, <code>wasmMemoryOpener</code> (in-memory SQLite WASM), links over ports, <code>CellRouter</code>, <code>createShardWorker</code>, the WebSocket classes, and the errors embedders catch</td></tr>
+      <tr><td><code>@statewalker/cellb/node</code></td><td><code>loadProject</code> and <code>buildProject</code> (the <code>cellb build</code> command), <code>nodeSqliteOpener</code>, <code>sqliteObjectStore</code> (celld dev's local bucket), <code>loadNodeProject</code>, <code>applyNodeD1Migrations</code>, celld's peer protocol (<code>startCelldPeerServer</code>, <code>celldPeers</code>), and workerd's cluster protocol (<code>startWorkerdClusterPort</code>, <code>workerdPeers</code>, and the relay for browsers: <code>attachClusterBridge</code>, <code>serveClusterRelay</code>)</td></tr>
       <tr><td><code>@statewalker/cellb/browser</code></td><td><code>loadProject</code> (a <code>cellb build</code> folder by URL, or sources with a compiler), <code>browserProjectRuntime</code>, <code>startProjectShards</code>, <code>joinProjectShards</code> and <code>serveProjectShard</code> (shards in workers and tabs), <code>installProjectRouter</code> (the ServiceWorker side), <code>sahpoolOpener</code>, <code>idbObjectStore</code>, <code>serviceWorkerConnector</code></td></tr>
       <tr><td><code>@statewalker/cellb/tabs</code></td><td>The tab side and the ServiceWorker side of a project shared by the tabs (<code>joinProjectShards</code>, <code>installProjectRouter</code>, <code>shardOwner</code>) without the shard runtime: what a page and its ServiceWorker import</td></tr>
       <tr><td><code>@statewalker/cellb/site</code></td><td><code>createProjectSite</code>: a project's sources compiled in the browser and served by an in-browser HTTP server (<code>{"browserProjectRuntime({ site })"}</code>); <code>siteCompiler</code> for <code>loadProject</code>, and <code>siteHostOverPort</code> / <code>hostSitesForWorker</code> to host a worker's site from its page. Needs the optional peers <code>@statewalker/webrun-modules</code>, <code>@statewalker/webrun-site-builder</code> and <code>@statewalker/webrun-site-host</code></td></tr>
@@ -215,6 +236,29 @@ await project.close(); // destroys the project's containers`;
     the same <code>celldBucket(…)</code>.
   </p>
   <CodeBlock lang="ts" title="fleet.ts" code={fleetCode} />
+
+  <h2>Join a workerd cluster</h2>
+  <p>
+    <code>workerd serve --cluster-addr</code> runs a project's Durable Objects on several machines
+    that share one bucket (<code>WORKERD_CLUSTER_BUCKET</code>) and a cluster key. Give the runtime
+    a <code>workerdBucket</code> and it keeps objects in workerd's format instead of celld's: its
+    ids, its tables and its bucket layout. With <code>workerdPeers</code> and
+    <code>startWorkerdClusterPort</code> it is a node of the cluster: objects and their alarms move
+    between workerd and CellB when a node stops or its lease runs out, and live nodes call each
+    other's objects over workerd's cluster protocol (a <code>CONNECT</code> signed with the key,
+    then Cap'n Proto RPC). From the command line,
+    <code>cellb serve ./my-worker --format workerd --internal-listen 10.0.0.2:7000</code> does the
+    same.
+  </p>
+  <CodeBlock lang="ts" title="cluster.ts" code={clusterCode} />
+  <p>
+    A browser joins too: it cannot open TCP, so it reaches the cluster through a relay that
+    <code>attachClusterBridge(httpServer)</code> mounts as a WebSocket on a Node server, and the
+    browser's <code>loadProject</code> takes
+    <code>{"bucket: { s3, node, format: \"workerd\", cluster: { key, bridge: \"/cluster\" } }"}</code>.
+    The relay holds no key. <a href={docHref("packages/cellb/docs/workerd-format.md")}>workerd
+    compatibility</a> has the details, and what still differs from workerd.
+  </p>
 
   <h2>Containers (experimental)</h2>
   <p>
