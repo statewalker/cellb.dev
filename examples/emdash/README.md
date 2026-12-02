@@ -29,6 +29,7 @@ pnpm test                 # astro build, then vitest (Node)
 pnpm build:static         # astro build, the browser bundle, the static site in dist/static
 pnpm serve:static         # python3 -m http.server on 127.0.0.1:8080
 pnpm test:browser         # build:static, then Playwright in Chromium against a file server
+pnpm test:workerd         # astro build, then Playwright in Chromium against `wrangler dev` (workerd)
 pnpm dev:browser          # builds the app and its ServiceWorker, then the host page under Vite
 ```
 
@@ -68,6 +69,14 @@ What `test/static/emdash-static.spec.ts` proves in Chromium, with `dist/static` 
    OPFS.
 
 Screenshots of each step go to `screenshots/static/`.
+
+`test/workerd/emdash-workerd.spec.ts` runs the same build on Cloudflare's own runtime, the
+reference CellB is held to: `wrangler dev --config dist/server/wrangler.json` serves it on workerd,
+with D1, KV and R2 from Miniflare in a temporary `--persist-to` directory. The same admin flow
+(`test/static/admin-flow.ts`) runs against it, wrangler logs no uncaught error, and after
+wrangler is restarted on that directory the post and its image are read back. Screenshots go to
+`screenshots/workerd/`. To try the site by hand: `pnpm build`, then
+`pnpm exec wrangler dev --config dist/server/wrangler.json` and open `/_emdash/admin`.
 
 ## Internals
 

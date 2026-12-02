@@ -14,6 +14,7 @@
     "dev:browser": "pnpm run build:browser && vite build --config browser/vite.sw.config.ts && vite browser --config browser/vite.config.ts",
     "test": "pnpm run build && vitest run",
     "test:browser": "pnpm run build:static && playwright test --config playwright.static.config.ts",
+    "test:workerd": "pnpm run build && playwright test --config playwright.workerd.config.ts",
     "build:static": "pnpm run build:browser && node scripts/build-static.mjs",
     "serve:static": "python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/static"
   },

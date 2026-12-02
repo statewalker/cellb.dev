@@ -53,6 +53,10 @@ jobs:
             browser: true
             dir: emdash
             run: pnpm test:browser
+          - name: Chromium — EmDash on workerd (wrangler dev, the reference)
+            browser: true
+            dir: emdash
+            run: pnpm test:workerd
           - name: Chromium — EmDash built in the tab (package store, cold and warm; in memory)
             browser: true
             dir: astro-in-browser
