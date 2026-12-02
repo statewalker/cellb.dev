@@ -1,0 +1,9 @@
+{
+  // The worker runtimes-bench runs on workerd, CellB on Node and CellB in Chromium
+  // (e2e-browser/probes/runtimes.probe.spec.ts): the same code and requests on each.
+  "name": "bench-load",
+  "main": "index.js",
+  "compatibility_date": "2026-10-01",
+  "durable_objects": { "bindings": [{ "name": "CELL", "class_name": "Cell" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cell"] }]
+}

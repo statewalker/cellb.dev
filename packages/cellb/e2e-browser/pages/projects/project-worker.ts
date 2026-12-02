@@ -4,11 +4,17 @@
 
 import isolateWorker from "@statewalker/cellb/isolate-worker?worker&url";
 import type { WranglerConfig } from "../../../src/index.js";
-import { captureLogs, heldRequest, runProject } from "./run-project.js";
+import { captureLogs, heldBench, heldRequest, runProject } from "./run-project.js";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage = async (e) => {
   const reply = (v: unknown) => (e.ports[0] as MessagePort).postMessage(v);
+  // Closed-loop load on the held node (runtimes bench).
+  if (e.data && "bench" in e.data)
+    return heldBench(e.data.bench).then(
+      (r) => reply({ ok: true, ...r }),
+      (err) => reply({ ok: false, error: String((err as Error)?.stack ?? err) }),
+    );
   // A request to the node a `hold` run left running (null: stop it).
   if (e.data && "held" in e.data)
     return heldRequest(e.data.held).then(

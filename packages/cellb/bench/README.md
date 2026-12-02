@@ -41,6 +41,84 @@ those files.
 - **Browser timers are coarse.** A Dedicated Worker's `performance.now()` has about 0.1 ms
   resolution, so sub-millisecond browser rows round to 0 or 0.1.
 
+## workerd vs CellB on Node vs CellB in Chromium
+
+`e2e-browser/probes/runtimes.probe.spec.ts` runs one Worker, `conformance/projects/bench-load`,
+on the three runtimes. Each runtime gets the same requests from 1, 8, 32 and 128 concurrent
+clients (closed loop: a client sends its next request as soon as the last one answers), for 5 s
+after a 1 s warm-up.
+
+```sh
+BENCH_JSON=bench/results/runtimes.json pnpm bench:runtimes
+CLIENTS=1,8,32,128 DURATION_MS=5000 WORKLOADS=hello,write,read,hot,sql \
+  RUNTIMES=workerd,node,node-inproc,chromium pnpm bench:runtimes
+```
+
+| Workload | Request |
+|---|---|
+| `hello` | A stateless Worker answers `ok`. |
+| `write` | A KV increment in one of 64 Durable Objects, one commit per request. |
+| `read` | A KV read in one of 64 Durable Objects. |
+| `hot` | KV increments, all to one Durable Object, serialized by its input gate. |
+| `sql` | A SQL insert (indexed table) plus an aggregate, in one of 64 Durable Objects. |
+
+| Runtime | How it runs | How it is loaded |
+|---|---|---|
+| `workerd` | `workerd serve` with local SQLite (`--data-dir`) | loopback HTTP from the test process |
+| `cellb-node` | `bench/runtime-server.mjs`: the built package, cells as SQLite files | loopback HTTP, as workerd |
+| `cellb-node-inproc` | the same server process | loops inside it calling `runtime.fetch`, as Chromium is |
+| `cellb-chromium` | the runtime in a page's Dedicated Worker, SQLite WASM on OPFS | loops inside the worker calling `runtime.fetch` (a browser serves no sockets) |
+
+Each row reports:
+- requests/s and latency (p50, p90, p99, max), and errors;
+- the server's CPU in cores busy, read from `/proc` over the server's whole process tree (for
+  Chromium, every browser process);
+- its resident memory: idle before the load, then average and peak, sampled every 200 ms;
+- the load generator's own CPU, for HTTP runs.
+
+Compare like with like:
+- HTTP rows with HTTP rows: `workerd` and `cellb-node`.
+- In-process rows with in-process rows: `cellb-node-inproc` and `cellb-chromium`.
+- Chromium's memory is the whole browser: browser, GPU, renderer and the worker.
+
+### Results (`results/runtimes.json`: one 4-vCPU VM, load generator on the same machine)
+
+Requests/s and latency p50 / p99 (ms) at 1 and 32 clients; CPU in cores busy and RSS average (MB) at 32 clients.
+
+| Workload | Runtime | 1 client: rps, p50 / p99 | 32 clients: rps, p50 / p99 | CPU | RSS |
+|---|---|---|---|---|---|
+| `hello` | workerd | 3,708, 0.17 / 0.98 | 11,345, 1.93 / 8.94 | 0.6 | 198 |
+| `hello` | CellB Node (HTTP) | 3,049, 0.2 / 1.38 | 11,638, 2.02 / 8.44 | 0.58 | 172 |
+| `hello` | CellB Node (in process) | 63,724, 0.01 / 0.05 | 67,940, 0.35 / 2.57 | 1.31 | 221 |
+| `hello` | CellB Chromium (in worker) | 43,554, 0 / 0.1 | 43,805, 0.5 / 6.2 | 1.22 | 927 |
+| `write` | workerd | 679, 1.36 / 4.23 | 1,682, 18.18 / 33.34 | 0.46 | 265 |
+| `write` | CellB Node (HTTP) | 354, 2.64 / 6 | 483, 62.78 / 139.49 | 0.5 | 193 |
+| `write` | CellB Node (in process) | 438, 2.1 / 5.83 | 571, 55.42 / 81.68 | 0.46 | 228 |
+| `write` | CellB Chromium (in worker) | 63, 14.3 / 49.3 | 80, 384.3 / 497.8 | 1.35 | 987 |
+| `read` | workerd | 1,400, 0.67 / 1.79 | 6,484, 3.89 / 10.81 | 0.84 | 306 |
+| `read` | CellB Node (HTTP) | 964, 0.94 / 2.81 | 1,969, 14.45 / 36.43 | 1.02 | 193 |
+| `read` | CellB Node (in process) | 3,055, 0.24 / 1.84 | 2,925, 10.35 / 19.04 | 1.04 | 361 |
+| `read` | CellB Chromium (in worker) | 503, 1.8 / 4.6 | 509, 62 / 81.1 | 1.09 | 921 |
+| `hot` | workerd | 934, 0.96 / 3.18 | 2,699, 10.93 / 23.94 | 0.59 | 314 |
+| `hot` | CellB Node (HTTP) | 384, 2.46 / 5.12 | 491, 60.76 / 133.25 | 0.5 | 191 |
+| `hot` | CellB Node (in process) | 545, 1.71 / 4.35 | 2,631, 11.66 / 18.45 | 0.89 | 393 |
+| `hot` | CellB Chromium (in worker) | 95, 10.3 / 16.4 | 86, 384.6 / 516.3 | 1.34 | 940 |
+| `sql` | workerd | 707, 1.33 / 3.16 | 1,700, 17.23 / 46.45 | 0.48 | 321 |
+| `sql` | CellB Node (HTTP) | 366, 2.55 / 5.93 | 469, 63.31 / 142.14 | 0.51 | 191 |
+| `sql` | CellB Node (in process) | 486, 1.9 / 4.91 | 643, 48.62 / 73.56 | 0.46 | 393 |
+| `sql` | CellB Chromium (in worker) | 71, 13.7 / 21.6 | 78, 415.9 / 530.6 | 1.35 | 956 |
+
+Read with care:
+- **Stateless over HTTP is even.** `workerd` and `cellb-node` both reach about 11,000 requests/s and use about 0.6 cores. The client, on the same machine, uses about 1.3 cores, so HTTP and the client set the ceiling, not the runtimes.
+- **Durable Object writes and reads.** CellB on Node does 3–4× fewer than workerd over HTTP:
+  - 64 objects at 32 clients: about 480 writes/s against 1,680, and about 2,000 reads/s against 6,500;
+  - CellB's writes stay flat as clients grow, at about 0.5 core busy: the commit's synchronous file I/O holds its one thread;
+  - its reads use one full core: the per-call cost of the object path.
+- **Chromium writes.** Each commit is made durable on OPFS, at 10–15 ms per commit, so writes stay under about 100/s whatever the concurrency. In-worker reads reach about 500/s.
+- **Chromium memory.** The RSS is the whole browser: about 0.9 GB here, most of it the browser itself.
+
+Each row of the JSON also has p90, max, errors, the load generator's CPU, idle RSS and peak RSS.
+
 ## WebSockets into a loaded Worker
 
 `socket-bench.mjs` (Node) and `e2e-browser/probes/socket.probe.spec.ts` (Chromium) measure a
