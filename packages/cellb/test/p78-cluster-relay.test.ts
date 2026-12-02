@@ -50,9 +50,12 @@ async function relay(): Promise<string> {
 function portRelay(): () => Promise<ClusterTransport> {
   return async () => {
     const { port1, port2 } = new MessageChannel();
-    const relay = await serveClusterRelay(port1 as unknown as MessageTarget);
+    // Both ends ask for structured clones: a MessagePort needs no msgpack.
+    const relay = await serveClusterRelay(port1 as unknown as MessageTarget, {
+      codec: "structured",
+    });
     stops.push(() => relay.close());
-    return relayTransport(port2 as unknown as MessageTarget);
+    return relayTransport(port2 as unknown as MessageTarget, { codec: "structured" });
   };
 }
 
@@ -128,16 +131,24 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     await bothWays(await node(store), await node(store, await relay()));
   }, 30_000);
 
-  it("a MessagePort carries the envelopes as they are; a byte pipe gets msgpack", async () => {
-    const { relayCodec } = await import("../src/workerd-peer/relay.js");
-    const { structuredCodec } = await import("@statewalker/webrun-rpc");
-    const { msgpackCodec } = await import("@statewalker/webrun-msgpack");
+  it("ends that agree on their codec relay; msgpack by default works on any pipe", async () => {
+    // A MessagePort wrapped on one side only (a worker adapter, say) and raw on the other: with
+    // the default codec both ends still read each other.
     const { port1, port2 } = new MessageChannel();
-    expect(relayCodec(port1 as unknown as MessageTarget)).toBe(structuredCodec);
-    const bytes = { addEventListener() {}, removeEventListener() {}, postMessage() {} };
-    expect(relayCodec(bytes as unknown as MessageTarget)).toBe(msgpackCodec);
-    port1.close();
-    port2.close();
+    const wrapped = {
+      postMessage: (m: unknown) => port1.postMessage(m),
+      addEventListener: (t: string, l: (e: MessageEvent) => void) =>
+        port1.addEventListener(t as "message", l),
+      removeEventListener: (t: string, l: (e: MessageEvent) => void) =>
+        port1.removeEventListener(t as "message", l),
+      start: () => port1.start(),
+    };
+    const relay = await serveClusterRelay(wrapped as unknown as MessageTarget);
+    const t = await relayTransport(port2 as unknown as MessageTarget);
+    const listened = await Promise.race([t.listen(() => {}).then(() => "listened"), sleep(3_000)]);
+    expect(listened).toBe("listened");
+    await t.close();
+    await relay.close();
   });
 
   it("the same over a MessagePort to the relay", async () => {

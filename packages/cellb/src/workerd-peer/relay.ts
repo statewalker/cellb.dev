@@ -46,15 +46,15 @@ export interface ClusterTransport {
 /**
  * How the multiplexer's envelopes (open, message, close, credit, ping: a port id, the port's
  * `meta` and the session's bytes as an opaque payload) go on the pipe. The sessions' own bytes
- * are Cap'n Proto already and pass through untouched; only the envelopes need a codec. A
- * MessagePort clones them as they are (`structuredCodec`, nothing serialized); a pipe of bytes (a
- * WebSocket) needs them encoded, which msgpack does (the payload as a binary field, not
- * re-encoded). Both ends pick by the same rule.
+ * are Cap'n Proto already and pass through untouched; only the envelopes need a codec.
+ * - `"msgpack"` (default): encoded to bytes (the payload as a binary field, not re-encoded); works
+ *   on every pipe, a WebSocket included.
+ * - `"structured"`: cloned as they are, nothing serialized; for a pipe that structured-clones
+ *   (a MessagePort), and only when BOTH ends ask for it: two ends that disagree read nothing.
  */
-export function relayCodec(pipe: MessageTarget): PortCodec {
-  return typeof MessagePort !== "undefined" && pipe instanceof MessagePort
-    ? structuredCodec
-    : msgpackCodec;
+export type RelayCodec = "msgpack" | "structured";
+export function relayCodec(codec: RelayCodec = "msgpack"): PortCodec {
+  return codec === "structured" ? structuredCodec : msgpackCodec;
 }
 
 function queue<T>() {
@@ -212,7 +212,11 @@ export const RELAY_KEEPALIVE_MS = 5_000;
  */
 export async function relayTransport(
   pipe: MessageTarget,
-  o: { keepaliveMs?: number } = {},
+  o: {
+    keepaliveMs?: number;
+    /** The envelopes' codec; the relay's end must use the same (`relayCodec`). */
+    codec?: RelayCodec;
+  } = {},
 ): Promise<ClusterTransport> {
   let onSession: ((s: ByteStream) => void) | undefined;
   let mux!: PortMux;
@@ -222,7 +226,7 @@ export async function relayTransport(
   });
   const options = () => ({ maxMessageSize: mux.maxMessageSize });
   mux = await overPipe(pipe, {
-    codec: relayCodec(pipe),
+    codec: relayCodec(o.codec),
     side: "initiator",
     keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
   })((port, meta) => {
