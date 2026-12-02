@@ -5,6 +5,7 @@
  *   cellb build <project-dir> [--out <dir>]   writes a folder `loadProject` loads in a browser
  *   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] …   runs a node of a celld fleet
  */
+import { asyncLocalStorageMode, FRAME, NO_FRAME } from "./core/async-mode.js";
 import { buildProject } from "./project/build.js";
 
 const USAGE = `Usage:
@@ -79,8 +80,6 @@ export async function main(args: string[]): Promise<number> {
   }
 }
 
-const FRAME = "--experimental-async-context-frame";
-const NO_FRAME = "--no-experimental-async-context-frame";
 const nodeMajor = (version: string) => Number(/^v?(\d+)/.exec(version)?.[1] ?? 0);
 const mentions = (flag: string, execArgv: string[], nodeOptions?: string) =>
   execArgv.includes(flag) || (nodeOptions ?? "").split(/\s+/).includes(flag);
@@ -100,14 +99,6 @@ export function asyncContextFrameArgs(
     return [];
   return [FRAME];
 }
-
-const asyncLocalStorageMode = () =>
-  mentions(NO_FRAME, process.execArgv, process.env.NODE_OPTIONS)
-    ? "async_hooks"
-    : nodeMajor(process.version) >= 24 ||
-        mentions(FRAME, process.execArgv, process.env.NODE_OPTIONS)
-      ? "frame"
-      : "async_hooks";
 
 /** Runs this command again in a Node with `flags`, forwarding signals; its exit code. */
 async function relaunch(flags: string[]): Promise<number> {

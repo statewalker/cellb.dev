@@ -48,6 +48,16 @@ worker is started that way (checked with a Vite build, see `scripts/pack-check.m
 Node 22.13 or later is needed for `node:sqlite`. `loadNodeProject` bundles a project with
 `esbuild`, which the embedder must install.
 
+**Speed on Node:**
+- **Run Node 22 with `--experimental-async-context-frame`,** the default from Node 24. Without
+  it, AsyncLocalStorage runs on `async_hooks`, and Durable Object calls cost about three times the
+  CPU. `cellb serve` adds the flag itself. Otherwise CellB warns once; `CELLB_ASYNC_HOOKS_OK=1`
+  silences the warning.
+- **`nodeSqliteOpener(dir)` keeps each cell in WAL with one sync per commit,** as workerd does.
+  `{ durability: "normal" }` syncs at checkpoints only: a process crash loses nothing, and a power
+  loss may lose the last commits. That allows about five times the writes. Measurements are in
+  `bench/README.md`.
+
 A runtime is a `(Request) ⇒ Response` handler: mount `runtime.fetch` on `node:http`, a
 ServiceWorker or a test, and call `runtime.close()` when done. `close()` aborts the signal of the
 requests in flight (the Worker's and its objects', as when a client goes away on Cloudflare: a long
@@ -496,6 +506,10 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 
 ### What will surprise you
 
+- **`<cell>.sqlite-wal` and `<cell>.sqlite-shm` beside a cell's file in `nodeSqliteOpener(dir)`.**
+  Cells run in WAL, so the latest commits can be in the `-wal` file while the cell is open. Copy
+  the directory with every file, or with the project closed, when SQLite folds the WAL back in
+  (`exportCellFiles` already expects that).
 - **`ERR_MODULE_NOT_FOUND` for `…/src/…/*.js` when importing this repository's sources with plain
   `node`.** In the workspace the entry points are TypeScript; use vitest or tsx there, or the
   published package (`pnpm pack`).

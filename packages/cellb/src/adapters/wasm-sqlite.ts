@@ -377,10 +377,14 @@ export async function sahpoolOpener(
   // The rollback journal stays in the pool between transactions (PERSIST): DELETE gives its pool
   // slot back and takes it again on every commit, which costs a header write each time. The
   // database file is the same in both modes (only WAL marks it).
+  // EXCLUSIVE locking: a cell's database has one connection, in the worker that holds the pool,
+  // so SQLite may keep its page cache across transactions instead of reading the file's size and
+  // header back at each one; on OPFS those are synchronous calls, and they took most of a read's
+  // time (about 16× fewer reads/s, statewalker/cellb.dev#290). The pool's VFS takes no locks.
   const openDb = (path: string) => {
     const db = new pool.OpfsSAHPoolDb(path);
     tuneCellConnection(sqlite3, db);
-    db.exec("PRAGMA journal_mode=PERSIST");
+    db.exec("PRAGMA journal_mode=PERSIST; PRAGMA locking_mode=EXCLUSIVE");
     return db;
   };
   const open: OpenCellSql = (cellKey) => {
