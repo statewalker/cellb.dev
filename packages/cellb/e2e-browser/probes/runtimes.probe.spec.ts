@@ -232,9 +232,14 @@ async function workerdTarget(): Promise<Target> {
 async function nodeTarget(inProcess = false): Promise<Target> {
   const root = resolve(import.meta.dirname, "../..");
   if (!existsSync(join(root, "dist/node.js"))) throw new Error("run `pnpm build` first (dist/)");
+  // As `cellb serve` runs (src/cli.ts asyncContextFrameArgs): AsyncLocalStorage on
+  // AsyncContextFrame, the default from Node 24. On Node 22's async_hooks every promise pays for it.
+  const frame =
+    Number(process.versions.node.split(".")[0]) < 24 ? ["--experimental-async-context-frame"] : [];
   const p = spawn(
     process.execPath,
     [
+      ...frame,
       join(root, "bench/runtime-server.mjs"),
       join(root, "conformance/projects/bench-load"),
       tempDir("bench-cb-"),
