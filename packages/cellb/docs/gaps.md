@@ -184,6 +184,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **The LTX log of fleet buckets keeps each cell's pages in memory.** `ltxLog`
   (`src/bucket/ltx-log.ts`, behind `celldBucket` and `filesApiLtxLog`) holds the pages it last
   wrote per cell; `bucket: { ltx }` reads a cell page by page instead.
+- **On Node 22, TEXT is read only up to its first NUL.** SQLite stores a string such as
+  `"a\u0000b"` whole (`hex(x)` is `610062`), and in a browser, on Node 24, and on workerd,
+  `sql.exec` reads it back whole. Node 22's `node:sqlite` returns the text cut at the NUL (`"a"`),
+  and its API has no way to read the rest. This includes Durable Object KV keys (`kv.list()`
+  returns them cut). On Node 22, keep NULs out of TEXT, or store such values as BLOBs
+  (statewalker/cellb.dev#280; `test/p83-text-with-nul.test.ts` pins both).
 - **The workspace runs CellB from its TypeScript sources**, while the published package runs from
   `dist/` (`publishConfig.exports`). `scripts/pack-check.mjs` checks the built package in CI, so a
   change that only breaks the build shows up there and not in the workspace's tests.
