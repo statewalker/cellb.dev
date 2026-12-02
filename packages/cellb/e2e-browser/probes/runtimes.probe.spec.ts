@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,8 +11,9 @@ import { freePorts } from "../../test/free-port.ts";
 // workerd vs CellB on Node vs CellB in Chromium, under load: the same Worker
 // (conformance/projects/bench-load) and the same requests on each, at rising numbers of
 // concurrent clients (closed loop). Per runtime, workload and client count: requests/s, latency
-// percentiles, errors, the server's CPU (cores busy) and resident memory (idle, average, peak),
-// from /proc over the server's whole process tree, and the load generator's own CPU.
+// percentiles, errors, the server's CPU (cores busy) and memory (idle, average, peak: RSS, and
+// PSS, which splits shared pages among the processes mapping them), from /proc over the server's
+// whole process tree, and the load generator's own CPU.
 //
 //   pnpm build && PW_CHROMIUM=… pnpm exec playwright test --config playwright.probes.config.ts runtimes
 //   CLIENTS=1,8,32,128 DURATION_MS=5000 WORKLOADS=hello,write,read,hot,sql RUNTIMES=workerd,node,chromium
@@ -90,6 +91,22 @@ const rssMB = (pid: number): number => {
   return total;
 };
 
+/**
+ * Proportional set size over the tree (smaps_rollup): each shared page is split among the
+ * processes that map it. RSS counts it once per process, which overstates a multi-process browser.
+ */
+const pssMB = (pid: number): number => {
+  let total = 0;
+  try {
+    const m = /^Pss:\s+(\d+) kB/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"));
+    total = m ? Number(m[1]) / 1024 : 0;
+  } catch {
+    return 0;
+  }
+  for (const c of children(pid)) total += pssMB(c);
+  return total;
+};
+
 const pct = (sorted: number[], p: number) =>
   sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : 0;
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -152,11 +169,34 @@ const stopProcess = (p: ChildProcess) =>
     p.once("exit", () => r());
     p.kill("SIGTERM");
   });
+/** Servers and temp directories this run made: gone when the run ends, however it ends. */
+const leftovers = { processes: new Set<ChildProcess>(), dirs: new Set<string>() };
+const cleanUp = () => {
+  for (const p of leftovers.processes) if (p.exitCode === null) p.kill("SIGKILL");
+  for (const d of leftovers.dirs) rmSync(d, { recursive: true, force: true });
+};
+process.once("exit", cleanUp);
+const tempDir = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  leftovers.dirs.add(d);
+  return d;
+};
+/** Starts `p`, owned by this run: killed if it does not come up. */
+const started = async (p: ChildProcess, out: () => string, re: RegExp, what: string) => {
+  leftovers.processes.add(p);
+  try {
+    await waitFor(p, out, re, what);
+  } catch (e) {
+    p.kill("SIGKILL");
+    throw e;
+  }
+};
 
 async function workerdTarget(): Promise<Target> {
   const require = createRequire(import.meta.url);
   const bin: string = require("workerd").default;
   const dir = conformanceProject("bench-load");
+  leftovers.dirs.add(dir);
   const [port] = await freePorts(1);
   const p = spawn(
     bin,
@@ -167,7 +207,7 @@ async function workerdTarget(): Promise<Target> {
       "-s",
       `http=127.0.0.1:${port}`,
       "--data-dir",
-      mkdtempSync(join(tmpdir(), "bench-wd-")),
+      tempDir("bench-wd-"),
     ],
     {
       cwd: dir,
@@ -178,7 +218,7 @@ async function workerdTarget(): Promise<Target> {
   let log = "";
   p.stdout?.on("data", (d) => (log += d));
   p.stderr?.on("data", (d) => (log += d));
-  await waitFor(p, () => log, /Listening/, "workerd");
+  await started(p, () => log, /Listening/, "workerd");
   const base = `http://127.0.0.1:${port}`;
   return {
     name: "workerd",
@@ -197,14 +237,14 @@ async function nodeTarget(inProcess = false): Promise<Target> {
     [
       join(root, "bench/runtime-server.mjs"),
       join(root, "conformance/projects/bench-load"),
-      mkdtempSync(join(tmpdir(), "bench-cb-")),
+      tempDir("bench-cb-"),
     ],
     { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
   );
   let log = "";
   p.stdout?.on("data", (d) => (log += d));
   p.stderr?.on("data", (d) => (log += d));
-  await waitFor(p, () => log, /LISTENING \d+/, "cellb node");
+  await started(p, () => log, /LISTENING \d+/, "cellb node");
   const base = `http://127.0.0.1:${/LISTENING (\d+)/.exec(log)?.[1]}`;
   return {
     name: inProcess ? "cellb-node-inproc" : "cellb-node",
@@ -225,17 +265,26 @@ async function nodeTarget(inProcess = false): Promise<Target> {
 
 async function chromiumTarget(baseURL: string): Promise<Target> {
   const server = await chromium.launchServer({ executablePath: env.PW_CHROMIUM || undefined });
-  const browser = await chromium.connect(server.wsEndpoint());
-  const page = await browser.newPage({ baseURL });
-  await page.goto("/projects/");
-  await page.waitForFunction(() => document.body.dataset.ready === "true");
-  const started = await page.evaluate((job) => (window as any).__startNode(job), {
-    project: await bundleProjectForBrowser("bench-load"),
-    scenario: "counter",
-    paths: ["/hello"],
-    pool: `bench-${Date.now().toString(36)}`,
-  });
-  expect(started.ok, started.error).toBe(true);
+  const kill = () => server.close().catch(() => {});
+  process.once("exit", () => server.process().kill("SIGKILL"));
+  let browser: Awaited<ReturnType<typeof chromium.connect>>;
+  let page: Awaited<ReturnType<typeof browser.newPage>>;
+  try {
+    browser = await chromium.connect(server.wsEndpoint());
+    page = await browser.newPage({ baseURL });
+    await page.goto("/projects/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const started = await page.evaluate((job) => (window as any).__startNode(job), {
+      project: await bundleProjectForBrowser("bench-load"),
+      scenario: "counter",
+      paths: ["/hello"],
+      pool: `bench-${Date.now().toString(36)}`,
+    });
+    expect(started.ok, started.error).toBe(true);
+  } catch (e) {
+    await kill(); // the browser does not outlive a failed start
+    throw e;
+  }
   return {
     name: "cellb-chromium",
     pid: server.process().pid as number,
@@ -272,12 +321,17 @@ test("workerd vs CellB on Node vs CellB in Chromium under load", async ({ baseUR
     try {
       await new Promise((r) => setTimeout(r, 500));
       const idleRssMB = rssMB(target.pid);
+      const idlePssMB = pssMB(target.pid);
       for (const workload of WORKLOADS) {
         const list = paths(workload);
         for (const clients of CLIENTS) {
           await target.load(list, clients, WARMUP_MS);
           const rss: number[] = [];
-          const sampler = setInterval(() => rss.push(rssMB(target.pid)), 200);
+          const pss: number[] = [];
+          const sampler = setInterval(() => {
+            rss.push(rssMB(target.pid));
+            pss.push(pssMB(target.pid));
+          }, 200);
           const cpu0 = cpuSeconds(target.pid);
           const own0 = process.cpuUsage();
           const r = await target.load(list, clients, DURATION_MS);
@@ -300,13 +354,16 @@ test("workerd vs CellB on Node vs CellB in Chromium under load", async ({ baseUR
             rssMBIdle: Math.round(idleRssMB),
             rssMBAvg: Math.round(rss.reduce((a, b) => a + b, 0) / Math.max(1, rss.length)),
             rssMBPeak: Math.round(Math.max(0, ...rss)),
+            pssMBIdle: Math.round(idlePssMB),
+            pssMBAvg: Math.round(pss.reduce((a, b) => a + b, 0) / Math.max(1, pss.length)),
+            pssMBPeak: Math.round(Math.max(0, ...pss)),
           };
           results.push(row);
           console.log(
             `${row.runtime.padEnd(15)} ${workload.padEnd(6)} c=${String(clients).padStart(3)} ` +
               `${String(row.rps).padStart(6)} rps  p50 ${row.p50} p99 ${row.p99} ms  ` +
               `cpu ${row.cpuCores}${row.clientCpuCores === null ? "" : ` (+client ${row.clientCpuCores})`}  ` +
-              `rss ${row.rssMBAvg}/${row.rssMBPeak} MB  err ${row.errors}`,
+              `rss ${row.rssMBAvg}/${row.rssMBPeak} pss ${row.pssMBAvg}/${row.pssMBPeak} MB  err ${row.errors}`,
           );
         }
       }
