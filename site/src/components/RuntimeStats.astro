@@ -46,7 +46,7 @@ const maxShare = Math.max(...shares);
 /** Idle memory and the mean CPU of a runtime over its stateful workloads. */
 const footprint = runtimes.map((rt) => {
   const rows = run.results.filter((r) => r.runtime === rt.id);
-  const cpu = rows.filter((r) => r.workload !== "hello");
+  const cpu = rows.filter((r) => r.workload !== "hello" && r.clients === CLIENTS);
   return {
     ...rt,
     idle: rows[0]?.pssMBIdle,
@@ -124,7 +124,7 @@ const footprint = runtimes.map((rt) => {
       <tr>
         <td class="px-4 py-3">
           <span class="font-medium">CPU, stateful workloads</span>
-          <span class="block text-xs text-muted-foreground">mean cores busy</span>
+          <span class="block text-xs text-muted-foreground">mean cores busy, at {CLIENTS} clients</span>
         </td>
         {footprint.map((f) => (
           <td class="px-4 py-3 text-right font-mono tabular-nums">{f.cpu.toFixed(2)}</td>
