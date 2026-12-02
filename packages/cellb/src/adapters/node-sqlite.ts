@@ -50,7 +50,7 @@ export class NodeSqliteDriver implements SyncSqlDriver {
     this.#exclusive = !!opts.exclusive;
     this.#pageCapture = !!opts.pageCapture && path !== ":memory:";
     // A captured cell is kept by its storage (the bucket): the local file's syncs add nothing.
-    this.#durability = opts.durability ?? (this.#pageCapture ? "normal" : "full");
+    this.#durability = opts.durability ?? "full";
     this.#db = this.#connect();
     this.#walSetup();
   }
@@ -103,8 +103,10 @@ export class NodeSqliteDriver implements SyncSqlDriver {
   #walSetup(): void {
     if (!this.#pageCapture) return;
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
-    // A temporary file is only the WAL's carrier (the bucket keeps the cell): no fsync at all; a
-    // kept one ("normal" by default: the bucket holds the cell) syncs at checkpoints only.
+    // A temporary file is only the WAL's carrier (the bucket keeps the cell): no fsync at all. A
+    // kept one syncs every commit ("full", the default): with a log but no ownership
+    // (filesApiLtxLog) a non-empty local file is the primary copy, kept at a restart. "normal"
+    // (checkpoints only) is for a fleet node, whose bucket replaces the file when it takes a cell.
     this.#db.exec(
       `PRAGMA synchronous = ${this.#temporary ? "OFF" : this.#durability === "normal" ? "NORMAL" : "FULL"}`,
     );
@@ -355,7 +357,7 @@ export class NodeSqliteDriver implements SyncSqlDriver {
 /** Prepared statements a connection keeps. */
 const STATEMENTS = 256;
 /** A statement that changes the schema (leading comments and whitespace skipped). */
-const SCHEMA_CHANGE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:CREATE|ALTER|DROP)\b/i;
+const SCHEMA_CHANGE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:CREATE|ALTER|DROP|ROLLBACK)\b/i;
 
 function toSqlite(v: unknown): unknown {
   if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return nodeSqliteBytes(v);
@@ -398,10 +400,10 @@ export function nodeSqliteOpener(
     exclusive?: boolean;
     pageCapture?: boolean;
     /**
-     * How a cell's file syncs, in WAL: `"full"` (default for cells kept only in their files) syncs
-     * every commit, as workerd; `"normal"` (default with `pageCapture`, whose storage keeps the
-     * cell) syncs at checkpoints only: a process crash loses nothing, a power loss or an OS crash
-     * may lose the last commits. About 5× the writes of "full" on one thread.
+     * How a cell's file syncs, in WAL: `"full"` (the default) syncs every commit, as workerd;
+     * `"normal"` syncs at checkpoints only: a process crash loses nothing, a power loss or an OS
+     * crash may lose the last commits. About 5× the writes of "full" on one thread. Fleet nodes
+     * (celld's and workerd's formats) use "normal": their bucket replaces the file at a takeover.
      */
     durability?: "full" | "normal";
   } = {},

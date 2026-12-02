@@ -30,16 +30,44 @@ describe("P80 performance settings", () => {
     db.close();
   });
 
-  it("a page-captured cell (a bucket holds it): WAL with NORMAL; a temporary one: OFF", () => {
+  it("a page-captured cell kept in a file: WAL with FULL by default, NORMAL on request; a temporary one: OFF", () => {
+    // With a log but no ownership (filesApiLtxLog), a kept file is the primary copy: every
+    // acknowledged commit must survive a power loss. Fleet nodes ask for "normal".
     const kept = nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p80-")), { pageCapture: true })(
       "Cell/a",
     );
     expect(pragma(kept, "journal_mode")).toBe("wal");
-    expect(pragma(kept, "synchronous")).toBe(1);
+    expect(pragma(kept, "synchronous")).toBe(2);
     kept.close();
+    const fleet = nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p80-")), {
+      pageCapture: true,
+      durability: "normal",
+    })("Cell/a");
+    expect(pragma(fleet, "synchronous")).toBe(1);
+    fleet.close();
     const temporary = nodeSqliteOpener(undefined, { pageCapture: true })("Cell/b");
     expect(pragma(temporary, "synchronous")).toBe(0);
     temporary.close();
+  });
+
+  it("a rolled-back schema change does not leave cached statements with its columns", () => {
+    const db = nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p80-")))("Cell/a");
+    db.exec("CREATE TABLE t (x)", []);
+    db.exec("INSERT INTO t VALUES (1)", []);
+    for (const [begin, rollback] of [
+      ["BEGIN", "ROLLBACK"],
+      ["SAVEPOINT s1", "ROLLBACK TO s1"],
+    ]) {
+      db.exec(begin, []);
+      db.exec("ALTER TABLE t ADD COLUMN y DEFAULT 'y'", []);
+      expect(db.exec("SELECT * FROM t", []).columnNames).toEqual(["x", "y"]);
+      db.exec(rollback, []);
+      if (begin.startsWith("SAVEPOINT")) db.exec("RELEASE s1", []);
+      const r = db.exec("SELECT * FROM t", []);
+      expect(r.columnNames).toEqual(["x"]);
+      expect(r.rows).toEqual([[1]]);
+    }
+    db.close();
   });
 
   it("restore() keeps the settings, and reused statements see the new database", () => {

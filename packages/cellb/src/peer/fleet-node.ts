@@ -135,7 +135,9 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     onLogLost: () => leader?.lost(),
   });
   const project = await loadNodeProject(o.dir, {
-    openSql: nodeSqliteOpener(o.data, { pageCapture: true }),
+    // "normal": the bucket replaces a cell's file whenever this node takes the cell, and a local
+    // copy is vouched for only after its close checkpointed (and synced) it.
+    openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
     storage: bucket,
     peers: celldPeers({ store, node }),
@@ -329,7 +331,9 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   });
   const peers = workerdPeers(bucket, { key: o.clusterKey, scriptName });
   const project = await loadNodeProject(o.dir, {
-    openSql: nodeSqliteOpener(o.data, { pageCapture: true }),
+    // "normal": the bucket replaces a cell's file whenever this node takes the cell, and a local
+    // copy is vouched for only after its close checkpointed (and synced) it.
+    openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
     storage: bucket,
     peers,
