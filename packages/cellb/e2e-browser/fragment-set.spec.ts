@@ -121,3 +121,55 @@ test("a tab that opens takes over shards with the origin's fragments, before it 
   await load;
   expect(failures).toEqual([]);
 });
+
+test("a tab that reloads is no longer waited for: the next add returns at once", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const [a, b] = oneIdPerShard(Date.now().toString(36));
+  await join2(page);
+  const other = await context.newPage();
+  await join2(other);
+  await expect
+    .poll(async () => [await owned(page), await owned(other)].sort(), { timeout: 30_000 })
+    .toEqual(["0", "1"]);
+  const f = await alpha();
+  await add(page, a, f);
+  // The other tab goes without a word (a reload: no close(), no bye): its presence lock tells.
+  await other.reload();
+  await other.waitForFunction(() => document.body.dataset.ready === "true");
+  const started = Date.now();
+  await add(page, b, f);
+  expect(Date.now() - started).toBeLessThan(5_000);
+  expect(await hit(page, [a, b], 2)).toEqual(Array(4).fill("200 alpha"));
+});
+
+test("a fragment updated in one tab is served in its new version by every shard", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const ids = oneIdPerShard(Date.now().toString(36));
+  await join2(page);
+  const other = await context.newPage();
+  await join2(other);
+  await expect
+    .poll(async () => [await owned(page), await owned(other)].sort(), { timeout: 30_000 })
+    .toEqual(["0", "1"]);
+  const f = await alpha();
+  // Both tabs have it; then one tab installs a new version (here: a new LABEL).
+  for (const id of ids) for (const p of [page, other]) await add(p, id, f);
+  expect(await hit(other, ids, 1)).toEqual(["200 alpha", "200 alpha"]);
+  const v2 = {
+    ...f,
+    config: { ...f.config, vars: { ...(f.config as { vars: object }).vars, LABEL: "alpha-v2" } },
+  };
+  for (const id of ids) {
+    await page.evaluate((i) => (window as any).__removeFragment(i), id);
+    await add(page, id, v2);
+  }
+  // Every shard, the other tab's too, now runs the newer copy.
+  for (const p of [page, other])
+    expect(await hit(p, ids, 3)).toEqual(Array(6).fill("200 alpha-v2"));
+});
