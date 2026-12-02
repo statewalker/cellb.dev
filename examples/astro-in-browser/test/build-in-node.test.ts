@@ -52,6 +52,11 @@ it("builds the Astro app from its sources and serves it on cellb", async () => {
     const api = await (await get("/api/time")).json();
     expect(api.path).toBe("/api/time");
     expect((await get("/posts/nope")).status).toBe(302);
+    // Astro's image route, there with no image endpoint configured (statewalker/cellb.dev#303):
+    // its generic endpoint refuses a remote image from a domain the project does not allow
+    // (no network involved), where the route used to be missing (the 404 page).
+    const image = await get("/_image?href=https%3A%2F%2Fexample.com%2Fx.png&w=1&h=1&f=png");
+    expect([image.status, await image.text()]).toEqual([403, "Forbidden"]);
   } finally {
     await runtime.close();
   }
