@@ -58,52 +58,136 @@ const BOOLEAN_PRAGMAS = new Set([
   "reverse_unordered_selects",
 ]);
 const BOOLEANS = new Set(["true", "false", "on", "off", "yes", "no", "1", "0"]);
+/** Read pragmas that take a table or index name, as `(name)` or `= name`. */
+const NAMED_PRAGMAS = new Set([
+  "table_info",
+  "table_xinfo",
+  "index_list",
+  "index_info",
+  "index_xinfo",
+  "foreign_key_list",
+  "foreign_key_check",
+  "table_list",
+  "quick_check",
+]);
+/**
+ * SQLite's pragmas (sqlite.org/pragma.html): a table-valued `pragma_<name>` is refused only for
+ * these, so a table or column of the application named `pragma_…` stays its own.
+ */
+const SQLITE_PRAGMAS = new Set(
+  (
+    "analysis_limit application_id auto_vacuum automatic_index busy_timeout cache_size cache_spill " +
+    "case_sensitive_like cell_size_check checkpoint_fullfsync collation_list compile_options " +
+    "count_changes data_store_directory data_version database_list default_cache_size " +
+    "defer_foreign_keys empty_result_callbacks encoding foreign_key_check foreign_key_list " +
+    "foreign_keys freelist_count full_column_names fullfsync function_list hard_heap_limit " +
+    "ignore_check_constraints incremental_vacuum index_info index_list index_xinfo " +
+    "integrity_check journal_mode journal_size_limit legacy_alter_table legacy_file_format " +
+    "locking_mode max_page_count mmap_size module_list optimize page_count page_size parser_trace " +
+    "pragma_list query_only quick_check read_uncommitted recursive_triggers " +
+    "reverse_unordered_selects schema_version secure_delete short_column_names shrink_memory " +
+    "soft_heap_limit stats synchronous table_info table_list table_xinfo temp_store " +
+    "temp_store_directory threads trusted_schema user_version vdbe_addoptrace vdbe_debug " +
+    "vdbe_listing vdbe_trace wal_autocheckpoint wal_checkpoint writable_schema"
+  ).split(" "),
+);
 const PRAGMA_REFUSED = "not authorized: SQLITE_AUTH";
 
-/** The SQL text with literals and comments replaced by spaces, same length (positions hold). */
-function masked(sql: string): string {
-  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
-    m.startsWith('"') ? m : " ".repeat(m.length),
+/** Comments replaced by spaces; string literals and quoted identifiers kept as written. */
+function withoutComments(sql: string): string {
+  return sql.replace(
+    /('(?:[^']|'')*'|"(?:[^"]|"")*"|\[[^\]]*\]|`(?:[^`]|``)*`)|--[^\n]*|\/\*[\s\S]*?\*\//g,
+    (m, quoted) => quoted ?? " ".repeat(m.length),
   );
+}
+
+/** Statement boundaries: the `;` outside literals, quoted identifiers and comments. */
+function statements(sql: string): string[] {
+  const blank = sql.replace(
+    /'(?:[^']|'')*'|"(?:[^"]|"")*"|\[[^\]]*\]|`(?:[^`]|``)*`|--[^\n]*|\/\*[\s\S]*?\*\//g,
+    (m) => " ".repeat(m.length),
+  );
+  const out: string[] = [];
+  let start = 0;
+  for (const m of blank.matchAll(/;/g)) {
+    out.push(sql.slice(start, m.index));
+    start = m.index + 1;
+  }
+  out.push(sql.slice(start));
+  return out;
+}
+
+/** An identifier at the start of `text`, bare or quoted ("x", [x], `x`), lowercased. */
+function leadingIdentifier(text: string): { name: string; rest: string } | undefined {
+  const m = /^\s*(?:"((?:[^"]|"")*)"|\[([^\]]*)\]|`((?:[^`]|``)*)`|(\w+))/.exec(text);
+  if (!m) return undefined;
+  const name = (
+    m[1]?.replace(/""/g, '"') ??
+    m[2] ??
+    m[3]?.replace(/``/g, "`") ??
+    m[4] ??
+    ""
+  ).toLowerCase();
+  return { name, rest: text.slice(m[0].length) };
+}
+
+/** A pragma statement's parts, `"invalid"` when its head cannot be read, or undefined. */
+function pragmaOf(
+  statement: string,
+): { schema?: string; name: string; arg?: string } | "invalid" | undefined {
+  const head = /^\s*(?:EXPLAIN\s+(?:QUERY\s+PLAN\s+)?)?PRAGMA\b/i.exec(statement);
+  if (!head) return undefined;
+  let id = leadingIdentifier(statement.slice(head[0].length));
+  if (!id) return "invalid";
+  let schema: string | undefined;
+  if (/^\s*\./.test(id.rest)) {
+    schema = id.name;
+    id = leadingIdentifier(id.rest.replace(/^\s*\./, ""));
+    if (!id) return "invalid";
+  }
+  const rest = id.rest.trim();
+  if (!rest) return { schema, name: id.name };
+  if (rest.startsWith("=")) return { schema, name: id.name, arg: rest.slice(1).trim() };
+  const call = /^\(([\s\S]*)\)$/.exec(rest);
+  return call ? { schema, name: id.name, arg: call[1].trim() } : "invalid";
 }
 
 /** Why workerd's authorizer refuses a pragma in `sql`, or undefined. */
 function pragmaRefusal(sql: string): string | undefined {
-  const code = masked(sql);
-  // Table-valued pragma functions: read only, the same names.
-  for (const m of code.matchAll(/\bpragma_(\w+)/gi)) {
+  const code = withoutComments(sql);
+  // Table-valued pragma functions of SQLite's own pragmas, however quoted: read only, the same names.
+  for (const m of code.matchAll(/(?:^|[^\w$])["[`]?pragma_(\w+)/gi)) {
     const name = m[1].toLowerCase();
-    if (!READ_PRAGMAS.has(name) && !BOOLEAN_PRAGMAS.has(name)) return PRAGMA_REFUSED;
+    if (SQLITE_PRAGMAS.has(name) && !READ_PRAGMAS.has(name) && !BOOLEAN_PRAGMAS.has(name))
+      return PRAGMA_REFUSED;
   }
-  let start = 0;
-  for (const end of [...code.matchAll(/;/g)].map((m) => m.index).concat(code.length)) {
-    const statement = sql.slice(start, end);
-    const shape = masked(statement);
-    start = end + 1;
-    const m = /^\s*PRAGMA\s+(?:(\w+)\s*\.\s*)?(\w+)\s*(?:(=)|\()?/i.exec(shape);
-    if (!m) continue;
-    const [head, schema, rawName, eq] = m;
-    const name = rawName.toLowerCase();
-    if (schema && schema.toLowerCase() !== "main") return PRAGMA_REFUSED;
-    const rest = statement.slice(head.length).trim();
+  for (const statement of statements(code)) {
+    const p = pragmaOf(statement);
+    if (p === undefined) continue;
+    if (p === "invalid") return PRAGMA_REFUSED;
+    if (p.schema !== undefined && p.schema !== "main") return PRAGMA_REFUSED;
+    const { name, arg } = p;
     if (BOOLEAN_PRAGMAS.has(name)) {
-      if (!eq) continue;
-      const value = rest.trim();
+      if (arg === undefined) continue;
       // An unterminated quote: SQLite's own error ("unrecognized token") comes first.
-      if (/^['"]/.test(value) && !/^(['"]).*\1$/s.test(value)) continue;
-      const bare = value
-        .replace(/^(['"])(.*)\1$/s, "$2")
+      if (/^['"]/.test(arg) && !/^(['"])[\s\S]*\1$/.test(arg)) continue;
+      const bare = arg
+        .replace(/^(['"])([\s\S]*)\1$/, "$2")
         .trim()
         .toLowerCase();
       if (!BOOLEANS.has(bare)) return PRAGMA_REFUSED;
       continue;
     }
     if (!READ_PRAGMAS.has(name)) return PRAGMA_REFUSED;
-    // Read-only, but `optimize` takes its mask as `= n` too.
-    if (eq && !(name === "optimize" && /^[-+]?(?:0x[0-9a-f]+|\d+)$/i.test(rest)))
-      return PRAGMA_REFUSED;
+    if (arg === undefined) continue;
+    if (name === "optimize") {
+      if (!/^[-+]?(?:0x[0-9a-f]+|\d+)$/i.test(arg)) return PRAGMA_REFUSED;
+      continue;
+    }
+    // data_version takes nothing; the others a name (or quick_check a count).
+    if (!NAMED_PRAGMAS.has(name)) return PRAGMA_REFUSED;
     // An argument that names an internal table is refused as the table is.
-    if (/\b_cf_/i.test(rest)) return PRAGMA_REFUSED;
+    if (/_cf_/i.test(arg)) return PRAGMA_REFUSED;
   }
   return undefined;
 }
