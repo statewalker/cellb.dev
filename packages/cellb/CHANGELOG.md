@@ -1,5 +1,52 @@
 # @statewalker/cellb
 
+## 0.17.0
+
+### Minor Changes
+
+- 3047565: Faster Durable Objects on Node and in browsers (statewalker/cellb.dev#290):
+  
+  - **Node, cells kept in local files:** WAL with one sync per commit, as workerd syncs, instead of SQLite's default rollback journal (about four fsyncs a commit on the event loop). Writes now grow with concurrent clients.
+    - `nodeSqliteOpener(dir, { durability: "normal" })` syncs at checkpoints only: a process crash loses nothing, a power loss may lose the last commits.
+    - `cellb serve`'s fleet nodes (celld's and workerd's formats) use `"normal"`: their bucket replaces a cell's file whenever they take the cell.
+  - **Node driver:** prepared statements are reused (bounded, per connection, dropped on a schema change or a rollback).
+  - **Ids:** `idFromName` remembers recent names, instead of two HMACs per call.
+  - **Browser:** pool databases use `locking_mode=EXCLUSIVE`. SQLite keeps its page cache across transactions instead of re-reading the file over OPFS each time, which raises reads about 16×.
+  - **Warning:** CellB warns once when AsyncLocalStorage runs on Node 22's `async_hooks`, which makes Durable Object calls about 3× costlier. Run Node with `--experimental-async-context-frame` (`cellb serve` adds it), or set `CELLB_ASYNC_HOOKS_OK=1`.
+- 57aed84: A browser, or any runtime without sockets, can be a live node of a workerd cluster. It calls objects that workerd instances and CellB nodes own, and serves its own objects to them, through a relay that pipes its sessions to their TCP cluster ports.
+  
+  The relay is built on webrun-wire:
+  - one webrun-rpc port multiplexer runs over any message pipe: a WebSocket (`@statewalker/webrun-streams-ws`), a MessagePort, or another webrun-wire adapter;
+  - each session is a port, carried as a webrun `Duplex`;
+  - only the multiplexer's envelopes are encoded, msgpack by default, while the sessions' Cap'n Proto bytes pass through as they are; on a MessagePort both ends may ask for `codec: "structured"` and clone the envelopes instead;
+  - the relay holds no key: the node makes and checks the CONNECT's MAC with WebCrypto.
+  
+  API:
+  - On Node: `serveClusterRelay(pipe)` serves the relay over a pipe; `attachClusterBridge(server)` mounts it as a WebSocket at `/cluster`.
+  - In the browser: `relayTransport(pipe)` or `webSocketRelay(url)` open it, and the bucket takes `cluster: { key, bridge }`.
+  - `browserClusterNode`, `workerdDebugPort` and `relayDial` expose the transport-free parts.
+  
+  Fixes found by calls bouncing between workerd and CellB objects:
+  - A promise that resolves to null is resolved to a capability whose calls fail. kj aborted the connection on a `none` descriptor.
+  - A substream releases its callback once it has ended. A fetch that workerd answers by passing on a response from CellB, back to CellB, no longer hangs.
+  - Errors cross to workerd in its tunneled form (`jsg.<Name>: <message>`). workerd showed them as internal errors before.
+  - A node's record is written by one write at a time. An `advertise` racing the first lease write no longer fails.
+- b0eb70d: CellB nodes join workerd clusters: `workerdPeers` and `startWorkerdClusterPort` (from `@statewalker/cellb/node`) speak workerd's cluster port (a CONNECT with the cluster key's MAC, then Cap'n Proto RPC), so live CellB and `workerd serve` nodes reach each other's Durable Objects (fetch, WebSockets, stub calls); `workerdBucket` keeps workerd's alarm index and names facet lanes as workerd does; `cellb serve --format workerd` runs a node of a workerd cluster.
+- b0eb70d: `workerdBucket` keeps no copy of the cells' databases in memory (commits ship their pages, snapshots come from the runtime's images or the bucket's files), and with `localCopies` a node keeps its own SQLite copy of an object it released cleanly instead of restoring it from the bucket, when nobody wrote since (as workerd does for objects it held). Browser cells run in the persistent OPFS pool with an `idb` bucket too. `CellBackup.load` may answer `"keep"`.
+- b0eb70d: A second storage format: workerd's. `format: "workerd"` (on `createCellRuntime`, `loadProject`, a browser `bucket`) gives objects workerd's ids and in-database tables, and `workerdBucket(store)` keeps them in workerd's cluster layout (snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto) on S3, OPFS, IndexedDB or memory, so CellB and `workerd serve` instances share one bucket. celld's format stays the default. See docs/workerd-format.md.
+
+### Patch Changes
+
+- b0eb70d: The S3 object store asks fetch for `cache: "no-store"` (except on Workers): a browser could answer a GET of a record it had just read (an object's `own.json`) from its HTTP cache, so a node in a browser saw a stale owner and refused its own commit.
+- c03b8d5: `sqliteObjectStore` (celld dev's local bucket) sets its busy timeout before its first statement, so opening the bucket while `celld dev` writes to it waits for the lock instead of failing with `database is locked` (statewalker/cellb.dev#295).
+- b0eb70d: Stored data reads as on workerd, and the workerd-format bucket stays sound on Node:
+  
+  - A backup, and a local copy reused as a session's opening snapshot, are the database file page for page, not a `VACUUM INTO` image. Before, later page frames replayed onto a rebuilt layout and corrupted the copy in the bucket.
+  - A failed compaction no longer fails a commit whose batch is already in the bucket.
+  - `sql.databaseSize` leaves out freelist pages, as workerd does.
+  - An INTEGER beyond 2^53 reads as a rounded number, as on workerd; before, it threw a `RangeError` on Node.
+  - Errors and DOMExceptions that workerd stores as host objects (enhanced error serialization) are read.
+
 ## 0.16.0
 
 ### Minor Changes
