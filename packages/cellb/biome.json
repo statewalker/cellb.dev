@@ -10,7 +10,8 @@
       "!conformance/projects",
       "!conformance/workerd-tests",
       "!src/workerd-peer/schema",
-      "!test/fixtures/workerd-cluster"
+      "!test/fixtures/workerd-cluster",
+      "!bench/results"
     ]
   }
 }

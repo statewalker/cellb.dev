@@ -6,27 +6,11 @@
     "node": "v22.23.5"
   },
   "config": {
-    "CLIENTS": [
-      1,
-      8,
-      32,
-      128
-    ],
+    "CLIENTS": [1, 8, 32, 128],
     "DURATION_MS": 5000,
     "WARMUP_MS": 1000,
-    "WORKLOADS": [
-      "hello",
-      "write",
-      "read",
-      "hot",
-      "sql"
-    ],
-    "RUNTIMES": [
-      "workerd",
-      "node",
-      "node-inproc",
-      "chromium"
-    ],
+    "WORKLOADS": ["hello", "write", "read", "hot", "sql"],
+    "RUNTIMES": ["workerd", "node", "node-inproc", "chromium"],
     "OBJECTS": 64
   },
   "results": [
