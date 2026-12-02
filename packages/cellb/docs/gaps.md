@@ -187,7 +187,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **On Node, TEXT is read only up to its first NUL.** SQLite stores a string such as `"a\u0000b"`
   whole (`hex(x)` is `610062`), and in a browser, as on workerd, `sql.exec` reads it back whole.
   Node's `node:sqlite` returns the text cut at the NUL (`"a"`), and its API has no way to read
-  the rest. Keep NULs out of TEXT that Node reads, or store such values as BLOBs
+  the rest. This includes Durable Object KV keys (`kv.list()` returns them cut). Keep NULs out of
+  TEXT that Node reads, or store such values as BLOBs
   (statewalker/cellb.dev#280; `test/p83-text-with-nul.test.ts` turns red when Node changes).
 - **The workspace runs CellB from its TypeScript sources**, while the published package runs from
   `dist/` (`publishConfig.exports`). `scripts/pack-check.mjs` checks the built package in CI, so a
