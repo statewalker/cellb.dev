@@ -4,9 +4,12 @@
  * tabs added. The shards are balanced over the tabs as a project's are (`joinProjectShards`), and
  * the ServiceWorker's router (`installProjectRouter`) sends `<basePath>fragments/<id>/…` to them.
  *
- * Every tab adds the same fragments (the enabled ones, from the user's profile): a shard this tab
- * starts is given the fragments this tab holds, and a fragment added or removed here reaches the
- * shards this tab runs.
+ * The shards hold one fragment set for the origin (statewalker/cellb.dev#246): the fragments every
+ * open tab has enabled. The tabs tell each other theirs over a BroadcastChannel, so a fragment
+ * added in one tab only is loaded in the shards the other tabs run too, and a tab that opens learns
+ * the set before it starts any shard (a shard loads every fragment before the router reaches it).
+ * A fragment leaves the shards once no open tab has it enabled. Which fragments are served is the
+ * ServiceWorker's table, from every tab's own fragments, as before.
  */
 import { markRemoval, REMOVALS_CHANNEL, shardsPending } from "./browser-fragment-removals.js";
 import {
@@ -84,6 +87,19 @@ export interface FragmentTabs extends ProjectTabs {
   state(id: string): FragmentState | undefined;
 }
 
+/** The tabs' fragment sets (statewalker/cellb.dev#246). */
+const SET_CHANNEL = "cellb:fragment-set";
+/** How long a tab that joins waits for the other tabs' sets before it starts shards. */
+const HELLO_MS = 250;
+type SetMessage =
+  | { kind: "hello"; from: string }
+  | { kind: "have"; from: string; to?: string; list: [string, BrowserFragment][] }
+  | { kind: "loaded"; from: string; to: string; ids: string[] }
+  | { kind: "drop"; from: string; id: string }
+  | { kind: "bye"; from: string };
+/** How long an `add` waits for the other tabs to load the fragment in their shards. */
+const LOADED_MS = 10_000;
+
 /** A fragment id: a path segment of lowercase letters, digits, `.`, `_` and `-`. */
 const FRAGMENT_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
@@ -108,6 +124,18 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   const disabled = new Map<string, BrowserFragment>();
   // Every fragment this tab knows, in the order it was added, with its state.
   const states = new Map<string, FragmentState>();
+  // The fragments other open tabs have enabled, by tab: loaded in the shards this tab runs too.
+  const me = crypto.randomUUID();
+  const foreign = new Map<string, Map<string, BrowserFragment>>();
+  /** This tab's copy of a fragment, or another tab's. */
+  const fragmentOf = (id: string): BrowserFragment | undefined => {
+    const own = fragments.get(id);
+    if (own) return own;
+    for (const f of foreign.get(id)?.values() ?? []) return f;
+    return undefined;
+  };
+  /** Every fragment the shards hold: this tab's enabled ones, then the other tabs'. */
+  const shardSet = () => [...new Set([...fragments.keys(), ...foreign.keys()])];
 
   /** Tells the ServiceWorker this tab's table, and waits until it has it. */
   const announce = async (fragmentsOf: FragmentTable["fragments"] = Object.fromEntries(states)) => {
@@ -141,7 +169,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   const load = (worker: Worker, held: Map<string, Promise<string[]>>, id: string) => {
     const known = held.get(id);
     if (known) return known;
-    const fragment = fragments.get(id);
+    const fragment = fragmentOf(id);
     if (!fragment) return Promise.resolve([]);
     const loading = ask(worker, {
       type: FRAGMENT_ADD,
@@ -160,7 +188,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
 
   /** Loads every fragment in a worker; one that fails is reported, and the others still load. */
   const loadAll = async (worker: Worker, held: Map<string, Promise<string[]>>, shard: number) => {
-    for (const id of [...fragments.keys()]) {
+    for (const id of shardSet()) {
       try {
         const unsupported = await load(worker, held, id);
         if (unsupported.length)
@@ -174,6 +202,83 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       }
     }
   };
+
+  // The other tabs' fragment sets, before this tab starts a shard: a newcomer that has added
+  // nothing yet must not take over shards with none of the origin's fragments in them.
+  const set = new BroadcastChannel(SET_CHANNEL);
+  const post = (m: SetMessage) => set.postMessage(m);
+  const ownList = (): [string, BrowserFragment][] => [...fragments.entries()];
+  let adopting: Promise<void> = Promise.resolve();
+  // The other open tabs, and the adds this tab waits for them to load.
+  const peers = new Set<string>();
+  const waiting = new Map<string, { left: Set<string>; done: () => void }>();
+  const loadedBy = (from: string, id: string) => {
+    const w = waiting.get(id);
+    if (w?.left.delete(from) && !w.left.size) w.done();
+  };
+  /** Until every other open tab has loaded `id` in the shards it runs (or LOADED_MS passed). */
+  const othersLoaded = (id: string) =>
+    new Promise<void>((resolve) => {
+      if (!peers.size) return resolve();
+      const timer = setTimeout(finish, LOADED_MS);
+      function finish() {
+        clearTimeout(timer);
+        if (waiting.get(id)?.done === finish) waiting.delete(id);
+        resolve();
+      }
+      waiting.set(id, { left: new Set(peers), done: finish });
+    });
+  /** Loads a fragment another tab has in the shards this tab runs; settles once loaded. */
+  const adopt = (from: string, id: string, fragment: BrowserFragment): Promise<void> => {
+    if (!FRAGMENT_ID.test(id)) return Promise.resolve();
+    const tabsWith = foreign.get(id) ?? new Map<string, BrowserFragment>();
+    foreign.set(id, tabsWith);
+    tabsWith.set(from, fragment);
+    // One at a time, as this tab's own adds come.
+    adopting = adopting.then(async () => {
+      for (const [shard, w] of [...workers])
+        await load(w.worker, w.held, id).catch((err: unknown) =>
+          console.error(
+            `cellb: fragment ${id} (another tab's) failed in shard ${shard}: ${(err as Error)?.message ?? err}`,
+          ),
+        );
+    });
+    return adopting;
+  };
+  /** Another tab no longer has a fragment: it leaves the shards when no tab has it. */
+  const release = (from: string, id: string) => {
+    const tabsWith = foreign.get(id);
+    if (!tabsWith?.delete(from)) return;
+    if (tabsWith.size) return;
+    foreign.delete(id);
+    if (!fragments.has(id)) void unloadShards(id).catch(() => {});
+  };
+  set.onmessage = (e: MessageEvent) => {
+    const m = e.data as SetMessage | undefined;
+    if (!m || typeof m.from !== "string" || m.from === me) return;
+    if (m.kind === "bye") {
+      peers.delete(m.from);
+      for (const id of [...waiting.keys()]) loadedBy(m.from, id);
+      for (const id of [...foreign.keys()]) release(m.from, id);
+      return;
+    }
+    peers.add(m.from);
+    if (m.kind === "hello") post({ kind: "have", from: me, to: m.from, list: ownList() });
+    else if (m.kind === "have") {
+      // An answer to another newcomer is news of that tab's set here too.
+      const list = m.list ?? [];
+      const loading = Promise.all(list.map(([id, f]) => adopt(m.from, id, f)));
+      // A tab's add waits for this one to load it (a newcomer's answers need no reply).
+      if (!m.to)
+        void loading.then(() =>
+          post({ kind: "loaded", from: me, to: m.from, ids: list.map(([id]) => id) }),
+        );
+    } else if (m.kind === "loaded") {
+      if (m.to === me) for (const id of m.ids ?? []) loadedBy(m.from, id);
+    } else if (m.kind === "drop") release(m.from, m.id);
+  };
+  post({ kind: "hello", from: me });
+  await new Promise((r) => setTimeout(r, HELLO_MS));
 
   const tabs = await joinShardPool({
     name: FRAGMENTS_KEY,
@@ -256,6 +361,10 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         throw new Error(`"${id}" was removed or disabled while it was being added`);
       states.set(id, "enabled");
       await announce();
+      // The other tabs' shards load it too, before the add returns: a request may reach them next.
+      const loadedThere = othersLoaded(id);
+      post({ kind: "have", from: me, list: [[id, fragment]] });
+      await loadedThere;
       // With no shard running in this tab yet, a shard that loads it later warns what is unsupported.
       const first = results[0];
       return { unsupported: first?.status === "fulfilled" ? first.value : [] };
@@ -306,6 +415,8 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       }
     },
     async close() {
+      post({ kind: "bye", from: me });
+      set.close();
       removals.close();
       navigator.serviceWorker.removeEventListener("message", onNeedTable);
       await announce(null).catch(() => {});
@@ -316,6 +427,8 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
 
   /** Removes a fragment in this tab and the shards it runs, with their data when `withData`. */
   async function removeHere(id: string, withData: boolean): Promise<void> {
+    // Removed with its data, it goes from every tab (#252): no other tab's copy keeps it loaded.
+    if (withData) foreign.delete(id);
     if (disabled.delete(id)) {
       states.delete(id);
       await announce();
@@ -328,6 +441,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
     // Its data: every shard this tab runs deletes the fragment's pools (statewalker-root#261).
     if (withData)
       for (const w of [...workers.values()]) {
+        w.held.delete(id);
         const answer = await ask(w.worker, {
           type: FRAGMENT_REMOVE,
           id,
@@ -337,9 +451,19 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       }
   }
 
-  /** Stops a fragment in the shards this tab runs. */
+  /**
+   * Stops this tab's copy of a fragment: the other tabs are told, and the shards this tab runs let
+   * it go unless another open tab still has it.
+   */
   async function unload(id: string): Promise<void> {
     if (!fragments.delete(id)) return;
+    post({ kind: "drop", from: me, id });
+    if (foreign.has(id)) return;
+    await unloadShards(id);
+  }
+
+  /** Stops a fragment in the shards this tab runs. */
+  async function unloadShards(id: string): Promise<void> {
     for (const w of [...workers.values()]) {
       const loading = w.held.get(id);
       if (!loading) continue;
