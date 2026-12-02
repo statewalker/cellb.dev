@@ -3,6 +3,7 @@ import CodeBlock from "@/components/CodeBlock.astro";
 import HeroVisual from "@/components/HeroVisual.astro";
 import Icon from "@/components/Icon.astro";
 import LiveDemo from "@/components/LiveDemo.astro";
+import RuntimeStats from "@/components/RuntimeStats.astro";
 import Showcase from "@/components/Showcase.astro";
 import Stats from "@/components/Stats.astro";
 import Badge from "@/components/ui/Badge.astro";
@@ -13,7 +14,7 @@ import Base from "@/layouts/Base.astro";
 import { docHref } from "@/lib/docs";
 import { exampleByName, exampleHref } from "@/lib/examples";
 import { entry } from "@/lib/showcase";
-import { CELLD, REPO, repoFile } from "@/lib/site";
+import { CELLD, REPO, repoFile, WORKERD } from "@/lib/site";
 import counterCode from "../demo/counter/project/src/index.ts?raw";
 import counterWrangler from "../demo/counter/project/wrangler.jsonc?raw";
 import counterNode from "../demo/counter/serve-node.ts?raw";
@@ -50,6 +51,36 @@ const res = await project.fetch(new Request("http://localhost/?name=alice"));
 console.log(await res.json()); // {"name":"alice","n":…}, the count celld nodes see too
 await project.close(); // releases the objects, so celld can take them at once`;
 
+const clusterExample = `import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
+import {
+  loadNodeProject,
+  nodeSqliteOpener,
+  startWorkerdClusterPort,
+  workerdPeers,
+} from "@statewalker/cellb/node";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+
+// The bucket and prefix of WORKERD_CLUSTER_BUCKET, shared with \`workerd serve --cluster-addr\`
+const bucket = workerdBucket(s3ObjectStore({ endpoint, bucket: "b", prefix: "app", ...keys }), {
+  scriptName: "my-worker", // the wrangler name: workerd's uniqueKey is <name>-<Class>
+});
+const key = process.env.WORKERD_CLUSTER_KEY; // the cluster's shared key
+
+// Calls for objects another node owns go to it, over workerd's cluster protocol
+const peers = workerdPeers(bucket, { key, scriptName: "my-worker" });
+const { runtime } = await loadNodeProject("./my-worker", {
+  openSql: nodeSqliteOpener("./data", { pageCapture: true }),
+  files: new MemFilesApi(),
+  storage: bucket,
+  peers,
+});
+
+// workerd nodes (and other CellB nodes) reach this node's objects here
+await startWorkerdClusterPort(runtime, bucket, { key, scriptName: "my-worker", port: 7000 });
+
+// Or from the command line:
+//   cellb serve ./my-worker --format workerd --internal-listen 10.0.0.2:7000`;
+
 // --- Content ---------------------------------------------------------------
 
 const pillars = [
@@ -66,7 +97,7 @@ const pillars = [
   {
     icon: "refresh",
     title: "Movable",
-    body: "CellB stores cells exactly as celld does. One cell can be served by celld, then by CellB in Node, then by a browser, through one shared bucket and with no conversion.",
+    body: "CellB stores cells exactly as celld does, or exactly as workerd does. One cell can be served by celld or workerd, then by CellB in Node, then by a browser, through one shared bucket and with no conversion.",
   },
 ] as const;
 
@@ -90,7 +121,7 @@ const hosts = [
       "node:sqlite, one file per cell",
       "loadProject runs a wrangler project as celld deploys it",
       "Loaded Workers in worker threads of their own",
-      "Speaks celld's peer protocol to reach owners on other nodes",
+      "Speaks celld's peer protocol, and workerd's cluster protocol, to reach owners on other nodes",
     ],
   },
   {
@@ -102,6 +133,68 @@ const hosts = [
       "Exactly one owner per cell, through celld's ownership records and node leases",
       "A node whose lease lapses stops serving its cells before another node may take them",
     ],
+  },
+  {
+    icon: "refresh",
+    title: "In a cluster, with workerd",
+    tag: "workerdBucket(…)",
+    points: [
+      "workerd's ids, tables and bucket layout: objects move between workerd serve and CellB nodes, alarms with them",
+      "workerd's cluster port: object-to-object fetch, WebSockets and RPC between live nodes, both ways",
+      "Browser tabs and workers join through a relay that holds no key",
+    ],
+  },
+] as const;
+
+const workerd = [
+  {
+    title: "Storage in workerd's format",
+    body: "workerdBucket keeps objects as workerd serve keeps them: its ids, its _cf_KV and _cf_METADATA tables, snapshots and per-commit page batches on a shared S3 bucket. On Node, in a tab (OPFS, IndexedDB, S3) or with no bucket at all.",
+    tests: [
+      { label: "p70–p72, p76", href: repoFile("packages/cellb/test/p72-workerd-bucket.test.ts") },
+      { label: "Chromium", href: repoFile("packages/cellb/e2e-browser/workerd-bucket.spec.ts") },
+    ],
+  },
+  {
+    title: "Objects and alarms move",
+    body: "When a node stops cleanly, or its lease lapses, the next node claims the next epoch and restores the object, whichever runtime it is. Alarms follow through workerd's alarm index. The real workerd and CellB hand over counters and whole databases (every column type, FTS5, triggers, overflow pages, compaction, crashes) on one RustFS bucket.",
+    tests: [
+      { label: "p11o", href: repoFile("packages/cellb/e2e/p11o-workerd-rustfs.test.ts") },
+      { label: "p11p", href: repoFile("packages/cellb/e2e/p11p-workerd-data.test.ts") },
+      { label: "p74, p77", href: repoFile("packages/cellb/test/p77-workerd-ownership.test.ts") },
+    ],
+  },
+  {
+    title: "Calls between live nodes",
+    body: "CellB serves and dials workerd's cluster port: an HTTP CONNECT signed with the cluster key, then a Cap'n Proto RPC session. fetch, WebSocket upgrades, stub calls and thrown errors reach the owner, whichever runtime it is.",
+    tests: [
+      { label: "p11q", href: repoFile("packages/cellb/e2e/p11q-workerd-cluster-calls.test.ts") },
+      { label: "p75, p79", href: repoFile("packages/cellb/test/p75-workerd-peers.test.ts") },
+    ],
+  },
+  {
+    title: "Browsers in the cluster",
+    body: "A tab cannot open TCP, so it reaches the cluster through a relay: one multiplexed pipe over a WebSocket or a MessagePort, piped to TCP on Node. The relay holds no key, dials only private addresses and refuses pages of other origins. Tabs call each other's objects, and workerd's.",
+    tests: [
+      { label: "p78", href: repoFile("packages/cellb/test/p78-cluster-relay.test.ts") },
+      {
+        label: "four nodes in Chromium",
+        href: repoFile("packages/cellb/e2e-browser/workerd-cluster.spec.ts"),
+      },
+    ],
+  },
+  {
+    title: "Answers judged by workerd",
+    body: "Every scenario that workerd serve can run is recorded on it, and CellB in workerd's format replays it. Where celld and workerd disagree (D1, KV, Queues, Workflows, static assets), CellB follows celld, and each such scenario is pinned with its reason. workerd's own Durable Object tests run on CellB too.",
+    tests: [
+      { label: "p73", href: repoFile("packages/cellb/test/p73-workerd-serve-conformance.test.ts") },
+      { label: "workerd's tests", href: "/examples#workerd" },
+    ],
+  },
+  {
+    title: "From the command line",
+    body: "cellb serve --format workerd starts a node next to workerd serve --cluster-addr: the same cluster key and bucket (WORKERD_CLUSTER_KEY, WORKERD_CLUSTER_BUCKET), its cluster port at --internal-listen.",
+    tests: [{ label: "workerd format", href: docHref("packages/cellb/docs/workerd-format.md") }],
   },
 ] as const;
 
@@ -382,7 +475,7 @@ const lifecycle = [
         <a href="#compare">
           <Badge variant="brand" class="rounded-full px-3 py-1">
             <span class="size-1.5 rounded-full bg-primary"></span>
-            Isomorphic Durable Objects · celld-compatible
+            Isomorphic Durable Objects · celld- and workerd-compatible
             <Icon name="arrowRight" class="size-3" />
           </Badge>
         </a>
@@ -392,12 +485,14 @@ const lifecycle = [
         </h1>
         <p class="max-w-xl text-lg text-muted-foreground text-pretty">
           CellB runs Workers and Durable Objects unchanged in a browser tab, in Node, and
-          alongside celld on one shared bucket. It is an architecture for rich, isomorphic
-          applications built for people and for AI agents.
+          alongside celld or workerd on one shared bucket. It is an architecture for rich,
+          isomorphic applications built for people and for AI agents.
         </p>
         <p class="max-w-xl text-sm text-muted-foreground text-pretty">
           <a href={CELLD} class="text-foreground underline-offset-4 hover:underline">celld</a> is
-          Deno's server that runs Workers projects on a fleet of machines sharing one bucket. A{" "}
+          Deno's server that runs Workers projects on a fleet of machines sharing one bucket;{" "}
+          <a href={WORKERD} class="text-foreground underline-offset-4 hover:underline">workerd</a> is
+          Cloudflare's open-source Workers runtime, which can form such a cluster too. A{" "}
           <a href={docHref("packages/cellb/CONTEXT.md")} class="text-foreground underline-offset-4 hover:underline">cell</a>{" "}
           is one Durable Object instance: its name, its SQLite database, and exactly one owner at a
           time.
@@ -524,18 +619,56 @@ const lifecycle = [
    </div>
   </section>
 
+  <!-- workerd -->
+  <section id="workerd" class="scroll-mt-20 border-b">
+    <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+      <div class="max-w-3xl space-y-3">
+        <p class="font-mono text-sm text-primary">// workerd compatibility</p>
+        <h2 class="text-3xl font-semibold tracking-tight text-balance">
+          A node of a workerd cluster, in Node or in a tab
+        </h2>
+        <p class="text-muted-foreground">
+          <code class="font-mono text-sm">workerd serve --cluster-addr</code> runs Durable Objects
+          on several machines that share one bucket. CellB joins such a cluster as one more node: it
+          stores objects in workerd's format, takes and releases them by workerd's ownership
+          records, and speaks workerd's cluster protocol to the other nodes. The tests run the
+          real workerd, from its npm package, against CellB on Node and in Chromium.
+        </p>
+      </div>
+      <div class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {workerd.map((w) => (
+          <Card class="flex flex-col p-6">
+            <h3 class="font-medium">{w.title}</h3>
+            <p class="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{w.body}</p>
+            <p class="mt-4 font-mono text-xs text-muted-foreground">
+              {w.tests.map((t, i) => (
+                <>{i > 0 && ", "}<a href={t.href} class="text-primary hover:underline">{t.label}</a></>
+              ))}
+            </p>
+          </Card>
+        ))}
+      </div>
+      <div class="mt-6 flex flex-wrap gap-3">
+        <Button href={docHref("packages/cellb/docs/workerd-format.md")} variant="outline">
+          workerd's format, and what differs <Icon name="arrowRight" class="size-4" />
+        </Button>
+        <Button href="#runtimes" variant="ghost">workerd and CellB under load <Icon name="arrowRight" class="size-4" /></Button>
+      </div>
+    </div>
+  </section>
+
   <!-- Where it runs -->
   <section>
     <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
       <div class="max-w-2xl space-y-3">
         <p class="font-mono text-sm text-primary">// where it runs</p>
-        <h2 class="text-3xl font-semibold tracking-tight">One core, three hosts</h2>
+        <h2 class="text-3xl font-semibold tracking-tight">One core, every host</h2>
         <p class="text-muted-foreground">
           The runtime core knows nothing about its platform. Ports supply SQLite, storage, leases
           and clocks; the package has one entry point per platform.
         </p>
       </div>
-      <div class="mt-10 grid gap-4 lg:grid-cols-3">
+      <div class="mt-10 grid gap-4 md:grid-cols-2">
         {hosts.map((h) => (
           <Card class="flex flex-col p-6">
             <div class="flex items-center gap-3">
@@ -660,7 +793,7 @@ const lifecycle = [
             <code class="font-mono text-sm">loadProject</code> returns a project whose{" "}
             <code class="font-mono text-sm">fetch(Request)</code> returns a Response. Hand it
             requests from <code class="font-mono text-sm">node:http</code>, a ServiceWorker or a
-            test. Wrangler projects load from the configuration celld deploys, and anything
+            test. Wrangler projects load from the configuration celld and workerd deploy, and anything
             CellB does not support is listed in <code class="font-mono text-sm">unsupported</code>{" "}
             instead of being silently ignored.
           </p>
@@ -671,11 +804,12 @@ const lifecycle = [
           </ul>
         </div>
         <div class="space-y-3">
-          <Tabs labels={["Durable Object", "Node", "Browser", "Fleet with celld"]}>
+          <Tabs labels={["Durable Object", "Node", "Browser", "Fleet with celld", "Cluster with workerd"]}>
             <CodeBlock slot="tab-0" title="project/src/index.ts" class="h-[30rem]" lang="ts" code={counterCode} />
             <CodeBlock slot="tab-1" title="serve-node.ts" class="h-[30rem]" lang="ts" code={counterNode} />
             <CodeBlock slot="tab-2" title="sw.ts · shard-worker.ts · tabs.ts" class="h-[30rem]" lang="ts" code={browserExample} />
             <CodeBlock slot="tab-3" title="fleet.ts" class="h-[30rem]" lang="ts" code={fleetExample} />
+            <CodeBlock slot="tab-4" title="cluster.ts" class="h-[30rem]" lang="ts" code={clusterExample} />
           </Tabs>
           <p class="text-sm text-muted-foreground">
             One project, <code class="font-mono">wrangler.jsonc</code> and its Worker, everywhere.
@@ -698,8 +832,8 @@ const lifecycle = [
         <h2 class="text-3xl font-semibold tracking-tight">One writer and no lost writes</h2>
         <p class="text-muted-foreground">
           A cell is safe when only one runtime writes it at a time and every acknowledged write
-          can be restored somewhere else. On a fleet bucket, CellB uses celld's own ownership
-          protocol to guarantee both.
+          can be restored somewhere else. On a shared bucket, CellB uses the ownership protocol of
+          the runtime it shares it with, celld's or workerd's, to guarantee both.
         </p>
       </div>
       <ol class="mt-10 grid gap-4 md:grid-cols-4">
@@ -727,6 +861,18 @@ const lifecycle = [
     </div>
     <div class="mt-10">
       <Stats />
+    </div>
+
+    <div id="runtimes" class="mt-20 max-w-3xl scroll-mt-20 space-y-3">
+      <h3 class="text-2xl font-semibold tracking-tight">workerd and CellB, under the same load</h3>
+      <p class="text-muted-foreground">
+        One wrangler project, served by workerd, by CellB on Node, and by CellB in Chromium, with
+        1 to 128 clients each sending requests back to back. The table shows 32 clients; the
+        benchmark's README has every load, with p99s.
+      </p>
+    </div>
+    <div class="mt-8">
+      <RuntimeStats />
     </div>
    </div>
   </section>
@@ -768,7 +914,7 @@ const lifecycle = [
       <div class="pointer-events-none absolute inset-0 bg-grid opacity-40 [--grid-line:rgb(255_255_255/0.12)]"></div>
       <div class="relative mx-auto max-w-xl space-y-5">
         <h2 class="text-3xl font-semibold tracking-tight">Build once, place every cell where it belongs</h2>
-        <p class="opacity-85">Start from a Worker you have, run it in Node or a tab, and join a celld fleet when you need servers.</p>
+        <p class="opacity-85">Start from a Worker you have, run it in Node or a tab, and join a celld fleet or a workerd cluster when you need servers.</p>
         <div class="flex flex-wrap justify-center gap-3">
           <Button href="/docs" size="lg" variant="secondary">Read the docs</Button>
           <Button href={REPO} size="lg" variant="ghost" class="hover:bg-white/10 hover:text-primary-foreground">

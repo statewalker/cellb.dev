@@ -30,6 +30,11 @@ export const referencePages: RepoPage[] = [
     slug: "celld-compatibility",
     label: "celld compatibility",
   },
+  {
+    file: "packages/cellb/docs/workerd-format.md",
+    slug: "workerd-format",
+    label: "workerd compatibility",
+  },
   { file: "packages/cellb/docs/conformance.md", slug: "conformance", label: "Conformance" },
   { file: "packages/cellb/docs/security.md", slug: "security", label: "Security & isolation" },
   { file: "packages/cellb/docs/gaps.md", slug: "gaps", label: "Gaps" },
