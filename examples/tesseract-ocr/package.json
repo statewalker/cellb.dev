@@ -23,7 +23,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261120.1",
     "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^153.0.0",
+    "@sparticuz/chromium": "^158.0.0",
     "@statewalker/cellb": "~0.16.0",
     "@types/node": "catalog:",
     "esbuild": "0.28.2",
