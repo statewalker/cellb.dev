@@ -16,6 +16,12 @@ import { splitSqlStatements } from "../core/sql-split.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
 import { systemClock } from "../ports.js";
+import {
+  BINDING_KINDS,
+  type BindingKind,
+  bindingSupport,
+  KNOWN_COMPATIBILITY_FLAGS,
+} from "./host-support.js";
 import type { ModuleRule } from "./module-rules.js";
 import {
   registerProjectEntrypoints,
@@ -281,6 +287,24 @@ export function createProjectRuntime(
 ): ProjectRuntime {
   config = withResourceIds(config);
   const unsupported: string[] = [];
+  // What this host supports (host-support.ts): the same table hostDescription() publishes.
+  const support = bindingSupport(host);
+  const reasonOf = (kind: BindingKind) => {
+    const s = support[kind];
+    return s.supported ? "" : s.requires;
+  };
+  for (const kind of BINDING_KINDS)
+    if (!support[kind].supported && (config as Record<string, unknown>)[kind] !== undefined) {
+      // Kinds that depend on the host report per binding, below.
+      if (
+        kind === "ai" ||
+        kind === "containers" ||
+        kind === "services" ||
+        kind === "worker_loaders"
+      )
+        continue;
+      unsupported.push(`${kind} (${reasonOf(kind)})`);
+    }
   const durableObjects: NonNullable<CellRuntimeOptions["durableObjects"]> = {};
   const sqliteClasses = new Set<string>();
   for (const m of config.migrations ?? []) {
@@ -300,8 +324,8 @@ export function createProjectRuntime(
       unsupported.push(
         `containers[${c.class_name}] (no image for cellb: add cellb.containers.${c.class_name})`,
       );
-    else if (!host.containers)
-      unsupported.push(`containers[${c.class_name}] (the host has no container engine)`);
+    else if (!support.containers.supported)
+      unsupported.push(`containers[${c.class_name}] (${reasonOf("containers")})`);
     else if (Object.values(image.files ?? {}).some(isFileReference))
       unsupported.push(
         `containers[${c.class_name}] (file references of cellb.containers.${c.class_name} were not read)`,
@@ -355,18 +379,18 @@ export function createProjectRuntime(
     worker[workflows.className] = workflows.WorkflowCell as never;
     durableObjects[WORKFLOW_OBJECTS] = { className: workflows.className };
   }
-  if (config.ai && !host.ai)
-    unsupported.push(
-      `ai[${config.ai.binding}] (Workers AI: give the host an OpenAI-compatible \`ai\`)`,
-    );
+  if (config.ai && !support.ai.supported)
+    unsupported.push(`ai[${config.ai.binding}] (Workers AI: ${reasonOf("ai")})`);
   for (const s of config.services ?? [])
-    if (s.service !== config.name && !host.services)
-      unsupported.push(
-        `services[${s.binding}] → "${s.service}" (only this script's own entrypoints)`,
-      );
+    if (s.service !== config.name && !support.services.supported)
+      unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
   const sqlExtensions: string[] = [];
   let deleteAllPreservesAlarm = false;
   for (const f of config.compatibility_flags ?? []) {
+    if (!(KNOWN_COMPATIBILITY_FLAGS as readonly string[]).includes(f)) {
+      unsupported.push(`compatibility_flags: ${f}`);
+      continue;
+    }
     if (f === "delete_all_preserves_alarm") deleteAllPreservesAlarm = true;
     else if (f === "delete_all_deletes_alarm")
       continue; // the default
@@ -444,8 +468,9 @@ export function createProjectRuntime(
     };
   }
   for (const l of config.worker_loaders ?? []) {
-    if (!host.loadModules) {
-      unsupported.push(`worker_loaders[${l.binding}] (the host provides no module loader)`);
+    // support.worker_loaders is host.loadModules' presence (host-support.ts)
+    if (!support.worker_loaders.supported || !host.loadModules) {
+      unsupported.push(`worker_loaders[${l.binding}] (${reasonOf("worker_loaders")})`);
       continue;
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");

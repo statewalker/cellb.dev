@@ -40,6 +40,17 @@ export { shardOf } from "./core/shard.js";
 export { DurableObjectState } from "./core/state.js";
 export { type FilesRpcOptions, rpcFilesClient, serveFilesApi } from "./ltx/files-rpc.js";
 export * from "./ports.js";
+export {
+  BINDING_KINDS,
+  type BindingKind,
+  type BindingSupport,
+  bindingSupport,
+  HOST_DESCRIPTION_SCHEMA,
+  type HostCapabilities,
+  type HostDescription,
+  hostDescription,
+  KNOWN_COMPATIBILITY_FLAGS,
+} from "./project/host-support.js";
 export { parseJsonc } from "./project/jsonc.js";
 export {
   type ServiceBindingConfig,

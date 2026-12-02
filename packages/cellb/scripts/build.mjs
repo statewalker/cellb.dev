@@ -23,6 +23,13 @@ execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.build.json"],
   stdio: "inherit",
 });
 
+// The published version (src/version.ts holds a placeholder for the workspace's sources).
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+writeFileSync(
+  join(dist, "version.js"),
+  `/** This package's version, written by scripts/build.mjs. */\nexport const VERSION = ${JSON.stringify(version)};\n`,
+);
+
 for (const f of walk(src).filter((f) => f.endsWith(".d.ts")))
   cpSync(f, join(dist, relative(src, f)));
 
