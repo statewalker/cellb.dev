@@ -475,7 +475,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     close: async () => {
       await runtime.close();
       serving?.close();
-      cluster?.peers.close();
+      await cluster?.close(); // its sessions and the relay's pipe
       openSql.release(); // the pool's files, for the next worker that opens it
     },
   };

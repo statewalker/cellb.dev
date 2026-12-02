@@ -12,6 +12,9 @@
  *                                 first chunk is the address to advertise, and it stays open as
  *                                 long as the port does
  *   port {kind: "session"}        the relay → this node: a peer connected to that port
+ *   port {kind: "hold"}           this node → the relay, for the pipe's life: either end sees it
+ *                                 end when the other is gone (with the mux's keepalive pings, a
+ *                                 dead MessagePort too, which reports nothing itself)
  *
  * The relay only pipes bytes: the CONNECT's MAC is made and checked by this node (connect.ts),
  * so the relay never holds the cluster key. The Node relay is node-relay.ts.
@@ -174,11 +177,30 @@ export function joinStreams(a: ByteStream, b: ByteStream): void {
   b.onClose(() => a.close());
 }
 
+/** A pipe's own end, where it reports one (a MessagePort's `close`, a closeSignal). */
+export function onPipeEnd(pipe: MessageTarget, end: () => void): void {
+  const signal = (pipe as { closeSignal?: AbortSignal }).closeSignal;
+  if (signal?.aborted) {
+    end();
+    return;
+  }
+  signal?.addEventListener("abort", end, { once: true });
+  // Only a real MessagePort: other pipes' addEventListener may take any type as "message".
+  if (typeof MessagePort !== "undefined" && pipe instanceof MessagePort)
+    pipe.addEventListener("close", end, { once: true });
+}
+
+/** Ping period of the relay's multiplexer: three missed pings and the pipe counts as dead. */
+export const RELAY_KEEPALIVE_MS = 5_000;
+
 /**
  * This node's end of a relay over `pipe` (a webrun-rpc `MessageTarget`: a MessagePort, or a
  * webrun-streams-ws WebSocket target).
  */
-export async function relayTransport(pipe: MessageTarget): Promise<ClusterTransport> {
+export async function relayTransport(
+  pipe: MessageTarget,
+  o: { keepaliveMs?: number } = {},
+): Promise<ClusterTransport> {
   let onSession: ((s: ByteStream) => void) | undefined;
   let mux!: PortMux;
   let closedResolve!: () => void;
@@ -186,15 +208,23 @@ export async function relayTransport(pipe: MessageTarget): Promise<ClusterTransp
     closedResolve = r;
   });
   const options = () => ({ maxMessageSize: mux.maxMessageSize });
-  mux = await overPipe(pipe, { codec: RELAY_CODEC, side: "initiator" })((port, meta) => {
+  mux = await overPipe(pipe, {
+    codec: RELAY_CODEC,
+    side: "initiator",
+    keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
+  })((port, meta) => {
     if ((meta as { kind?: string } | undefined)?.kind !== "session" || !onSession) return false;
-    const deliver = onSession;
-    serveDuplexOverPort(port, byteStreamDuplex(deliver), options());
+    serveDuplexOverPort(port, byteStreamDuplex(onSession), options());
     return true;
   });
-  const signal = (pipe as { closeSignal?: AbortSignal }).closeSignal;
-  if (signal?.aborted) closedResolve();
-  else signal?.addEventListener("abort", () => closedResolve(), { once: true });
+  const end = () => {
+    closedResolve();
+    void mux.close().catch(() => {});
+  };
+  onPipeEnd(pipe, end);
+  // Held for the pipe's life: it ends when the mux does, whatever closed it.
+  const hold = duplexByteStream(duplexOverPort(await mux.openPort({ kind: "hold" }), options()));
+  hold.onClose(end);
   return {
     closed,
     async dial(target) {
@@ -204,23 +234,32 @@ export async function relayTransport(pipe: MessageTarget): Promise<ClusterTransp
     async listen(handler) {
       if (onSession) throw new Error("this relay already listens for this node");
       onSession = handler;
-      const port = await mux.openPort({ kind: "listen" });
-      const control = duplexByteStream(duplexOverPort(port, options()));
-      const address = await new Promise<string>((resolve, reject) => {
-        control.onData((b) => resolve(new TextDecoder().decode(b)));
-        control.onClose(() => reject(new Error("the relay opened no port")));
-      });
-      return {
-        address,
-        close: () => {
-          onSession = undefined;
-          control.close();
-        },
-      };
+      try {
+        const port = await mux.openPort({ kind: "listen" });
+        const control = duplexByteStream(duplexOverPort(port, options()));
+        const address = await new Promise<string>((resolve, reject) => {
+          control.onData((b) => resolve(new TextDecoder().decode(b)));
+          control.onClose(() => reject(new Error("the relay opened no port")));
+        });
+        control.onClose(() => {
+          if (onSession === handler) onSession = undefined;
+        });
+        return {
+          address,
+          close: () => {
+            if (onSession === handler) onSession = undefined;
+            control.close();
+          },
+        };
+      } catch (e) {
+        // Refused or failed: this transport may listen again.
+        if (onSession === handler) onSession = undefined;
+        throw e;
+      }
     },
     async close() {
-      await mux.close();
-      closedResolve();
+      hold.close();
+      end();
     },
   };
 }

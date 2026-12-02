@@ -23,10 +23,12 @@ export async function webSocketRelay(url: string): Promise<ClusterTransport> {
   return relayTransport(messageTargetOverWebSocket(ws).target as unknown as MessageTarget);
 }
 
-/** A transport that is opened on first use, and again after it closed. */
+/** A transport that is opened on first use, and again after it closed, until `close()`. */
 function reopening(open: () => Promise<ClusterTransport>) {
   let current: Promise<ClusterTransport> | undefined;
-  return () => {
+  let stopped = false;
+  const get = () => {
+    if (stopped) return Promise.reject(new Error("this cluster node is closed"));
     if (!current) {
       const p = open();
       current = p;
@@ -41,6 +43,15 @@ function reopening(open: () => Promise<ClusterTransport>) {
       );
     }
     return current;
+  };
+  return {
+    get,
+    async close() {
+      stopped = true;
+      const t = await current?.catch(() => undefined);
+      current = undefined;
+      await t?.close();
+    },
   };
 }
 
@@ -57,6 +68,8 @@ export interface BrowserClusterNode {
    * port if the relay's pipe drops, until closed.
    */
   serve(runtime: CellRuntime): Promise<{ readonly address: string; close(): void }>;
+  /** Ends the sessions to peers and closes the relay's pipe. */
+  close(): Promise<void>;
 }
 
 /**
@@ -76,13 +89,21 @@ export function browserClusterNode(
   const bridge = o.bridge;
   const open = o.relay ?? (bridge ? () => webSocketRelay(bridge) : undefined);
   if (!open) throw new Error("browserClusterNode: give `relay` or `bridge`");
-  const transport = reopening(open);
+  const relay = reopening(open);
+  const transport = relay.get;
+  let serving: { close(): void } | undefined;
+  const peers = workerdPeers(bucket, {
+    key: o.key,
+    scriptName: o.scriptName,
+    dial: relayDial(transport),
+  });
   return {
-    peers: workerdPeers(bucket, {
-      key: o.key,
-      scriptName: o.scriptName,
-      dial: relayDial(transport),
-    }),
+    async close() {
+      serving?.close();
+      peers.close();
+      await relay.close();
+    },
+    peers,
     async serve(runtime) {
       const bootstrap = workerdDebugPort(runtime, { scriptName: o.scriptName });
       let address = "";
@@ -102,6 +123,10 @@ export function browserClusterNode(
             () => s.close(),
           );
         });
+        if (stopped) {
+          l.close(); // closed meanwhile: neither keep the port nor advertise it
+          return;
+        }
         listening = l;
         address = l.address;
         await bucket.advertise(address);
@@ -120,7 +145,7 @@ export function browserClusterNode(
         });
       };
       await listen();
-      return {
+      const handle = {
         get address() {
           return address;
         },
@@ -130,6 +155,8 @@ export function browserClusterNode(
           for (const s of [...sessions]) s.close();
         },
       };
+      serving = handle;
+      return handle;
     },
   };
 }

@@ -22,12 +22,20 @@ import {
   duplexOverPort,
   type MessageTarget,
   overPipe,
+  type PortMux,
   serveDuplexOverPort,
 } from "@statewalker/webrun-rpc";
 import { messageTargetOverWebSocket } from "@statewalker/webrun-streams-ws";
 import { WebSocketServer } from "ws";
 import type { ByteStream } from "./connect.js";
-import { byteStreamDuplex, duplexByteStream, joinStreams, RELAY_CODEC } from "./relay.js";
+import {
+  byteStreamDuplex,
+  duplexByteStream,
+  joinStreams,
+  onPipeEnd,
+  RELAY_CODEC,
+  RELAY_KEEPALIVE_MS,
+} from "./relay.js";
 
 const privateHost = (host: string) => {
   const h = host.replace(/^\[|\]$/g, "");
@@ -70,8 +78,10 @@ export interface RelayOptions {
   host?: string;
   /** Which `host:port` targets may be dialed. */
   allow?: (target: string) => boolean;
-  /** Ports open at once for the node on one pipe (default 16). */
+  /** Ports open at once for nodes on this relay: per pipe, or across a bridge's (default 16). */
   maxListeners?: number;
+  /** The keepalive ping period of each pipe's multiplexer, in ms (default 5 s). */
+  keepaliveMs?: number;
 }
 
 /**
@@ -80,21 +90,56 @@ export interface RelayOptions {
  */
 export async function serveClusterRelay(
   pipe: MessageTarget,
-  o: RelayOptions = {},
-): Promise<{ close(): Promise<void> }> {
+  o: RelayOptions & {
+    /** Counted against `maxListeners` together (a bridge's pipes share one). */
+    listeners?: Set<NetServer>;
+  } = {},
+): Promise<{ close(): Promise<void>; readonly closed: Promise<void> }> {
   const host = o.host ?? "127.0.0.1";
   const allow = o.allow ?? ((t: string) => privateHost(split(t).host));
   const maxListeners = o.maxListeners ?? 16;
-  const listeners = new Set<NetServer>();
+  const listeners = o.listeners ?? new Set<NetServer>();
+  const mine = new Set<NetServer>();
+  let closedResolve!: () => void;
+  const closed = new Promise<void>((r) => {
+    closedResolve = r;
+  });
   const sockets = new Set<Socket>();
   const track = (s: Socket) => {
     sockets.add(s);
     s.on("close", () => sockets.delete(s));
     return s;
   };
-  const mux = await overPipe(pipe, { codec: RELAY_CODEC, side: "responder" })((port, meta) => {
+  let mux: PortMux | undefined;
+  let done = false;
+  const teardown = async () => {
+    if (done) return;
+    done = true;
+    for (const l of mine) {
+      l.close();
+      listeners.delete(l);
+    }
+    mine.clear();
+    for (const s of sockets) s.destroy();
+    await mux?.close().catch(() => {});
+    closedResolve();
+  };
+  mux = await overPipe(pipe, {
+    codec: RELAY_CODEC,
+    side: "responder",
+    keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
+  })((port, meta) => {
     const m = meta as { kind?: string; target?: string } | undefined;
-    const options = { maxMessageSize: mux.maxMessageSize };
+    const options = { maxMessageSize: mux?.maxMessageSize };
+    if (m?.kind === "hold") {
+      // The node's end of the pipe: when it ends, the node is gone.
+      serveDuplexOverPort(
+        port,
+        byteStreamDuplex((s) => s.onClose(() => void teardown())),
+        options,
+      );
+      return true;
+    }
     if (m?.kind === "dial") {
       const target = String(m.target ?? "");
       if (!/^.+:\d+$/.test(target) || !allow(target)) return false;
@@ -111,6 +156,7 @@ export async function serveClusterRelay(
       const tcp = createServer((socket) => {
         track(socket);
         socket.pause();
+        if (!mux) return void socket.destroy();
         void mux
           .openPort({ kind: "session" })
           .then((p) => {
@@ -120,6 +166,7 @@ export async function serveClusterRelay(
           .catch(() => socket.destroy());
       });
       listeners.add(tcp);
+      mine.add(tcp);
       serveDuplexOverPort(
         port,
         byteStreamDuplex((control) => {
@@ -132,6 +179,7 @@ export async function serveClusterRelay(
           control.onClose(() => {
             tcp.close();
             listeners.delete(tcp);
+            mine.delete(tcp);
           });
         }),
         options,
@@ -140,14 +188,8 @@ export async function serveClusterRelay(
     }
     return false;
   });
-  return {
-    async close() {
-      for (const l of listeners) l.close();
-      listeners.clear();
-      for (const s of sockets) s.destroy();
-      await mux.close();
-    },
-  };
+  onPipeEnd(pipe, () => void teardown());
+  return { close: teardown, closed };
 }
 
 export interface ClusterBridge {
@@ -172,6 +214,7 @@ export function attachClusterBridge(
   const host = o.host ?? "127.0.0.1";
   const wss = new WebSocketServer({ noServer: true });
   const relays = new Set<{ close(): Promise<void> }>();
+  const listeners = new Set<NetServer>(); // maxListeners across every node's pipe
   const knownHosts = new Set(
     [
       "localhost",
@@ -209,15 +252,16 @@ export function attachClusterBridge(
     }
     wss.handleUpgrade(req, raw, head, (ws) => {
       ws.binaryType = "nodebuffer";
-      void serveClusterRelay(messageTargetOverWebSocket(ws as never).target as never, o).then(
-        (relay) => {
-          relays.add(relay);
-          ws.on("close", () => {
-            relays.delete(relay);
-            void relay.close();
-          });
-        },
-      );
+      void serveClusterRelay(messageTargetOverWebSocket(ws as never).target as never, {
+        ...o,
+        listeners,
+      }).then((relay) => {
+        relays.add(relay);
+        ws.on("close", () => {
+          relays.delete(relay);
+          void relay.close();
+        });
+      });
     });
   };
   server.on("upgrade", onUpgrade);

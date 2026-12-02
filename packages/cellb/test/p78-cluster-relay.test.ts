@@ -11,6 +11,7 @@ import {
   memoryObjectStore,
   type ObjectStore,
   relayTransport,
+  webSocketRelay,
   workerdBucket,
 } from "../src/index.js";
 import {
@@ -82,6 +83,7 @@ async function node(
     await runtime.close();
     await served.close();
     peers.close();
+    await cluster?.close();
     await bucket.close();
   });
   const get = async (path: string) =>
@@ -179,4 +181,75 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     const rebound = `rebind.attacker.example:${new URL(base).port}`;
     expect(await open(`http://${rebound}`, rebound)).toBe("403");
   });
+
+  it("a bridge counts its listen ports across all its nodes' pipes", async () => {
+    const server: Server = createServer((_q, r) => r.writeHead(404).end());
+    const bridge = attachClusterBridge(server, { maxListeners: 1 });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    stops.push(() => {
+      bridge.close();
+      return new Promise((r) => server.close(() => r()));
+    });
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/cluster`;
+    const a = await webSocketRelay(url);
+    const b = await webSocketRelay(url);
+    stops.push(() => a.close());
+    stops.push(() => b.close());
+    const la = await a.listen(() => {});
+    await expect(b.listen(() => {})).rejects.toThrow(); // the bridge's one port is taken
+    la.close();
+    // A refused listen does not block the transport: once the port is free, it listens.
+    let lb: { close(): void } | undefined;
+    for (let i = 0; i < 50 && !lb; i++)
+      lb = await b.listen(() => {}).catch(() => new Promise<undefined>((r) => setTimeout(r, 20)));
+    expect(lb?.close).toBeTypeOf("function");
+    lb?.close();
+  });
+
+  it("a dead MessagePort is noticed by both ends (keepalive)", async () => {
+    const { port1, port2 } = new MessageChannel();
+    const relay = await serveClusterRelay(port1 as unknown as MessageTarget, { keepaliveMs: 50 });
+    const t = await relayTransport(port2 as unknown as MessageTarget, { keepaliveMs: 50 });
+    await sleep(200); // a few pings answered: each knows the other was alive
+    // The relay's side goes silent (its worker terminated): both ends notice.
+    port1.close();
+    await expect(Promise.race([t.closed.then(() => "closed"), sleep(3_000)])).resolves.toBe(
+      "closed",
+    );
+    await expect(Promise.race([relay.closed.then(() => "closed"), sleep(3_000)])).resolves.toBe(
+      "closed",
+    );
+  });
+
+  it("closing a relayed node closes its relay pipe", async () => {
+    const store = memoryObjectStore();
+    const opened: ClusterTransport[] = [];
+    const open = portRelay();
+    const bucket = workerdBucket(store, { scriptName: "cluster-calls" });
+    const n = browserClusterNode(bucket, {
+      key: KEY,
+      scriptName: "cluster-calls",
+      relay: async () => {
+        const t = await open();
+        opened.push(t);
+        return t;
+      },
+    });
+    const { runtime } = await loadNodeProject(DIR, {
+      openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p78-")), { pageCapture: true }),
+      files: new MemFilesApi(),
+      storage: bucket,
+      peers: n.peers,
+    });
+    await n.serve(runtime);
+    await runtime.close();
+    await n.close();
+    await bucket.close();
+    expect(opened).toHaveLength(1);
+    await expect(Promise.race([opened[0].closed.then(() => "closed"), sleep(1_000)])).resolves.toBe(
+      "closed",
+    );
+  });
 });
+
+const sleep = (ms: number) => new Promise<string>((r) => setTimeout(() => r("timeout"), ms));
