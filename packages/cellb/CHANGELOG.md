@@ -1,5 +1,14 @@
 # @statewalker/cellb
 
+## 0.17.1
+
+### Patch Changes
+
+- b1a481b: Dependencies: `@statewalker/webrun-rpc` ^0.17, `@statewalker/webrun-msgpack` ^0.16 and `@statewalker/webrun-http-browser` ^0.19 (their releases add API and fix stream clean-up; nothing CellB uses changed).
+- 9d5c839: Fragment host on Node: each `nodejs_compat` project reads its own text vars from `process.env` (statewalker/cellb.dev#242). Its bundle's global `process` and `node:process` are the real process but for `env`, so two projects with the same var names no longer see each other's values, and a removed project's vars do not stay in the host's `process.env`. `loadProject` takes this as `processEnv: "own"`; the default (`"shared"`) is unchanged.
+- 0c8fd83: Browser fragment host: the shards hold one fragment set for the origin (statewalker/cellb.dev#246). A fragment added in one tab only was served only by the shards that tab ran: requests that reached another tab's shard answered 404 or 503, and a tab that opened took over shards before its app added anything. The tabs now share their fragment sets over a BroadcastChannel. `add` returns once every open tab's shards have loaded the fragment, a newly opened tab learns the set before it starts a shard, and a fragment leaves the shards when no open tab has it enabled. A tab that reloads, navigates away or crashes is noticed through its presence lock, and when a fragment is re-added with new code or configuration, the newest copy replaces the old one in every shard.
+- 319812c: workerd format: `_cf_KV` and `_cf_METADATA` are created on first use, as workerd creates them (statewalker/cellb.dev#279): `_cf_KV` with the first KV write, `_cf_METADATA` with the first alarm. Opening or only reading an object no longer writes to it (no batch uploaded, no 2 extra pages), and the name CellB records for alarms goes in with the alarm.
+
 ## 0.17.0
 
 ### Minor Changes
