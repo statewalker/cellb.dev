@@ -224,14 +224,17 @@ a browser with `loadProject(url, { importCells: { files } })`.
 worker holding every fragment, each fragment in OPFS pools of its own. The ServiceWorker's router
 (`installProjectRouter`, unchanged) sends `<basePath>fragments/<id>/…` to the pool, and the
 shard that takes a request reaches the fragment DO in the shard that owns it, as any call between
-shards:
+shards. The shards hold one fragment set for the origin: the fragments every open tab has enabled.
+The tabs tell each other theirs over a BroadcastChannel, so `add` in one tab returns once every
+open tab's shards have the fragment, and a tab that opens learns the set before it starts a shard.
+A fragment leaves the shards when no open tab has it any more:
 
 ```ts
 // ServiceWorker
 installProjectRouter(self, { basePath: "/" });
 // shard worker
 serveFragmentShard({ sqlite3 });
-// each page (every tab adds the same fragments)
+// each page (a fragment one tab adds is loaded in the shards every tab runs)
 const pool = await joinFragmentShards({ shards: 2, basePath: "/", spawn, serviceWorker });
 const { unsupported } = await pool.add("org.example.notes", { config, code: { bundle } });
 await fetch("/fragments/org.example.notes/list");
