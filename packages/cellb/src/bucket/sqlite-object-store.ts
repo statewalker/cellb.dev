@@ -12,13 +12,14 @@ const { DatabaseSync } = requireNodeSqlite();
  */
 export function sqliteObjectStore(file: string): ObjectStore & { close(): void } {
   const db = new DatabaseSync(file);
+  // First: celld dev writes to the same file, so every statement, these too, waits for its lock.
+  db.exec("PRAGMA busy_timeout = 5000");
   db.exec(`CREATE TABLE IF NOT EXISTS objects (
     key TEXT PRIMARY KEY, body BLOB NOT NULL, etag INTEGER NOT NULL,
     modified_ms INTEGER NOT NULL, attributes TEXT NOT NULL)`);
   db.exec(`CREATE TABLE IF NOT EXISTS store_sequence (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1), next_etag INTEGER NOT NULL)`);
   db.exec("INSERT OR IGNORE INTO store_sequence (singleton, next_etag) VALUES (1, 1)");
-  db.exec("PRAGMA busy_timeout = 5000");
   return {
     async get(key) {
       const r = db
