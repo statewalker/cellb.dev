@@ -42,6 +42,7 @@
       return r;
     };
     window.__nodeGet = (path) => ask(window.__node, { held: path });
+    window.__nodeBench = (bench) => ask(window.__node, { bench });
     window.__stopNode = async () => {
       const r = await ask(window.__node, { held: null });
       window.__node.terminate();

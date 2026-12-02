@@ -38,6 +38,42 @@ export async function heldRequest(path: string | null): Promise<string> {
   return `${r.status} ${await r.text()}`;
 }
 
+/**
+ * Closed-loop load on the held runtime, inside its worker (runtimes bench): `clients` loops, each
+ * sending the next of `paths` (round robin) as soon as the last answered, for `durationMs`.
+ * Answers each request's latency (ms) and the number of failures.
+ */
+export async function heldBench(o: {
+  paths: string[];
+  clients: number;
+  durationMs: number;
+}): Promise<{ latencies: number[]; errors: number; elapsedMs: number }> {
+  if (!held) throw new Error("no node is running");
+  const runtime = held.runtime;
+  const latencies: number[] = [];
+  let errors = 0;
+  let next = 0;
+  const t0 = performance.now();
+  const end = t0 + o.durationMs;
+  await Promise.all(
+    Array.from({ length: o.clients }, async () => {
+      while (performance.now() < end) {
+        const path = o.paths[next++ % o.paths.length];
+        const t = performance.now();
+        try {
+          const r = await runtime.fetch(new Request(`http://browser${path}`));
+          await r.arrayBuffer();
+          if (!r.ok) errors++;
+          else latencies.push(performance.now() - t);
+        } catch {
+          errors++;
+        }
+      }
+    }),
+  );
+  return { latencies, errors, elapsedMs: performance.now() - t0 };
+}
+
 export async function runProject(job: {
   name: string;
   scenario: string;
