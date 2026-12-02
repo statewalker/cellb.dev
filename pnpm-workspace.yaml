@@ -9,7 +9,7 @@ catalog:
   "@jridgewell/trace-mapping": ^0.3.31
   magic-string: ^1.4.5
   "@changesets/cli": "^3.0.3"
-  "@biomejs/biome": 2.6.8
+  "@biomejs/biome": 2.6.9
   "@statewalker/webrun-http-browser": "^0.17.0"
   "@statewalker/webrun-modules": ^0.4.0
   "@statewalker/webrun-site-builder": "^0.3.0"

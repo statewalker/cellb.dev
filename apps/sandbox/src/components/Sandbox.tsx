@@ -1048,7 +1048,6 @@ export default function Sandbox() {
         ref={input}
         type="file"
         className="hidden"
-        // @ts-expect-error: a non-standard attribute every browser supports
         webkitdirectory=""
         multiple
         onChange={onInput}
