@@ -290,8 +290,8 @@ export async function bundleWorker(
           // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts).
           if (opts.nodeCompat) {
             if (processKey) {
-              // The bundle's own process: the global, and `node:process` (or "process"), whose
-              // other named exports are Node's.
+              // The bundle's own process: the global, and `node:process` (or "process"),
+              // imported or require()d.
               const own = `globalThis.__cellsProcesses[${JSON.stringify(processKey)}]`;
               b.onResolve({ filter: /^cellb:process-global$/ }, () => ({
                 path: "global",
@@ -306,7 +306,9 @@ export async function bundleWorker(
                 contents:
                   a.path === "global"
                     ? `const p = ${own};\nexport { p as process };`
-                    : `export * from "node:process";\nconst p = ${own};\nexport default p;\nexport const env = p.env;`,
+                    : // CommonJS: require() gets the process itself, and esbuild's ESM interop
+                      // reads named imports (env, nextTick, …) from it.
+                      `module.exports = ${own};`,
                 loader: "js",
               }));
             }

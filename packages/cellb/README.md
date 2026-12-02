@@ -278,8 +278,8 @@ a fragment reaches another's objects through its entrypoint.
 
 With `nodejs_compat`, each project reads its own text vars from `process.env`: its bundle's global
 `process` and `node:process` are the real process but for `env`, and the host's own `process.env`
-is left alone (`loadProject`'s `processEnv: "own"`). CommonJS code that `require()`s `process`
-gets the real one, as a single-project `loadProject` does.
+is left alone (`loadProject`'s `processEnv: "own"`). CommonJS code that `require()`s `process` gets
+the same one. Code that reads `globalThis.process` explicitly still sees the real process.
 
 ### A wrangler project over several worker threads
 

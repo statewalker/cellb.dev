@@ -45,8 +45,9 @@ export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage> & {
    * Where a `nodejs_compat` project's text vars go. `"shared"` (the default): into the
    * process's real `process.env`, which Node shares with the Worker. `"own"`: into a `process`
    * of the project's own (the global and `node:process` in its bundle), so projects in one
-   * process do not see each other's vars (the fragment host). CommonJS code that `require()`s
-   * `process` still gets the real one. Source folders only: a built folder reads the globals.
+   * process do not see each other's vars (the fragment host); `require("process")` too. Code that
+   * reads `globalThis.process` explicitly sees the real one. Source folders only: a built folder
+   * reads the globals.
    */
   processEnv?: "shared" | "own";
 };
