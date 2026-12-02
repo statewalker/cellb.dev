@@ -111,7 +111,7 @@ Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in
 Read with care:
 - **Stateless over HTTP is close.** workerd and CellB use about 0.5 cores each, and the client on the same machine uses more than either.
 - **Writes: CellB stays flat as clients grow.** It does 423/s at 32 clients against workerd's 1,451/s. SQLite's defaults (a rollback journal with `synchronous=FULL`) cost about 4 fsyncs per commit, on the one event-loop thread; workerd costs about 1.4. With `CELLB_SQLITE_PRAGMAS="journal_mode=WAL; synchronous=NORMAL"`, CellB reached about 2,700 writes/s in the same setup, above workerd.
-- **Reads:** CellB does 3,268/s over HTTP against 5,332/s, and 11,374/s in process. Without AsyncContextFrame, Node 22's `async_hooks` would take about a third of the CPU and cut reads by 3–4×.
+- **Reads:** CellB does 3,268/s over HTTP against 5,332/s, and 11,374/s in process. Without AsyncContextFrame, Node 22's `async_hooks` takes about a third of the CPU: in-process reads drop 3–4×, and HTTP reads about 1.7× at 32 clients.
 - **In process is not "HTTP subtracted".** In process, calls issued in the same tick can share one commit. `hot` scales with clients there, and does not over HTTP.
 - **Chromium.** Reads and writes are bound by OPFS calls (`SyncAccessHandle` `getSize`, `read`, `write`), each a synchronous call:
   - reads re-validate the page cache on every transaction; in an experiment, `locking_mode=EXCLUSIVE` took them from about 500 to about 8,300/s;

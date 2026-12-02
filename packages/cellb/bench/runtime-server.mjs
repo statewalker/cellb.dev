@@ -7,8 +7,8 @@
 //   node bench/runtime-server.mjs <project-dir> <data-dir>     prints "LISTENING <port>"
 //
 // On Node 22 run it with --experimental-async-context-frame, as `cellb serve` does (the default
-// from Node 24): AsyncLocalStorage on async_hooks costs every promise (a fourth of the CPU of a
-// Durable Object call, measured).
+// from Node 24): AsyncLocalStorage on async_hooks costs every promise (about a third of the CPU
+// of a Durable Object call, measured).
 import http from "node:http";
 
 const [dir, data] = process.argv.slice(2);
