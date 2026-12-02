@@ -78,9 +78,16 @@ export {
 } from "./transport/port.js";
 export {
   type BrowserClusterNode,
-  bridgeDial,
   browserClusterNode,
+  relayDial,
+  webSocketRelay,
 } from "./workerd-peer/browser-peers.js";
+export {
+  byteStreamDuplex,
+  type ClusterTransport,
+  duplexByteStream,
+  relayTransport,
+} from "./workerd-peer/relay.js";
 export {
   type CellsWebSocketClass,
   createWebSocketClass,

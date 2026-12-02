@@ -1,110 +1,132 @@
 /**
- * A runtime without sockets (a browser) as a node of a workerd cluster, through a relay
- * (node-bridge.ts) that pipes WebSockets to TCP: it reaches peers' objects by dialing through
- * it, and serves its own on a port the relay opens for it. The CONNECT's MAC is made and checked
- * here (connect.ts); the relay holds no key.
+ * A runtime without sockets (a browser, a worker) as a node of a workerd cluster, through a relay
+ * (relay.ts) over any webrun-wire message pipe: it reaches peers' objects by dialing through it,
+ * and serves its own on a port the relay opens for it. The CONNECT's MAC is made and checked here
+ * (connect.ts); the relay holds no key.
  */
+import type { MessageTarget } from "@statewalker/webrun-rpc";
+import { messageTargetOverWebSocket, openWebSocket } from "@statewalker/webrun-streams-ws";
 import type { CellRuntime } from "../core/runtime.js";
-import { type ByteStream, clusterAcceptor, dialOverStream } from "./connect.js";
+import { clusterAcceptor, dialOverStream } from "./connect.js";
 import { type DialPeer, type WorkerdCluster, workerdDebugPort, workerdPeers } from "./peers.js";
+import { type ClusterTransport, relayTransport } from "./relay.js";
 
-/** A WebSocket as a byte stream, once open. */
-function wsStream(url: string): Promise<ByteStream> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-    const data: ((b: Uint8Array) => void)[] = [];
-    const closed: (() => void)[] = [];
-    const queued: Uint8Array[] = [];
-    let isClosed = false;
-    ws.onmessage = (e) => {
-      const b = new Uint8Array(e.data as ArrayBuffer);
-      if (data.length) for (const cb of data) cb(b);
-      else queued.push(b);
-    };
-    ws.onclose = () => {
-      isClosed = true;
-      for (const cb of closed) cb();
-    };
-    ws.onerror = () => reject(new Error(`relay ${url}: unreachable`));
-    ws.onopen = () =>
-      resolve({
-        write: (b) => ws.readyState === WebSocket.OPEN && ws.send(b as Uint8Array<ArrayBuffer>),
-        onData: (cb) => {
-          data.push(cb);
-          for (const b of queued.splice(0)) cb(b);
-        },
-        onClose: (cb) => (isClosed ? cb() : closed.push(cb)),
-        close: () => ws.close(),
-      });
-  });
-}
-
-const wsBase = (bridge: string) => {
+const wsUrl = (bridge: string) => {
   const u = new URL(bridge, (globalThis as { location?: Location }).location?.href);
   u.protocol = u.protocol === "https:" ? "wss:" : u.protocol === "http:" ? "ws:" : u.protocol;
-  return u.href.replace(/\/$/, "");
+  return u.href;
 };
 
-/** Dials peers through the relay at `bridge` (its base URL, e.g. `/cluster`). */
-export function bridgeDial(bridge: string): DialPeer {
-  const base = wsBase(bridge);
-  return async (o) =>
-    dialOverStream(await wsStream(`${base}/dial?target=${encodeURIComponent(o.address)}`), o);
+/** The relay at `url` (`attachClusterBridge`'s path, e.g. `/cluster`), over one WebSocket. */
+export async function webSocketRelay(url: string): Promise<ClusterTransport> {
+  const ws = await openWebSocket({ url: wsUrl(url) });
+  return relayTransport(messageTargetOverWebSocket(ws).target as unknown as MessageTarget);
+}
+
+/** A transport that is opened on first use, and again after it closed. */
+function reopening(open: () => Promise<ClusterTransport>) {
+  let current: Promise<ClusterTransport> | undefined;
+  return () => {
+    if (!current) {
+      const p = open();
+      current = p;
+      p.then(
+        (t) =>
+          t.closed.then(() => {
+            if (current === p) current = undefined;
+          }),
+        () => {
+          if (current === p) current = undefined;
+        },
+      );
+    }
+    return current;
+  };
+}
+
+/** Dials peers through a relay. */
+export function relayDial(transport: () => Promise<ClusterTransport>): DialPeer {
+  return async (o) => dialOverStream(await (await transport()).dial(o.address), o);
 }
 
 export interface BrowserClusterNode {
   /** The runtime's `peers`: reaches objects other nodes own. */
   peers: ReturnType<typeof workerdPeers>;
-  /** Serves this runtime's objects on a port the relay opens, and advertises it. */
-  serve(runtime: CellRuntime): Promise<{ address: string; close(): void }>;
+  /**
+   * Serves this runtime's objects on a port the relay opens, and advertises it; again on a new
+   * port if the relay's pipe drops, until closed.
+   */
+  serve(runtime: CellRuntime): Promise<{ readonly address: string; close(): void }>;
 }
 
-/** This browser as a node of the workerd cluster whose bucket is `bucket`. */
+/**
+ * This node in the workerd cluster whose bucket is `bucket`, through a relay: `relay` opens the
+ * transport (`webSocketRelay(url)`, or `relayTransport(pipe)` over a MessagePort or any other
+ * webrun-wire pipe), or `bridge` names a WebSocket relay by URL.
+ */
 export function browserClusterNode(
   bucket: WorkerdCluster,
-  o: { key: string; scriptName?: string; bridge: string },
+  o: {
+    key: string;
+    scriptName?: string;
+    relay?: () => Promise<ClusterTransport>;
+    bridge?: string;
+  },
 ): BrowserClusterNode {
-  const base = wsBase(o.bridge);
+  const bridge = o.bridge;
+  const open = o.relay ?? (bridge ? () => webSocketRelay(bridge) : undefined);
+  if (!open) throw new Error("browserClusterNode: give `relay` or `bridge`");
+  const transport = reopening(open);
   return {
     peers: workerdPeers(bucket, {
       key: o.key,
       scriptName: o.scriptName,
-      dial: bridgeDial(o.bridge),
+      dial: relayDial(transport),
     }),
     async serve(runtime) {
       const bootstrap = workerdDebugPort(runtime, { scriptName: o.scriptName });
-      const control = new WebSocket(`${base}/listen`);
       let address = "";
       const accept = clusterAcceptor({ node: bucket.node, key: o.key, advertise: () => address });
       const sessions = new Set<{ close(): void }>();
-      await new Promise<void>((resolve, reject) => {
-        control.onerror = () => reject(new Error(`relay ${base}: unreachable`));
-        control.onmessage = (e) => {
-          const m = JSON.parse(String(e.data)) as { address?: string; incoming?: string };
-          if (m.address) {
-            address = m.address;
-            resolve();
-          } else if (m.incoming)
-            void wsStream(`${base}/accept?id=${m.incoming}`)
-              .then((s) =>
-                accept(s, bootstrap).then(
-                  (conn) => {
-                    if (!conn) return; // refused: the acceptor closed it
-                    sessions.add(conn);
-                    conn.onClosed(() => sessions.delete(conn));
-                  },
-                  () => s.close(),
-                ),
-              )
-              .catch(() => {});
-        };
-      });
-      await bucket.advertise(address);
+      let stopped = false;
+      let listening: { close(): void } | undefined;
+      const listen = async () => {
+        const t = await transport();
+        const l = await t.listen((s) => {
+          accept(s, bootstrap).then(
+            (conn) => {
+              if (!conn) return; // refused: the acceptor closed it
+              sessions.add(conn);
+              conn.onClosed(() => sessions.delete(conn));
+            },
+            () => s.close(),
+          );
+        });
+        listening = l;
+        address = l.address;
+        await bucket.advertise(address);
+        // The pipe dropped: listen again on a new one, while serving.
+        void t.closed.then(async () => {
+          for (let delay = 500; !stopped; delay = Math.min(delay * 2, 10_000)) {
+            await new Promise((r) => setTimeout(r, delay));
+            if (stopped) return;
+            try {
+              await listen();
+              return;
+            } catch {
+              // the relay is still away
+            }
+          }
+        });
+      };
+      await listen();
       return {
-        address,
+        get address() {
+          return address;
+        },
         close() {
-          control.close();
+          stopped = true;
+          listening?.close();
           for (const s of [...sessions]) s.close();
         },
       };
