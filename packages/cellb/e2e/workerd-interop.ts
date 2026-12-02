@@ -231,6 +231,7 @@ export async function cellb(
       await runtime.close();
       await port?.close();
       peers?.close();
+      await relayed?.close();
       await bucket.close();
     },
     /**

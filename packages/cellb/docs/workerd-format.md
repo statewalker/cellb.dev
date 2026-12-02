@@ -100,10 +100,17 @@ WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://b/app AWS_ENDPOINT_URL=… \
   cellb serve ./my-worker --format workerd --listen 0.0.0.0:8080 --internal-listen 10.0.0.2:7000
 ```
 
-A browser is a node too. It cannot open or accept TCP connections, so a relay pipes WebSockets to
-the peers' cluster ports. The relay holds no key: the browser makes and checks the CONNECT's MAC
-itself (`src/workerd-peer/connect.ts`). `attachClusterBridge` mounts the relay on a Node HTTP
-server, the page's own server for instance. By default it:
+A browser is a node too, and so is a worker or any runtime without sockets. It cannot open or
+accept TCP connections, so it reaches the cluster through a relay (`src/workerd-peer/relay.ts`):
+- one webrun-rpc port multiplexer runs over a webrun-wire message pipe, whether a WebSocket, a
+  MessagePort to a page, worker or ServiceWorker that holds one, or another webrun-wire adapter;
+- each session to a peer, and each peer connecting back, is one port;
+- the relay pipes the bytes to TCP and holds no key: the node makes and checks the CONNECT's MAC
+  itself (`src/workerd-peer/connect.ts`).
+
+`serveClusterRelay(pipe)` serves the relay on Node over any pipe; `attachClusterBridge` mounts it
+for browsers as a WebSocket at `/cluster` on a Node HTTP server, the page's own server for
+instance. By default it:
 - dials only private addresses;
 - takes a browser's upgrade only from a page of the same origin;
 - requires the server to be reached by a loopback name or the address it is bound to.
@@ -116,7 +123,7 @@ and list other page origins in `origins`. This also refuses DNS-rebinding pages.
 import { attachClusterBridge } from "@statewalker/cellb/node";
 attachClusterBridge(httpServer); // WebSockets under /cluster
 
-// The browser:
+// The browser (or relay: () => relayTransport(port) over a MessagePort):
 await loadProject("/built/my-worker/", {
   bucket: {
     s3: { endpoint, bucket: "b", prefix: "app", ...keys },

@@ -22,6 +22,7 @@ import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals } from "../node-compat/install.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
+import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { browserModuleLoader } from "./browser-modules.js";
 import * as workersModule from "./cloudflare-workers.js";
 import type { ServiceResolver } from "./service-bindings.js";
@@ -64,12 +65,20 @@ export type BrowserBucket = BucketKind & {
   format?: StorageFormat;
   /**
    * With workerd's format: this browser as a live node of the workerd cluster (alongside workerd
-   * instances and CellB nodes). It calls objects other nodes own and serves its own to them,
-   * through `bridge`, a relay that pipes WebSockets to their TCP cluster ports
-   * (`attachClusterBridge` from `@statewalker/cellb/node`, e.g. `/cluster` on the page's
-   * server). `key` is the cluster's key (workerd's WORKERD_CLUSTER_KEY); the relay never sees it.
+   * instances and CellB nodes). It calls objects other nodes own and serves its own to them
+   * through a relay that pipes its sessions to their TCP cluster ports: `bridge` names one by
+   * WebSocket URL (`attachClusterBridge` from `@statewalker/cellb/node`, e.g. `/cluster` on the
+   * page's server), or `relay` opens one over another webrun-wire pipe (a MessagePort to a page
+   * or worker running `serveClusterRelay`). `key` is the cluster's key (workerd's
+   * WORKERD_CLUSTER_KEY); the relay never sees it.
    */
-  cluster?: { key: string; bridge: string };
+  cluster?: {
+    key: string;
+    /** The relay's WebSocket URL (`/cluster` on the page's server, say). */
+    bridge?: string;
+    /** Or a relay over another webrun-wire pipe: `() => relayTransport(port)` (a MessagePort). */
+    relay?: () => Promise<ClusterTransport>;
+  };
 };
 type BucketKind =
   | {
@@ -466,7 +475,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     close: async () => {
       await runtime.close();
       serving?.close();
-      cluster?.peers.close();
+      await cluster?.close(); // its sessions and the relay's pipe
       openSql.release(); // the pool's files, for the next worker that opens it
     },
   };

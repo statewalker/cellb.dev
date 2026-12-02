@@ -2,7 +2,17 @@
 "@statewalker/cellb": minor
 ---
 
-A browser can be a live node of a workerd cluster. It calls objects that workerd instances and CellB nodes own, and serves its own objects to them, through a relay that pipes WebSockets to their TCP cluster ports. `attachClusterBridge` (from `@statewalker/cellb/node`) mounts the relay; in the browser, the bucket takes `cluster: { key, bridge }`. The relay holds no key: the browser makes and checks the CONNECT's MAC with WebCrypto. `workerdDebugPort` and `browserClusterNode` expose the transport-free halves.
+A browser, or any runtime without sockets, can be a live node of a workerd cluster. It calls objects that workerd instances and CellB nodes own, and serves its own objects to them, through a relay that pipes its sessions to their TCP cluster ports.
+
+The relay is built on webrun-wire:
+- one webrun-rpc port multiplexer runs over any message pipe: a WebSocket (`@statewalker/webrun-streams-ws`), a MessagePort, or another webrun-wire adapter;
+- each session is a port, carried as a webrun `Duplex`;
+- the relay holds no key: the node makes and checks the CONNECT's MAC with WebCrypto.
+
+API:
+- On Node: `serveClusterRelay(pipe)` serves the relay over a pipe; `attachClusterBridge(server)` mounts it as a WebSocket at `/cluster`.
+- In the browser: `relayTransport(pipe)` or `webSocketRelay(url)` open it, and the bucket takes `cluster: { key, bridge }`.
+- `browserClusterNode`, `workerdDebugPort` and `relayDial` expose the transport-free parts.
 
 Fixes found by calls bouncing between workerd and CellB objects:
 - A promise that resolves to null is resolved to a capability whose calls fail. kj aborted the connection on a `none` descriptor.

@@ -580,12 +580,18 @@ importers:
       '@statewalker/webrun-http-streams':
         specifier: ^0.8.0
         version: 0.8.2
+      '@statewalker/webrun-msgpack':
+        specifier: ^0.14.2
+        version: 0.14.2
       '@statewalker/webrun-rpc':
         specifier: ^0.15.0
         version: 0.15.2
       '@statewalker/webrun-streams':
         specifier: ^0.6.0
         version: 0.6.2
+      '@statewalker/webrun-streams-ws':
+        specifier: ^0.5.3
+        version: 0.5.3
       acorn:
         specifier: ^8.19.0
         version: 8.19.0
@@ -1338,9 +1344,11 @@ packages:
 
   '@chainsafe/libp2p-noise@17.0.0':
     resolution: {integrity: sha512-vwrmY2Y+L1xYhIDiEpl61KHxwrLCZoXzTpwhyk34u+3+6zCAZPL3GxH3i2cs+u5IYNoyLptORdH17RKFXy7upA==}
+    deprecated: Replaced by @libp2p/noise
 
   '@chainsafe/libp2p-yamux@8.0.1':
     resolution: {integrity: sha512-pJsqmUg1cZRJZn/luAtQaq0uLcVfExo51Rg7iRtAEceNYtsKUi/exfegnvTBzTnF1CGmTzVEV3MCLsRhqiNyoA==}
+    deprecated: Replaced by @libp2p/yamux
 
   '@chainsafe/netmask@2.0.0':
     resolution: {integrity: sha512-I3Z+6SWUoaljh3TBzCnCxjlUyN8tA+NAk5L6m9IxvCf1BENQTePzPMis97CoN/iMW1St3WN+AWCCRp+TTBRiDg==}
@@ -3168,6 +3176,9 @@ packages:
     peerDependenciesMeta:
       libp2p:
         optional: true
+
+  '@statewalker/webrun-streams-ws@0.5.3':
+    resolution: {integrity: sha512-BNSty94Ez9+pdl8B/SdQM/pati3uqQB14pVKBfOFWObFF0ZGXRZ7oEo9hMprQliLGiWsVD1sR23qGgJtocOd0Q==}
 
   '@statewalker/webrun-streams@0.6.2':
     resolution: {integrity: sha512-MF3gqrjPi5wdgvgtWHd4IuTgjPr0vEU23Mugf4pL+nw3ufYFT58HgT8o86bPAyuvtM8KcDavyCE24iBhjqiMjg==}
@@ -8854,6 +8865,10 @@ snapshots:
       '@statewalker/webrun-streams': 0.6.2
     optionalDependencies:
       libp2p: 3.5.1
+
+  '@statewalker/webrun-streams-ws@0.5.3':
+    dependencies:
+      '@statewalker/webrun-streams': 0.6.2
 
   '@statewalker/webrun-streams@0.6.2': {}
 

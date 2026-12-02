@@ -3,25 +3,31 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import type { MessageTarget } from "@statewalker/webrun-rpc";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   browserClusterNode,
+  type ClusterTransport,
   memoryObjectStore,
   type ObjectStore,
+  relayTransport,
+  webSocketRelay,
   workerdBucket,
 } from "../src/index.js";
 import {
   attachClusterBridge,
   loadNodeProject,
   nodeSqliteOpener,
+  serveClusterRelay,
   startWorkerdClusterPort,
   workerdPeers,
 } from "../src/node.js";
 
-// A node without sockets (a browser) in a workerd cluster, through the relay that pipes
-// WebSockets to TCP (statewalker/cellb.dev#269): it calls objects a TCP node owns and serves its
-// own to it, object to object in both directions. Here the relay node runs the browser's code on
-// Node's WebSocket; e2e-browser/workerd-cluster.spec.ts runs it in Chromium with workerd.
+// A node without sockets (a browser, a worker) in a workerd cluster, through the relay
+// (statewalker/cellb.dev#269): webrun-rpc ports over a webrun-wire message pipe, each piped to
+// TCP. It calls objects a TCP node owns and serves its own to it, object to object in both
+// directions, over a WebSocket (webrun-streams-ws) or a MessagePort. Here the relayed node runs
+// the browser's code on Node; e2e-browser/workerd-cluster.spec.ts runs it in Chromium.
 const DIR = resolve(import.meta.dirname, "../conformance/projects/cluster-calls");
 const KEY = "p78-cluster-key-".repeat(3);
 const stops: (() => Promise<void> | void)[] = [];
@@ -40,10 +46,28 @@ async function relay(): Promise<string> {
   return `http://127.0.0.1:${(server.address() as { port: number }).port}/cluster`;
 }
 
-async function node(store: ObjectStore, via?: string, key = KEY) {
+/** A relay over a MessagePort: the relay end in this realm, as a worker or a page would hold it. */
+function portRelay(): () => Promise<ClusterTransport> {
+  return async () => {
+    const { port1, port2 } = new MessageChannel();
+    const relay = await serveClusterRelay(port1 as unknown as MessageTarget);
+    stops.push(() => relay.close());
+    return relayTransport(port2 as unknown as MessageTarget);
+  };
+}
+
+async function node(
+  store: ObjectStore,
+  via?: string | (() => Promise<ClusterTransport>),
+  key = KEY,
+) {
   const bucket = workerdBucket(store, { scriptName: "cluster-calls" });
   const cluster = via
-    ? browserClusterNode(bucket, { key, scriptName: "cluster-calls", bridge: via })
+    ? browserClusterNode(bucket, {
+        key,
+        scriptName: "cluster-calls",
+        ...(typeof via === "string" ? { bridge: via } : { relay: via }),
+      })
     : undefined;
   const peers = cluster?.peers ?? workerdPeers(bucket, { key, scriptName: "cluster-calls" });
   const { runtime } = await loadNodeProject(DIR, {
@@ -59,6 +83,7 @@ async function node(store: ObjectStore, via?: string, key = KEY) {
     await runtime.close();
     await served.close();
     peers.close();
+    await cluster?.close();
     await bucket.close();
   });
   const get = async (path: string) =>
@@ -69,35 +94,43 @@ type Hops = { trail: { name: string; where: string; runtime: string }[]; payload
 const hops = (r: string) =>
   (JSON.parse(r) as Hops).trail.map((t) => `${t.name}@${t.where}`).join(" → ");
 
+type Node = Awaited<ReturnType<typeof node>>;
+async function bothWays(t: Node, r: Node) {
+  await t.get("/place?path=a&where=tcp");
+  await r.get("/place?path=b&where=relay");
+  // Every direction: entry → owner, and owner → owner, alternating.
+  expect(hops(await t.get("/hop?path=b,a,b,a"))).toBe("b@relay → a@tcp → b@relay → a@tcp");
+  expect(hops(await r.get("/hop?path=a,b,a,b"))).toBe("a@tcp → b@relay → a@tcp → b@relay");
+  // Values of several kinds cross every hop and come back whole.
+  const { payload } = JSON.parse(await r.get("/hop?path=a,b,a")) as Hops;
+  expect(payload).toEqual({
+    map: {
+      map: [
+        ["k", 1],
+        [2, { set: ["x", null] }],
+      ],
+    },
+    date: "1970-01-01T00:00:00.000Z",
+    bytes: { bytes: [1, 2, 3, 250] },
+    nested: { a: [1, "two", null, { deep: true }], big: { bigint: String(2n ** 70n) }, f: -0.5 },
+  });
+  // HTTP object to object, with bodies, both ways.
+  expect(await t.get("/fetch?path=b,a,b")).toBe("201 b start > b@relay > a@tcp > b@relay");
+  expect(await r.get("/fetch?path=a,b,a")).toBe("201 a start > a@tcp > b@relay > a@tcp");
+  // An error thrown at the end comes back through every hop, as the type it was.
+  expect(await t.get("/fail?path=b,a,b")).toBe("RangeError: refused by b");
+  expect(await r.get("/fail?path=a,b,a")).toBe("RangeError: refused by a");
+}
+
 describe("P78 a socketless node in a workerd cluster, through the relay", () => {
-  it("calls go object to object both ways between a TCP node and a relayed one", async () => {
+  it("calls go object to object both ways between a TCP node and a relayed one (WebSocket)", async () => {
     const store = memoryObjectStore();
-    const t = await node(store);
-    const r = await node(store, await relay());
-    await t.get("/place?path=a&where=tcp");
-    await r.get("/place?path=b&where=relay");
-    // Every direction: entry → owner, and owner → owner, alternating.
-    expect(hops(await t.get("/hop?path=b,a,b,a"))).toBe("b@relay → a@tcp → b@relay → a@tcp");
-    expect(hops(await r.get("/hop?path=a,b,a,b"))).toBe("a@tcp → b@relay → a@tcp → b@relay");
-    // Values of several kinds cross every hop and come back whole.
-    const { payload } = JSON.parse(await r.get("/hop?path=a,b,a")) as Hops;
-    expect(payload).toEqual({
-      map: {
-        map: [
-          ["k", 1],
-          [2, { set: ["x", null] }],
-        ],
-      },
-      date: "1970-01-01T00:00:00.000Z",
-      bytes: { bytes: [1, 2, 3, 250] },
-      nested: { a: [1, "two", null, { deep: true }], big: { bigint: String(2n ** 70n) }, f: -0.5 },
-    });
-    // HTTP object to object, with bodies, both ways.
-    expect(await t.get("/fetch?path=b,a,b")).toBe("201 b start > b@relay > a@tcp > b@relay");
-    expect(await r.get("/fetch?path=a,b,a")).toBe("201 a start > a@tcp > b@relay > a@tcp");
-    // An error thrown at the end comes back through every hop, as the type it was.
-    expect(await t.get("/fail?path=b,a,b")).toBe("RangeError: refused by b");
-    expect(await r.get("/fail?path=a,b,a")).toBe("RangeError: refused by a");
+    await bothWays(await node(store), await node(store, await relay()));
+  }, 30_000);
+
+  it("the same over a MessagePort to the relay", async () => {
+    const store = memoryObjectStore();
+    await bothWays(await node(store), await node(store, portRelay()));
   }, 30_000);
 
   it("the relay carries no trust: a relayed node with the wrong key is refused both ways", async () => {
@@ -111,12 +144,17 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
   }, 30_000);
 
   it("the relay dials only private addresses by default", async () => {
-    const base = (await relay()).replace("http", "ws");
-    const closed = await new Promise<number>((done) => {
-      const ws = new WebSocket(`${base}/dial?target=${encodeURIComponent("8.8.8.8:443")}`);
-      ws.onclose = (e) => done(e.code);
-    });
-    expect(closed).toBe(1008);
+    const t = await portRelay()();
+    const ended = await t.dial("8.8.8.8:443").then(
+      (s) =>
+        new Promise<string>((done) => {
+          s.onData(() => done("data"));
+          s.onClose(() => done("closed"));
+        }),
+      () => "refused",
+    );
+    expect(["refused", "closed"]).toContain(ended);
+    await t.close();
   });
 
   it("the relay refuses a browser page of another origin, and takes its own", async () => {
@@ -126,7 +164,7 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     const host = new URL(base).host;
     const open = (origin: string, hostHeader?: string) =>
       new Promise<string>((done) => {
-        const ws = new WsClient(`${base}/listen`, {
+        const ws = new WsClient(base, {
           origin,
           ...(hostHeader ? { headers: { host: hostHeader } } : {}),
         });
@@ -143,4 +181,75 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     const rebound = `rebind.attacker.example:${new URL(base).port}`;
     expect(await open(`http://${rebound}`, rebound)).toBe("403");
   });
+
+  it("a bridge counts its listen ports across all its nodes' pipes", async () => {
+    const server: Server = createServer((_q, r) => r.writeHead(404).end());
+    const bridge = attachClusterBridge(server, { maxListeners: 1 });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    stops.push(() => {
+      bridge.close();
+      return new Promise((r) => server.close(() => r()));
+    });
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/cluster`;
+    const a = await webSocketRelay(url);
+    const b = await webSocketRelay(url);
+    stops.push(() => a.close());
+    stops.push(() => b.close());
+    const la = await a.listen(() => {});
+    await expect(b.listen(() => {})).rejects.toThrow(); // the bridge's one port is taken
+    la.close();
+    // A refused listen does not block the transport: once the port is free, it listens.
+    let lb: { close(): void } | undefined;
+    for (let i = 0; i < 50 && !lb; i++)
+      lb = await b.listen(() => {}).catch(() => new Promise<undefined>((r) => setTimeout(r, 20)));
+    expect(lb?.close).toBeTypeOf("function");
+    lb?.close();
+  });
+
+  it("a dead MessagePort is noticed by both ends (keepalive)", async () => {
+    const { port1, port2 } = new MessageChannel();
+    const relay = await serveClusterRelay(port1 as unknown as MessageTarget, { keepaliveMs: 50 });
+    const t = await relayTransport(port2 as unknown as MessageTarget, { keepaliveMs: 50 });
+    await sleep(200); // a few pings answered: each knows the other was alive
+    // The relay's side goes silent (its worker terminated): both ends notice.
+    port1.close();
+    await expect(Promise.race([t.closed.then(() => "closed"), sleep(3_000)])).resolves.toBe(
+      "closed",
+    );
+    await expect(Promise.race([relay.closed.then(() => "closed"), sleep(3_000)])).resolves.toBe(
+      "closed",
+    );
+  });
+
+  it("closing a relayed node closes its relay pipe", async () => {
+    const store = memoryObjectStore();
+    const opened: ClusterTransport[] = [];
+    const open = portRelay();
+    const bucket = workerdBucket(store, { scriptName: "cluster-calls" });
+    const n = browserClusterNode(bucket, {
+      key: KEY,
+      scriptName: "cluster-calls",
+      relay: async () => {
+        const t = await open();
+        opened.push(t);
+        return t;
+      },
+    });
+    const { runtime } = await loadNodeProject(DIR, {
+      openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p78-")), { pageCapture: true }),
+      files: new MemFilesApi(),
+      storage: bucket,
+      peers: n.peers,
+    });
+    await n.serve(runtime);
+    await runtime.close();
+    await n.close();
+    await bucket.close();
+    expect(opened).toHaveLength(1);
+    await expect(Promise.race([opened[0].closed.then(() => "closed"), sleep(1_000)])).resolves.toBe(
+      "closed",
+    );
+  });
 });
+
+const sleep = (ms: number) => new Promise<string>((r) => setTimeout(() => r("timeout"), ms));
