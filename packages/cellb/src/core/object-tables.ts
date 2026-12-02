@@ -191,45 +191,76 @@ const ALARM_KEY = 1;
  */
 const NAME_KEY = 0x63656c6c; // "cell"
 
-const WORKERD_SCHEMA = [
-  "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID",
-  "CREATE TABLE IF NOT EXISTS _cf_METADATA (key INTEGER PRIMARY KEY, value BLOB)",
-];
+const KV_TABLE =
+  "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID";
+const METADATA_TABLE =
+  "CREATE TABLE IF NOT EXISTS _cf_METADATA (key INTEGER PRIMARY KEY, value BLOB)";
 
+/** Whether a statement failed because a table it names does not exist (yet). */
+const noTable = (e: unknown) => /no such table/i.test(String((e as Error)?.message ?? e));
+/** A read of a table that may not exist yet: `empty` when it does not. */
+const orEmpty = <T>(read: () => T, empty: T): T => {
+  try {
+    return read();
+  } catch (e) {
+    if (noTable(e)) return empty;
+    throw e;
+  }
+};
+
+/**
+ * workerd's tables are created on first use, as workerd creates them (statewalker/cellb.dev#279):
+ * `_cf_KV` with the first KV write, `_cf_METADATA` with the first alarm. Opening or reading an
+ * object writes nothing. A write tries its statement first and creates the table only when it is
+ * missing: a DDL statement before every write would also drop the driver's prepared statements.
+ */
 class WorkerdTables implements ObjectTables {
   readonly format = "workerd";
   /** The retry state of the alarm stored now, as workerd keeps it: in memory. */
   #retry = { retry: 0, counted: 0, generation: 0 };
-  init(exec: Exec, actorName?: string): void {
-    for (const ddl of WORKERD_SCHEMA) exec(ddl);
-    if (actorName !== undefined)
-      exec("INSERT OR IGNORE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
-        NAME_KEY,
-        new TextEncoder().encode(actorName),
-      ]);
+  /** The name the object was addressed by: recorded with its alarm (the only reader of it). */
+  #name: string | undefined;
+  init(_exec: Exec, actorName?: string): void {
+    if (actorName !== undefined) this.#name = actorName;
+  }
+  /** Runs a write, creating the table it needs first if it does not exist yet. */
+  #write<T>(exec: Exec, ddl: string, write: () => T): T {
+    try {
+      return write();
+    } catch (e) {
+      if (!noTable(e)) throw e;
+      exec(ddl);
+      return write();
+    }
   }
   kvGet(exec: Exec, key: string) {
-    const r = exec("SELECT value FROM _cf_KV WHERE key = ?", [key]);
-    return r.rows.length ? bytes(r.rows[0][0]) : undefined;
+    const r = orEmpty(() => exec("SELECT value FROM _cf_KV WHERE key = ?", [key]).rows, []);
+    return r.length ? bytes(r[0][0]) : undefined;
   }
   kvPut(exec: Exec, key: string, value: Uint8Array) {
-    exec("INSERT OR REPLACE INTO _cf_KV (key, value) VALUES (?, ?)", [key, value]);
+    this.#write(exec, KV_TABLE, () =>
+      exec("INSERT OR REPLACE INTO _cf_KV (key, value) VALUES (?, ?)", [key, value]),
+    );
   }
   kvDelete(exec: Exec, key: string) {
-    return exec("DELETE FROM _cf_KV WHERE key = ?", [key]).rowsWritten > 0;
+    return orEmpty(() => exec("DELETE FROM _cf_KV WHERE key = ?", [key]).rowsWritten > 0, false);
   }
   *kvList(exec: Exec, range: KvRange): Iterable<[string, Uint8Array]> {
     const params: unknown[] = [];
     const q = `SELECT key, value FROM _cf_KV${rangeSql("key", range, [], params)}`;
-    for (const [k, v] of exec(q, params).rows) yield [k as string, bytes(v)];
+    for (const [k, v] of orEmpty(() => exec(q, params).rows, [])) yield [k as string, bytes(v)];
   }
   kvDeleteAll(exec: Exec) {
-    exec("DELETE FROM _cf_KV");
+    orEmpty(() => exec("DELETE FROM _cf_KV"), undefined);
   }
   #at(exec: Exec): number | null {
     // Nanoseconds exceed JS's safe integers (node:sqlite refuses to read them as numbers).
-    const v = exec("SELECT CAST(value AS TEXT) FROM _cf_METADATA WHERE key = ?", [ALARM_KEY])
-      .rows[0]?.[0];
+    const v = orEmpty(
+      () =>
+        exec("SELECT CAST(value AS TEXT) FROM _cf_METADATA WHERE key = ?", [ALARM_KEY])
+          .rows[0]?.[0],
+      undefined,
+    );
     return v == null ? null : Number(BigInt(String(v)) / 1_000_000n);
   }
   alarm(exec: Exec): AlarmRow | null {
@@ -238,22 +269,32 @@ class WorkerdTables implements ObjectTables {
     const { retry, counted, generation } = this.#retry;
     return { at, retry, counted, generation: `${at}:${generation}` };
   }
-  #write(exec: Exec, at: number | null) {
-    exec("INSERT OR REPLACE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
-      ALARM_KEY,
-      at === null ? null : BigInt(Math.trunc(at)) * 1_000_000n,
-    ]);
+  #writeAlarm(exec: Exec, at: number | null) {
+    this.#write(exec, METADATA_TABLE, () =>
+      exec("INSERT OR REPLACE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
+        ALARM_KEY,
+        at === null ? null : BigInt(Math.trunc(at)) * 1_000_000n,
+      ]),
+    );
+    // With an alarm, the name it wakes the object by (workerd reads only keys 1 and 2).
+    if (at !== null && this.#name !== undefined)
+      exec("INSERT OR IGNORE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
+        NAME_KEY,
+        new TextEncoder().encode(this.#name),
+      ]);
   }
   setAlarm(exec: Exec, at: number) {
-    this.#write(exec, at);
+    this.#writeAlarm(exec, at);
     this.#retry = { retry: 0, counted: 0, generation: this.#retry.generation + 1 };
   }
   deleteAlarm(exec: Exec, at?: number) {
     if (at !== undefined && this.#at(exec) !== at) return;
-    this.#write(exec, null);
+    // No alarm table: no alarm to delete, and nothing to create.
+    if (this.#at(exec) === null && !this.#hasMetadata(exec)) return;
+    this.#writeAlarm(exec, null);
   }
   retryAlarm(exec: Exec, at: number) {
-    this.#write(exec, at);
+    this.#writeAlarm(exec, at);
     this.#retry = {
       ...this.#retry,
       retry: this.#retry.retry + 1,
@@ -262,6 +303,12 @@ class WorkerdTables implements ObjectTables {
   }
   storedAlarm(exec: Exec) {
     return tryRead(() => this.#at(exec)) ?? null;
+  }
+  #hasMetadata(exec: Exec): boolean {
+    return (
+      exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_METADATA'").rows
+        .length > 0
+    );
   }
   storedName(exec: Exec) {
     const v = tryRead(

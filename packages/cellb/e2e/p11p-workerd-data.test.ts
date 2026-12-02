@@ -25,15 +25,14 @@ type Digest = {
   size: number;
 };
 /**
- * The same data on both sides. The database's size may differ by CellB's own tables: it creates
- * workerd's _cf_KV and _cf_METADATA as it opens an object, where workerd creates them on first
- * use (statewalker/cellb.dev#279).
+ * The same data on both sides, and a database of the same size: CellB creates workerd's _cf_KV
+ * and _cf_METADATA on first use, as workerd does (statewalker/cellb.dev#279).
  */
 function same(got: Digest, want: Digest) {
   const { size: a, ...gotData } = got;
   const { size: b, ...wantData } = want;
   expect(gotData).toEqual(wantData);
-  expect(Math.abs(a - b)).toBeLessThanOrEqual(2 * 4096);
+  expect(a).toBe(b);
 }
 const prefixOf = () => `p11p-${Math.random().toString(36).slice(2, 8)}`;
 const dir = () => project(DATA_WORKER, ["Store"]);

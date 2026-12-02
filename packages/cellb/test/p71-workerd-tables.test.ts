@@ -119,6 +119,36 @@ describe("P71 objects in workerd's format", () => {
     await second.rt.close();
   });
 
+  it("create workerd's tables on first use: a read creates none, KV only _cf_KV (#279)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p71-"));
+    const { rt, stub } = setup(dir);
+    const names = () => {
+      const file = readdirSync(dir).find((f) => f.endsWith(".sqlite"));
+      if (!file) return [];
+      const { db, rows } = tables(join(dir, file));
+      db.close();
+      return rows.map((r) => r.name);
+    };
+    await runInDurableObject(stub("dave"), async (_o, ctx) => {
+      // Reads of an object that has none of them: empty, and nothing written.
+      expect(ctx.storage.kv.get("n")).toBeUndefined();
+      expect([...ctx.storage.kv.list()]).toEqual([]);
+      expect(await ctx.storage.getAlarm()).toBeNull();
+      expect(ctx.storage.kv.delete("n")).toBe(false);
+      await ctx.storage.deleteAlarm();
+    });
+    expect(names()).toEqual([]);
+    await runInDurableObject(stub("dave"), async (_o, ctx) => {
+      ctx.storage.kv.put("n", 1);
+    });
+    expect(names()).toEqual(["_cf_KV"]);
+    await runInDurableObject(stub("dave"), async (_o, ctx) => {
+      await ctx.storage.setAlarm(Date.now() + 60_000);
+    });
+    expect(names()).toEqual(["_cf_KV", "_cf_METADATA"]);
+    await rt.close();
+  });
+
   it("deleteAll() empties KV and drops the application's tables", async () => {
     const { rt, stub } = setup(mkdtempSync(join(tmpdir(), "p71-")));
     await runInDurableObject(stub("carol"), async (_o, ctx) => {
