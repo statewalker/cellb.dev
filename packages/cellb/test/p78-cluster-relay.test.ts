@@ -128,6 +128,18 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
     await bothWays(await node(store), await node(store, await relay()));
   }, 30_000);
 
+  it("a MessagePort carries the envelopes as they are; a byte pipe gets msgpack", async () => {
+    const { relayCodec } = await import("../src/workerd-peer/relay.js");
+    const { structuredCodec } = await import("@statewalker/webrun-rpc");
+    const { msgpackCodec } = await import("@statewalker/webrun-msgpack");
+    const { port1, port2 } = new MessageChannel();
+    expect(relayCodec(port1 as unknown as MessageTarget)).toBe(structuredCodec);
+    const bytes = { addEventListener() {}, removeEventListener() {}, postMessage() {} };
+    expect(relayCodec(bytes as unknown as MessageTarget)).toBe(msgpackCodec);
+    port1.close();
+    port2.close();
+  });
+
   it("the same over a MessagePort to the relay", async () => {
     const store = memoryObjectStore();
     await bothWays(await node(store), await node(store, portRelay()));

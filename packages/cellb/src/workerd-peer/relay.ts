@@ -24,8 +24,10 @@ import {
   duplexOverPort,
   type MessageTarget,
   overPipe,
+  type PortCodec,
   type PortMux,
   serveDuplexOverPort,
+  structuredCodec,
 } from "@statewalker/webrun-rpc";
 import type { Duplex } from "@statewalker/webrun-streams";
 import type { ByteStream } from "./connect.js";
@@ -41,8 +43,19 @@ export interface ClusterTransport {
   close(): Promise<void>;
 }
 
-/** Ends of a relay's port multiplexer: ids of the node's side are even, the relay's odd. */
-export const RELAY_CODEC = msgpackCodec;
+/**
+ * How the multiplexer's envelopes (open, message, close, credit, ping: a port id, the port's
+ * `meta` and the session's bytes as an opaque payload) go on the pipe. The sessions' own bytes
+ * are Cap'n Proto already and pass through untouched; only the envelopes need a codec. A
+ * MessagePort clones them as they are (`structuredCodec`, nothing serialized); a pipe of bytes (a
+ * WebSocket) needs them encoded, which msgpack does (the payload as a binary field, not
+ * re-encoded). Both ends pick by the same rule.
+ */
+export function relayCodec(pipe: MessageTarget): PortCodec {
+  return typeof MessagePort !== "undefined" && pipe instanceof MessagePort
+    ? structuredCodec
+    : msgpackCodec;
+}
 
 function queue<T>() {
   const items: T[] = [];
@@ -209,7 +222,7 @@ export async function relayTransport(
   });
   const options = () => ({ maxMessageSize: mux.maxMessageSize });
   mux = await overPipe(pipe, {
-    codec: RELAY_CODEC,
+    codec: relayCodec(pipe),
     side: "initiator",
     keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
   })((port, meta) => {

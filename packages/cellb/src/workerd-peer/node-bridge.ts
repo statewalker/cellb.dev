@@ -33,8 +33,8 @@ import {
   duplexByteStream,
   joinStreams,
   onPipeEnd,
-  RELAY_CODEC,
   RELAY_KEEPALIVE_MS,
+  relayCodec,
 } from "./relay.js";
 
 const privateHost = (host: string) => {
@@ -125,7 +125,7 @@ export async function serveClusterRelay(
     closedResolve();
   };
   mux = await overPipe(pipe, {
-    codec: RELAY_CODEC,
+    codec: relayCodec(pipe),
     side: "responder",
     keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
   })((port, meta) => {
