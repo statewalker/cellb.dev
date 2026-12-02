@@ -177,8 +177,23 @@ export async function bundleWorker(
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
+    /**
+     * With `nodeCompat`: the bundle's own `process.env` (the global `process` and `node:process`
+     * are a view of the real process with this `env`), instead of the real one.
+     */
+    processEnv?: Record<string, string>;
   } = {},
 ): Promise<WorkerModule> {
+  // A process of the bundle's own: the real one, but for `env`.
+  const processKey =
+    opts.nodeCompat && opts.processEnv ? `p${Math.random().toString(36).slice(2)}` : "";
+  if (processKey) {
+    const g = globalThis as Record<string, unknown>;
+    g.__cellsProcesses ??= {};
+    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess({
+      ...opts.processEnv,
+    });
+  }
   // `env` and `exports` of `cloudflare:workers` belong to one Worker: the bundle reads them
   // from its own scope (empty objects for code that has none).
   const scopeKey = opts.scope ? `s${Math.random().toString(36).slice(2)}` : "";
@@ -259,6 +274,7 @@ export async function bundleWorker(
       : {}),
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
+      ...(processKey ? ["cellb:process-global"] : []),
       ...(logs ? ["cellb:console"] : []),
       ...(outbound ? ["cellb:fetch"] : []),
     ],
@@ -273,6 +289,27 @@ export async function bundleWorker(
           // nodejs_compat on a Node host: `node:*` are the real Node.js modules, except that
           // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts).
           if (opts.nodeCompat) {
+            if (processKey) {
+              // The bundle's own process: the global, and `node:process` (or "process"), whose
+              // other named exports are Node's.
+              const own = `globalThis.__cellsProcesses[${JSON.stringify(processKey)}]`;
+              b.onResolve({ filter: /^cellb:process-global$/ }, () => ({
+                path: "global",
+                namespace: "cells-process",
+              }));
+              b.onResolve({ filter: /^(node:)?process$/ }, (a) =>
+                a.namespace === "cells-process"
+                  ? { path: "node:process", external: true }
+                  : { path: "module", namespace: "cells-process" },
+              );
+              b.onLoad({ filter: /.*/, namespace: "cells-process" }, (a) => ({
+                contents:
+                  a.path === "global"
+                    ? `const p = ${own};\nexport { p as process };`
+                    : `export * from "node:process";\nconst p = ${own};\nexport default p;\nexport const env = p.env;`,
+                loader: "js",
+              }));
+            }
             b.onResolve({ filter: /^(node:)?fs(\/promises)?$/ }, (a) => {
               const name = a.path.replace(/^node:/, "");
               return a.namespace === "cells-fs"
@@ -389,8 +426,13 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
 
 export async function loadNodeProject(
   dir: string,
-  host: Omit<ProjectHost, "loadModules"> & Partial<Pick<ProjectHost, "loadModules">>,
+  hostOptions: Omit<ProjectHost, "loadModules"> &
+    Partial<Pick<ProjectHost, "loadModules">> & {
+      /** `"own"`: the project's text vars in a `process` of its own, not the real one. */
+      processEnv?: "shared" | "own";
+    },
 ): Promise<ProjectRuntime & { config: WranglerConfig }> {
+  const { processEnv: processEnvMode, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
   if (!config.main && !config.assets)
     throw new Error("wrangler config has neither `main` nor `assets`");
@@ -405,15 +447,18 @@ export async function loadNodeProject(
   // runs on Node. (One such project per process: the globals are the process's.)
   installHostModuleGlobals(scope);
   // As the browser host: nodejs_compat fills process.env with the text vars (from compatibility
-  // date 2025-04-01). Node shares its real process with the Worker, so they land there.
-  if (populatesProcessEnv(config))
-    for (const [k, v] of Object.entries(processEnvOf(config))) process.env[k] ??= v;
+  // date 2025-04-01). Node shares its real process with the Worker, so they land there, unless
+  // the project gets a process of its own (several projects in one process: the fragment host).
+  const ownEnv = nodeCompat && processEnvMode === "own";
+  const textVars = populatesProcessEnv(config) ? processEnvOf(config) : {};
+  if (!ownEnv) for (const [k, v] of Object.entries(textVars)) process.env[k] ??= v;
   const module = config.main
     ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
         nodeCompat,
         standardBinaryType,
         scope,
         rules: config.rules,
+        ...(ownEnv ? { processEnv: textVars } : {}),
       })
     : ({ default: {} } as WorkerModule);
   const assetFiles = config.assets?.directory
@@ -594,3 +639,20 @@ function installHostModuleGlobals(scope: WorkerScope): void {
   );
 }
 const requireBuiltin = createRequire(import.meta.url);
+
+/**
+ * A view of Node's process whose `env` is `env`: everything else reads and writes the real one,
+ * so `nextTick`, `cwd()`, `versions` and the event emitter behave as they do.
+ */
+function ownProcess(env: Record<string, string>): NodeJS.Process {
+  let own: Record<string, string | undefined> = env;
+  return new Proxy(process, {
+    get: (target, key) => (key === "env" ? own : Reflect.get(target, key, target)),
+    set: (target, key, value) => {
+      if (key === "env") own = value;
+      else Reflect.set(target, key, value, target);
+      return true;
+    },
+    has: (target, key) => key === "env" || Reflect.has(target, key),
+  });
+}

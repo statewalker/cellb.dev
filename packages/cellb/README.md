@@ -276,9 +276,10 @@ it works once its target is added, and a call while the target or the caller is 
 only where the peer is authenticated. `durable_objects.bindings[].script_name` stays unsupported:
 a fragment reaches another's objects through its entrypoint.
 
-One thing is still shared on Node: with `nodejs_compat`, a project's text vars land in the process's
-`process.env` (Node shares its real process with the Worker), so a project reading
-`process.env.X` may see another project's value. `env.X` is always the project's own.
+With `nodejs_compat`, each project reads its own text vars from `process.env`: its bundle's global
+`process` and `node:process` are the real process but for `env`, and the host's own `process.env`
+is left alone (`loadProject`'s `processEnv: "own"`). CommonJS code that `require()`s `process`
+gets the real one, as a single-project `loadProject` does.
 
 ### A wrangler project over several worker threads
 

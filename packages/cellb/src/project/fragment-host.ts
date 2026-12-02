@@ -270,6 +270,8 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
       );
     const project = await loadProject(source, {
       ...loadOptions,
+      // Its text vars in a process.env of its own, apart from the other projects' (#242).
+      processEnv: "own",
       services: servicesOf(id),
       ...(data !== undefined ? { data: join(data, "fragments", id) } : {}),
     });
