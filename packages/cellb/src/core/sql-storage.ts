@@ -28,6 +28,86 @@ const afterTurn: (fn: () => void) => void = (() => {
   return (fn) => void setTimeout(fn, 0);
 })();
 
+/**
+ * workerd's SQLite authorizer for pragmas (util/sqlite.c++, as its sql-test.js checks it;
+ * statewalker/cellb.dev#281): the pragmas user SQL may run, and how each may be called. Anything
+ * else (`page_count`, `auto_vacuum`, `journal_mode`, …) is refused: it reads or changes how the
+ * file is kept, which the runtime owns.
+ */
+const READ_PRAGMAS = new Set([
+  "data_version",
+  "quick_check",
+  "table_list",
+  "table_info",
+  "table_xinfo",
+  "index_list",
+  "index_info",
+  "index_xinfo",
+  "foreign_key_list",
+  "foreign_key_check",
+  "optimize",
+]);
+/** Pragmas that may also be set, to a boolean only. */
+const BOOLEAN_PRAGMAS = new Set([
+  "foreign_keys",
+  "defer_foreign_keys",
+  "case_sensitive_like",
+  "ignore_check_constraints",
+  "legacy_alter_table",
+  "recursive_triggers",
+  "reverse_unordered_selects",
+]);
+const BOOLEANS = new Set(["true", "false", "on", "off", "yes", "no", "1", "0"]);
+const PRAGMA_REFUSED = "not authorized: SQLITE_AUTH";
+
+/** The SQL text with literals and comments replaced by spaces, same length (positions hold). */
+function masked(sql: string): string {
+  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
+    m.startsWith('"') ? m : " ".repeat(m.length),
+  );
+}
+
+/** Why workerd's authorizer refuses a pragma in `sql`, or undefined. */
+function pragmaRefusal(sql: string): string | undefined {
+  const code = masked(sql);
+  // Table-valued pragma functions: read only, the same names.
+  for (const m of code.matchAll(/\bpragma_(\w+)/gi)) {
+    const name = m[1].toLowerCase();
+    if (!READ_PRAGMAS.has(name) && !BOOLEAN_PRAGMAS.has(name)) return PRAGMA_REFUSED;
+  }
+  let start = 0;
+  for (const end of [...code.matchAll(/;/g)].map((m) => m.index).concat(code.length)) {
+    const statement = sql.slice(start, end);
+    const shape = masked(statement);
+    start = end + 1;
+    const m = /^\s*PRAGMA\s+(?:(\w+)\s*\.\s*)?(\w+)\s*(?:(=)|\()?/i.exec(shape);
+    if (!m) continue;
+    const [head, schema, rawName, eq] = m;
+    const name = rawName.toLowerCase();
+    if (schema && schema.toLowerCase() !== "main") return PRAGMA_REFUSED;
+    const rest = statement.slice(head.length).trim();
+    if (BOOLEAN_PRAGMAS.has(name)) {
+      if (!eq) continue;
+      const value = rest.trim();
+      // An unterminated quote: SQLite's own error ("unrecognized token") comes first.
+      if (/^['"]/.test(value) && !/^(['"]).*\1$/s.test(value)) continue;
+      const bare = value
+        .replace(/^(['"])(.*)\1$/s, "$2")
+        .trim()
+        .toLowerCase();
+      if (!BOOLEANS.has(bare)) return PRAGMA_REFUSED;
+      continue;
+    }
+    if (!READ_PRAGMAS.has(name)) return PRAGMA_REFUSED;
+    // Read-only, but `optimize` takes its mask as `= n` too.
+    if (eq && !(name === "optimize" && /^[-+]?(?:0x[0-9a-f]+|\d+)$/i.test(rest)))
+      return PRAGMA_REFUSED;
+    // An argument that names an internal table is refused as the table is.
+    if (/\b_cf_/i.test(rest)) return PRAGMA_REFUSED;
+  }
+  return undefined;
+}
+
 /** The SQL text with string literals and comments blanked out (quoted identifiers stay). */
 function withoutLiterals(sql: string): string {
   return sql.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
@@ -39,6 +119,8 @@ function withoutLiterals(sql: string): string {
  * tables: `WHERE callback = '_cf_x'` is allowed (the Agents SDK writes one).
  */
 function refusal(query: string): string | undefined {
+  const pragma = pragmaRefusal(query);
+  if (pragma) return pragma;
   const code = withoutLiterals(query);
   if (FORBIDDEN_TXN.test(code) || FORBIDDEN_DDL.test(code)) return "not authorized";
   const internal = FORBIDDEN_INTERNAL.exec(code);
