@@ -65,7 +65,7 @@ CLIENTS=1,8,32,128 DURATION_MS=5000 WORKLOADS=hello,write,read,hot,sql \
 | Runtime | How it runs | How it is loaded |
 |---|---|---|
 | `workerd` | `workerd serve` with local SQLite (`--data-dir`) | loopback HTTP from the test process |
-| `cellb-node` | `bench/runtime-server.mjs`: the built package, cells as SQLite files | loopback HTTP, as workerd |
+| `cellb-node` | `bench/runtime-server.mjs`: the built package, cells as SQLite files, with `--experimental-async-context-frame` on Node 22 (as `cellb serve`); `CELLB_SQLITE_PRAGMAS` sets pragmas on every cell, for experiments | loopback HTTP, as workerd |
 | `cellb-node-inproc` | the same server process | loops inside it calling `runtime.fetch`, as Chromium is |
 | `cellb-chromium` | the runtime in a page's Dedicated Worker, SQLite WASM on OPFS | loops inside the worker calling `runtime.fetch` (a browser serves no sockets) |
 
@@ -83,43 +83,42 @@ Compare like with like:
 
 ### Results (`results/runtimes.json`: one 4-vCPU VM, load generator on the same machine)
 
-Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in cores busy, and memory in MB as average RSS / average PSS.
+Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in cores busy, and memory in MB as average RSS / average PSS. CellB on Node runs with AsyncLocalStorage on AsyncContextFrame, as `cellb serve` runs.
 
 | Workload | Runtime | 1 client: rps, p50 / p99 | 32 clients: rps, p50 / p99 | CPU | RSS / PSS |
 |---|---|---|---|---|---|
-| `hello` | workerd | 3,259, 0.19 / 1.01 | 9,723, 2.5 / 11.24 | 0.59 | 198 / 196 |
-| `hello` | CellB Node (HTTP) | 2,826, 0.22 / 1.71 | 10,314, 2.25 / 10.14 | 0.58 | 169 / 135 |
-| `hello` | CellB Node (in process) | 64,408, 0.01 / 0.05 | 54,851, 0.41 / 2.99 | 1.28 | 220 / 187 |
-| `hello` | CellB Chromium (in worker) | 45,763, 0 / 0.1 | 49,415, 0.5 / 5.9 | 1.25 | 925 / 473 |
-| `write` | workerd | 612, 1.51 / 4.57 | 1,609, 18.56 / 44.97 | 0.48 | 267 / 265 |
-| `write` | CellB Node (HTTP) | 343, 2.62 / 7.03 | 441, 67.02 / 151.01 | 0.51 | 184 / 150 |
-| `write` | CellB Node (in process) | 488, 1.9 / 4.93 | 686, 45.83 / 71.9 | 0.44 | 221 / 187 |
-| `write` | CellB Chromium (in worker) | 61, 13.4 / 63.3 | 82, 383.2 / 541.3 | 1.32 | 951 / 498 |
-| `read` | workerd | 1,182, 0.77 / 3.51 | 6,305, 4.06 / 11.41 | 0.82 | 309 / 307 |
-| `read` | CellB Node (HTTP) | 1,002, 0.91 / 3.68 | 1,906, 15.25 / 38.03 | 1.02 | 184 / 150 |
-| `read` | CellB Node (in process) | 3,506, 0.21 / 1.86 | 3,148, 10.17 / 17.93 | 1.04 | 366 / 332 |
-| `read` | CellB Chromium (in worker) | 537, 1.8 / 3.9 | 539, 58.2 / 80.3 | 1.09 | 925 / 471 |
-| `hot` | workerd | 784, 1.19 / 4.45 | 2,209, 13.33 / 28.07 | 0.58 | 315 / 313 |
-| `hot` | CellB Node (HTTP) | 370, 2.47 / 6.42 | 459, 64.54 / 147.84 | 0.52 | 184 / 151 |
-| `hot` | CellB Node (in process) | 486, 1.92 / 4.52 | 2,348, 13.6 / 22.07 | 0.9 | 409 / 375 |
-| `hot` | CellB Chromium (in worker) | 80, 12 / 21.8 | 78, 423.5 / 545.9 | 1.27 | 940 / 487 |
-| `sql` | workerd | 588, 1.56 / 4.9 | 1,524, 20.48 / 37.95 | 0.49 | 320 / 318 |
-| `sql` | CellB Node (HTTP) | 354, 2.56 / 6.42 | 411, 72.66 / 163.25 | 0.51 | 185 / 151 |
-| `sql` | CellB Node (in process) | 541, 1.73 / 3.95 | 613, 51.07 / 76.72 | 0.46 | 409 / 375 |
-| `sql` | CellB Chromium (in worker) | 70, 13.6 / 23 | 74, 430.7 / 618.2 | 1.29 | 955 / 501 |
+| `hello` | workerd | 2,757, 0.23 / 1.24 | 9,466, 2.25 / 15.28 | 0.57 | 194 / 192 |
+| `hello` | CellB Node (HTTP) | 2,230, 0.32 / 2.14 | 8,241, 3.21 / 12.53 | 0.53 | 170 / 136 |
+| `hello` | CellB Node (in process) | 67,492, 0.01 / 0.05 | 62,801, 0.41 / 2.85 | 1.4 | 226 / 192 |
+| `hello` | CellB Chromium (in worker) | 39,290, 0 / 0.1 | 35,495, 0.7 / 6.5 | 1.2 | 919 / 469 |
+| `write` | workerd | 600, 1.51 / 5.24 | 1,451, 20.74 / 51.18 | 0.49 | 261 / 259 |
+| `write` | CellB Node (HTTP) | 325, 2.83 / 7.54 | 423, 66.26 / 195.83 | 0.4 | 192 / 158 |
+| `write` | CellB Node (in process) | 524, 1.77 / 4.65 | 595, 52.59 / 93.1 | 0.35 | 235 / 201 |
+| `write` | CellB Chromium (in worker) | 51, 17 / 62.3 | 59, 558.6 / 659.7 | 1.25 | 882 / 430 |
+| `read` | workerd | 1,250, 0.72 / 3.07 | 5,332, 4.84 / 16.06 | 0.82 | 299 / 297 |
+| `read` | CellB Node (HTTP) | 1,170, 0.79 / 3.91 | 3,268, 8.78 / 28.18 | 0.92 | 193 / 159 |
+| `read` | CellB Node (in process) | 10,129, 0.07 / 0.29 | 11,374, 2.09 / 10.19 | 1.42 | 271 / 237 |
+| `read` | CellB Chromium (in worker) | 417, 2.2 / 6.6 | 428, 73.9 / 107.3 | 1.04 | 912 / 459 |
+| `hot` | workerd | 790, 1.15 / 4.32 | 2,041, 14.48 / 43.5 | 0.55 | 311 / 309 |
+| `hot` | CellB Node (HTTP) | 340, 2.6 / 8.98 | 457, 63.31 / 173.63 | 0.43 | 195 / 161 |
+| `hot` | CellB Node (in process) | 520, 1.75 / 4.67 | 5,872, 4.66 / 15.13 | 0.93 | 297 / 264 |
+| `hot` | CellB Chromium (in worker) | 60, 16 / 27.5 | 76, 452.2 / 558.1 | 1.28 | 931 / 478 |
+| `sql` | workerd | 503, 1.79 / 6.15 | 1,428, 21.8 / 43.05 | 0.49 | 317 / 315 |
+| `sql` | CellB Node (HTTP) | 344, 2.62 / 7.44 | 442, 69.06 / 151.36 | 0.46 | 196 / 162 |
+| `sql` | CellB Node (in process) | 450, 2.02 / 5.93 | 576, 52.94 / 104.71 | 0.33 | 299 / 266 |
+| `sql` | CellB Chromium (in worker) | 59, 16.4 / 26.1 | 65, 488.4 / 689.9 | 1.27 | 945 / 492 |
 
 Read with care:
-- **Stateless over HTTP is even.** `workerd` and `cellb-node` reach a similar rate and use about 0.6 cores. The client, on the same machine, uses more than either, so HTTP and the client set the ceiling, not the runtimes.
-- **Durable Object writes and reads.** CellB on Node does fewer than workerd over HTTP:
-  - 64 objects at 32 clients: 441 writes/s against 1,609, and 1,906 reads/s against 6,305;
-  - CellB's writes stay flat as clients grow, at about 0.5 core busy: the commit's synchronous file I/O holds its one thread;
-  - its reads use one full core: the per-call cost of the object path;
-  - #290 follows these up.
+- **Stateless over HTTP is close.** workerd and CellB use about 0.5 cores each, and the client on the same machine uses more than either.
+- **Writes: CellB stays flat as clients grow.** It does 423/s at 32 clients against workerd's 1,451/s. SQLite's defaults (a rollback journal with `synchronous=FULL`) cost about 4 fsyncs per commit, on the one event-loop thread; workerd costs about 1.4. With `CELLB_SQLITE_PRAGMAS="journal_mode=WAL; synchronous=NORMAL"`, CellB reached about 2,700 writes/s in the same setup, above workerd.
+- **Reads:** CellB does 3,268/s over HTTP against 5,332/s, and 11,374/s in process. Without AsyncContextFrame, Node 22's `async_hooks` takes about a third of the CPU: in-process reads drop 3–4×, and HTTP reads about 1.7× at 32 clients.
 - **In process is not "HTTP subtracted".** In process, calls issued in the same tick can share one commit. `hot` scales with clients there, and does not over HTTP.
-- **Chromium writes.** Each commit is made durable on OPFS, at 10–15 ms per commit, so writes stay under about 100/s whatever the concurrency.
-- **Chromium memory.** It is the whole browser: browser, GPU, renderer and the worker. RSS counts the pages they share once per process. PSS splits them and is the fairer figure: about 473 MB against 925 MB of RSS at 32 stateless clients.
+- **Chromium.** Reads and writes are bound by OPFS calls (`SyncAccessHandle` `getSize`, `read`, `write`), each a synchronous call:
+  - reads re-validate the page cache on every transaction; in an experiment, `locking_mode=EXCLUSIVE` took them from about 500 to about 8,300/s;
+  - writes go through OPFS `write` calls; `EXCLUSIVE` with WAL took them from about 77 to 167–270/s.
+- **Chromium memory.** It is the whole browser: browser, GPU, renderer and the worker. RSS counts the pages they share once per process; compare PSS, about 469 MB at 32 stateless clients.
 
-Each row of the JSON also has p90, max, errors, the load generator's CPU, and idle and peak RSS and PSS.
+Findings and the improvements they point to: statewalker-root `subjects/runtimes/research/cellb-performance-and-logs.md`. Each row of the JSON also has p90, max, errors, the load generator's CPU, and idle and peak RSS and PSS.
 
 ## WebSockets into a loaded Worker
 

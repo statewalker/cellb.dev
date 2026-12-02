@@ -5,14 +5,33 @@
 // --data-dir). Uses the built package (dist/), as a user of the published package would.
 //
 //   node bench/runtime-server.mjs <project-dir> <data-dir>     prints "LISTENING <port>"
+//
+// On Node 22 run it with --experimental-async-context-frame, as `cellb serve` does (the default
+// from Node 24): AsyncLocalStorage on async_hooks costs every promise (about a third of the CPU
+// of a Durable Object call, measured).
 import http from "node:http";
 
 const [dir, data] = process.argv.slice(2);
 const dist = new URL("../dist/", import.meta.url);
 const { MemFilesApi } = await import("@statewalker/webrun-files-mem");
 const { loadNodeProject, nodeSqliteOpener } = await import(new URL("node.js", dist).href);
+// Experiments: CELLB_SQLITE_PRAGMAS (e.g. "journal_mode=WAL; synchronous=NORMAL") is run on every
+// cell database as it opens.
+const open = nodeSqliteOpener(data, { pageCapture: false });
+const pragmas = process.env.CELLB_SQLITE_PRAGMAS;
+const openSql = pragmas
+  ? (key) => {
+      const db = open(key);
+      for (const p of pragmas
+        .split(";")
+        .map((x) => x.trim())
+        .filter(Boolean))
+        db.exec(`PRAGMA ${p}`, []);
+      return db;
+    }
+  : open;
 const { runtime } = await loadNodeProject(dir, {
-  openSql: nodeSqliteOpener(data, { pageCapture: false }),
+  openSql,
   files: new MemFilesApi(),
 });
 /** POST /__bench {paths, clients, durationMs}: closed-loop load inside this process (no HTTP). */
