@@ -22,7 +22,10 @@ const pragmas = process.env.CELLB_SQLITE_PRAGMAS;
 const openSql = pragmas
   ? (key) => {
       const db = open(key);
-      for (const p of pragmas.split(";").map((x) => x.trim()).filter(Boolean))
+      for (const p of pragmas
+        .split(";")
+        .map((x) => x.trim())
+        .filter(Boolean))
         db.exec(`PRAGMA ${p}`, []);
       return db;
     }
