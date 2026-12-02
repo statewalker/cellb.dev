@@ -1,0 +1,11 @@
+// A nodejs_compat fragment (statewalker/cellb.dev#242): its text vars fill its own process.env,
+// apart from a sibling's with the same var names.
+{
+  "name": "fragment",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "LABEL": "env-a", "ONLY_A": "yes" },
+  "durable_objects": { "bindings": [{ "name": "FRAGMENT", "class_name": "Fragment" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Fragment"] }]
+}

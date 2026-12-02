@@ -40,7 +40,17 @@ import {
   processEnvOf,
 } from "./wrangler.js";
 
-export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage>;
+export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage> & {
+  /**
+   * Where a `nodejs_compat` project's text vars go. `"shared"` (the default): into the
+   * process's real `process.env`, which Node shares with the Worker. `"own"`: into a `process`
+   * of the project's own (the global and `node:process` in its bundle), so projects in one
+   * process do not see each other's vars (the fragment host); `require("process")` too. Code that
+   * reads `globalThis.process` explicitly sees the real one. Source folders only: a built folder
+   * reads the globals.
+   */
+  processEnv?: "shared" | "own";
+};
 
 /**
  * Loads a project and runs it in this process.
@@ -106,7 +116,9 @@ export async function loadProject(
 }
 
 /** What `options` become on Node: SQLite files and a FilesApi under `data`, or memory. */
-function nodeHost(options: NodeLoadProjectOptions): Omit<ProjectHost, "loadModules"> {
+function nodeHost(
+  options: NodeLoadProjectOptions,
+): Omit<ProjectHost, "loadModules"> & { processEnv?: "shared" | "own" } {
   let files: FilesApi;
   if (options.data) {
     const data = resolve(options.data);
@@ -127,6 +139,7 @@ function nodeHost(options: NodeLoadProjectOptions): Omit<ProjectHost, "loadModul
     ai: options.ai,
     containers: options.containers,
     services: options.services,
+    processEnv: options.processEnv,
   };
 }
 
