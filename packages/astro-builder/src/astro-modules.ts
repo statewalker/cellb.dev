@@ -43,6 +43,12 @@ export { defineCollection, defineLiveCollection } from "astro/content/config";`;
         service: { entrypoint: "astro/assets/services/noop", config: {} },
         domains: (ctx.image.domains as unknown) ?? [],
         remotePatterns: (ctx.image.remotePatterns as unknown) ?? [],
+        // Astro's default route, as its config schema gives it: without one the image service's
+        // URLs have no path (`?href=…`), and an <Image> loads the page it is on (#298).
+        endpoint: {
+          ...((ctx.image.endpoint as Record<string, unknown> | undefined) ?? {}),
+          route: (ctx.image.endpoint as { route?: string } | undefined)?.route ?? "/_image",
+        },
       };
       return `import { createConsoleLogger as _cl } from "astro/logger/console";
 const _l = _cl({ level: "info" });
