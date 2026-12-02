@@ -3,9 +3,9 @@ import { wasmMemoryOpener } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
 
 // statewalker/cellb.dev#280: TEXT holding a NUL. SQLite stores the whole string. The browser's
-// SQLite WASM (as workerd) reads it whole; Node's node:sqlite reads only up to the NUL, and its
-// API gives no way to read more. docs/gaps.md documents it. If Node starts returning the whole
-// string, the Node case here fails: update the doc then.
+// SQLite WASM (as workerd) and Node 24's node:sqlite read it whole; Node 22's reads only up to
+// the NUL, and its API gives no way to read more. docs/gaps.md documents it; if a Node version
+// behaves otherwise than expected here, update the doc.
 
 const sqlite = async () =>
   // biome-ignore lint/suspicious/noExplicitAny: the module's init is untyped here
@@ -26,7 +26,11 @@ describe("P83 TEXT with a NUL", () => {
     ]);
   });
 
-  it("on Node (node:sqlite), is stored whole but reads only up to the NUL", () => {
-    expect(roundTrip(nodeSqliteOpener()("cell") as Db)).toEqual(["a", "610062"]);
+  it("on Node (node:sqlite), is stored whole; Node 22 reads only up to the NUL, 24 all of it", () => {
+    const major = Number(process.versions.node.split(".")[0]);
+    expect(roundTrip(nodeSqliteOpener()("cell") as Db)).toEqual([
+      major >= 24 ? "a\u0000b" : "a",
+      "610062",
+    ]);
   });
 });
