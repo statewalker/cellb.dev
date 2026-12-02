@@ -280,6 +280,15 @@ const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS";
  * Builds a runtime from a wrangler config and the Worker's module namespace — the same
  * inputs celld deploys. Hosts differ only in `host` (storage) and in how they load `main`.
  */
+/**
+ * Whether a config key holds a binding: wrangler's normalized config (which the Vite plugin and
+ * Astro's adapter write out) gives unused kinds an empty array or object.
+ */
+const configured = (v: unknown) =>
+  v != null &&
+  !(Array.isArray(v) && v.length === 0) &&
+  !(typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0);
+
 export function createProjectRuntime(
   config: WranglerConfig,
   module: WorkerModule,
@@ -294,7 +303,7 @@ export function createProjectRuntime(
     return s.supported ? "" : s.requires;
   };
   for (const kind of BINDING_KINDS)
-    if (!support[kind].supported && (config as Record<string, unknown>)[kind] !== undefined) {
+    if (!support[kind].supported && configured((config as Record<string, unknown>)[kind])) {
       // Kinds that depend on the host report per binding, below.
       if (
         kind === "ai" ||

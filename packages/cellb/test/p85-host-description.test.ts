@@ -126,6 +126,28 @@ describe("P85 host description", () => {
     expect(bare.unsupported).toContain("containers");
   });
 
+  it("does not report kinds a normalized config leaves empty (as the Vite plugin writes it)", async () => {
+    const empty = Object.fromEntries(
+      [
+        "hyperdrive",
+        "vectorize",
+        "analytics_engine_datasets",
+        "send_email",
+        "dispatch_namespaces",
+        "mtls_certificates",
+        "pipelines",
+        "secrets_store_secrets",
+      ].map((k) => [k, []]),
+    );
+    const project = createProjectRuntime(
+      { name: "w", ...empty, images: {} } as WranglerConfig,
+      module as never,
+      { openSql: nodeSqliteOpener(), files: new MemFilesApi() } as ProjectHost,
+    );
+    expect(project.unsupported).toEqual([]);
+    await project.runtime.close();
+  });
+
   it("knows the compatibility flags createProjectRuntime takes, and reports others", async () => {
     for (const flag of KNOWN_COMPATIBILITY_FLAGS) {
       const project = createProjectRuntime(
