@@ -43,6 +43,21 @@ describe("P08b D1 = workerd's d1-api.ts client + Miniflare's D1 simulator, both 
     ]);
   });
 
+  it("exports a table as SQL (Miniflare's PRAGMA miniflare_d1_export, wrangler d1 export)", async () => {
+    // Its dump reads each table's columns with PRAGMA table_info=<table>, which ctx.storage.sql's
+    // pragma rules allow as workerd's do (statewalker/cellb.dev#281).
+    const db = setup();
+    await db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)");
+    await db.prepare("INSERT INTO users (name) VALUES (?)").bind("ada").run();
+    const dump = (await db
+      .prepare("PRAGMA miniflare_d1_export(?,?,?);")
+      .bind(0, 0, "users")
+      .raw()) as string[][];
+    const sql = dump.flat().join("\n");
+    expect(sql).toContain("CREATE TABLE users");
+    expect(sql).toMatch(/INSERT INTO "users" .*'ada'/);
+  });
+
   it("batch runs atomically: a failing statement rolls back the whole batch", async () => {
     const db = setup();
     await db.exec("CREATE TABLE t (x INTEGER UNIQUE)");
