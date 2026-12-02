@@ -143,7 +143,7 @@ const footprint = runtimes.map((rt) => {
     local disk with one sync per commit.
   </li>
   <li>
-    "In process" calls the project's <code class="font-mono">fetch</code> with no HTTP, as a host
+    "In process" calls the project's <code class="font-mono">fetch</code> with no HTTP, as a host adapter
     embedding CellB does; calls issued together can share a commit, so a hot object scales with
     clients there. Chromium runs the same project in a Dedicated Worker on OPFS, in process too.
   </li>

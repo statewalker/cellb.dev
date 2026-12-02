@@ -23,7 +23,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, CellB passes it) |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
-| Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host names | yes | `p14-workers-ai`, Flue's `cloud` agent |
+| Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |
 | Python Workers (Pyodide) | supported | no, out of scope ([Gaps](gaps.md)) | no | not run |
 | Containers | experimental (Docker or Podman) | experimental: `ctx.container` on the host's engine (Wasmer or Lifo, `@statewalker/cellb-containers`) with an image under `cellb.containers` ([Containers](services/containers.md)); reported without either | experimental, the same, in workers | `packages/containers` tests and Chromium e2e; celld's `container` example as `examples/python` |
 | Agent frameworks: Flue, pi, opencode | examples (`pi`, `opencode` need the network) | yes, offline against a fake model | Flue | `examples/flue`, `examples/agents` |
@@ -247,5 +247,5 @@ A Durable Object that keeps out of `_cf_` names sees no difference in the strict
   script name. The old cells are still in the bucket, under their old keys.
 - **Node's HTTP server rejects celld's inner RPC requests** with `400`: they carry no `Host` header.
   `startCelldPeerServer` accepts them; another server in front must too.
-- **`celld diagnose --peer` reports the probe as failed** on a platform whose WebCrypto lacks
+- **`celld diagnose --peer` reports the probe as failed** on a host whose WebCrypto lacks
   Ed25519. The node record then carries a random key that cannot sign.

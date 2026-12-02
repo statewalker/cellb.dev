@@ -1,7 +1,7 @@
 # Durable Objects
 
 A Durable Object class is a project's stateful code. Each object is a **cell**, a single SQLite
-database that is owned, logged and moved as a unit ([Glossary](../../CONTEXT.md)). CellB stores a cell
+database that is owned, logged and moved as a unit ([Glossary](../../../../GLOSSARY.md)). CellB stores a cell
 exactly as celld does, so the same object can be served by celld, then by CellB in Node, then by a
 browser, and back ([celld
 compatibility](../celld-compatibility.md#the-same-cell-is-stored-the-same-way)).
@@ -47,10 +47,10 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
 - **Ids** are derived from the script name and class as celld derives them, synchronously.
 - **Storage** uses celld's internal tables (`_cf_KV`, `_cf_ALARM`, `_cf_METADATA`, …) plus CellB's
   own `_cf_LOG`, in the object's SQLite. Values are in V8 serialization format version 15,
-  written by CellB's TypeScript V8 serializer on every platform.
+  written by CellB's TypeScript V8 serializer on every host.
 - **Logs** are LTX v3, as celld writes them, so a cell CellB wrote is one celld can continue.
 
-## Every platform keeps Cloudflare's guarantees inside a cell
+## Every host keeps Cloudflare's guarantees inside a cell
 
 The first SQL statement opens a transaction that commits when the current turn of the event loop
 ends. An input gate keeps other events out while a handler's storage operations run, and an output

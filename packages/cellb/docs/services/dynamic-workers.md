@@ -3,7 +3,7 @@
 A `worker_loaders` binding runs code that is handed over at run time.
 `env.LOADER.get(id, () => ({ compatibilityDate, mainModule, modules, env, … }))` returns a Worker
 whose entrypoints the caller uses as stubs. CellB runs each loaded Worker in a realm of its own
-on Node, and in a browser when the runtime has an `isolateScript` (see the table below).
+on Node, and in a browser when the runtime instance has an `isolateScript` (see the table below).
 
 ```jsonc
 {
@@ -79,11 +79,11 @@ Whether a loader sets `isolateScript` for you depends on the entry point:
 | `loadProject` from `@statewalker/cellb/browser` | yes, a Dedicated Worker each (the package's isolate worker); `isolateScript: false` turns it off |
 | `browserProjectRuntime` (also with `site`) | no: only with `isolateScript` |
 | `startProjectShards`, `joinProjectShards` | no: only when the shard worker calls `serveProjectShard({ isolateScript })` |
-| `createProjectRuntime` | no: only when the host passes `isolatedModules` (the loaders above do) |
+| `createProjectRuntime` | no: only when the host adapter passes `isolatedModules` (the loaders above do) |
 
 In its own realm, a loaded Worker does not see the project's globals, and its `env` holds only what
 its `WorkerCode` declares. Plain values are copied, and bindings become stubs whose calls go back to
-the parent runtime. [Security & isolation](../security.md) explains what this isolation does and
+the parent runtime instance. [Security & isolation](../security.md) explains what this isolation does and
 does not protect.
 
 ## What a loaded Worker can do
@@ -114,7 +114,7 @@ does not protect.
   `isolateScript`) resolves such an `import()` against the realm's URL, and code `eval` builds is
   not routed anywhere.
 - Its realm's globals are its own to replace: `postMessage` (the isolate keeps its own channel to
-  the host), and getter-only ones such as `navigator` and `location` are writable, as on workerd, and `Uint8Array` has `toBase64`,
+  the parent runtime instance), and getter-only ones such as `navigator` and `location` are writable, as on workerd, and `Uint8Array` has `toBase64`,
   `fromBase64`, `toHex` and `fromHex` where the engine lacks them (Node 22).
 - A call's result is an RpcPromise: `stub.a().b()` sends `b` before `a()` settles.
 - Its Durable Object classes run inside its realm as facets ([Durable Object
@@ -133,10 +133,10 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
 - **Hop-by-hop request headers (`Connection`, `TE`, `Keep-Alive`) do not reach it**, because a
   fetch into a loaded Worker crosses as HTTP/1.1. A WebSocket upgrade is the exception. It crosses
   on a channel of its own with all its headers, so a loaded Worker or its facet can accept
-  WebSockets, as partyserver does in `test/p36-partyserver.test.ts`. A 101 answer hands the host
+  WebSockets, as partyserver does in `test/p36-partyserver.test.ts`. A 101 answer hands the parent runtime instance
   the socket's own MessagePort, so its frames go straight to the isolate and open sockets do not
   use up the isolate's multiplexed ports (4,096 at most by default, which
-  `globalThis.__cellbMaxPorts` overrides). When the runtime closes, the isolate's sockets are closed with
+  `globalThis.__cellbMaxPorts` overrides). When the runtime instance closes, the isolate's sockets are closed with
   code 1001 before the isolate ends. [Benchmarks](../../bench/README.md) has the numbers.
 - **Some of workerd's Worker Loader features are missing**: `WorkerCode.compatibilityFlags`, the
   props of `getDurableObjectClass(name, { props })`, and `inheritGlobalOutbound`

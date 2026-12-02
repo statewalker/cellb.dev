@@ -2,20 +2,20 @@
 
 CellB is a library, and the embedder decides what code it runs and where. This page says what
 CellB isolates, what it leaves shared, and what each setting exposes, so that you can choose the
-boundary instead of assuming one. Terms are those of the [Glossary](../CONTEXT.md).
+boundary instead of assuming one. Terms are those of the [Glossary](../../../GLOSSARY.md).
 
 ## The project's own Worker is trusted code
 
 The project's Worker and its Durable Objects run in the host's realm, not in an isolate:
 
 - **In Node** they share the host's process: `process`, `process.env`, the module cache, and every
-  global. Code that writes to `globalThis` affects the whole runtime.
+  global. Code that writes to `globalThis` affects the whole runtime instance.
 - **In a browser** they share the worker that hosts the project, and so the origin: its OPFS,
   IndexedDB, cookies through the router, and the network.
 
 Run as a project only code you would run in the host itself.
 
-## A loaded Worker is isolated from the project, not from the platform
+## A loaded Worker is isolated from the project, not from the host
 
 Code handed over at run time through a Worker Loader binding ([Dynamic Workers](services/dynamic-workers.md))
 runs in a realm of its own:
@@ -28,15 +28,15 @@ runs in a realm of its own:
 
 In its own realm a loaded Worker does not see the project's globals or `env`. Its `env` holds what
 its `WorkerCode` declares: plain values are copied, and bindings become stubs whose every call goes
-back to the parent runtime. A loaded Worker therefore reaches the project's storage, other objects
+back to the parent runtime instance. A loaded Worker therefore reaches the project's storage, other objects
 and services only through what it was given.
 
 What that realm does **not** take away:
 
-- **The platform's own APIs.** A Dedicated Worker runs on the page's origin, with the origin's
+- **The host's own APIs.** A Dedicated Worker runs on the page's origin, with the origin's
   storage APIs and network; a worker thread runs in the host's Node process.
 - **The network, beyond `fetch`.** `globalOutbound: null` replaces the global `fetch()` with one that
-  throws; a Fetcher as `globalOutbound` receives its fetches. Neither removes the platform's other
+  throws; a Fetcher as `globalOutbound` receives its fetches. Neither removes the host's other
   network APIs, such as the `WebSocket` global.
 - **CPU, memory and storage.** CellB enforces no limits per Worker or per object. Calls into a loaded
   Worker have no timeout, and one that never returns holds its caller.
@@ -49,7 +49,7 @@ mounts' FilesApi allows.
 
 ### Which entry points isolate loaded Workers
 
-In a browser, a loaded Worker gets a realm of its own only when the runtime has an `isolateScript`.
+In a browser, a loaded Worker gets a realm of its own only when the runtime instance has an `isolateScript`.
 Some loaders set one for you:
 
 | Entry point | Loaded Workers isolated by default? |
@@ -59,7 +59,7 @@ Some loaders set one for you:
 | `loadProject` from `@statewalker/cellb/browser` | yes, a Dedicated Worker each (the package's isolate worker); `isolateScript: false` turns it off |
 | `browserProjectRuntime` (also with `site`) | no: only with `isolateScript` |
 | `startProjectShards`, `joinProjectShards` | no: only when the shard worker calls `serveProjectShard({ isolateScript })` |
-| `createProjectRuntime` | no: only when the host passes `isolatedModules` (the loaders above do) |
+| `createProjectRuntime` | no: only when the host adapter passes `isolatedModules` (the loaders above do) |
 
 ## What an origin's pages share
 

@@ -128,7 +128,7 @@ await project.close(); // destroys the project's containers`;
     projects on a fleet of machines sharing one bucket; CellB answers its recorded requests the same
     way and stores data in its format. A <strong>cell</strong> is one Durable Object instance: its
     name, its SQLite database, and exactly one owner at a time. The
-    <a href={docHref("packages/cellb/CONTEXT.md")}>glossary</a> defines the rest.
+    <a href={docHref("GLOSSARY.md")}>glossary</a> defines the rest.
   </p>
 
   <h2>Install</h2>
@@ -176,7 +176,7 @@ await project.close(); // destroys the project's containers`;
   </p>
 
   <h2>Entry points</h2>
-  <p>The package has three entry points, one per platform, and more for bundling and hosting:</p>
+  <p>The package has three entry points, one per host, and more for bundling and hosting:</p>
   <table>
     <thead><tr><th>Import</th><th>What it gives</th></tr></thead>
     <tbody>
@@ -228,7 +228,7 @@ await project.close(); // destroys the project's containers`;
 
   <h2>Join a celld fleet</h2>
   <p>
-    Give the runtime a <code>celldBucket</code> and it becomes a node of a celld fleet. It uses the
+    Give the runtime instance a <code>celldBucket</code> and it becomes a node of a celld fleet. It uses the
     same bucket layout, ownership records and LTX log, so a cell can move between celld and CellB
     with no conversion. This example uses the bucket <code>celld dev</code> keeps on disk
     (<code>.celld/dev/objects.sqlite3</code>, there once <code>celld dev</code> has run). For a real
@@ -240,7 +240,7 @@ await project.close(); // destroys the project's containers`;
   <h2>Join a workerd cluster</h2>
   <p>
     <code>workerd serve --cluster-addr</code> runs a project's Durable Objects on several machines
-    that share one bucket (<code>WORKERD_CLUSTER_BUCKET</code>) and a cluster key. Give the runtime
+    that share one bucket (<code>WORKERD_CLUSTER_BUCKET</code>) and a cluster key. Give the runtime instance
     a <code>workerdBucket</code> and it keeps objects in workerd's format instead of celld's: its
     ids, its tables and its bucket layout. With <code>workerdPeers</code> and
     <code>startWorkerdClusterPort</code> it is a node of the cluster: objects and their alarms move
@@ -284,7 +284,7 @@ await project.close(); // destroys the project's containers`;
     <li><a href="/docs/how-it-works">How it works</a>: the core, the ports, ownership and durability.</li>
     <li><a href={docHref("packages/cellb/docs/browser-host.md")}>Running in a browser</a>: the four topologies, from one worker to shards shared by tabs.</li>
     <li><a href={docHref("packages/cellb/docs/gaps.md")}>Gaps</a>: what CellB does not do yet.</li>
-    <li><a href={docHref("packages/cellb/CONTEXT.md")}>Glossary</a>: what cell, runtime, host and the other terms mean here.</li>
+    <li><a href={docHref("GLOSSARY.md")}>Glossary</a>: what cell, runtime instance, host adapter and the other terms mean here.</li>
     <li><a href="/examples">Examples</a>: every project CellB is tested with, ready to run in this browser.</li>
     <li><a href="/docs/from-sources">Running from sources</a>: TypeScript and npm imports compiled in the browser, with no build step.</li>
   </ul>

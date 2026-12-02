@@ -1,6 +1,6 @@
 # Workers AI
 
-The `ai` binding (`env.AI.run(model, input)`) answers through an OpenAI-compatible endpoint the host
+The `ai` binding (`env.AI.run(model, input)`) answers through an OpenAI-compatible endpoint the host adapter
 names, such as a local llama.cpp or Ollama server, a hosted API, or a test's fake model. celld has
 no such binding. CellB has one so that agent frameworks written for Workers AI, such as Flue, run
 unchanged.
@@ -9,7 +9,7 @@ unchanged.
 { "name": "p14", "main": "index.js", "ai": { "binding": "AI" } }
 ```
 
-The host names the endpoint and maps Workers AI model ids to the endpoint's models. `"*"` covers
+The host adapter names the endpoint and maps Workers AI model ids to the endpoint's models. `"*"` covers
 every id that is not listed:
 
 ```ts
@@ -24,7 +24,7 @@ const p = await loadNodeProject(dir, {
 });
 ```
 
-`browserProjectRuntime` and `startProjectShards` take the same `ai` option. The project and host
+`browserProjectRuntime` and `startProjectShards` take the same `ai` option. The project and host adapter
 above come from `test/p14-workers-ai.test.ts`, which runs them against a fake OpenAI-compatible
 model.
 

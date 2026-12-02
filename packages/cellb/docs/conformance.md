@@ -77,11 +77,11 @@ differently. The workerd test configuration (`.wd-test`) is translated by hand i
   other bindings are skipped, because Miniflare serves those from simulators rather than from
   workerd.
 
-## WebSockets are compared with the platform's own
+## WebSockets are compared with the host's own
 
 A shared case module encodes 20 WHATWG WebSocket behaviours with no Node- or DOM-only imports.
 They run against CellB's sockets (in-process, across worker-thread shards, and through a
-ServiceWorker router to shard workers), and against the platform's native `WebSocket` talking to a
+ServiceWorker router to shard workers), and against the host's native `WebSocket` talking to a
 real `ws` server that speaks the same protocol as the test `Room` object. Chrome's native WebSocket is the
 reference. Node's native WebSocket deviates on some cases depending on the Node version; the test
 probes the running Node first and skips a case for that implementation only when the deviation is

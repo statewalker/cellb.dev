@@ -66,7 +66,7 @@ twice and then lands in the dead-letter queue.
 
 A queue lives in a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`,
 `__queue_meta`, `__queue_transfer_receipts`), so pending messages move between celld and CellB
-with the cell. The queue cell's alarm leases a batch, then the host runs the consumer's `queue()`
+with the cell. The queue cell's alarm leases a batch, then the runtime instance runs the consumer's `queue()`
 with celld's batch object and posts the outcome back to the queue cell. `max_concurrency` defaults
 to celld's ceiling, 250.
 

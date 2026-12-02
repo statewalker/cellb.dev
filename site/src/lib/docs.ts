@@ -59,7 +59,7 @@ export const referencePages: RepoPage[] = [
     slug: "containers-observable-framework",
     label: "Observable Framework in containers",
   },
-  { file: "packages/cellb/CONTEXT.md", slug: "glossary", label: "Glossary" },
+  { file: "GLOSSARY.md", slug: "glossary", label: "Glossary" },
   { file: "packages/cellb/bench/README.md", slug: "benchmarks", label: "Benchmarks" },
 ];
 

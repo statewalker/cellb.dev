@@ -2,7 +2,9 @@
 
 CellB runs Workers and their Durable Objects, as Cloudflare and celld define them, in a browser and
 in Node. This glossary pins down what each term means in CellB, because several of them mean
-something different elsewhere.
+something different elsewhere. Terms shared with the rest of statewalker (host, runtime, platform,
+fragment, …) are defined only in the statewalker glossary: see
+[Terms from the statewalker glossary](#terms-from-the-statewalker-glossary).
 
 ## Language
 
@@ -21,7 +23,7 @@ something CellB supports, such as stubs passed by reference, CellB follows worke
 Whose layout an object's state follows: celld's (the default) or workerd's. It decides the
 object's ids, the tables inside its database and, with a bucket, the bucket's layout
 (`celldBucket` or `workerdBucket`), so the object reads the same in that runtime
-([docs/workerd-format.md](docs/workerd-format.md)).
+([packages/cellb/docs/workerd-format.md](packages/cellb/docs/workerd-format.md)).
 _Avoid_: storage mode, backend
 
 **Miniflare**:
@@ -39,7 +41,7 @@ _Avoid_: snapshot, fixture
 "Dynamic Workers" is Cloudflare's product name for the Worker Loader binding, and the docs use it
 as a page title; the code it runs is a loaded Worker. "CellB sandbox" is the name of the app that
 runs a folder of Workers code in the browser. Neither name promises an isolation boundary: what is
-isolated, and from what, is in [Security & isolation](docs/security.md). The _Avoid_ notes below
+isolated, and from what, is in [Security & isolation](packages/cellb/docs/security.md). The _Avoid_ notes below
 apply to the terms, not to these names.
 
 ### Code and where it runs
@@ -53,11 +55,6 @@ _Avoid_: script (except in "script name"), app
 A Worker together with its wrangler configuration, assets and bindings, as celld deploys it.
 _Avoid_: site, app
 
-**Fragment host**:
-One runtime holding the server halves of many fragments, each a project in a namespace of its own,
-reached at `/fragments/{id}/…`. A fragment's entry is its **fragment DO**, at `idFromName(<id>)`.
-_Avoid_: multi-tenant runtime, project pool
-
 **Script name**:
 The `name` in a project's configuration. It is part of every object id the project derives, so a
 renamed project gets a new set of cells, and the old ones stay under their old keys.
@@ -69,26 +66,23 @@ _Avoid_: dynamic worker, child worker
 **Isolate**:
 The separate realm one loaded Worker runs in, with its own globals and its own environment; calls
 to it are copied across a message boundary. Unlike on Cloudflare and celld, it is a worker thread
-(Node) or a Dedicated Worker (a browser, when the host gives an `isolateScript`) instead of a V8
-isolate, and the project's own Worker does not run in one.
+(Node) or a Dedicated Worker (a browser, when the host adapter gives an `isolateScript`) instead of
+a V8 isolate, and the project's own Worker does not run in one.
 _Avoid_: sandbox, V8 isolate
 
-**Parent runtime**:
-The runtime that created an isolate and answers the isolate's calls to its environment.
-_Avoid_: host (for this role)
+**Parent runtime instance**:
+The runtime instance that created an isolate and answers the isolate's calls to its environment.
+_Avoid_: host, parent runtime (for this role)
 
-**Runtime**:
-One running instance of a Worker that hosts that Worker's cells and answers its requests.
-_Avoid_: engine, cell host
+**Runtime instance**:
+One running instance of a Worker on a runtime, holding its cells and answering its requests.
+_Avoid_: runtime (in CellB's old sense of one running instance), engine, cell host
 
-**Host**:
-The platform-specific code that builds a runtime and gives it SQLite, files and storage: a Node
-process or a browser worker. Used for this one role only.
-_Avoid_: host for an object, a shard, a peer or an isolate's parent
-
-**Platform**:
-Where a runtime runs: Node, or a browser. The package's entry points follow platforms.
-_Avoid_: host, environment
+**Host adapter**:
+The host-specific code that builds a runtime instance and gives it SQLite, files and storage: in a
+Node process, or in a browser worker.
+_Avoid_: host (in CellB's old sense of this code), platform, host for an object, a shard, a peer or
+an isolate's parent
 
 ### Cells and objects
 
@@ -138,14 +132,14 @@ reads (`stub.a().b()`), sent before the first call settles. It is `instanceof Pr
 native promise.
 
 **cells-http**:
-CellB's HTTP wire between runtimes: one handler (`cellsHttpHandler`) serves a runtime's ingress and
-its internal calls, which carry `x-cellb*` control headers. Shards, isolates and CellB peers talk
-over it; celld nodes are reached over celld's own tunnel.
+CellB's HTTP wire between runtime instances: one handler (`cellsHttpHandler`) serves a runtime
+instance's ingress and its internal calls, which carry `x-cellb*` control headers. Shards, isolates
+and CellB peers talk over it; celld nodes are reached over celld's own tunnel.
 
 ### Placement
 
 **Node**:
-A runtime that is a member of a fleet, under a name recorded in the fleet bucket.
+A runtime instance that is a member of a fleet, under a name recorded in the fleet bucket.
 _Avoid_: node for Node.js (write "Node.js") or for the Node SQLite driver (write "node:sqlite")
 
 **Fleet**:
@@ -195,8 +189,8 @@ writes of an older owner are recognised and ignored.
 _Avoid_: generation, version, term
 
 **Cell lease**:
-A runtime's hold on one cell: an epoch, and a signal that fires when the runtime must stop serving
-the cell.
+A runtime instance's hold on one cell: an epoch, and a signal that fires when the runtime instance
+must stop serving the cell.
 _Avoid_: lock, shard lease
 
 **Node lease**:
@@ -309,8 +303,8 @@ also close its database, keeping its cell lease. Callers do not see it.
 _Avoid_: sleep, eviction
 
 **Eviction**:
-A runtime letting go of a cell: its instance, its open database and its cell lease. Callers do not
-see it, unless another node owns the cell when it is next called.
+A runtime instance letting go of a cell: its instance, its open database and its cell lease.
+Callers do not see it, unless another node owns the cell when it is next called.
 _Avoid_: hibernation, unload
 
 **Broken**:
@@ -318,3 +312,21 @@ The state of an instance whose commit, construction or cell lease failed: its ca
 "reset" error, and the next call builds a new instance. Hibernated, evicted and broken are three
 distinct states, and only this one is visible to callers.
 _Avoid_: crashed, dead
+
+## Terms from the statewalker glossary
+
+CellB uses these terms as the
+[statewalker glossary](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+defines them, and does not redefine them here. CellB is a runtime in that sense, and Node and a
+browser are hosts it runs on.
+
+- [Host](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Runtime](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Platform](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Fragment](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Server half](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Fragment host](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Fragment DO](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Home](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Route table](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- [Sandbox](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)

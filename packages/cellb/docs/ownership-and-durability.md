@@ -1,12 +1,12 @@
 # Ownership and durability
 
-A cell is safe when two things hold: only one runtime writes it at a time, and every write it
+A cell is safe when two things hold: only one runtime instance writes it at a time, and every write it
 acknowledged can be restored somewhere else. This page explains how CellB gets each, on each
-deployment, and what you see when it does not. Terms are defined in the [Glossary](../CONTEXT.md).
+deployment, and what you see when it does not. Terms are defined in the [Glossary](../../../GLOSSARY.md).
 
 ## Inside one cell: gates and the implicit transaction
 
-These rules hold on every platform and with every storage.
+These rules hold on every host and with every storage.
 
 - **Implicit transaction.** The first SQL statement opens a transaction, and it commits when the
   current turn of the event loop ends (a macrotask: `setImmediate` on Node, a MessageChannel
@@ -18,7 +18,7 @@ These rules hold on every platform and with every storage.
   the gate is open. The first storage operation of a handler closes the gate before the next event
   can start, so read-modify-write over storage awaits is safe. The gate reopens on a macrotask, and
   waiters wake one at a time.
-- **Output gate.** A reply leaves only after the commit it depends on is durable: the runtime waits
+- **Output gate.** A reply leaves only after the commit it depends on is durable: the runtime instance waits
   for the storage's `committed()` promise. A read-only event is not delayed.
 - **Reset.** If a commit fails to become durable, a constructor's `blockConcurrencyWhile()` rejects,
   or the cell lease is lost, the object is *broken*: queued and later callers get
@@ -68,7 +68,7 @@ r2/<bucket>/<key>                        R2 objects (owned by no cell)
   download per acquisition, which the new generation's first commit pays again anyway as a
   snapshot. Without ownership the local file is the primary copy, and only an empty database is
   restored.
-- **Releasing.** Closing the runtime writes `{ "node": "", epoch }` to each owned record, waits for
+- **Releasing.** Closing the runtime instance writes `{ "node": "", epoch }` to each owned record, waits for
   those writes, then deletes the node lease and closes the store, so the next node takes the cells
   at once.
 - **Self-fencing.** A node stops acknowledging writes once its node lease could have lapsed
@@ -134,7 +134,7 @@ with the cell:
 - One `alarm()` runs at a time per object.
 
 On a fleet bucket, every commit that changes the alarm publishes a wake entry once the commit is
-durable, and retires older ones. Each runtime reads the wake index at start and every `wakePollMs`
+durable, and retires older ones. Each runtime instance reads the wake index at start and every `wakePollMs`
 (30 s). A node fires its own cells' alarms; the elected waker (`wake/waker.json`) fires those of
 cells nobody live owns, and looks at a live owner's cell only after that owner's node lease would
 have expired. A wake entry is only a hint: the stored alarm decides whether anything runs.
