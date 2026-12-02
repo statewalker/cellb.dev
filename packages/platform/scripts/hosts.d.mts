@@ -1,5 +1,6 @@
 export const HOSTS: string[];
 export function celldBin(): string;
+export function freePort(): Promise<number>;
 export interface RunningHost {
   host: string;
   url: string;

@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -43,10 +44,39 @@ async function waitReady(url, child, logs, timeoutMs) {
   throw new Error(`host not ready at ${url} after ${timeoutMs} ms:\n${logs.join("").slice(-4000)}`);
 }
 
-/** Starts `dir` on `host`; resolves when it answers HTTP. */
-export async function startHost(host, dir, { port, quiet = true, timeoutMs = 120_000 } = {}) {
+/**
+ * A port nothing listens on now, from the OS (statewalker/cellb.dev#255): a random one could fall
+ * in the ephemeral range, where outgoing connections already hold ports (EADDRINUSE).
+ */
+export function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolvePort(port));
+    });
+  });
+}
+
+/**
+ * Starts `dir` on `host`; resolves when it answers HTTP. Without a `port`, on a free one, and on
+ * another if the host still finds it taken (between freePort and the host's own listen).
+ */
+export async function startHost(host, dir, options = {}) {
+  if (options.port !== undefined) return startHostOn(host, dir, options.port, options);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await startHostOn(host, dir, await freePort(), options);
+    } catch (e) {
+      if (attempt >= 3 || !/EADDRINUSE|address already in use/i.test(String(e?.message))) throw e;
+    }
+  }
+}
+
+async function startHostOn(host, dir, port, { quiet = true, timeoutMs = 120_000 } = {}) {
   dir = resolve(dir);
-  port ??= 20000 + Math.floor(Math.random() * 20000);
   const state = mkdtempSync(join(tmpdir(), `webrun-${host}-`));
   const bin = join(root, "node_modules/.bin");
   const env = { ...process.env, PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH}` };
@@ -90,6 +120,7 @@ export async function startHost(host, dir, { port, quiet = true, timeoutMs = 120
     await waitReady(url, child, logs, timeoutMs);
   } catch (e) {
     child.kill("SIGKILL");
+    rmSync(state, { recursive: true, force: true });
     throw e;
   }
   return {
