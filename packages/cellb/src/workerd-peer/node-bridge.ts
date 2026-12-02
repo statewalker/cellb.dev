@@ -33,8 +33,9 @@ import {
   duplexByteStream,
   joinStreams,
   onPipeEnd,
-  RELAY_CODEC,
   RELAY_KEEPALIVE_MS,
+  type RelayCodec,
+  relayCodec,
 } from "./relay.js";
 
 const privateHost = (host: string) => {
@@ -82,6 +83,11 @@ export interface RelayOptions {
   maxListeners?: number;
   /** The keepalive ping period of each pipe's multiplexer, in ms (default 5 s). */
   keepaliveMs?: number;
+  /**
+   * The envelopes' codec (`relayCodec`): msgpack by default; `"structured"` on a MessagePort
+   * whose other end, `relayTransport`, asks for it too.
+   */
+  codec?: RelayCodec;
 }
 
 /**
@@ -125,7 +131,7 @@ export async function serveClusterRelay(
     closedResolve();
   };
   mux = await overPipe(pipe, {
-    codec: RELAY_CODEC,
+    codec: relayCodec(o.codec),
     side: "responder",
     keepalive: { intervalMs: o.keepaliveMs ?? RELAY_KEEPALIVE_MS },
   })((port, meta) => {
@@ -254,6 +260,7 @@ export function attachClusterBridge(
       ws.binaryType = "nodebuffer";
       void serveClusterRelay(messageTargetOverWebSocket(ws as never).target as never, {
         ...o,
+        codec: "msgpack", // a WebSocket carries bytes
         listeners,
       }).then((relay) => {
         relays.add(relay);

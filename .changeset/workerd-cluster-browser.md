@@ -7,6 +7,7 @@ A browser, or any runtime without sockets, can be a live node of a workerd clust
 The relay is built on webrun-wire:
 - one webrun-rpc port multiplexer runs over any message pipe: a WebSocket (`@statewalker/webrun-streams-ws`), a MessagePort, or another webrun-wire adapter;
 - each session is a port, carried as a webrun `Duplex`;
+- only the multiplexer's envelopes are encoded, msgpack by default, while the sessions' Cap'n Proto bytes pass through as they are; on a MessagePort both ends may ask for `codec: "structured"` and clone the envelopes instead;
 - the relay holds no key: the node makes and checks the CONNECT's MAC with WebCrypto.
 
 API:

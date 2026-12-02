@@ -86,6 +86,8 @@ export {
   byteStreamDuplex,
   type ClusterTransport,
   duplexByteStream,
+  type RelayCodec,
+  relayCodec,
   relayTransport,
 } from "./workerd-peer/relay.js";
 export {
