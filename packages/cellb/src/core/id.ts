@@ -54,8 +54,27 @@ const withSuffix = (ns: string, first: Uint8Array) => {
   return bytesToHex(id);
 };
 
+/**
+ * Ids derived lately, by namespace and name: two HMAC-SHA-256 per call took a few percent of a
+ * Durable Object call's CPU (statewalker/cellb.dev#290). At most IDS, the least recently used
+ * dropped first.
+ */
+const derived = new Map<string, string>();
+const IDS = 4096;
+const derive = (ns: string, name: string) => {
+  const k = `${ns}\u0000${name}`;
+  let hex = derived.get(k);
+  if (hex !== undefined) derived.delete(k);
+  else {
+    hex = withSuffix(ns, half(keyOf(ns), new TextEncoder().encode(name)));
+    if (derived.size >= IDS) derived.delete(derived.keys().next().value as string);
+  }
+  derived.set(k, hex);
+  return hex;
+};
+
 export function idFromName(ns: string, name: string): DurableObjectId {
-  const hex = withSuffix(ns, half(keyOf(ns), new TextEncoder().encode(name)));
+  const hex = derive(ns, name);
   // ctx.id.name holds names up to 1024 UTF-8 bytes, as on Cloudflare and celld.
   return new DurableObjectId(
     hex,

@@ -35,14 +35,22 @@ export class NodeSqliteDriver implements SyncSqlDriver {
   readonly #pageCapture: boolean;
   /** A file of its own that close() removes (a cell "in memory" that needs a WAL). */
   readonly #temporary: boolean;
+  readonly #durability: "full" | "normal";
   constructor(
     path = ":memory:",
-    opts: { exclusive?: boolean; pageCapture?: boolean; temporary?: boolean } = {},
+    opts: {
+      exclusive?: boolean;
+      pageCapture?: boolean;
+      temporary?: boolean;
+      durability?: "full" | "normal";
+    } = {},
   ) {
     this.#path = path;
     this.#temporary = !!opts.temporary && path !== ":memory:";
     this.#exclusive = !!opts.exclusive;
     this.#pageCapture = !!opts.pageCapture && path !== ":memory:";
+    // A captured cell is kept by its storage (the bucket): the local file's syncs add nothing.
+    this.#durability = opts.durability ?? "full";
     this.#db = this.#connect();
     this.#walSetup();
   }
@@ -60,6 +68,15 @@ export class NodeSqliteDriver implements SyncSqlDriver {
       enableDoubleQuotedStringLiterals: true,
     });
     db.enableLoadExtension(false); // only loadExtension() below may load, by name
+    this.#statements = new Map(); // a new connection prepares its own
+    // A file's journal: WAL, one sync per commit with "full" (workerd's guarantee), none but the
+    // checkpoints' with "normal". SQLite's default rollback journal costs about four fsyncs a
+    // commit on the event loop, so writes did not grow with clients (statewalker/cellb.dev#290).
+    // Page capture sets its own WAL (#walSetup).
+    if (this.#path !== ":memory:" && !this.#pageCapture)
+      db.exec(
+        `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${this.#durability === "normal" ? "NORMAL" : "FULL"};`,
+      );
     // EXCLUSIVE locking: the first write takes an OS lock on the file that is
     // kept until close (or process death) — a second process can neither read
     // nor write the cell. Storage-level fencing on one host, no lease needed.
@@ -86,8 +103,13 @@ export class NodeSqliteDriver implements SyncSqlDriver {
   #walSetup(): void {
     if (!this.#pageCapture) return;
     this.#db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
-    // A temporary file is only the WAL's carrier (the bucket keeps the cell): no fsync per commit.
-    if (this.#temporary) this.#db.exec("PRAGMA synchronous = OFF");
+    // A temporary file is only the WAL's carrier (the bucket keeps the cell): no fsync at all. A
+    // kept one syncs every commit ("full", the default): with a log but no ownership
+    // (filesApiLtxLog) a non-empty local file is the primary copy, kept at a restart. "normal"
+    // (checkpoints only) is for a fleet node, whose bucket replaces the file when it takes a cell.
+    this.#db.exec(
+      `PRAGMA synchronous = ${this.#temporary ? "OFF" : this.#durability === "normal" ? "NORMAL" : "FULL"}`,
+    );
     this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     this.#walOffset = 0;
   }
@@ -161,8 +183,31 @@ export class NodeSqliteDriver implements SyncSqlDriver {
     if (this.#pageCapture && !this.#taken && ++this.#writes % 64 === 0) this.#boundWal();
     return { ...last, rowsWritten: written };
   }
+  /**
+   * Statements prepared on this connection, by text, reused: preparing on every call took about a
+   * sixth of a read's CPU (statewalker/cellb.dev#290). SQLite prepares one again by itself when the
+   * schema changed. At most STATEMENTS, the least recently used dropped first.
+   */
+  #statements = new Map<string, ReturnType<DatabaseSyncT["prepare"]>>();
+  #prepare(sql: string) {
+    let stmt = this.#statements.get(sql);
+    if (stmt) {
+      this.#statements.delete(sql); // most recently used last
+    } else {
+      stmt = this.#db.prepare(sql);
+      if (this.#statements.size >= STATEMENTS) {
+        const oldest = this.#statements.keys().next().value as string;
+        this.#statements.delete(oldest);
+      }
+    }
+    this.#statements.set(sql, stmt);
+    return stmt;
+  }
   #one(sql: string, params: unknown[]): SqlResult {
-    const stmt = this.#db.prepare(sql);
+    // A cached statement reports the columns it was prepared with until SQLite recompiles it on
+    // its next step, so a schema change through this connection (a cell's only one) drops them.
+    if (SCHEMA_CHANGE.test(sql)) this.#statements.clear();
+    const stmt = this.#prepare(sql);
     const columnNames = stmt.columns().map((c) => c.name);
     const args = params.map(toSqlite) as any[];
     if (columnNames.length === 0) {
@@ -309,6 +354,11 @@ export class NodeSqliteDriver implements SyncSqlDriver {
   }
 }
 
+/** Prepared statements a connection keeps. */
+const STATEMENTS = 256;
+/** A statement that changes the schema (leading comments and whitespace skipped). */
+const SCHEMA_CHANGE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:CREATE|ALTER|DROP|ROLLBACK)\b/i;
+
 function toSqlite(v: unknown): unknown {
   if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return nodeSqliteBytes(v);
   if (typeof v === "boolean") return v ? 1 : 0;
@@ -346,7 +396,17 @@ function removeAtExit(dir: string): void {
  */
 export function nodeSqliteOpener(
   dir?: string,
-  opts: { exclusive?: boolean; pageCapture?: boolean } = {},
+  opts: {
+    exclusive?: boolean;
+    pageCapture?: boolean;
+    /**
+     * How a cell's file syncs, in WAL: `"full"` (the default) syncs every commit, as workerd;
+     * `"normal"` syncs at checkpoints only: a process crash loses nothing, a power loss or an OS
+     * crash may lose the last commits. About 5× the writes of "full" on one thread. Fleet nodes
+     * (celld's and workerd's formats) use "normal": their bucket replaces the file at a takeover.
+     */
+    durability?: "full" | "normal";
+  } = {},
 ): OpenCellSql {
   let temp: string | undefined;
   let opened = 0;

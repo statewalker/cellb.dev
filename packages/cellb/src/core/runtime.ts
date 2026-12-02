@@ -18,6 +18,7 @@ import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
+import { warnIfAsyncHooks } from "./async-mode.js";
 import type { ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler, storedExports } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
@@ -192,6 +193,7 @@ export interface CellRuntime {
 }
 
 export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
+  warnIfAsyncHooks(); // once per process, on Node 22 without AsyncContextFrame
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
   const storage = opts.storage ?? {};
   const { backup, ownership } = storage;
