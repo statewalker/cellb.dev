@@ -2,10 +2,11 @@
   "workerd": "workerd 2026-11-29",
   "transcript": [
     {
-      "request": "GET /?skip=default",
+      "request": "GET /?skip=default,testCursorClose",
       "status": 200,
       "contentType": "application/json",
       "body": {
+        "testCursorCloseInOtherDurableObject": "ok",
         "testCursorUaf": "ReferenceError: gc is not defined",
         "testMultiStatement": "ok",
         "testRollbackKvInit": "ok",

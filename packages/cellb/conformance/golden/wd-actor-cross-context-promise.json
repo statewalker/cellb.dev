@@ -1,0 +1,15 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "settlementRunsUnderADrainingRequest": "TypeError: resolve is not a function",
+        "settlementRunsUnderAnActiveRequest": "Error: timed out waiting for the actor to publish its resolver",
+        "settlementWaitsForACriticalSectionToEnd": "Error: timed out waiting for the critical section to start"
+      }
+    }
+  ]
+}

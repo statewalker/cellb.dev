@@ -2,10 +2,11 @@
   "celld": "0.6.3",
   "transcript": [
     {
-      "request": "GET /?skip=default",
+      "request": "GET /?skip=default,testCursorClose",
       "status": 200,
       "contentType": "application/json",
       "body": {
+        "testCursorCloseInOtherDurableObject": "AssertionError: undefined throws /different Durable Object/",
         "testCursorUaf": "ReferenceError: gc is not defined",
         "testMultiStatement": "ok",
         "testRollbackKvInit": "AssertionError: <ms> strictEqual null",

@@ -1,0 +1,16 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "countsBlobInBufferedAmount": "AssertionError: undefined strictEqual 10",
+        "keepsOrderWithOtherSends": "AssertionError: [\"first\",\"[object Blob]\",\"binary:third\",\"[object Blob]\",\"fifth\"] deepStrictEqual [\"first\",\"binary:second\",\"binary:third\",\"binary:fourth\",\"fifth\"]",
+        "sendsBlobAsBinary": "AssertionError: false == true",
+        "sendsEmptyBlobAndFile": "AssertionError: false == true"
+      }
+    }
+  ]
+}

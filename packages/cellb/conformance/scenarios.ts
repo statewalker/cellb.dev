@@ -457,7 +457,11 @@ const WL_GAPS = [
 const wdOverrides: Record<string, Partial<Scenario>> = {
   // `default` (most of sql-test.js) is split off: celld stops in it (wd-sql-default). testRollbackKvInit
   // reports the alarm time it finds (Date.now() + a year).
-  "wd-sql": { steps: [{ path: "/?skip=default" }], textMask: [["\\b1\\d{12}\\b", "<ms>"]] },
+  // testCursorClose is split off too (wd-sql-cursor-close).
+  "wd-sql": {
+    steps: [{ path: "/?skip=default,testCursorClose" }],
+    textMask: [["\\b1\\d{12}\\b", "<ms>"]],
+  },
   "wd-actor-fetch-rejection": {
     knownGap:
       "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
@@ -474,6 +478,26 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   "wd-websocket-buffered-amount": {
     knownGap:
       "celld's WebSocket has no bufferedAmount (undefined); cellb counts it, as workerd serve does (P73)",
+  },
+  "wd-actor-cross-context-promise": {
+    knownGap:
+      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
+  },
+  "wd-websocket-handlers": {
+    knownGap:
+      "onX attributes: neither defaults to null; celld times out on close and non-callable handlers, cellb drops a handler's position among listeners (statewalker/cellb.dev#337)",
+  },
+  "wd-websocket-send-before-open": {
+    knownGap:
+      "with pedantic_wpt, cellb throws InvalidStateError while CONNECTING, as workerd; celld does not throw. Neither throws before accept() (statewalker/cellb.dev#337)",
+  },
+  "wd-websocket-send-before-open-legacy": {
+    knownGap:
+      "without pedantic_wpt, workerd throws TypeError while CONNECTING; celld and cellb throw InvalidStateError with other texts (statewalker/cellb.dev#337)",
+  },
+  "wd-websocket-send-blob": {
+    knownGap:
+      "neither sends a Blob's bytes: both send '[object Blob]'; cellb counts its 13 characters in bufferedAmount, celld has none (statewalker/cellb.dev#337)",
   },
   "wd-websocket-hibernation": {
     knownGap: "celld fails this test ('got '); cellb passes it, as workerd does",
@@ -502,6 +526,17 @@ scenarios["wd-worker-loader-gaps"] = {
   knownGap:
     "WorkerCode compatibilityFlags, getDurableObjectClass props, gc(); celld refuses allowExperimental and stub cloning",
 };
+// sql-test.js at workerd d37a9a3: cursor.close(), and SQLITE_LOCKED while a stepped cursor is open.
+scenarios["wd-sql-cursor-close"] = {
+  project: "wd-sql",
+  steps: [
+    {
+      path: "/?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
+    },
+  ],
+  knownGap:
+    "a DROP while a stepped cursor is open: celld throws 'database table is locked' (no SQLITE_LOCKED), cellb does not throw (statewalker/cellb.dev#338)",
+};
 scenarios["miniflare2-details-relative-url"] = {
   project: "miniflare2-details",
   steps: [{ path: "/stub-relative" }],
@@ -512,7 +547,7 @@ scenarios["wd-sql-default"] = {
   project: "wd-sql",
   steps: [
     {
-      path: "/?skip=testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
+      path: "/?skip=testCursorClose,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
   knownGap:
@@ -553,6 +588,16 @@ const workerdDiffers: Record<string, string> = {
     "workerd rejects a relative URL at the stub; celld passes it to the object",
   "wd-stub-storage": "workerd stores service and actor stubs; celld refuses to clone them",
   "wd-websocket-hibernation": "workerd passes; celld fails ('got ')",
+  "wd-sql-cursor-close":
+    "Miniflare's workerd predates cursor.close() (workerd HEAD's test expects it)",
+  "wd-websocket-allow-half-open":
+    "workerd keeps CLOSING after a half-open close; celld reports CLOSED (cellb follows celld, statewalker/cellb.dev#337)",
+  "wd-websocket-handlers":
+    "workerd runs the close and non-callable handlers; a handler set by attribute runs first, not at its position",
+  "wd-websocket-send-before-open":
+    "workerd throws before accept(); Miniflare's workerd predates pedantic_wpt's InvalidStateError",
+  "wd-websocket-send-before-open-legacy":
+    "workerd throws before accept() and TypeError while CONNECTING; celld throws InvalidStateError",
 };
 for (const name of wdProjects as string[])
   scenarios[name] = { steps: [{ path: "/" }], ...wdOverrides[name] };

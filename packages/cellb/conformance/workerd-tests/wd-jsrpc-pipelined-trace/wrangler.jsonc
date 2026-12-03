@@ -1,0 +1,16 @@
+{
+  "name": "wd-jsrpc-pipelined-trace",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "experimental"
+  ],
+  "services": [
+    {
+      "binding": "CounterService",
+      "service": "wd-jsrpc-pipelined-trace",
+      "entrypoint": "CounterService"
+    }
+  ]
+}

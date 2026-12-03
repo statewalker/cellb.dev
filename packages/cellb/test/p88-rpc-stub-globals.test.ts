@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
+import { RpcTarget } from "../src/core/durable-object.js";
+import { entrypointStub } from "../src/core/handles.js";
 import { RpcProperty, RpcStub, ServiceStub } from "../src/core/rpc-stub.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 import { serviceBinding } from "../src/project/service-bindings.js";
@@ -90,6 +92,33 @@ describe("P88 workerd's RPC globals: RpcStub, RpcPromise, RpcProperty, ServiceSt
       await runtime.close();
     }
   }, 30_000);
+
+  it("an RpcTarget a call returns reaches the caller as a stub, with dup()", async () => {
+    // workerd's jsrpc-pipelined-trace-test: `(await svc.getCounter()).dup()` (statewalker/cellb.dev#282)
+    class Counter extends RpcTarget {
+      n = 0;
+      add(x: number) {
+        this.n += x;
+        return this.n;
+      }
+    }
+    const counter = new Counter();
+    const svc = entrypointStub({ getCounter: () => counter }, {}, {});
+    const got = await svc.getCounter();
+    expect(got).not.toBe(counter);
+    expect(got instanceof RpcStub).toBe(true);
+    expect(await got.add(5)).toBe(5);
+    expect(await got.dup().add(2)).toBe(7);
+    expect(await svc.getCounter().add(1)).toBe(8); // pipelined, before the result resolves
+    // A nested property path reads through the stub, pipelined or on the resolved stub.
+    class Nested extends RpcTarget {
+      a = { b: 42, c: { twice: (x: number) => x * 2 } };
+    }
+    const nested = entrypointStub({ make: () => new Nested() }, {}, {});
+    expect(await nested.make().a.b).toBe(42);
+    expect(await (await nested.make()).a.b).toBe(42);
+    expect(await (await nested.make()).a.c.twice(4)).toBe(8);
+  });
 
   it("a binding to another project is a ServiceStub too, with RpcProperty methods", () => {
     const binding = serviceBinding({ binding: "OTHER", service: "other" }, {

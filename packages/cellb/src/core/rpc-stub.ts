@@ -13,7 +13,15 @@
  * Not (yet) as workerd: within one realm, passing an RpcStub in a call does not move its
  * ownership (the sender's handle stays usable); to a loaded Worker's isolate it does.
  */
-import { cross, RPC_PROMISE, RPC_PROPERTY, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
+import {
+  cross,
+  RPC_PROMISE,
+  RPC_PROPERTY,
+  rpcCall,
+  SERVICE_STUB,
+  STUB,
+  setTargetStub,
+} from "./handles.js";
 
 const disposedError = () => new Error("RPC stub used after being disposed.");
 const LOCAL = Symbol("cellb.local-rpc-stub");
@@ -34,17 +42,23 @@ function localStub(holder: Holder): any {
   const live = () => {
     if (disposed) throw disposedError();
   };
-  const property = (name: string) => {
-    const read = () => {
+  // A property path from the target (`stub.a.b`), pipelined as on workerd: awaiting it reads
+  // the value at the path, calling it calls the last name on the object before it.
+  const property = (path: string[]): any => {
+    const at = (n: number) => {
       live();
-      return holder.target[name];
+      return path.slice(0, n).reduce((o, k) => o?.[k], holder.target);
     };
+    const read = () => at(path.length);
     const method = (...args: unknown[]) =>
       rpcCall(() => {
-        const v = read();
+        const receiver = at(path.length - 1);
+        const v = receiver?.[path[path.length - 1]];
         if (typeof v !== "function")
-          throw new TypeError(`The RPC receiver does not implement the method "${name}".`);
-        return v.apply(holder.target, cross(args));
+          throw new TypeError(
+            `The RPC receiver does not implement the method "${path.join(".")}".`,
+          );
+        return v.apply(receiver, cross(args));
       }, cross);
     return new Proxy(method, {
       get(t, prop) {
@@ -54,7 +68,8 @@ function localStub(holder: Holder): any {
           const value = rpcCall(read, cross);
           return value[prop].bind(value);
         }
-        return Reflect.get(t, prop);
+        if (typeof prop === "symbol") return Reflect.get(t, prop);
+        return property([...path, prop]);
       },
     });
   };
@@ -79,13 +94,16 @@ function localStub(holder: Holder): any {
           return localStub(holder);
         };
       if (prop === "then" || typeof prop === "symbol") return undefined;
-      return property(String(prop));
+      return property([String(prop)]);
     },
   });
   return stub;
 }
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
+// An RpcTarget a stub call returns reaches its caller as a stub over it, as on workerd.
+setTargetStub((target) => localStub({ target, refs: 1 }));
+
 export class RpcStub {
   constructor(target: unknown) {
     if (target === null || (typeof target !== "object" && typeof target !== "function"))

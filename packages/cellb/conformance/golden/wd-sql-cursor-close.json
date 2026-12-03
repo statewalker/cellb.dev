@@ -1,0 +1,13 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "testCursorClose": "Error: SQL error: step SQL cursor: database table is locked"
+      }
+    }
+  ]
+}
