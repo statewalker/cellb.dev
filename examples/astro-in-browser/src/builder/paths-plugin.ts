@@ -176,6 +176,7 @@ export function pathsPlugin(opts: {
           pluginData: { image: true },
         });
         if (r.errors.length) return { errors: r.errors };
+        if (r.external) return { path: r.path, external: true }; // a URL, left to the runtime
         return { path: r.path, namespace: "image-asset" };
       });
       b.onLoad({ filter: /.*/, namespace: "image-asset" }, async (args) => {
