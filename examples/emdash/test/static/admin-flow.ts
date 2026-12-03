@@ -122,6 +122,11 @@ export async function adminFlow(
   const img = site.locator("main img").first();
   await expect(img).toBeVisible();
   log(`image ${await img.getAttribute("src")}`);
-  expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  // Visible is not loaded: wait for the bytes, as a slow R2 read can lag the layout.
+  await expect
+    .poll(() => img.evaluate((i: HTMLImageElement) => (i.complete ? i.naturalWidth : 0)), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
   log("image read back");
 }
