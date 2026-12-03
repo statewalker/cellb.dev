@@ -1,6 +1,6 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { transform } from "@astrojs/compiler-rs";
 import { loadProject } from "@statewalker/cellb/node";
 import { npmPackages } from "@statewalker/webrun-bundler";
@@ -26,6 +26,10 @@ it("builds the Astro app from its sources and serves it on cellb", async () => {
   );
   const dir = mkdtempSync(join(tmpdir(), "astro-in-browser-"));
   writeFileSync(join(dir, "worker.js"), built.code);
+  for (const [path, bytes] of built.clientAssets) {
+    mkdirSync(dirname(join(dir, "client", path)), { recursive: true });
+    writeFileSync(join(dir, "client", path), bytes);
+  }
   writeFileSync(
     join(dir, "wrangler.json"),
     JSON.stringify({
@@ -33,6 +37,7 @@ it("builds the Astro app from its sources and serves it on cellb", async () => {
       main: "worker.js",
       compatibility_date: "2026-02-24",
       compatibility_flags: ["nodejs_compat"],
+      assets: { directory: "client", binding: "ASSETS" },
     }),
   );
   const { runtime, unsupported } = await loadProject(dir);
@@ -57,6 +62,18 @@ it("builds the Astro app from its sources and serves it on cellb", async () => {
     // (no network involved), where the route used to be missing (the 404 page).
     const image = await get("/_image?href=https%3A%2F%2Fexample.com%2Fx.png&w=1&h=1&f=png");
     expect([image.status, await image.text()]).toEqual([403, "Forbidden"]);
+    // A public/ image through <Image> (statewalker/cellb.dev#311): served at the URL it writes.
+    const src = html
+      .match(/<img[^>]*\ssrc="([^"]+)"/)?.[1]
+      ?.replaceAll("&#38;", "&")
+      .replaceAll("&amp;", "&");
+    console.log("img src", src);
+    expect(src).toBeDefined();
+    const img = await get(src as string);
+    expect(img.status).toBe(200);
+    expect(new Uint8Array(await img.arrayBuffer())).toEqual(
+      new Uint8Array(readFileSync(join(import.meta.dirname, "../app/public/dot.png"))),
+    );
   } finally {
     await runtime.close();
   }

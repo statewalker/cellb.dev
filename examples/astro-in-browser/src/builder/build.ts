@@ -177,6 +177,15 @@ export async function buildAstroApp(opts: AstroBuildOptions): Promise<AstroBuild
   const mounts = new Map<string, Mount>([["~", { prefix: "~", files: opts.files, root }]]);
   const hasLiveConfig = await exists(opts.files, `${root}/src/live.config.ts`);
   const clientAssets: ClientAssets = new Map();
+  // The project's public/ files, served as they are at their own paths, as `astro build` copies
+  // them to the client output (statewalker/cellb.dev#311): `<Image src="/x.png">` writes that URL.
+  const publicDir = `${root === "/" ? "" : root}/public`;
+  if (await exists(opts.files, publicDir))
+    for await (const path of walkFiles(opts.files, publicDir)) {
+      const chunks: Uint8Array[] = [];
+      for await (const c of opts.files.read(path)) chunks.push(c);
+      clientAssets.set(path.slice(publicDir.length), concat(chunks));
+    }
   const components = new Map<string, CompiledComponent>();
 
   // The manifest, with each route's styles filled in at runtime from the compiled components
@@ -442,6 +451,16 @@ async function scanComponents(
     },
     performance.now() - t,
   );
+  return out;
+}
+
+function concat(chunks: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
   return out;
 }
 

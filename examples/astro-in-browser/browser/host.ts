@@ -304,6 +304,8 @@ async function start() {
             main: "worker.js",
             compatibility_date: "2026-02-24",
             compatibility_flags: ["nodejs_compat"],
+            // public/ and the client bundles (statewalker/cellb.dev#311)
+            assets: { directory: "client", binding: "ASSETS" },
           },
     code: { bundle },
     assetFiles: clientAssets,
