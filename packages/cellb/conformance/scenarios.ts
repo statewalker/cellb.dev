@@ -534,8 +534,10 @@ scenarios["wd-sql-cursor-close"] = {
       path: "/?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
-  knownGap:
-    "a DROP while a stepped cursor is open: celld throws 'database table is locked' (no SQLITE_LOCKED), cellb does not throw (statewalker/cellb.dev#338)",
+  // Both refuse the DROP as locked, without SQLITE_LOCKED in the message, so the test's
+  // assert.throws(…, /SQLITE_LOCKED/) fails on both: celld's assert rethrows the error, Node's
+  // wraps it ("AssertionError: <error> throws /re/"). The SQL outcome is the same.
+  textMask: [['AssertionError: (Error: [^"]*?) throws /[^/]*/', "$1"]],
 };
 scenarios["miniflare2-details-relative-url"] = {
   project: "miniflare2-details",
