@@ -69,7 +69,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `isolateScript` (the default of `loadProject`) each loaded Worker has a Dedicated Worker of its
   own, and these go with it.
 - **Configuration CellB does not support** is reported in `createProjectRuntime(...).unsupported`,
-  instead of being silently ignored: `migrations.renamed_classes`,
+  instead of being silently ignored: `migrations.renamed_classes`, `migrations.deleted_classes`
+  (the class's objects and storage are kept, where Cloudflare deletes them),
   `durable_objects.bindings[].script_name`, `containers` without an engine or a `cellb.containers`
   image ([Containers](services/containers.md)), service bindings to other scripts outside a
   fragment host (a fragment host binds them, README "Service bindings between fragments"), the

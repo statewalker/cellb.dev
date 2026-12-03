@@ -159,4 +159,24 @@ describe("P85 host description", () => {
       await project.runtime.close();
     }
   });
+  // statewalker/cellb.dev#182: class migrations CellB does not apply yet are reported, never ignored.
+  it("reports renamed_classes and deleted_classes migrations as unsupported", async () => {
+    const project = createProjectRuntime(
+      {
+        name: "w",
+        durable_objects: { bindings: [{ name: "O", class_name: "O" }] },
+        migrations: [
+          { tag: "v1", new_sqlite_classes: ["O", "Old", "Gone"] },
+          { tag: "v2", renamed_classes: [{ from: "Old", to: "New" }], deleted_classes: ["Gone"] },
+        ],
+      } as WranglerConfig,
+      module as never,
+      { openSql: nodeSqliteOpener(), files: new MemFilesApi() } as ProjectHost,
+    );
+    await project.runtime.close();
+    expect(project.unsupported).toEqual([
+      "migrations.renamed_classes (Old → New)",
+      "migrations.deleted_classes (Gone: its objects and their storage are kept)",
+    ]);
+  });
 });
