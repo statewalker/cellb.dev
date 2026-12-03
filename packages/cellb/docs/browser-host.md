@@ -380,9 +380,36 @@ browser, or the `*.sqlite` files of a Node data directory (`exportCellFiles(dir)
 keep their ids (a name's `idFromName` is the same everywhere) and their data. The load fails when
 the pool already holds cells, unless `overwrite`, which deletes them and their journals first (a
 stale journal beside an imported database would be rolled back into it). Not with a bucket. Both
-sides must run the same project version: a move copies, it never transforms. The hand-over guard
-that keeps a source from writing after a move is Node's for now (`exportCellFiles(dir, {
-handOver })`).
+sides must run the same project version: a move copies, it never transforms. A single project's
+hand-over guard, which keeps a source from writing after a move, is Node's (`exportCellFiles(dir,
+{ handOver })`); the browser fragment host has its own, below.
+
+#### Moving a fragment out of the browser fragment host
+
+`joinFragmentShards(…)` takes part in the hand-over of a fragment's data, as Node's fragment host
+does (statewalker/cellb.dev#261):
+
+```ts
+await tabs.disable("notes"); // in every open tab that has it enabled
+const files = await tabs.exportData("notes", { handOver: { at: new Date().toISOString(), to: "b" } });
+// … importData("notes", files) on the target, a Node fragment host or another origin's tabs …
+await tabs.enable("notes"); // throws: handed over to b, in this tab and every other, after reloads too
+await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
+// or: await tabs.remove("notes", { withData: true });
+```
+
+- `exportData(id, { handOver })` reads every shard's pool of the fragment, whichever tab runs the
+  shard, in a worker of its own started with `spawn(-1)`. It refuses while any open tab has the
+  fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names. Each
+  shard keeps its own alarm index; the export holds one with every shard's rows, as a single
+  runtime keeps it. An empty database is left out.
+- `handOver` writes a marker in OPFS (`.cellb-fragment-handovers/<id>`). Every tab's `add` and
+  `enable` refuse the fragment, and so does a shard worker asked to load it.
+- `importData(id, files, { overwrite })` writes each database into the pool of the shard that owns
+  its object (`shardOf(id)`), and each alarm into that shard's index. It runs before the fragment
+  is added, or while no tab has it enabled. It refuses a fragment that holds cells, or that was
+  handed over, unless `overwrite`.
+- Not moved: R2 objects and the fragment's files directory.
 
 ## A fleet bucket on S3
 

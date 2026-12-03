@@ -48,6 +48,29 @@ export interface FragmentShardRemove {
   withData?: boolean;
 }
 
+/**
+ * A fragment's cells read from (`FRAGMENT_EXPORT`) or written into (`FRAGMENT_IMPORT`) every
+ * shard's pool, by a worker that runs none of them (statewalker/cellb.dev#261): only while no
+ * shard has the fragment loaded, so its pools are free.
+ */
+export const FRAGMENT_EXPORT = "cellb:fragment-export";
+export const FRAGMENT_IMPORT = "cellb:fragment-import";
+
+export interface FragmentPoolsExport {
+  type: typeof FRAGMENT_EXPORT;
+  id: string;
+  shards: number;
+}
+
+export interface FragmentPoolsImport {
+  type: typeof FRAGMENT_IMPORT;
+  id: string;
+  shards: number;
+  /** `[file name, bytes]`, as `FRAGMENT_EXPORT` gives them, or a Node data directory's. */
+  files: [string, Uint8Array][];
+  overwrite?: boolean;
+}
+
 /** What a shard worker of the fragment host is told when it starts. */
 export interface FragmentShardInit {
   type: typeof FRAGMENT_SHARD_INIT;

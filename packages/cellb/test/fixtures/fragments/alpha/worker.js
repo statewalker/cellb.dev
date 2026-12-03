@@ -2,6 +2,8 @@ import { DurableObject, env } from "cloudflare:workers";
 
 // The fragment DO: counts the requests it serves and says who it is and what path it saw.
 export class Fragment extends DurableObject {
+  async alarm() {}
+
   async fetch(request) {
     const url = new URL(request.url);
     // Through the module's own `env` (cloudflare:workers), not this.env: each fragment's own.
@@ -15,6 +17,16 @@ export class Fragment extends DurableObject {
       server.accept();
       server.addEventListener("message", (e) => server.send(`${this.env.LABEL}: ${e.data}`));
       return new Response(null, { status: 101, webSocket: client });
+    }
+    // Alarms on objects by name (statewalker/cellb.dev#261's alarm index, over the shards).
+    if (url.pathname === "/arm") {
+      const name = url.searchParams.get("name");
+      const stub = this.env.FRAGMENT.get(this.env.FRAGMENT.idFromName(name));
+      return stub.fetch("https://fragment/set-alarm");
+    }
+    if (url.pathname === "/set-alarm") {
+      await this.ctx.storage.setAlarm(Date.now() + 3_600_000);
+      return Response.json({ id: this.ctx.id.toString() });
     }
     if (url.pathname === "/set-cookie")
       return new Response("set", { headers: { "Set-Cookie": "fragcookie=1; Path=/" } });

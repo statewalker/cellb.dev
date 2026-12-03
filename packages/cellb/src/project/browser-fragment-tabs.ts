@@ -11,13 +11,23 @@
  * A fragment leaves the shards once no open tab has it enabled. Which fragments are served is the
  * ServiceWorker's table, from every tab's own fragments, as before.
  */
+import {
+  clearHandOver,
+  handedOverError,
+  handOverOf,
+  markHandOver,
+} from "./browser-fragment-handovers.js";
 import { markRemoval, REMOVALS_CHANNEL, shardsPending } from "./browser-fragment-removals.js";
 import {
   FRAGMENT_ADD,
+  FRAGMENT_EXPORT,
+  FRAGMENT_IMPORT,
   FRAGMENT_REMOVE,
   FRAGMENT_SHARD_INIT,
   FRAGMENT_TABLE,
   FRAGMENTS_KEY,
+  type FragmentPoolsExport,
+  type FragmentPoolsImport,
   type FragmentShardAdd,
   type FragmentShardInit,
   type FragmentShardRemove,
@@ -31,6 +41,7 @@ import {
   type ProjectTabs,
   type ProjectTabsOptions,
 } from "./browser-tabs.js";
+import type { CellFile, HandOver } from "./cell-files.js";
 
 /** A fragment's server half, as the tabs add it. */
 export type BrowserFragment = Omit<FragmentShardAdd, "type" | "id">;
@@ -40,7 +51,10 @@ export interface FragmentTabsOptions
     ProjectTabsOptions,
     "shards" | "serviceWorker" | "onChange" | "checkMs" | "drainMs"
   > {
-  /** Starts the worker of one shard; its script calls `serveFragmentShard`. */
+  /**
+   * Starts the worker of one shard; its script calls `serveFragmentShard`. `exportData` and
+   * `importData` start one with `-1`, for themselves, and end it when they are done.
+   */
   spawn: (shard: number) => Worker;
   /**
    * How long `remove(id, { withData: true })` waits for the other tabs' shards to delete the
@@ -85,6 +99,32 @@ export interface FragmentTabs extends ProjectTabs {
   ids(): string[];
   /** The fragment's state in this tab, or undefined if it never added it. */
   state(id: string): FragmentState | undefined;
+  /**
+   * A fragment's cell databases from every shard's pool, to move it to another host
+   * (statewalker/cellb.dev#261, as `FragmentHost.exportData` on Node): `[file name, bytes]`, for
+   * `importData` there or a Node host's. Only while no open tab has it enabled, so no database is
+   * read half written. With `handOver` it is marked as handed over first: no tab enables or adds
+   * it again, now or after a reload, until `reactivate(id)` or `remove(id, { withData: true })`.
+   */
+  exportData(id: string, options?: { handOver?: boolean | HandOver }): Promise<CellFile[]>;
+  /**
+   * Writes a fragment's exported cell databases into the pools of the shards that will own its
+   * objects, before it is added (or while it is disabled in every tab). Refuses a fragment that
+   * holds cells, or was handed over, unless `overwrite`, which replaces them (and lifts the
+   * hand-over). Returns the names written.
+   */
+  importData(
+    id: string,
+    files: readonly CellFile[],
+    options?: { overwrite?: boolean },
+  ): Promise<string[]>;
+  /** The fragment's hand-over, or undefined when it was not handed over. */
+  handedOver(id: string): Promise<HandOver | undefined>;
+  /**
+   * Lifts a hand-over (a move rolled back): the fragment runs on its kept data again. One this tab
+   * has disabled is enabled.
+   */
+  reactivate(id: string): Promise<{ unsupported: string[] } | undefined>;
 }
 
 /** The tabs' fragment sets (statewalker/cellb.dev#246). */
@@ -386,6 +426,13 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       // When this copy was added, in a removal epoch's units: an older removal leaves it (#252).
       addedAt.set(id, Date.now() * 1000 + 999);
       fragments.set(id, fragment);
+      // Handed over (statewalker/cellb.dev#261): refused, after it is registered, so a remove
+      // that comes meanwhile still finds it.
+      const handedOver = await handOverOf(id);
+      if (handedOver) {
+        if (fragments.get(id) === fragment) fragments.delete(id);
+        throw handedOverError(id, handedOver);
+      }
       const running = [...workers.values()];
       const results = await Promise.allSettled(running.map((w) => load(w.worker, w.held, id)));
       const failed = results.find((r) => r.status === "rejected");
@@ -428,6 +475,8 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       const until = Date.now() + (opts.removeWaitMs ?? 10_000);
       while ((await shardsPending(id)) > 0 && Date.now() < until)
         await new Promise((r) => setTimeout(r, 50));
+      // Its data is gone: nothing is left to hand over (statewalker/cellb.dev#261).
+      await clearHandOver(id);
     },
     async disable(id) {
       const fragment = fragments.get(id);
@@ -458,6 +507,42 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         throw err;
       }
     },
+    async exportData(id, { handOver } = {}) {
+      assertStopped(id, "export");
+      const marked = handOver && !(await handOverOf(id));
+      if (handOver) await markHandOver(id, handOver);
+      try {
+        const answer = await inSpareWorker({ type: FRAGMENT_EXPORT, id, shards: opts.shards });
+        return answer.files as CellFile[];
+      } catch (err) {
+        if (marked) await clearHandOver(id); // nothing was handed over
+        throw err;
+      }
+    },
+    async importData(id, files, { overwrite = false } = {}) {
+      assertStopped(id, "import");
+      const handedOver = await handOverOf(id);
+      if (handedOver && !overwrite)
+        throw new Error(
+          `"${id}" was handed over at ${handedOver.at}: pass { overwrite: true } to replace its data`,
+        );
+      const answer = await inSpareWorker({
+        type: FRAGMENT_IMPORT,
+        id,
+        shards: opts.shards,
+        files: [...files],
+        overwrite,
+      });
+      if (handedOver) await clearHandOver(id);
+      return answer.written as string[];
+    },
+    handedOver: (id) => (FRAGMENT_ID.test(id) ? handOverOf(id) : Promise.resolve(undefined)),
+    async reactivate(id) {
+      if (!FRAGMENT_ID.test(id))
+        throw new Error(`"${id}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`);
+      await clearHandOver(id);
+      return disabled.has(id) ? pool.enable(id) : undefined;
+    },
     async close() {
       post({ kind: "bye", from: me });
       removeEventListener("pagehide", onPageHide);
@@ -471,6 +556,37 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
     },
   };
   return pool;
+
+  /** Refuses to read or write a fragment's pools while any open tab runs it. */
+  function assertStopped(id: string, what: string): void {
+    if (!FRAGMENT_ID.test(id))
+      throw new Error(`"${id}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`);
+    if (fragments.has(id) || foreign.has(id))
+      throw new Error(`"${id}" is running: disable it in every tab before you ${what} its data`);
+  }
+
+  /**
+   * Runs one message in a worker of its own (the shard script, started for this only), which opens
+   * the fragment's pools while no shard holds them, and is ended afterwards.
+   */
+  async function inSpareWorker(
+    message: FragmentPoolsExport | FragmentPoolsImport,
+  ): Promise<Record<string, unknown>> {
+    const worker = opts.spawn(-1);
+    try {
+      const { port1, port2 } = new MessageChannel();
+      const answer = await new Promise<Record<string, unknown>>((resolve, reject) => {
+        port1.onmessage = (e) => resolve(e.data as Record<string, unknown>);
+        worker.onerror = (e) => reject(new Error(`the worker failed: ${e.message}`));
+        worker.postMessage(message, [port2]);
+      });
+      port1.close();
+      if (!answer.ok) throw new Error(String(answer.error));
+      return answer;
+    } finally {
+      worker.terminate();
+    }
+  }
 
   /** Removes a fragment in this tab and the shards it runs, with their data when `withData`. */
   async function removeHere(id: string, withData: boolean): Promise<void> {

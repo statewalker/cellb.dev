@@ -16,20 +16,28 @@
  * scope.
  */
 import { serveHttpInWorker, type WorkerHttpService } from "@statewalker/webrun-http-browser/sw";
+import { sahpoolOpener, wasmMemoryOpener } from "../adapters/wasm-sqlite.js";
 import type { DurableObjectNamespace } from "../core/namespace.js";
 import type { CellRuntimeOptions } from "../core/runtime.js";
+import { shardOf } from "../core/shard.js";
 import { isIsolatePoolOf } from "../isolate/pool-name.js";
+import type { SyncSqlDriver } from "../ports.js";
 import { cellsHttpHandler, servePageRequest } from "../transport/cells-http.js";
 import { CfWebSocket } from "../ws/server.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import { handedOverError, handOverOf, shardOfCellFile } from "./browser-fragment-handovers.js";
 import { clearRemoval, pendingRemovals, removalEpoch } from "./browser-fragment-removals.js";
 import { browserProjectRuntime } from "./browser-host.js";
 import { throughRouter, upgradeOverPort } from "./browser-shards.js";
 import {
   FRAGMENT_ADD,
+  FRAGMENT_EXPORT,
+  FRAGMENT_IMPORT,
   FRAGMENT_REMOVE,
   FRAGMENT_SHARD_INIT,
   FRAGMENTS_KEY,
+  type FragmentPoolsExport,
+  type FragmentPoolsImport,
   type FragmentShardAdd,
   type FragmentShardInit,
   type FragmentShardRemove,
@@ -41,6 +49,31 @@ import type { ServicePlacement, ServiceResolver } from "./service-bindings.js";
 const CLOSE = "cellb:shard-close";
 /** The Durable Object binding taken as a fragment DO when the fragment names none. */
 const FRAGMENT_BINDING = "FRAGMENT";
+
+/** The runtime's alarm index (core/alarms.ts): its cell key, and its file in a pool. */
+const ALARMS_DB = "__cellb/alarms";
+const ALARMS_FILE = "__cellb_alarms.sqlite";
+const ALARM_COLUMNS = "cell_key, class_name, id_hex, at";
+
+/** An alarm index's rows; closes the driver. */
+function alarmRows(index: SyncSqlDriver): unknown[][] {
+  try {
+    const exists = index.exec("SELECT 1 FROM sqlite_master WHERE name = 'alarms'", []).rows.length;
+    return exists ? index.exec(`SELECT ${ALARM_COLUMNS} FROM alarms`, []).rows : [];
+  } finally {
+    index.close();
+  }
+}
+
+/** Adds rows to an alarm index, made as core/alarms.ts makes it. */
+function writeAlarmRows(index: SyncSqlDriver, rows: unknown[][]): void {
+  index.exec(
+    "CREATE TABLE IF NOT EXISTS alarms (cell_key TEXT PRIMARY KEY, class_name TEXT, id_hex TEXT, at INTEGER)",
+    [],
+  );
+  for (const row of rows)
+    index.exec(`INSERT OR REPLACE INTO alarms (${ALARM_COLUMNS}) VALUES (?, ?, ?, ?)`, row);
+}
 
 interface Loaded {
   host: Awaited<ReturnType<typeof browserProjectRuntime>>;
@@ -168,6 +201,9 @@ export function serveFragmentShard(opts: {
     if (!init) throw new Error("the shard is not started");
     if (closing) throw new Error("the shard is closing");
     if (fragments.has(msg.id)) return fragments.get(msg.id)?.host.unsupported ?? [];
+    // Handed over (statewalker/cellb.dev#261): another host writes its objects now.
+    const handedOver = await handOverOf(msg.id);
+    if (handedOver) throw handedOverError(msg.id, handedOver);
     const entry = entryOf(msg);
     const route = throughRouter(
       init,
@@ -275,6 +311,124 @@ export function serveFragmentShard(opts: {
     }
   }
 
+  /** Fragment `id`'s pool in shard `shard`, as the shard names it. */
+  const poolOf = (id: string, shard: number) => `${FRAGMENTS_KEY}-${id}-shard-${shard}`;
+
+  /** Whether shard `shard`'s pool of fragment `id` exists (opening it would make it). */
+  async function poolExists(id: string, shard: number): Promise<boolean> {
+    const root = await navigator.storage.getDirectory();
+    return root.getDirectoryHandle(`.${poolOf(id, shard)}`).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /**
+   * Opens shard `shard`'s pool of fragment `id` in this worker, runs `fn` on it and gives it back.
+   * The pool is free only while no shard runs the fragment: opening a held one fails.
+   */
+  async function withPool<T>(
+    id: string,
+    shard: number,
+    fn: (pool: Awaited<ReturnType<typeof sahpoolOpener>>) => Promise<T> | T,
+  ): Promise<T> {
+    const pool = await sahpoolOpener((await sqlite3()) as never, { name: poolOf(id, shard) });
+    try {
+      return await fn(pool);
+    } finally {
+      pool.release();
+    }
+  }
+
+  /**
+   * Every shard's cell databases of fragment `id` (statewalker/cellb.dev#261): `[file name,
+   * bytes]`, the names `exportCells()` gives. Each shard keeps its own alarm index
+   * (`__cellb_alarms.sqlite`, the alarms of the objects it owns): the export holds one, every
+   * shard's rows in it, as a single runtime keeps it. Another runtime database in several shards'
+   * pools (the cron state) is taken from the lowest.
+   */
+  async function exportPools(msg: FragmentPoolsExport): Promise<[string, Uint8Array][]> {
+    const out = new Map<string, Uint8Array>();
+    let alarms: unknown[][] | undefined;
+    for (let shard = 0; shard < msg.shards; shard++) {
+      if (!(await poolExists(msg.id, shard))) continue;
+      await withPool(msg.id, shard, (pool) => {
+        if (!pool.exportFiles)
+          throw new Error("this SQLite WASM build cannot export a pool's files");
+        for (const [name, bytes] of pool.exportFiles()) {
+          if (name === ALARMS_FILE) {
+            alarms = [...(alarms ?? []), ...alarmRows(pool(ALARMS_DB))];
+          } else if (bytes.byteLength && !out.has(name)) out.set(name, bytes); // empty: no data
+        }
+      });
+    }
+    if (alarms?.length) {
+      const index = wasmMemoryOpener((await sqlite3()) as never)(ALARMS_DB);
+      try {
+        writeAlarmRows(index, alarms);
+        out.set(ALARMS_FILE, (index as SyncSqlDriver & { image(): Uint8Array }).image());
+      } finally {
+        index.close();
+      }
+    }
+    return [...out];
+  }
+
+  /**
+   * Writes exported cell databases into the pools of the shards that own them
+   * (`shardOfCellFile`), before the fragment is added; the alarm index's rows go to the index of
+   * the shard that owns each object. All are checked first: a pool that already holds cells is
+   * refused unless `overwrite`, which replaces each target pool's cells.
+   */
+  async function importPools(msg: FragmentPoolsImport): Promise<string[]> {
+    const byShard = new Map<number, [string, Uint8Array][]>();
+    const alarmsByShard = new Map<number, unknown[][]>();
+    for (const file of msg.files) {
+      if (file[0] === ALARMS_FILE) {
+        // A copy in memory, read and closed by alarmRows.
+        const index = wasmMemoryOpener((await sqlite3()) as never)(ALARMS_DB);
+        (index as SyncSqlDriver & { restore(image: Uint8Array): void }).restore(file[1]);
+        for (const row of alarmRows(index)) {
+          const shard = shardOf(String(row[2]), msg.shards);
+          alarmsByShard.set(shard, [...(alarmsByShard.get(shard) ?? []), row]);
+        }
+        continue;
+      }
+      const shard = shardOfCellFile(file[0], msg.shards);
+      byShard.set(shard, [...(byShard.get(shard) ?? []), file]);
+    }
+    const targets = [...new Set([...byShard.keys(), ...alarmsByShard.keys()])].sort(
+      (a, b) => a - b,
+    );
+    if (!msg.overwrite)
+      for (const shard of targets)
+        if (await poolExists(msg.id, shard))
+          await withPool(msg.id, shard, (pool) => {
+            if (pool.exportFiles?.().length)
+              throw new Error(
+                `fragment "${msg.id}" already has cells in shard ${shard}: pass { overwrite: true } to replace them`,
+              );
+          });
+    const written: string[] = [];
+    for (const shard of targets)
+      await withPool(msg.id, shard, async (pool) => {
+        if (!pool.importFiles)
+          throw new Error("this SQLite WASM build cannot import a pool's files");
+        written.push(...(await pool.importFiles(byShard.get(shard) ?? [], { overwrite: true })));
+        const rows = alarmsByShard.get(shard);
+        if (rows) {
+          const index = pool(ALARMS_DB);
+          try {
+            writeAlarmRows(index, rows);
+          } finally {
+            index.close();
+          }
+          written.push(ALARMS_FILE);
+        }
+      });
+    return written;
+  }
+
   // One message at a time: loading a fragment sets the realm's `cloudflare:workers` scope and
   // then imports its bundle, so two loads at once would give the second's scope to the first
   // (its module `env` would be another fragment's). Removals wait for the loads before them.
@@ -284,7 +438,16 @@ export function serveFragmentShard(opts: {
   let closing = false;
   scope.addEventListener("message", (e: MessageEvent) => {
     const data = e.data as { type?: string } | undefined;
-    if (![FRAGMENT_SHARD_INIT, FRAGMENT_ADD, FRAGMENT_REMOVE, CLOSE].includes(data?.type ?? ""))
+    if (
+      ![
+        FRAGMENT_SHARD_INIT,
+        FRAGMENT_ADD,
+        FRAGMENT_REMOVE,
+        FRAGMENT_EXPORT,
+        FRAGMENT_IMPORT,
+        CLOSE,
+      ].includes(data?.type ?? "")
+    )
       return;
     if (data?.type === CLOSE) {
       closing = true;
@@ -308,6 +471,14 @@ export function serveFragmentShard(opts: {
         await applyPendingRemovals((data as FragmentShardAdd).id);
         const unsupported = await add(data as FragmentShardAdd);
         return reply.postMessage({ ok: true, unsupported });
+      }
+      if (data?.type === FRAGMENT_EXPORT) {
+        const files = await exportPools(data as FragmentPoolsExport);
+        return reply.postMessage({ ok: true, files });
+      }
+      if (data?.type === FRAGMENT_IMPORT) {
+        const written = await importPools(data as FragmentPoolsImport);
+        return reply.postMessage({ ok: true, written });
       }
       if (data?.type === FRAGMENT_REMOVE) {
         const { id, withData } = data as FragmentShardRemove;

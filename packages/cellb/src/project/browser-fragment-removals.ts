@@ -48,7 +48,7 @@ export async function markRemoval(id: string, shards: number): Promise<number> {
 }
 
 /** A small file's text, written through a writable stream, or a sync handle in a worker. */
-async function writeText(file: FileSystemFileHandle, text: string): Promise<void> {
+export async function writeText(file: FileSystemFileHandle, text: string): Promise<void> {
   const writable = (
     file as FileSystemFileHandle & {
       createWritable?(): Promise<{ write(t: string): Promise<void>; close(): Promise<void> }>;
