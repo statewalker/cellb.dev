@@ -15,6 +15,11 @@ import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
 import type { CellRuntime } from "../core/runtime.js";
+import {
+  type CloudflareImportOptions,
+  cloudflareImport,
+  cloudflareWakeRoute,
+} from "../migrate/cloudflare-import.js";
 import { loadNodeProject, readWranglerConfig } from "../project/node-project.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { withUpgrade } from "../ws/upgrade.js";
@@ -77,6 +82,13 @@ export interface FleetNodeOptions {
    * same image. Without one, those classes are reported in `unsupported`.
    */
   containers?: ContainerEngine;
+  /**
+   * Lazy migration from Cloudflare (`--migrate-from`, statewalker/cellb.dev#325): each named
+   * object copies itself from the Worker wrapped with `@rivet-dev/durable-object-migrator` the
+   * first time this node opens it, and `POST /__migrate/<BINDING>/wake?name=` opens one (what
+   * `cellb migrate backfill` calls).
+   */
+  migrateFrom?: CloudflareImportOptions;
 }
 
 export interface FleetNode {
@@ -142,8 +154,10 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     storage: bucket,
     peers: celldPeers({ store, node }),
     containers: o.containers,
+    seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
   });
   const { runtime } = project;
+  const ingress = ingressOf(runtime, o);
   const [peerHost, peerPort] = hostPort(o.internalListen ?? "127.0.0.1:0", "--internal-listen");
   // celld's log tier recruits this node as a follower: the segments it holds go to disk here.
   const followerDir = o.data ?? join(tmpdir(), `cellb-follower-${node}`);
@@ -194,7 +208,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       const chunks: Buffer[] = [];
       // Read whole: a stream the handler cancels unread can crash Node's adapter.
       if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      const r = await runtime.fetch(
+      const r = await ingress(
         await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
       );
       const out: Record<string, string | string[]> = {};
@@ -338,8 +352,10 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     storage: bucket,
     peers,
     containers: o.containers,
+    seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
   });
   const { runtime } = project;
+  const ingress = ingressOf(runtime, o);
   const [peerHost, peerPort] = hostPort(o.internalListen ?? "127.0.0.1:0", "--internal-listen");
   const cluster = await startWorkerdClusterPort(runtime, bucket, {
     key: o.clusterKey,
@@ -348,7 +364,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     advertise: o.advertise,
     scriptName,
   });
-  const served = await serveRuntime(runtime, o);
+  const served = await serveRuntime(runtime, ingress, o);
   let closing: Promise<void> | undefined;
   return {
     node,
@@ -367,8 +383,19 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   };
 }
 
+/** The node's requests: the migration's wake route when migrating, then the Worker. */
+function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
+  const token = o.migrateFrom?.token;
+  if (!token) return (req: Request) => runtime.fetch(req);
+  return (req: Request) => cloudflareWakeRoute(req, runtime, token) ?? runtime.fetch(req);
+}
+
 /** The public listener of a workerd-format node: requests and WebSocket upgrades to the runtime. */
-async function serveRuntime(runtime: CellRuntime, o: FleetNodeOptions) {
+async function serveRuntime(
+  runtime: CellRuntime,
+  ingress: (req: Request) => Promise<Response>,
+  o: FleetNodeOptions,
+) {
   const server = createServer(async (req, res) => {
     try {
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
@@ -378,7 +405,7 @@ async function serveRuntime(runtime: CellRuntime, o: FleetNodeOptions) {
       for (const [k, v] of Object.entries(req.headers))
         if (typeof v === "string") headers.set(k, v);
         else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-      const r = await runtime.fetch(
+      const r = await ingress(
         new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
           method: req.method,
           headers,
@@ -461,6 +488,8 @@ export interface ServeArgs {
   format?: "celld" | "workerd";
   /** `--cluster-key` (WORKERD_CLUSTER_KEY): the workerd cluster's key. */
   clusterKey?: string;
+  /** `--migrate-from URL` (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN. */
+  migrateFrom?: { workerUrl: string; token: string };
 }
 
 /**
@@ -485,6 +514,7 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     "containers",
     "format",
     "cluster-key",
+    "migrate-from",
   ];
   let dir: string | undefined;
   for (let i = 0; i < args.length; i++) {
@@ -539,6 +569,15 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   }
   const containers = flags.containers ?? env.CELLB_CONTAINERS;
   if (containers) out.containers = containers;
+  const migrateFrom = flags["migrate-from"] ?? env.CELLB_MIGRATE_WORKER_URL;
+  if (migrateFrom) {
+    const token = env.WORKER_MIGRATOR_TOKEN;
+    if (!token)
+      throw new Error(
+        "--migrate-from needs WORKER_MIGRATOR_TOKEN, the value set on the Cloudflare Worker",
+      );
+    out.migrateFrom = { workerUrl: migrateFrom, token };
+  }
   if (out.endpoint === undefined) delete out.endpoint;
   return out;
 }

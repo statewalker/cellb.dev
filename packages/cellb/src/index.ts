@@ -17,6 +17,12 @@ export {
 } from "./bucket/object-store.js";
 export { type S3Options, s3ObjectStore } from "./bucket/s3-object-store.js";
 export { type WorkerdBucketOptions, workerdBucket } from "./bucket/workerd-cells.js";
+export type {
+  CellSeed,
+  CellSeedState,
+  SeedCell,
+  SeedFn,
+} from "./core/cell-seed.js";
 export { DurableObject, type ExecutionContext, WorkerEntrypoint } from "./core/durable-object.js";
 export {
   DurableObjectNamespace,
@@ -39,6 +45,13 @@ export {
 export { shardOf } from "./core/shard.js";
 export { DurableObjectState } from "./core/state.js";
 export { type FilesRpcOptions, rpcFilesClient, serveFilesApi } from "./ltx/files-rpc.js";
+export {
+  type CloudflareBackfillOptions,
+  type CloudflareImportOptions,
+  cloudflareBackfill,
+  cloudflareImport,
+  cloudflareWakeRoute,
+} from "./migrate/cloudflare-import.js";
 export * from "./ports.js";
 export {
   BINDING_KINDS,

@@ -559,6 +559,9 @@ importers:
       '@noble/hashes':
         specifier: ^2.4.0
         version: 2.4.0
+      '@rivet-dev/durable-object-migrator':
+        specifier: 1.0.3
+        version: 1.0.3
       '@sqlite.org/sqlite-wasm':
         specifier: ^3.54.1-build1
         version: 3.54.1-build1
@@ -604,6 +607,9 @@ importers:
       capnp-es:
         specifier: 0.0.17
         version: 0.0.17(typescript@7.0.2)
+      devalue:
+        specifier: ^5.9.4
+        version: 5.9.4
       events:
         specifier: ^3.3.0
         version: 3.3.0
@@ -2761,6 +2767,21 @@ packages:
       '@types/react':
         optional: true
 
+  '@rivet-dev/durable-object-migrator@1.0.3':
+    resolution: {integrity: sha512-mM+i1pSYDYqRecE+lhwpK+hi/ZUewiBFOPHGdzrtOu5Y62OxoHf804dTaxH7tQz4fzjfbnh1GluL8CXs3+2OFw==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@alchemy.run/cloudflare': 2.0.0-beta.84
+      alchemy: 2.0.0-beta.84
+      effect: ^4.0.6
+    peerDependenciesMeta:
+      '@alchemy.run/cloudflare':
+        optional: true
+      alchemy:
+        optional: true
+      effect:
+        optional: true
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -4103,6 +4124,9 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  devalue@5.9.4:
+    resolution: {integrity: sha512-sPAT4pztbu6586/hrhOnMKS17IJrvg12mXiSPSS3W5qDeN2RGgvZ0diZCm31dBbnevfVmujNO3IM2wrS4Y2Rhg==}
 
   devalue@6.0.3:
     resolution: {integrity: sha512-3woMEITftG1wKeO/4d/QXH1DVKctTSZg3jNGPpjp9hNr5Hos8MCFF5McTML5ZtgKDObm2R591B0spRp2IVernA==}
@@ -8732,6 +8756,10 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
+  '@rivet-dev/durable-object-migrator@1.0.3':
+    dependencies:
+      devalue: 5.9.4
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
 
@@ -10041,6 +10069,8 @@ snapshots:
   destr@2.0.5: {}
 
   detect-libc@2.1.2: {}
+
+  devalue@5.9.4: {}
 
   devalue@6.0.3: {}
 

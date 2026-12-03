@@ -175,7 +175,7 @@ interface QueueDispatcher {
 export interface ProjectHost
   extends Pick<
     CellRuntimeOptions,
-    "openSql" | "storage" | "clock" | "peers" | "route" | "format" | "wakePollMs"
+    "openSql" | "storage" | "clock" | "peers" | "route" | "format" | "wakePollMs" | "seedCell"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -440,6 +440,7 @@ export function createProjectRuntime(
     storage: host.storage,
     format: host.format,
     wakePollMs: host.wakePollMs,
+    seedCell: host.seedCell,
     clock: host.clock,
     peers: host.peers,
     route: host.route,
