@@ -201,8 +201,10 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
    */
   const announce = async (fragmentsOf?: FragmentTable["fragments"], mustAckMs?: number) => {
     const until = mustAckMs === undefined ? undefined : Date.now() + mustAckMs;
-    for (;;) {
+    for (let first = true; ; first = false) {
       const sw = await opts.serviceWorker();
+      // A pool closed meanwhile sent its last table (null): a resend must not follow it.
+      if (!first && closing.signal.aborted) throw new Error("the fragment pool closed");
       const { port1, port2 } = new MessageChannel();
       const acked = new Promise<boolean>((resolve) => {
         port1.onmessage = () => resolve(true);
@@ -520,7 +522,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         if (disabled.get(id) === fragment) {
           disabled.delete(id);
           states.set(id, "enabled");
-          void announce().catch(() => {});
+          if (!closing.signal.aborted) void announce().catch(() => {});
         }
         throw err;
       }
