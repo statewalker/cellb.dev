@@ -16,7 +16,14 @@
 // (V8 serialization) and at most one ReadableStream after them; so does its answer.
 import { deserializeError, serializeError } from "@statewalker/webrun-streams";
 import { isRpcTarget } from "../core/durable-object.js";
-import { asyncStub, entrypointStub, isClassHandle, REFUSE, STUB } from "../core/handles.js";
+import {
+  asyncStub,
+  entrypointStub,
+  isClassHandle,
+  REFUSE,
+  RPC_PROPERTY,
+  STUB,
+} from "../core/handles.js";
 import type { CellRuntime, WorkerModule } from "../core/runtime.js";
 import { H, type Send, withScheme } from "../transport/cells-link.js";
 import { v8Codec } from "../v8/codec.js";
@@ -328,6 +335,7 @@ export function serviceBinding(
         callName(config, "fetch"),
       );
     },
+    true, // a ServiceStub, as on workerd
   );
   // The contract is checked before the stub copies the arguments (structured clone would refuse
   // some first, without naming the call).
@@ -336,7 +344,7 @@ export function serviceBinding(
       const member = target[prop as string];
       if (typeof prop === "symbol" || prop === "fetch" || prop === "dup") return member;
       if (typeof member !== "function") return member;
-      return (...args: unknown[]) => {
+      const method = (...args: unknown[]) => {
         try {
           checkContract(args, "the arguments", callName(config, prop));
         } catch (err) {
@@ -344,6 +352,9 @@ export function serviceBinding(
         }
         return member(...args);
       };
+      // An RpcProperty, as the stub's own methods are.
+      Object.defineProperty(method, RPC_PROPERTY, { value: true });
+      return method;
     },
   });
 }

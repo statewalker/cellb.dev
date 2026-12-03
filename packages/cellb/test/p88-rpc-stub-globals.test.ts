@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
+import { RpcProperty, RpcStub, ServiceStub } from "../src/core/rpc-stub.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { serviceBinding } from "../src/project/service-bindings.js";
 
 // statewalker/cellb.dev#282: workerd's RPC globals, as js-rpc-test.js (loopbackJsRpcTarget) uses
 // them: new RpcStub(target) over an RpcTarget, a plain object, a function or a Proxy; calls
@@ -88,4 +90,13 @@ describe("P88 workerd's RPC globals: RpcStub, RpcPromise, RpcProperty, ServiceSt
       await runtime.close();
     }
   }, 30_000);
+
+  it("a binding to another project is a ServiceStub too, with RpcProperty methods", () => {
+    const binding = serviceBinding({ binding: "OTHER", service: "other" }, {
+      resolve: async () => ({ kind: "unavailable", reason: "not here" }),
+    } as never) as Record<string, unknown>;
+    expect(binding instanceof ServiceStub).toBe(true);
+    expect(binding.add instanceof RpcProperty).toBe(true);
+    expect(binding instanceof RpcStub).toBe(true);
+  });
 });

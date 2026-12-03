@@ -10,8 +10,8 @@
  * - `RpcPromise`, `RpcProperty`, `ServiceStub`: `instanceof` answers for cellb's own values (what a
  *   stub call returns, a stub's method, a service binding).
  *
- * Not (yet) as workerd: sending an RpcStub over RPC does not move its ownership (the sender's
- * handle stays usable).
+ * Not (yet) as workerd: within one realm, passing an RpcStub in a call does not move its
+ * ownership (the sender's handle stays usable); to a loaded Worker's isolate it does.
  */
 import { cross, RPC_PROMISE, RPC_PROPERTY, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
 
