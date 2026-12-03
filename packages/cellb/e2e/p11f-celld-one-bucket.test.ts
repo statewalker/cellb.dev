@@ -13,9 +13,10 @@ import { type CelldDev, startCelldDev } from "../test/celld-dev.js";
 // epochs, node leases — with no manual step. Each project: celld, then cellb, then
 // celld again; the state continues on each side.
 /**
- * CellB's node lease here. Longer than celld dev's bucket waits for its write lock (5 s): with a
- * shorter lease, a renewal held behind celld's lock let the lease lapse under load ("lease lapsed",
- * statewalker/cellb.dev#255). No test here waits for a CellB lease to expire: each closes cleanly.
+ * CellB's node lease here. With 3 s (valid 2.25 s, renewed every 1 s) an event-loop stall under the
+ * suite's parallel load let it lapse ("lease lapsed", statewalker/cellb.dev#255); the bucket's
+ * store blocks the loop too while it waits for a lock (up to 5 s). No test here waits for a CellB
+ * lease to expire: each closes cleanly and releases its cells.
  */
 const LEASE_MS = 10_000;
 const CELLD = process.env.CELLD_BIN;
