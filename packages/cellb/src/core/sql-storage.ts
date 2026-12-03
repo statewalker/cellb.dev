@@ -117,6 +117,21 @@ function statements(sql: string): string[] {
   return out;
 }
 
+/**
+ * Whether `sql` drops a table or index that exists: SQLite refuses that (SQLITE_LOCKED, "database
+ * table is locked") while another statement of the connection is still stepping.
+ */
+function dropsObject(sql: string, exists: (name: string) => boolean): boolean {
+  for (const statement of statements(withoutComments(sql))) {
+    const head = /^\s*DROP\s+(?:TABLE|INDEX)\s+(?:IF\s+EXISTS\s+)?/i.exec(statement);
+    if (!head) continue;
+    let id = leadingIdentifier(statement.slice(head[0].length));
+    if (id && /^\s*\./.test(id.rest)) id = leadingIdentifier(id.rest.replace(/^\s*\./, ""));
+    if (id && exists(id.name)) return true;
+  }
+  return false;
+}
+
 /** An identifier at the start of `text`, bare or quoted ("x", [x], `x`), lowercased. */
 function leadingIdentifier(text: string): { name: string; rest: string } | undefined {
   const m = /^\s*(?:"((?:[^"]|"")*)"|\[([^\]]*)\]|`((?:[^`]|``)*)`|(\w+))/.exec(text);
@@ -218,23 +233,53 @@ function refusal(query: string): string | undefined {
 const sqliteMessage = (e: unknown) =>
   String((e as Error)?.message ?? e).replace(/^SQLITE_\w+: sqlite3 result code \d+: /, "");
 
-/** `ctx.storage.sql.exec()` cursor (iterable, one-shot like the CF one). */
+/**
+ * What a cursor reports to its `SqlStorage`: it has started stepping (holds its statement open,
+ * as SQLite's would), or it is done with it (read to the end, or closed).
+ */
+interface CursorOwner {
+  opened(cursor: object): WeakRef<object>;
+  released(ref: WeakRef<object>): void;
+}
+
+/**
+ * `ctx.storage.sql.exec()` cursor (iterable, one-shot like the CF one). The rows are read at
+ * `exec()`, but a cursor that has started stepping and is neither read to the end nor closed
+ * counts as an open statement, as in workerd and celld: a `DROP` fails meanwhile
+ * (statewalker/cellb.dev#338). `close()` and `[Symbol.dispose]()` release it.
+ */
 export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T> {
   readonly columnNames: string[];
   readonly rowsRead: number;
   readonly rowsWritten: number;
   #rows: unknown[][];
   #pos = 0;
-  constructor(r: SqlResult) {
+  #owner?: CursorOwner;
+  /** Set while the cursor holds its statement open. */
+  #open?: WeakRef<object>;
+  constructor(r: SqlResult, owner?: CursorOwner) {
     this.columnNames = r.columnNames;
     this.#rows = r.rows;
     this.rowsRead = r.rows.length;
     this.rowsWritten = r.rowsWritten;
+    this.#owner = owner;
+  }
+  /** The next row; reading one opens the statement, reading past the last releases it. */
+  #step(): unknown[] | undefined {
+    if (this.#pos >= this.#rows.length) {
+      this.close();
+      return undefined;
+    }
+    const row = this.#rows[this.#pos++];
+    if (this.#pos >= this.#rows.length) this.close();
+    else if (!this.#open && this.#owner) this.#open = this.#owner.opened(this);
+    return row;
   }
   next(): IteratorResult<T> {
     // As workerd: the final result has no `value` key ({ done: true }).
-    if (this.#pos >= this.#rows.length) return { done: true } as IteratorReturnResult<undefined>;
-    return { done: false, value: this.#obj(this.#rows[this.#pos++]) };
+    const row = this.#step();
+    if (!row) return { done: true } as IteratorReturnResult<undefined>;
+    return { done: false, value: this.#obj(row) };
   }
   [Symbol.iterator](): Iterator<T> {
     return this;
@@ -251,7 +296,18 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
     return rest[0];
   }
   *raw(): IterableIterator<unknown[]> {
-    while (this.#pos < this.#rows.length) yield this.#rows[this.#pos++];
+    for (let row = this.#step(); row; row = this.#step()) yield row;
+  }
+  /** Releases the statement; the rows not read are dropped. Calling it again does nothing. */
+  close(): void {
+    this.#rows = []; // as workerd: a closed cursor reads as done
+    this.#pos = 0;
+    if (!this.#open) return;
+    this.#owner?.released(this.#open);
+    this.#open = undefined;
+  }
+  [Symbol.dispose](): void {
+    this.close();
   }
   #obj(row: unknown[]): T {
     const o: Record<string, unknown> = {};
@@ -355,7 +411,39 @@ export class SqlStorage {
     // of comments alone, is refused.
     if (lacksStatement(query)) throw new Error("SQL code did not contain a statement.");
     if (SURE_WRITES.test(query)) this.checkWrite();
-    return new SqlStorageCursor<T>(this.internalExec(query, bindings));
+    if (this.#cursorOpen() && dropsObject(query, (name) => this.#exists(name)))
+      throw new Error("SQL error: step SQL cursor: database table is locked");
+    return new SqlStorageCursor<T>(this.internalExec(query, bindings), this.#cursors);
+  }
+
+  /**
+   * Cursors that have started stepping and are not done (`SqlStorageCursor`), held weakly: a
+   * cursor dropped unfinished releases its statement once collected, as workerd's destructor does.
+   */
+  readonly #openCursors = new Set<WeakRef<object>>();
+  readonly #cursors: CursorOwner = {
+    opened: (c) => {
+      const ref = new WeakRef(c);
+      this.#openCursors.add(ref);
+      return ref;
+    },
+    released: (ref) => void this.#openCursors.delete(ref),
+  };
+
+  /** A cursor still holds its statement open (collected ones are pruned). */
+  #cursorOpen(): boolean {
+    for (const ref of this.#openCursors) if (!ref.deref()) this.#openCursors.delete(ref);
+    return this.#openCursors.size > 0;
+  }
+
+  /** A table or index of that name exists (the name lowercased, as `dropsObject` gives it). */
+  #exists(name: string): boolean {
+    return (
+      this.#driver.exec(
+        "SELECT 1 FROM sqlite_master WHERE lower(name) = ? AND type IN ('table', 'index')",
+        [name],
+      ).rows.length > 0
+    );
   }
 
   /**
