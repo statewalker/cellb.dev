@@ -170,5 +170,12 @@ Object.assign(window, {
   __disableFragment: (id: string) => fragmentTabs?.disable(id),
   __enableFragment: (id: string) => fragmentTabs?.enable(id),
   __fragmentIds: () => fragmentTabs?.ids() ?? [],
+  // statewalker/cellb.dev#261: a fragment's data out of the pool and back.
+  __exportFragment: (id: string, handOver?: boolean) =>
+    fragmentTabs?.exportData(id, handOver ? { handOver: { at: "now", to: "elsewhere" } } : {}),
+  __importFragment: (id: string, files: [string, Uint8Array][], overwrite?: boolean) =>
+    fragmentTabs?.importData(id, files, { overwrite }),
+  __handedOver: (id: string) => fragmentTabs?.handedOver(id),
+  __reactivateFragment: (id: string) => fragmentTabs?.reactivate(id),
   __leaveFragments: () => fragmentTabs?.close(),
 });
