@@ -192,7 +192,9 @@ async function astroDemo(host: string, base: string, from: "dist" | "sources" = 
       assert(asset, "no client script in the page");
       assert((await fetch(`${app.url}${asset}`)).ok, `asset ${asset}`);
       // <Image> of a public/ file: its URL answers with the image (statewalker/cellb.dev#311).
-      const imgSrc = second.match(/<img[^>]*id="dot"[^>]*src="([^"]+)"|<img[^>]*src="([^"]+)"[^>]*id="dot"/);
+      const imgSrc = second.match(
+        /<img[^>]*id="dot"[^>]*src="([^"]+)"|<img[^>]*src="([^"]+)"[^>]*id="dot"/,
+      );
       const src = (imgSrc?.[1] ?? imgSrc?.[2])?.replace(/&amp;/g, "&");
       assert(src, "no <Image> in the page");
       const img = await fetch(new URL(src, `${app.url}/`));
