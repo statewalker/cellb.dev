@@ -1,0 +1,16 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "errorReasonFromCaller": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual ReadableStream sent over RPC was canceled or released by the remote execution context.",
+        "errorReasonFromReceiver": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual ReadableStream sent over RPC was canceled or released by the remote execution context.",
+        "nestedErrorReasonFromReceiver": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual ReadableStream sent over RPC was canceled or released by the remote execution context.",
+        "stringReasonFromReceiver": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual ReadableStream sent over RPC was canceled or released by the remote execution context."
+      }
+    }
+  ]
+}

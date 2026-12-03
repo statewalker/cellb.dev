@@ -1,0 +1,16 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "errorReasonFromCaller": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual caller canceled",
+        "errorReasonFromReceiver": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual receiver canceled",
+        "nestedErrorReasonFromReceiver": "AssertionError: ReadableStream received over RPC disconnected prematurely. strictEqual nested",
+        "stringReasonFromReceiver": "AssertionError: Error: ReadableStream received over RPC disconnected prematurely. strictEqual receiver canceled"
+      }
+    }
+  ]
+}

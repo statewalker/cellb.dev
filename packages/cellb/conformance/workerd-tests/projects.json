@@ -12,6 +12,8 @@
   "wd-delete-all-deletes-alarm-disabled",
   "wd-delete-all-deletes-alarm-enabled",
   "wd-durable-object-offpeak-hint",
+  "wd-js-rpc-streams-cancel-reason-enhanced",
+  "wd-js-rpc-streams-cancel-reason-legacy",
   "wd-jsrpc-callback-trace",
   "wd-jsrpc-pipelined-trace",
   "wd-jsrpc-timing",

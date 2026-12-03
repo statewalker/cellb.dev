@@ -1,0 +1,24 @@
+{
+  "name": "wd-js-rpc-streams-cancel-reason-enhanced",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "rpc",
+    "streams_enable_constructors",
+    "enhanced_error_serialization"
+  ],
+  "vars": {
+    "PEER_MODULE": "peer-enhanced",
+    "PEER_ENHANCED": "true",
+    "SELF_MODULE": "runner-enhanced",
+    "SELF_ENHANCED": "true"
+  },
+  "services": [
+    {
+      "binding": "PEER",
+      "service": "wd-js-rpc-streams-cancel-reason-enhanced",
+      "entrypoint": "Peer"
+    }
+  ]
+}
