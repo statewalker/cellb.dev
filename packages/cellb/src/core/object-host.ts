@@ -303,10 +303,12 @@ export class ObjectHost {
         // truth: a local file kept from an earlier ownership is older than what other owners
         // wrote since, and may hold commits that never became durable.
         await this.#catchUp(this.#epoch !== undefined);
-        if (seed) await this.#runSeed(seed);
         if (opts.facet) this.#tables.rescope(this.#exec);
         else {
           this.#initWake();
+          // After the wake row exists: an alarm the seed sets bumps its sequence, so the commit
+          // publishes it to the fleet's wake index, as an alarm a first event sets would be.
+          if (seed) await this.#runSeed(seed);
           this.#scheduleRestoredAlarm(opts.onAlarmChange);
         }
         this.#nameFromMetadata(state);

@@ -22,8 +22,9 @@ import { isOwnedElsewhere } from "../core/runtime.js";
  *
  * Only objects addressed by name move: cellb derives its own id from the name, so the name is
  * what both runtimes share. An object reached by a unique id (`newUniqueId()`) on Cloudflare has
- * no id cellb accepts yet (statewalker/cellb.dev#326); an unnamed cellb object is treated as one
- * cellb created, and is not looked up on Cloudflare.
+ * no id cellb accepts yet (statewalker/cellb.dev#326). An object opened by id alone is not
+ * looked up on Cloudflare and gets no marker: opened by name later, its import refuses to
+ * replace the data it has.
  */
 export interface CloudflareImportOptions {
   /** A URL that still reaches the Worker on Cloudflare after the DNS cut-over (its workers.dev URL). */
@@ -52,11 +53,10 @@ export function cloudflareImport(opts: CloudflareImportOptions): SeedCell {
       if (cell.state === "done") return;
       const name = id.name;
       const label = `${className} ${name ?? id.toString()}`;
-      // Created by cellb (no name to look up on Cloudflare): nothing to copy, ever.
-      if (name === undefined) {
-        if (cell.state === "none" && !cell.hasData()) cell.setState("done");
-        return;
-      }
+      // No name to look up on Cloudflare: a cellb-made object, or a name's id passed around as a
+      // string (idFromString). Nothing is copied and no marker is written, so a later open by
+      // name refuses to replace what the object wrote meanwhile, instead of skipping the import.
+      if (name === undefined) return;
       // The only data an import may replace is its own earlier attempt's.
       if (cell.state === "none") {
         if (cell.hasData())

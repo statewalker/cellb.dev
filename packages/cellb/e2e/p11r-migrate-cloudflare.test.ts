@@ -153,6 +153,10 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
         alarm: armed,
         name: "lazy",
       });
+      // The imported alarm is in the fleet's wake index, so another node fires it if this one
+      // goes away before it is due (Cloudflare deleted its own when the object moved).
+      const wakes = await store.list("wake/entries/");
+      expect(wakes).toHaveLength(1);
       // The Cloudflare copy refuses app traffic now: a late write cannot land there.
       const refused = await get(cf.base, "/hit/lazy/late");
       expect(refused.status).toBe(503);
@@ -246,6 +250,34 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
         headers: { authorization: "Bearer nope" },
       });
       expect(wrong.status).toBe(401);
+    } finally {
+      await n.close();
+    }
+  });
+
+  it("an object first opened by id alone is not marked imported: its next open by name fails loudly", async () => {
+    await ok(cf.base, "/hit/by-id/cloudflare");
+    const store = memoryObjectStore();
+    let n = await node(store);
+    try {
+      // The app passed the id around (idFromString of a name's id): no name to look up.
+      const ns = n.runtime.env.COUNTER as {
+        idFromName(name: string): { toString(): string };
+        idFromString(id: string): unknown;
+        get(id: unknown): { read(): Promise<Read> };
+      };
+      const byId = ns.get(ns.idFromString(ns.idFromName("by-id").toString()));
+      expect(await byId.read()).toMatchObject({ count: 0, name: null });
+      // Opened again (here: a restarted node) by name, the import would replace what the object
+      // made meanwhile: refused, not skipped. (While the id-only instance stays open, a request
+      // by name reaches it: a follow-up.)
+      await n.close();
+      n = await node(store);
+      const r = await get(n.url, "/read/by-id");
+      expect(r.status).toBe(500);
+      expect(r.text).toMatch(/has data on cellb that did not come from the migration/);
+      // The Cloudflare copy is not orphaned: it still serves.
+      expect(await ok(cf.base, "/read/by-id")).toMatchObject({ count: 1 });
     } finally {
       await n.close();
     }
