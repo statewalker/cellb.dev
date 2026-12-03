@@ -1,5 +1,11 @@
 # @statewalker/cellb
 
+## 0.20.3
+
+### Patch Changes
+
+- 69e2c64: `migrations[].deleted_classes` in `wrangler.jsonc` is reported in `createProjectRuntime(...).unsupported` instead of being silently ignored: CellB keeps the class's objects and storage, where Cloudflare deletes them.
+
 ## 0.20.2
 
 ### Patch Changes
