@@ -322,6 +322,9 @@ export function createProjectRuntime(
     for (const c of m.new_classes ?? []) sqliteClasses.add(c); // KV-backed on Cloudflare; SQLite here (superset)
     for (const r of m.renamed_classes ?? [])
       unsupported.push(`migrations.renamed_classes (${r.from} → ${r.to})`);
+    // Cloudflare deletes the class's objects and storage; CellB does not yet (#182).
+    for (const c of m.deleted_classes ?? [])
+      unsupported.push(`migrations.deleted_classes (${c}: its objects and their storage are kept)`);
   }
   // wrangler's module rule types: the bundles apply CompiledWasm, Data and Text (module-rules.ts)
   for (const [i, r] of (config.rules ?? []).entries())
