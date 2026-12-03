@@ -10,12 +10,14 @@
     "build": "lunora codegen && cellb build . --out browser/public/app",
     "test": "lunora codegen && vitest run",
     "test:browser": "pnpm run build && playwright test",
-    "test:tck": "LUNORA_TCK=1 vitest run"
+    "test:tck": "LUNORA_TCK=1 vitest run",
+    "typecheck": "lunora codegen && tsc -p tsconfig.test.json && tsc -p tck"
   },
   "dependencies": {
     "lunorash": "1.0.0-alpha.483"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261120.1",
     "@lunora/agent": "1.0.0-alpha.290",
     "@lunora/ai": "1.0.0-alpha.166",
     "@lunora/bindings": "1.0.0-alpha.154",

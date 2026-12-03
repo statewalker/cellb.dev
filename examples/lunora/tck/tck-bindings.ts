@@ -292,8 +292,12 @@ class TckWorkflow extends WorkflowEntrypoint<BindingEnv, { seed: number }> {
  * body`, the public key imported in `raw` form.
  */
 const checkEd25519 = async (): Promise<void> => {
-  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-  const publicKey = toHex(await crypto.subtle.exportKey("raw", pair.publicKey));
+  // Cast for this example's @cloudflare/workers-types, whose overloads type neither result exactly.
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const publicKey = toHex((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   const body = JSON.stringify({ type: 1 });
   // `verifyDiscord` rejects a timestamp outside its freshness window.
   const timestamp = String(Math.floor(Date.now() / 1000));
