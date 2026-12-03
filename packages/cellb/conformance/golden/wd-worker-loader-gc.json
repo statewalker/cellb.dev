@@ -1,0 +1,13 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "gcAnonymousWorkerStub": "ReferenceError: gc is not defined"
+      }
+    }
+  ]
+}

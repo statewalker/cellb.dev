@@ -1,0 +1,17 @@
+{
+  "name": "wd-jsrpc-timing",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "experimental",
+    "precise_timers"
+  ],
+  "services": [
+    {
+      "binding": "StreamingService",
+      "service": "wd-jsrpc-timing",
+      "entrypoint": "StreamingService"
+    }
+  ]
+}
