@@ -46,6 +46,11 @@ export interface FragmentShardRemove {
   type: typeof FRAGMENT_REMOVE;
   id: string;
   withData?: boolean;
+  /**
+   * It leaves because it was disabled (statewalker/cellb.dev#362): until it is added again, the
+   * shard answers a page's request for it 503, as the router does, not 404.
+   */
+  disabled?: boolean;
 }
 
 /**
@@ -81,6 +86,8 @@ export interface FragmentShardInit {
    * reaches fragment `id`'s fragment DO at `/<path>`.
    */
   prefix: string;
+  /** Fragments disabled in the tabs and loaded nowhere: the shard answers 503 for them. */
+  disabled?: string[];
   /**
    * The route table (#192): where fragments this host does not serve are; a service binding to one
    * goes there over HTTP. Unlisted fragments are local.

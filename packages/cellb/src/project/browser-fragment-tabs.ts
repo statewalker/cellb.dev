@@ -135,10 +135,17 @@ type SetMessage =
   | { kind: "hello"; from: string }
   | { kind: "have"; from: string; to?: string; list: [string, BrowserFragment, number][] }
   | { kind: "loaded"; from: string; to: string; ids: string[] }
-  | { kind: "drop"; from: string; id: string }
+  | { kind: "drop"; from: string; id: string; disabled?: boolean }
   | { kind: "bye"; from: string };
 /** How long an `add` waits for the other tabs to load the fragment in their shards. */
 const LOADED_MS = 10_000;
+/** How long the tab waits for the ServiceWorker to answer a table before it sends it again. */
+const ACK_MS = 2_000;
+/**
+ * How long a `disable` waits for the ServiceWorker to take its table (statewalker/cellb.dev#362):
+ * the shards let the fragment go only once the router answers 503 for it.
+ */
+const DISABLE_ACK_MS = 15_000;
 /** The Web Lock a tab holds while it is open: the others learn it went when they get it. */
 const presenceLock = (tab: string) => `${SET_CHANNEL}:${tab}`;
 /** A tab's copy of a fragment, and when it was added: the newest copy is the one the shards run. */
@@ -186,24 +193,39 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   /** Every fragment the shards hold: this tab's enabled ones, then the other tabs'. */
   const shardSet = () => [...new Set([...fragments.keys(), ...foreign.keys()])];
 
-  /** Tells the ServiceWorker this tab's table, and waits until it has it. */
-  const announce = async (fragmentsOf: FragmentTable["fragments"] = Object.fromEntries(states)) => {
-    const sw = await opts.serviceWorker();
-    const { port1, port2 } = new MessageChannel();
-    const acked = new Promise<void>((resolve) => {
-      port1.onmessage = () => resolve();
-      setTimeout(resolve, 2_000); // an older router never answers
-    });
-    sw.postMessage(
-      {
-        type: FRAGMENT_TABLE,
-        fragments: fragmentsOf,
-        ...(opts.peerId ? { peerId: opts.peerId } : {}),
-      } satisfies FragmentTable,
-      [port2],
-    );
-    await acked;
-    port1.close();
+  /**
+   * Tells the ServiceWorker this tab's table (by default its current one), and waits until it has
+   * it. Without `mustAckMs`, a router that does not answer in ACK_MS is taken to be an older one
+   * that never answers. With it, the table is sent again until the router answers, and it throws
+   * once `mustAckMs` passed: a caller that unloads shards next must know the router took it.
+   */
+  const announce = async (fragmentsOf?: FragmentTable["fragments"], mustAckMs?: number) => {
+    const until = mustAckMs === undefined ? undefined : Date.now() + mustAckMs;
+    for (let first = true; ; first = false) {
+      const sw = await opts.serviceWorker();
+      // A pool closed meanwhile sent its last table (null): a resend must not follow it.
+      if (!first && closing.signal.aborted) throw new Error("the fragment pool closed");
+      const { port1, port2 } = new MessageChannel();
+      const acked = new Promise<boolean>((resolve) => {
+        port1.onmessage = () => resolve(true);
+        setTimeout(() => resolve(false), ACK_MS);
+      });
+      sw.postMessage(
+        {
+          type: FRAGMENT_TABLE,
+          fragments: fragmentsOf === undefined ? Object.fromEntries(states) : fragmentsOf,
+          ...(opts.peerId ? { peerId: opts.peerId } : {}),
+        } satisfies FragmentTable,
+        [port2],
+      );
+      const answered = await acked;
+      port1.close();
+      if (answered || until === undefined) return;
+      if (Date.now() >= until)
+        throw new Error(
+          `the ServiceWorker did not take this tab's fragment table in ${mustAckMs} ms`,
+        );
+    }
   };
   const onNeedTable = (e: MessageEvent) => {
     if (e.data?.type === NEED_FRAGMENT_TABLE) void announce().catch(() => {});
@@ -305,13 +327,16 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
     });
     return adopting;
   };
-  /** Another tab no longer has a fragment: it leaves the shards when no tab has it. */
-  const release = (from: string, id: string) => {
+  /**
+   * Another tab no longer has a fragment: it leaves the shards when no tab has it, and they answer
+   * 503 for it when that tab disabled it.
+   */
+  const release = (from: string, id: string, disabledThere = false) => {
     const tabsWith = foreign.get(id);
     if (!tabsWith?.delete(from)) return;
     if (tabsWith.size) return;
     foreign.delete(id);
-    if (!fragments.has(id)) void unloadShards(id).catch(() => {});
+    if (!fragments.has(id)) void unloadShards(id, disabledThere).catch(() => {});
   };
   // Whether the other tabs are still open: each holds its presence lock while it is (a tab that
   // reloads, navigates or crashes says no "bye"); getting one means that tab is gone.
@@ -350,7 +375,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         );
     } else if (m.kind === "loaded") {
       if (m.to === me) for (const id of m.ids ?? []) loadedBy(m.from, id);
-    } else if (m.kind === "drop") release(m.from, m.id);
+    } else if (m.kind === "drop") release(m.from, m.id, m.disabled === true);
   };
   // This tab's presence lock, held until it closes, before anyone can know of it.
   let leave!: () => void;
@@ -382,6 +407,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         shard,
         shards: opts.shards,
         prefix: `${base}${FRAGMENTS_KEY}/`,
+        ...(disabledOnly().length ? { disabled: disabledOnly() } : {}),
         ...(opts.routes ? { routes: opts.routes } : {}),
         ...(opts.peers ? { peers: opts.peers } : {}),
       } satisfies FragmentShardInit);
@@ -484,11 +510,23 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         if (disabled.has(id)) return;
         throw new Error(`"${id}" is not on this host`);
       }
-      // Unrouted first (503 from the router), then stopped.
+      // Unrouted first (503 from the router), then stopped: the shards let it go only once the
+      // router took the table, or a request could reach a shard that no longer holds it
+      // (statewalker/cellb.dev#362).
       disabled.set(id, fragment);
       states.set(id, "disabled");
-      await announce();
-      await unload(id);
+      try {
+        await announce(undefined, DISABLE_ACK_MS);
+      } catch (err) {
+        // Not disabled: it still runs, and the router is told so when it next answers.
+        if (disabled.get(id) === fragment) {
+          disabled.delete(id);
+          states.set(id, "enabled");
+          if (!closing.signal.aborted) void announce().catch(() => {});
+        }
+        throw err;
+      }
+      await unload(id, true);
     },
     async enable(id) {
       const fragment = disabled.get(id);
@@ -595,6 +633,10 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
     if (disabled.delete(id)) {
       states.delete(id);
       await announce();
+      // Removed, no longer disabled: the shards this tab runs answer 404 for it again.
+      if (!withData)
+        for (const w of [...workers.values()])
+          if (!w.held.has(id)) await ask(w.worker, { type: FRAGMENT_REMOVE, id }).catch(() => {});
     } else if (fragments.has(id)) {
       // Unrouted first (404 from the router), then stopped.
       states.delete(id);
@@ -616,18 +658,23 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
 
   /**
    * Stops this tab's copy of a fragment: the other tabs are told, and the shards this tab runs let
-   * it go unless another open tab still has it.
+   * it go unless another open tab still has it (and answer 503 for it, when `disabledHere`).
    */
-  async function unload(id: string): Promise<void> {
+  async function unload(id: string, disabledHere = false): Promise<void> {
     if (!fragments.delete(id)) return;
-    post({ kind: "drop", from: me, id });
-    if (!foreign.has(id)) return unloadShards(id);
+    post({ kind: "drop", from: me, id, ...(disabledHere ? { disabled: true } : {}) });
+    if (!foreign.has(id)) return unloadShards(id, disabledHere);
     // Another tab still has it: the shards run its copy (if this tab's was the newer one).
     for (const w of [...workers.values()]) await load(w.worker, w.held, id);
   }
 
-  /** Stops a fragment in the shards this tab runs. */
-  async function unloadShards(id: string): Promise<void> {
+  /** Fragments disabled in this tab that no open tab runs: a shard answers 503 for them. */
+  function disabledOnly(): string[] {
+    return [...disabled.keys()].filter((id) => !fragments.has(id) && !foreign.has(id));
+  }
+
+  /** Stops a fragment in the shards this tab runs; `disabledHere`: they answer 503 for it. */
+  async function unloadShards(id: string, disabledHere = false): Promise<void> {
     for (const w of [...workers.values()]) {
       const loading = w.held.get(id)?.loading;
       if (!loading) continue;
@@ -640,7 +687,11 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         ))
       )
         continue;
-      const answer = await ask(w.worker, { type: FRAGMENT_REMOVE, id });
+      const answer = await ask(w.worker, {
+        type: FRAGMENT_REMOVE,
+        id,
+        ...(disabledHere ? { disabled: true } : {}),
+      } satisfies FragmentShardRemove);
       if (!answer.ok) throw new Error(answer.error);
     }
   }
