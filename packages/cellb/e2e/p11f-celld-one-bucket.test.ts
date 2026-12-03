@@ -12,6 +12,12 @@ import { type CelldDev, startCelldDev } from "../test/celld-dev.js";
 // objects.sqlite3) and hand cells over through celld's own ownership protocol — own.json
 // epochs, node leases — with no manual step. Each project: celld, then cellb, then
 // celld again; the state continues on each side.
+/**
+ * CellB's node lease here. Longer than celld dev's bucket waits for its write lock (5 s): with a
+ * shorter lease, a renewal held behind celld's lock let the lease lapse under load ("lease lapsed",
+ * statewalker/cellb.dev#255). No test here waits for a CellB lease to expire: each closes cleanly.
+ */
+const LEASE_MS = 10_000;
 const CELLD = process.env.CELLD_BIN;
 // The tests run 4 at a time: each has its own project dir, so its own bucket
 // (.celld/dev/objects.sqlite3), node records and leases, and its own celld port.
@@ -81,7 +87,7 @@ async function roundTrip(
     files: new MemFilesApi(),
     storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
       node: "cellb-test",
-      leaseTtlMs: 3_000,
+      leaseTtlMs: LEASE_MS,
     }),
   });
   const fetchW = (p: string, init?: RequestInit) =>
@@ -192,7 +198,7 @@ describe.skipIf(!CELLD)(
         files: new MemFilesApi(),
         storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
           node: "cellb-test",
-          leaseTtlMs: 3_000,
+          leaseTtlMs: LEASE_MS,
         }),
       });
       let armed: any;
@@ -239,7 +245,7 @@ describe.skipIf(!CELLD)(
         files: new MemFilesApi(),
         storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
           node: "cellb-test",
-          leaseTtlMs: 3_000,
+          leaseTtlMs: LEASE_MS,
         }),
       });
       try {
@@ -260,24 +266,28 @@ describe.skipIf(!CELLD)(
     it("a failing alarm's retries continue across runtimes (retry count in the alarm row)", async () => {
       const dir = join(mkdtempSync(join(tmpdir(), "alarm-retry-")), "alarm-retry");
       cpSync(join(ours, "alarm-retry"), dir, { recursive: true });
-      // celld: armed in 300 ms; the first attempt (retryCount 0) fails and is rescheduled
-      // 2 s later — celld stops before that retry.
+      // celld: armed in 300 ms; the first attempt (retryCount 0) fails and is rescheduled. celld
+      // stops once it has failed at least once and the alarm is still pending: under load it may
+      // have run its first retry too (statewalker/cellb.dev#255). Either way the count goes on.
       const celld = await celldDev(dir);
       await fetch(`${celld.base}/arm?in=300`);
-      await new Promise((r) => setTimeout(r, 1_200));
-      expect(await (await fetch(`${celld.base}/`)).json()).toEqual({
-        attempts: [0],
-        done: null,
-        pending: true,
-      });
+      let before: { attempts: number[]; done: unknown; pending: boolean } | undefined;
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        before = await (await fetch(`${celld.base}/`)).json();
+        if (before && before.attempts.length > 0) break;
+      }
       await stop(celld.p);
+      expect(before?.pending).toBe(true);
+      expect(before?.done).toBeNull();
+      expect([[0], [0, 1]]).toContainEqual(before?.attempts);
       // cellb finds the retry in the wake index and continues the count.
       const { runtime } = await loadNodeProject(dir, {
         openSql: nodeSqliteOpener(),
         files: new MemFilesApi(),
         storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
           node: "cellb-test",
-          leaseTtlMs: 3_000,
+          leaseTtlMs: LEASE_MS,
         }),
       });
       try {
@@ -346,7 +356,7 @@ describe.skipIf(!CELLD)(
           files: new MemFilesApi(),
           storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
             node: "cellb-test",
-            leaseTtlMs: 3_000,
+            leaseTtlMs: LEASE_MS,
           }),
         });
         const logW = async () => {
@@ -413,7 +423,7 @@ describe.skipIf(!CELLD)(
           files: new MemFilesApi(),
           storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
             node: "cellb-test",
-            leaseTtlMs: 3_000,
+            leaseTtlMs: LEASE_MS,
           }),
         });
         const status = async (id: string) => {
@@ -465,7 +475,7 @@ describe.skipIf(!CELLD)(
         const { runtime } = await loadNodeProject(dir, {
           openSql: nodeSqliteOpener(),
           files: new MemFilesApi(),
-          storage: celldBucket(store(), { node: `cellb-${Date.now()}`, leaseTtlMs: 3_000 }),
+          storage: celldBucket(store(), { node: `cellb-${Date.now()}`, leaseTtlMs: LEASE_MS }),
         });
         const call = async (path: string) => {
           for (let i = 0; i < 60; i++) {
@@ -562,7 +572,7 @@ describe.skipIf(!CELLD)(
           files: new MemFilesApi(),
           storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
             node: `cellb-${Date.now()}`,
-            leaseTtlMs: 3_000,
+            leaseTtlMs: LEASE_MS,
           }),
         });
         const call = async (path: string) => {
@@ -662,7 +672,7 @@ describe.skipIf(!CELLD)(
           files: new MemFilesApi(),
           storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
             node: "cellb-test",
-            leaseTtlMs: 3_000,
+            leaseTtlMs: LEASE_MS,
           }),
         });
         let st: any;
