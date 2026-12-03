@@ -1,0 +1,12 @@
+// Lunora's examples/todo-app wrangler.jsonc, for Lunora's celld target: without the
+// AdminRevocationDO class, which codegen does not emit for celld (src/server/index.ts).
+{
+  "name": "lunora-example-todo-app",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "SHARD", "class_name": "ShardDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShardDO"] }]
+}

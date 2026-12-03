@@ -1,0 +1,5 @@
+lunora/_generated
+browser/public/app
+test-results
+playwright-report
+lunora/.lunora-schema.json
