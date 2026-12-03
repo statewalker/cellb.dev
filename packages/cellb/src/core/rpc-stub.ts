@@ -1,0 +1,132 @@
+/**
+ * workerd's RPC globals (statewalker/cellb.dev#282), as its js-rpc-test.js uses them:
+ *
+ * - `new RpcStub(target)`: a stub over an `RpcTarget`, a plain object, a function or a Proxy
+ *   of one. A method call returns an RpcPromise; arguments and results cross as they do between
+ *   objects (copies, with functions, RpcTargets and stubs by reference). `dup()` gives another
+ *   handle on the same target; `[Symbol.dispose]()` releases a handle, after which its calls reject
+ *   ("RPC stub used after being disposed."), and the target's own `[Symbol.dispose]` runs once the
+ *   last handle is released.
+ * - `RpcPromise`, `RpcProperty`, `ServiceStub`: `instanceof` answers for cellb's own values (what a
+ *   stub call returns, a stub's method, a service binding).
+ *
+ * Not (yet) as workerd: within one realm, passing an RpcStub in a call does not move its
+ * ownership (the sender's handle stays usable); to a loaded Worker's isolate it does.
+ */
+import { cross, RPC_PROMISE, RPC_PROPERTY, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
+
+const disposedError = () => new Error("RPC stub used after being disposed.");
+const LOCAL = Symbol("cellb.local-rpc-stub");
+
+interface Holder {
+  target: any;
+  refs: number;
+}
+
+function release(holder: Holder): void {
+  if (--holder.refs > 0) return;
+  const dispose = holder.target?.[Symbol.dispose];
+  if (typeof dispose === "function") Promise.resolve().then(() => dispose.call(holder.target));
+}
+
+function localStub(holder: Holder): any {
+  let disposed = false;
+  const live = () => {
+    if (disposed) throw disposedError();
+  };
+  const property = (name: string) => {
+    const read = () => {
+      live();
+      return holder.target[name];
+    };
+    const method = (...args: unknown[]) =>
+      rpcCall(() => {
+        const v = read();
+        if (typeof v !== "function")
+          throw new TypeError(`The RPC receiver does not implement the method "${name}".`);
+        return v.apply(holder.target, cross(args));
+      }, cross);
+    return new Proxy(method, {
+      get(t, prop) {
+        if (prop === RPC_PROPERTY) return true;
+        // Awaiting a property reads it (stub.ownProperty).
+        if (prop === "then" || prop === "catch" || prop === "finally") {
+          const value = rpcCall(read, cross);
+          return value[prop].bind(value);
+        }
+        return Reflect.get(t, prop);
+      },
+    });
+  };
+  const stub: any = new Proxy(typeof holder.target === "function" ? () => {} : {}, {
+    apply: (_t, _this, args) =>
+      rpcCall(() => {
+        live();
+        return holder.target(...cross(args));
+      }, cross),
+    get(_t, prop) {
+      if (prop === STUB || prop === LOCAL) return true;
+      if (prop === Symbol.dispose)
+        return () => {
+          if (disposed) return;
+          disposed = true;
+          release(holder);
+        };
+      if (prop === "dup")
+        return () => {
+          live();
+          holder.refs++;
+          return localStub(holder);
+        };
+      if (prop === "then" || typeof prop === "symbol") return undefined;
+      return property(String(prop));
+    },
+  });
+  return stub;
+}
+
+/** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
+export class RpcStub {
+  constructor(target: unknown) {
+    if (target === null || (typeof target !== "object" && typeof target !== "function"))
+      throw new TypeError("RpcStub requires an object or function to wrap.");
+    // A stub of a stub is a new handle on the same target.
+    const t = target as Record<symbol, unknown>;
+    // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
+    if (t[LOCAL] === true) return (target as { dup(): RpcStub }).dup();
+    // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
+    return localStub({ target, refs: 1 });
+  }
+  static [Symbol.hasInstance](v: unknown): boolean {
+    return (
+      v != null &&
+      (typeof v === "object" || typeof v === "function") &&
+      (v as Record<symbol, unknown>)[STUB] === true
+    );
+  }
+}
+
+/** workerd's `RpcPromise`: what a stub call returns. */
+export class RpcPromise {
+  static [Symbol.hasInstance](v: unknown): boolean {
+    return v != null && (v as Record<symbol, unknown>)[RPC_PROMISE] === true;
+  }
+}
+
+/** workerd's `RpcProperty`: a stub's property (a method to call, or a value to await). */
+export class RpcProperty {
+  static [Symbol.hasInstance](v: unknown): boolean {
+    return (
+      v != null &&
+      (typeof v === "object" || typeof v === "function") &&
+      (v as Record<symbol, unknown>)[RPC_PROPERTY] === true
+    );
+  }
+}
+
+/** workerd's `ServiceStub`: a service binding. */
+export class ServiceStub {
+  static [Symbol.hasInstance](v: unknown): boolean {
+    return v != null && (v as Record<symbol, unknown>)[SERVICE_STUB] === true;
+  }
+}

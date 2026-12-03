@@ -10,7 +10,10 @@
  * - `Cloudflare.compatibilityFlags`: the compatibility flags of the projects in this realm, true
  *   for each one a project enabled (`enableCompatibilityFlags`); unknown names are undefined.
  *   The realm is shared, so projects running in one realm see the union of their flags.
+ * - `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub` (rpc-stub.ts).
  */
+import { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "./rpc-stub.js";
+
 const g = globalThis as Record<string, unknown>;
 
 if (typeof g.IdentityTransformStream === "undefined")
@@ -111,3 +114,6 @@ if (typeof g.Cloudflare === "undefined")
 export function enableCompatibilityFlags(names: Iterable<string>): void {
   for (const n of names) flags.add(n);
 }
+
+for (const [name, value] of Object.entries({ RpcStub, RpcPromise, RpcProperty, ServiceStub }))
+  if (typeof g[name] === "undefined") g[name] = value;

@@ -132,7 +132,12 @@ export function toAnotherNode<T>(v: T): T {
 /** Where a call on an RpcPromise goes: the property path from its result, and the arguments. */
 export type Pipe = (path: string[], args: unknown[]) => unknown;
 
-const RPC_PROMISE = Symbol("cellb.rpc-promise");
+/** Answered `true` by an RpcPromise (workerd's `instanceof RpcPromise`, core/rpc-stub.ts). */
+export const RPC_PROMISE = Symbol.for("cellb.rpc-promise");
+/** Carried by a stub's method property (workerd's `instanceof RpcProperty`). */
+export const RPC_PROPERTY = Symbol.for("cellb.rpc-property");
+/** Answered `true` by a service binding's stub (workerd's `instanceof ServiceStub`). */
+export const SERVICE_STUB = Symbol.for("cellb.service-stub");
 
 /**
  * workerd's RpcPromise: what a call on a stub returns. It is awaited as a promise, and used
@@ -196,12 +201,14 @@ export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
 export function asyncStub(
   call: (method: string, args: unknown[]) => unknown,
   fetch: (req: Request) => Promise<Response>,
+  service = false,
 ): Record<string, any> {
   const stub: Record<string, any> = new Proxy(
     {},
     {
       get(_t, prop) {
         if (prop === STUB) return true;
+        if (prop === SERVICE_STUB) return service;
         if (prop === "then" || typeof prop === "symbol") return undefined;
         // workerd's `stub.dup()`: in one realm, a stub holds nothing to release, so it is itself.
         if (prop === "dup") return () => stub;
@@ -218,7 +225,10 @@ export function asyncStub(
                   : undefined;
             return fetch(from ? carryWebSocketHeaders(from, req) : req);
           };
-        return (...args: unknown[]) => rpcCall(() => call(String(prop), cross(args)), cross);
+        const method = (...args: unknown[]) =>
+          rpcCall(() => call(String(prop), cross(args)), cross);
+        Object.defineProperty(method, RPC_PROPERTY, { value: true });
+        return method;
       },
     },
   );
@@ -269,6 +279,7 @@ export function entrypointStub(
         ? instance.fetch(req)
         : instance.fetch(req, env, objectCtx());
     },
+    true,
   );
 }
 
