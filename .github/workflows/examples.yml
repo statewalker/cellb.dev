@@ -28,10 +28,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Node (fake-openai, Flue, pi and opencode, EmDash, Tesseract OCR, the in-browser builder)
+          - name: Node (fake-openai, Flue, pi and opencode, EmDash, Tesseract OCR, Lunora, the in-browser builder)
             browser: false
             run: |
               pnpm --filter @statewalker/fake-openai test
+              pnpm --filter @statewalker/lunora-example test
+              pnpm --filter @statewalker/lunora-example test:tck
               pnpm --filter @statewalker/flue-example test
               pnpm --filter @statewalker/tesseract-ocr-example fixtures
               pnpm --filter @statewalker/tesseract-ocr-example test
@@ -49,6 +51,10 @@ jobs:
             browser: true
             dir: tesseract-ocr
             run: pnpm fixtures && pnpm test:browser
+          - name: Chromium — Lunora's todo-app (OPFS, a live subscription, a restart)
+            browser: true
+            dir: lunora
+            run: pnpm test:browser
           - name: Chromium — EmDash's static build
             browser: true
             dir: emdash
