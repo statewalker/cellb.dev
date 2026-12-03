@@ -99,6 +99,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * `cellKey`, or undefined when it can open now. The runtime then opens it.
    */
   room?(cellKey: string): Promise<void> | undefined;
+  /**
+   * Deletes the stored cells of a Durable Object class: every cell whose key is
+   * `<storageName>/<id>` (a `deleted_classes` migration, statewalker/cellb.dev#182). Called with no
+   * cell of the class open. A store without it keeps them, and the migration reports it.
+   */
+  dropClass?(storageName: string): void;
 };
 
 /**

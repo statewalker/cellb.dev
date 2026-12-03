@@ -61,6 +61,36 @@ and in browsers, with every kind of storage ([Ownership & durability](../ownersh
 SQLite drivers (`node:sqlite`, and SQLite WASM on OPFS) are synchronous underneath. Alarms are kept
 in the cell (`_cf_ALARM`) and published in celld's wake index on a fleet bucket.
 
+## Class migrations apply once per tag, as on Cloudflare
+
+`migrations` apply in order, and each tag once per project. CellB records the tags applied with the
+project's data, in its own database `__cellb/migrations`, so a restart, a reload or a moved data
+directory does not apply them again. As on Cloudflare, a tag already applied may leave the config,
+except on a host whose cells live in a bucket: it opens CellB's own databases in memory, so it
+applies every tag again from the config at each start, and says so in `unsupported`. There, keep
+every migration that renames or deletes a class in the config.
+
+- **`new_sqlite_classes` and `new_classes`** create classes. Both are SQLite-backed here.
+- **`renamed_classes: [{ from, to }]`** keeps every object of `from`, with its storage, under `to`.
+  Names reach the same ids as before. A class keeps the *storage name* it was created with through
+  every rename: its cell keys (`<storage>/<id>`) and its namespace key derive from it, so nothing
+  moves and the rename is atomic in every store. A class created later under a name whose storage
+  is taken gets a fresh storage name, `<name>.<n>`, and starts empty.
+- **`deleted_classes`** deletes the class's objects: their cells, and their alarms in CellB's alarm
+  index. A binding to a deleted class is refused (reported in `unsupported`). Node deletes the
+  class's files; a store that cannot (a browser's OPFS pool, a bucket) keeps them unreachable and
+  says so in `unsupported`. A delete interrupted half-way resumes on the next start.
+- **A migration that does not apply** (renaming or deleting a class that does not exist, renaming
+  onto one that does) is reported in `unsupported`, and neither it nor the tags after it are
+  applied or recorded.
+
+A migration changes stored data and does not run backwards: going back to an earlier version of a
+project after a rename or a delete needs the data as it was before the migration.
+
+celld 0.6.3 refuses `renamed_classes` and `deleted_classes` at deploy, so these follow Cloudflare
+and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), not against celld.
+`transferred_classes` (between scripts) is not supported.
+
 ## Who owns a cell depends on where it runs
 
 | Deployment | Owner |
