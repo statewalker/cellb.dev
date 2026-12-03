@@ -236,31 +236,41 @@ const first = (e) =>
     : \`\${e?.name ?? "Error"}: \${String(e?.message ?? e).split("\\n")[0].slice(0, 200)}\`;
 // The test module's own default export answers every request but the runner's (marked with
 // x-wd-runner: 1): a test that calls its own default fetch through a self binding reaches it.
-const own = typeof mod.default === "object" && mod.default !== null ? mod.default : {};
-export default {
-  ...own,
-  async fetch(request, env, ctx) {
-    if (request.headers.get("x-wd-runner") !== "1") {
-      if (typeof own.fetch === "function") return own.fetch(request, env, ctx);
-      return new Response("not a test runner request", { status: 404 });
+// A default export that is a class (a WorkerEntrypoint) is extended, an object is spread.
+async function runTests(request, env, ctx) {
+  const asked = new URL(request.url).searchParams.get("skip")?.split(",") ?? [];
+  const skip = new Set([...SKIP, ...asked]);
+  const out = {};
+  for (const name of Object.keys(mod)) {
+    if (typeof mod[name]?.test !== "function" || skip.has(name)) continue;
+    let timer;
+    out[name] = await Promise.race([
+      Promise.resolve()
+        .then(() => mod[name].test({}, env, ctx))
+        .then(() => "ok", first),
+      new Promise((r) => (timer = setTimeout(() => r("timeout"), TIMEOUT_MS))),
+    ]);
+    clearTimeout(timer);
+  }
+  return Response.json(out);
+}
+const isRunner = (request) => request.headers.get("x-wd-runner") === "1";
+const notRunner = () => new Response("not a test runner request", { status: 404 });
+const Own = mod.default;
+export default typeof Own === "function"
+  ? class extends Own {
+      fetch(request) {
+        if (isRunner(request)) return runTests(request, this.env, this.ctx);
+        return typeof super.fetch === "function" ? super.fetch(request) : notRunner();
+      }
     }
-    const asked = new URL(request.url).searchParams.get("skip")?.split(",") ?? [];
-    const skip = new Set([...SKIP, ...asked]);
-    const out = {};
-    for (const name of Object.keys(mod)) {
-      if (typeof mod[name]?.test !== "function" || skip.has(name)) continue;
-      let timer;
-      out[name] = await Promise.race([
-        Promise.resolve()
-          .then(() => mod[name].test({}, env, ctx))
-          .then(() => "ok", first),
-        new Promise((r) => (timer = setTimeout(() => r("timeout"), TIMEOUT_MS))),
-      ]);
-      clearTimeout(timer);
-    }
-    return Response.json(out);
-  },
-};
+  : {
+      ...(Own ?? {}),
+      fetch(request, env, ctx) {
+        if (isRunner(request)) return runTests(request, env, ctx);
+        return typeof Own?.fetch === "function" ? Own.fetch(request, env, ctx) : notRunner();
+      },
+    };
 `;
 
 for (const [name, t] of Object.entries(WD_TESTS)) {

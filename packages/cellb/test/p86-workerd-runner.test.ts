@@ -15,12 +15,19 @@ const RUNNER = readFileSync(
   "utf8",
 ).replaceAll("./actor-kv-test.js", "./self-test.js");
 
-function project(): string {
+const OBJECT_DEFAULT = `export default { async fetch() { return new Response("the test's own fetch"); } };`;
+// js-rpc-test's shape: a WorkerEntrypoint class as the default export.
+const CLASS_DEFAULT = `import { WorkerEntrypoint } from "cloudflare:workers";
+export default class extends WorkerEntrypoint {
+  fetch() { return new Response("the test's own fetch"); }
+}`;
+
+function project(ownDefault = OBJECT_DEFAULT): string {
   const dir = mkdtempSync(join(tmpdir(), "p86-"));
   writeFileSync(join(dir, "index.js"), RUNNER);
   writeFileSync(
     join(dir, "self-test.js"),
-    `export default { async fetch() { return new Response("the test's own fetch"); } };
+    `${ownDefault}
 export const selfCall = {
   async test(ctrl, env) {
     const text = await (await env.SELF.fetch("http://self/")).text();
@@ -41,20 +48,24 @@ export const selfCall = {
 }
 
 describe("P86 the vendored workerd tests' runner", () => {
-  it("runs the tests for its own requests; a self call reaches the test's own fetch", async () => {
-    const { runtime } = await loadNodeProject(project(), {
-      openSql: nodeSqliteOpener(),
-      files: new MemFilesApi(),
-    });
-    try {
-      const run = await runtime.fetch(
-        new Request("http://w/", { headers: { "x-wd-runner": "1" } }),
-      );
-      expect(await run.json()).toEqual({ selfCall: "ok" });
-      const own = await runtime.fetch(new Request("http://w/"));
-      expect(await own.text()).toBe("the test's own fetch");
-    } finally {
-      await runtime.close();
-    }
-  }, 30_000);
+  for (const [label, ownDefault] of [
+    ["an object default export", OBJECT_DEFAULT],
+    ["a WorkerEntrypoint class default export", CLASS_DEFAULT],
+  ] as const)
+    it(`runs the tests for its own requests; a self call reaches the test's own fetch (${label})`, async () => {
+      const { runtime } = await loadNodeProject(project(ownDefault), {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+      });
+      try {
+        const run = await runtime.fetch(
+          new Request("http://w/", { headers: { "x-wd-runner": "1" } }),
+        );
+        expect(await run.json()).toEqual({ selfCall: "ok" });
+        const own = await runtime.fetch(new Request("http://w/"));
+        expect(await own.text()).toBe("the test's own fetch");
+      } finally {
+        await runtime.close();
+      }
+    }, 30_000);
 });
