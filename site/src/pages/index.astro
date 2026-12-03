@@ -15,6 +15,7 @@ import { docHref } from "@/lib/docs";
 import { exampleByName, exampleHref, examples } from "@/lib/examples";
 import { entry } from "@/lib/showcase";
 import { CELLD, REPO, repoFile, WORKERD } from "@/lib/site";
+import cellbPackage from "../../../packages/cellb/package.json";
 import counterCode from "../demo/counter/project/src/index.ts?raw";
 import counterWrangler from "../demo/counter/project/wrangler.jsonc?raw";
 import counterNode from "../demo/counter/serve-node.ts?raw";
@@ -26,6 +27,8 @@ import counterTabs from "../demo/counter/tabs.ts?raw";
 const scenarioCount = examples.length;
 const judgedByWorkerd = examples.filter((e) => e.judge === "workerd").length;
 const knownDifferences = examples.filter((e) => e.knownGap).length;
+// The workerd serve the scenarios were recorded on: the pinned `workerd` devDependency.
+const WORKERD_SERVE_VERSION = cellbPackage.devDependencies.workerd;
 
 // --- Code samples ----------------------------------------------------------
 // The demo's own files (src/demo/counter): the Durable Object, how Node serves it, and how a
@@ -92,7 +95,7 @@ const pillars = [
   {
     icon: "layers",
     title: "Isomorphic",
-    body: "A Worker module and its Durable Object classes run unmodified in a browser tab, in Node, and on celld. Where a cell runs is a deployment choice, not a rewrite.",
+    body: "A Worker module and its Durable Object classes run unmodified in a browser tab, in Node, and on workerd or celld. Where a cell runs is a deployment choice, not a rewrite.",
   },
   {
     icon: "database",
@@ -102,7 +105,7 @@ const pillars = [
   {
     icon: "refresh",
     title: "Movable",
-    body: "CellB stores cells exactly as celld does, or exactly as workerd does. One cell can be served by celld or workerd, then by CellB in Node, then by a browser, through one shared bucket and with no conversion.",
+    body: "CellB stores cells exactly as workerd does, or exactly as celld does. One cell can be served by workerd or celld, then by CellB in Node, then by a browser, through one shared bucket and with no conversion.",
   },
 ] as const;
 
@@ -206,7 +209,15 @@ const workerd = [
 type Status = "yes" | "partial" | "no";
 /** How a row is checked: example pages (by scenario name), or a link with a label. */
 type Check = string | { label: string; href: string };
-type Row = { feature: string; celld: string; node: string; browser: string; checks: Check[] };
+type Row = {
+  feature: string;
+  /** What `workerd serve` offers, run from the project's wrangler.jsonc. */
+  workerd: string;
+  node: string;
+  browser: string;
+  celld: string;
+  checks: Check[];
+};
 
 const status = (v: string): Status =>
   /^(yes|supported)/i.test(v)
@@ -218,6 +229,7 @@ const status = (v: string): Status =>
 const rows: Row[] = [
   {
     feature: "Workers (stateless handlers)",
+    workerd: "yes",
     celld: "supported",
     node: "yes",
     browser: "yes",
@@ -225,6 +237,7 @@ const rows: Row[] = [
   },
   {
     feature: "Durable Objects / cells",
+    workerd: "yes, its own storage format",
     celld: "supported",
     node: "yes, same storage format",
     browser: "yes, same storage format",
@@ -242,6 +255,7 @@ const rows: Row[] = [
   },
   {
     feature: "Durable Object facets",
+    workerd: "not in workerd serve: no worker_loaders",
     celld: "supported",
     node: "yes",
     browser: "yes",
@@ -249,6 +263,7 @@ const rows: Row[] = [
   },
   {
     feature: "KV",
+    workerd: "yes, its own KV",
     celld: "supported",
     node: "yes (celld's code)",
     browser: "yes",
@@ -256,6 +271,7 @@ const rows: Row[] = [
   },
   {
     feature: "Queues",
+    workerd: "yes, its own queues",
     celld: "supported",
     node: "yes (celld's code)",
     browser: "yes",
@@ -263,6 +279,7 @@ const rows: Row[] = [
   },
   {
     feature: "D1",
+    workerd: "yes, its own D1",
     celld: "supported",
     node: "yes (Miniflare's simulator)",
     browser: "yes",
@@ -274,6 +291,7 @@ const rows: Row[] = [
   },
   {
     feature: "R2",
+    workerd: "yes, its own R2",
     celld: "supported",
     node: "yes, celld's bucket layout",
     browser: "yes",
@@ -281,14 +299,17 @@ const rows: Row[] = [
   },
   {
     feature: "Workflows",
+    workerd: "yes, its own engine",
     celld: "supported",
     node: "yes (celld's engine)",
     browser: "yes",
     checks: ["workflow", "workflow-api"],
   },
-  { feature: "Cron triggers", celld: "supported", node: "yes", browser: "yes", checks: ["cron"] },
+  { feature: "Cron triggers",
+    workerd: "yes", celld: "supported", node: "yes", browser: "yes", checks: ["cron"] },
   {
     feature: "Static assets",
+    workerd: "yes, its own",
     celld: "supported",
     node: "yes (Cloudflare's behaviour where celld has bugs)",
     browser: "yes",
@@ -296,6 +317,7 @@ const rows: Row[] = [
   },
   {
     feature: "Dynamic Workers (Worker Loader)",
+    workerd: "not in workerd serve: no worker_loaders",
     celld: "supported",
     node: "yes, a worker thread each",
     browser: "yes, a Dedicated Worker each with isolateScript (the browser loadProject sets it)",
@@ -303,6 +325,7 @@ const rows: Row[] = [
   },
   {
     feature: "WebSockets, hibernation",
+    workerd: "yes",
     celld: "supported",
     node: "yes",
     browser: "yes, over MessagePorts",
@@ -316,6 +339,7 @@ const rows: Row[] = [
   },
   {
     feature: "Vectorize-style search",
+    workerd: "not: no sqlite_vec flag",
     celld: "example",
     node: "yes",
     browser: "yes",
@@ -323,6 +347,7 @@ const rows: Row[] = [
   },
   {
     feature: "Workers AI (ai binding)",
+    workerd: "no binding",
     celld: "no binding",
     node: "partial: text generation and embeddings, on an OpenAI-compatible endpoint",
     browser: "partial: text generation and embeddings",
@@ -333,6 +358,7 @@ const rows: Row[] = [
   },
   {
     feature: "Agent frameworks: Flue, pi, opencode",
+    workerd: "not run on it",
     celld: "examples (pi, opencode need the network)",
     node: "yes, offline against a fake model",
     browser: "Flue",
@@ -343,6 +369,7 @@ const rows: Row[] = [
   },
   {
     feature: "Python Workers (Pyodide)",
+    workerd: "not run on it",
     celld: "supported",
     node: "no, out of scope",
     browser: "no",
@@ -350,6 +377,7 @@ const rows: Row[] = [
   },
   {
     feature: "Containers",
+    workerd: "not run on it",
     celld: "experimental (Docker or Podman)",
     node: "experimental: WASIX software in Wasmer sandboxes, or Lifo",
     browser: "experimental: the same, in workers",
@@ -364,6 +392,27 @@ const rows: Row[] = [
     ],
   },
 ];
+
+/**
+ * How CellB compares with `workerd serve` on a row's scenarios: those recorded on it (P73), and
+ * those where CellB answers as it did.
+ */
+function againstWorkerd(r: Row) {
+  const recorded = r.checks
+    .filter((c): c is string => typeof c === "string")
+    .map((c) => exampleByName.get(c)?.workerdServe)
+    .filter((w) => w !== undefined);
+  const agree = recorded.filter((w) => w.agrees).length;
+  if (recorded.length === 0) return { text: "not recorded", status: "no" as Status };
+  const followsCelld = recorded.every((w) => w.agrees || /^CellB follows celld/.test(w.why ?? ""));
+  const text =
+    agree === recorded.length
+      ? `${agree} of ${agree} alike`
+      : `${agree} of ${recorded.length} alike${followsCelld ? ", others as celld" : ""}`;
+  return { text, status: (agree === recorded.length ? "yes" : "partial") as Status };
+}
+const workerdAgree = examples.filter((e) => e.workerdServe?.agrees).length;
+const workerdRecorded = examples.filter((e) => e.workerdServe).length;
 
 const dot: Record<Status, string> = {
   yes: "bg-primary",
@@ -480,7 +529,7 @@ const lifecycle = [
         <a href="#compare">
           <Badge variant="brand" class="rounded-full px-3 py-1">
             <span class="size-1.5 rounded-full bg-primary"></span>
-            Isomorphic Durable Objects · celld- and workerd-compatible
+            Isomorphic Durable Objects · workerd-compatible
             <Icon name="arrowRight" class="size-3" />
           </Badge>
         </a>
@@ -490,14 +539,15 @@ const lifecycle = [
         </h1>
         <p class="max-w-xl text-lg text-muted-foreground text-pretty">
           CellB runs Workers and Durable Objects unchanged in a browser tab, in Node, and
-          alongside celld or workerd on one shared bucket. It is an architecture for rich,
+          alongside workerd (or celld) on one shared bucket. It is an architecture for rich,
           isomorphic applications built for people and for AI agents.
         </p>
         <p class="max-w-xl text-sm text-muted-foreground text-pretty">
-          <a href={CELLD} class="text-foreground underline-offset-4 hover:underline">celld</a> is
-          Deno's server that runs Workers projects on a fleet of machines sharing one bucket;{" "}
           <a href={WORKERD} class="text-foreground underline-offset-4 hover:underline">workerd</a> is
-          Cloudflare's open-source Workers runtime, which can form such a cluster too. A{" "}
+          Cloudflare's open-source Workers runtime, whose nodes share Durable Objects through one
+          bucket; it is the runtime CellB develops against.{" "}
+          <a href={CELLD} class="text-foreground underline-offset-4 hover:underline">celld</a>, Deno's
+          fleet server, is still supported, at 0.6.3. A{" "}
           <a href={docHref("GLOSSARY.md")} class="text-foreground underline-offset-4 hover:underline">cell</a>{" "}
           is one Durable Object instance: its name, its SQLite database, and exactly one owner at a
           time.
@@ -542,28 +592,36 @@ const lifecycle = [
   <section id="compare" class="scroll-mt-20 border-y bg-muted/30">
    <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6">
     <div class="max-w-3xl space-y-3">
-      <p class="font-mono text-sm text-primary">// supported services, next to celld</p>
-      <h2 class="text-3xl font-semibold tracking-tight">Supported services, with celld as the judge</h2>
+      <p class="font-mono text-sm text-primary">// supported services, next to workerd</p>
+      <h2 class="text-3xl font-semibold tracking-tight">Supported services, measured against workerd</h2>
       <p class="text-muted-foreground">
-        celld's examples, CellB's own probe projects and workerd's Durable Object tests run on the
-        real celld, and their answers are recorded. CellB must give the same answers: in Node on
-        every pull request, and in Chromium in the browser test suite. That is {scenarioCount}{" "}
-        scenarios. For {judgedByWorkerd} of them workerd's answers are the expected ones, and{" "}
-        {knownDifferences} are{" "}
+        workerd, Cloudflare's open-source runtime, is the reference CellB develops against from
+        now on: CellB stores objects in its format, joins its clusters, and replays the answers of
+        the real <code class="font-mono text-sm">workerd serve</code>. Of the {workerdRecorded}{" "}
+        scenarios workerd serve runs, CellB gives the same answers in {workerdAgree}; each other one
+        is pinned with its reason, in most of them because CellB still follows celld where the two
+        differ.
+      </p>
+      <p class="text-muted-foreground">
+        celld 0.6.3, Deno's fleet server, has had no release since October 2026. It is still the
+        recorded judge of most of the {scenarioCount} scenarios ({judgedByWorkerd} are judged by
+        workerd) until the judge moves to workerd (<a href="https://github.com/statewalker/cellb.dev/issues/331" class="text-primary hover:underline">#331</a>).
+        CellB replays them in Node on every pull request and in Chromium in the browser test
+        suite; {knownDifferences} are{" "}
         <a href={docHref("packages/cellb/docs/gaps.md")} class="text-primary hover:underline">known differences</a>.
       </p>
       <p class="text-muted-foreground">
         Every name in the last column opens an <a href="/examples" class="text-primary hover:underline">example page</a>{" "}
         or the test that checks it. An example page shows the project's code, and a button that
-        runs it on CellB in this tab and shows its answers next to celld's.
+        runs it on CellB in this tab and shows its answers next to the recorded ones.
       </p>
     </div>
 
     <div class="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
       {[
+        [`${workerdAgree} / ${workerdRecorded}`, "same answers as workerd serve"],
         [String(scenarioCount), "recorded scenarios"],
         ["2", "hosts replayed: Node, Chromium"],
-        [String(judgedByWorkerd), "judged by workerd"],
         [String(knownDifferences), "known differences"],
       ].map(([n, label]) => (
         <Card class="p-4">
@@ -574,25 +632,36 @@ const lifecycle = [
     </div>
 
     <Card class="mt-6 overflow-x-auto">
-      <table class="w-full min-w-[880px] text-sm">
+      <table class="w-full min-w-[1080px] text-sm">
         <thead>
           <tr class="border-b bg-muted/40 text-left">
             <th class="px-4 py-3 font-medium">Feature</th>
-            <th class="px-4 py-3 font-mono font-medium">celld 0.6.3</th>
+            <th class="px-4 py-3 font-mono font-medium">workerd serve</th>
             <th class="px-4 py-3 font-mono font-medium text-primary">CellB · Node</th>
             <th class="px-4 py-3 font-mono font-medium text-primary">CellB · Chromium</th>
+            <th class="px-4 py-3 font-medium">CellB vs workerd</th>
+            <th class="px-4 py-3 font-mono font-medium text-muted-foreground">celld 0.6.3</th>
             <th class="px-4 py-3 font-medium text-muted-foreground">How CellB is checked</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {rows.map((r) => {
+            const vs = againstWorkerd(r);
+            const cells: [string, Status, boolean][] = [
+              [r.workerd, status(r.workerd), false],
+              [r.node, status(r.node), false],
+              [r.browser, status(r.browser), false],
+              [vs.text, vs.status, false],
+              [r.celld, status(r.celld), true],
+            ];
+            return (
             <tr class="border-b last:border-0 hover:bg-muted/30">
               <td class="px-4 py-3 font-medium">{r.feature}</td>
-              {[r.celld, r.node, r.browser].map((v) => (
-                <td class="px-4 py-3">
+              {cells.map(([v, st, dim]) => (
+                <td class:list={["px-4 py-3", dim && "text-muted-foreground"]}>
                   <span class="flex items-start gap-2">
-                    <span class:list={["mt-1.5 size-2 shrink-0 rounded-full", dot[status(v)]]}></span>
-                    <span class:list={[status(v) === "no" && "text-muted-foreground"]}>{v}</span>
+                    <span class:list={["mt-1.5 size-2 shrink-0 rounded-full", dot[st]]}></span>
+                    <span class:list={[st === "no" && "text-muted-foreground"]}>{v}</span>
                   </span>
                 </td>
               ))}
@@ -605,12 +674,15 @@ const lifecycle = [
                 })}
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </Card>
     <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
       <span class="w-full">
+        workerd serve is workerd {WORKERD_SERVE_VERSION}, run from each project's wrangler.jsonc;
+        "CellB vs workerd" counts the row's scenarios recorded on it, and those where CellB gives the same answers ("as celld": where celld and workerd differ, CellB still answers as celld).
         The browser column is Chromium. <code class="font-mono">pnpm e2e:firefox</code> runs the
         browser suite in Firefox, where it passes too, with{" "}
         <a href={docHref("packages/cellb/docs/gaps.md")} class="text-primary hover:underline">known differences</a>; WebKit is not run.
@@ -619,7 +691,7 @@ const lifecycle = [
       <span class="inline-flex items-center gap-2"><span class="size-2 rounded-full bg-amber-500"></span>partial, example or different</span>
       <span class="inline-flex items-center gap-2"><span class="size-2 rounded-full bg-muted-foreground/40"></span>not supported</span>
       <a href={docHref("packages/cellb/docs/celld-compatibility.md")} class="ml-auto inline-flex items-center gap-1 text-primary hover:underline">
-        Where CellB follows Cloudflare instead of celld <Icon name="externalLink" class="size-3" />
+        Where CellB follows celld, or Cloudflare <Icon name="externalLink" class="size-3" />
       </a>
     </div>
    </div>
