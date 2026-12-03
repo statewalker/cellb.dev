@@ -172,3 +172,31 @@ test("the shards' alarm indexes are exported as one, and imported to the shard o
   }, id);
   expect(byShard).toEqual({ 0: 1, 1: 1 });
 });
+
+test("an import with overwrite replaces every shard's cells, not only those it writes to", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const id = `alpha-${Date.now().toString(36)}`;
+  const f = await alpha();
+  await join2(page);
+  await expect.poll(() => owned(page)).toBe("0,1");
+  await hook(page, "__addFragment", { id, ...f });
+  const ids: string[] = [];
+  for (let i = 0; i < 16 && new Set(ids.map((x) => shardOf(x, 2))).size < 2; i++)
+    ids.push(JSON.parse((await get(page, `fragments/${id}/arm?name=o${i}`)).body).id);
+  await hook(page, "__disableFragment", id);
+  const files = (await hook(page, "__exportFragment", id)).value as [string, Uint8Array][];
+  // Only shard 0's objects come back, as if shard 1's were deleted at the destination.
+  const kept = ids.filter((x) => shardOf(x, 2) === 0).sort();
+  const subset = files.filter(([n]) => kept.some((x) => n.includes(x)));
+  expect(subset.length).toBe(kept.length);
+
+  // Without overwrite: refused, the fragment holds cells (in both shards).
+  expect((await hook(page, "__importFragment", id, subset)).error).toMatch(/already has cells/);
+  expect((await hook(page, "__importFragment", id, subset, true)).error).toBeUndefined();
+  const after = (await hook(page, "__exportFragment", id)).value as [string, Uint8Array][];
+  expect(after.map(([n]) => n).sort()).toEqual(subset.map(([n]) => n).sort());
+  // No alarm index came with the subset: shard 1's old one went with its cells.
+  expect(after.find(([n]) => n === "__cellb_alarms.sqlite")).toBeUndefined();
+});

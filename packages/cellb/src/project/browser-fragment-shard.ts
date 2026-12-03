@@ -229,6 +229,14 @@ export function serveFragmentShard(opts: {
       await host.close().catch(() => {});
       throw new Error("the shard is closing");
     }
+    // Again, now that this shard holds the fragment's pool: a hand-over that marked it while the
+    // code loaded has either found the pool held (its export failed) or exported it, and then the
+    // marker is there (statewalker/cellb.dev#261). Either way no second writer runs.
+    const handedOverSince = await handOverOf(msg.id);
+    if (handedOverSince) {
+      await host.close().catch(() => {});
+      throw handedOverError(msg.id, handedOverSince);
+    }
     fragments.set(msg.id, {
       host,
       entry,
@@ -355,6 +363,10 @@ export function serveFragmentShard(opts: {
       await withPool(msg.id, shard, (pool) => {
         if (!pool.exportFiles)
           throw new Error("this SQLite WASM build cannot export a pool's files");
+        // Each cell opened and closed first: SQLite rolls back a hot journal a crashed commit
+        // left, as the export leaves journals out. A file's name is its cell key's.
+        for (const [name] of pool.exportFiles())
+          if (name !== ALARMS_FILE) pool(name.slice(0, -".sqlite".length)).close();
         for (const [name, bytes] of pool.exportFiles()) {
           if (name === ALARMS_FILE) {
             alarms = [...(alarms ?? []), ...alarmRows(pool(ALARMS_DB))];
@@ -397,18 +409,24 @@ export function serveFragmentShard(opts: {
       const shard = shardOfCellFile(file[0], msg.shards);
       byShard.set(shard, [...(byShard.get(shard) ?? []), file]);
     }
-    const targets = [...new Set([...byShard.keys(), ...alarmsByShard.keys()])].sort(
-      (a, b) => a - b,
-    );
+    // Every shard's pool counts, not only those the files go to: a fragment with cells in any
+    // shard is refused without `overwrite`, and with it every shard's old cells go, so no stale
+    // object (or its alarm) is left beside the imported ones, as a Node import replaces the
+    // whole directory.
+    const existing: number[] = [];
+    for (let shard = 0; shard < msg.shards; shard++)
+      if (await poolExists(msg.id, shard)) existing.push(shard);
+    const targets = [
+      ...new Set([...byShard.keys(), ...alarmsByShard.keys(), ...(msg.overwrite ? existing : [])]),
+    ].sort((a, b) => a - b);
     if (!msg.overwrite)
-      for (const shard of targets)
-        if (await poolExists(msg.id, shard))
-          await withPool(msg.id, shard, (pool) => {
-            if (pool.exportFiles?.().length)
-              throw new Error(
-                `fragment "${msg.id}" already has cells in shard ${shard}: pass { overwrite: true } to replace them`,
-              );
-          });
+      for (const shard of existing)
+        await withPool(msg.id, shard, (pool) => {
+          if (pool.exportFiles?.().length)
+            throw new Error(
+              `fragment "${msg.id}" already has cells in shard ${shard}: pass { overwrite: true } to replace them`,
+            );
+        });
     const written: string[] = [];
     for (const shard of targets)
       await withPool(msg.id, shard, async (pool) => {
