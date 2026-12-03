@@ -5,10 +5,11 @@
 //
 // Each upstream `*-test.js` is copied byte-identical below one provenance line. Next to it:
 //   wrangler.jsonc — hand-translated from the test's `.wd-test` (one entry of WD_TESTS below);
-//   index.js       — a runner: GET / calls every `test(ctrl, env, ctx)` export in module order
+//   index.js       — a runner: GET / with x-wd-runner: 1 calls every `test(ctrl, env, ctx)` export in module order
 //                    and answers { exportName: "ok" | "timeout" | "<Error>: <first line>" }
 //                    ("AssertionError: <actual> <operator> <expected>" for a failed assertion);
-//                    GET /?skip=a,b leaves those exports out (to split off a known gap).
+//                    GET /?skip=a,b leaves those exports out (to split off a known gap); every
+//                    other request reaches the test module's own default export.
 // The output is committed, so tests need no workerd checkout. The scenarios and the celld
 // goldens are wired in conformance/scenarios.ts and recorded by conformance/record-celld.ts.
 import { execSync } from "node:child_process";
@@ -233,25 +234,43 @@ const first = (e) =>
   e?.name === "AssertionError" && "operator" in e
     ? \`AssertionError: \${show(e.actual)} \${e.operator} \${show(e.expected)}\`.slice(0, 300)
     : \`\${e?.name ?? "Error"}: \${String(e?.message ?? e).split("\\n")[0].slice(0, 200)}\`;
-export default {
-  async fetch(request, env, ctx) {
-    const asked = new URL(request.url).searchParams.get("skip")?.split(",") ?? [];
-    const skip = new Set([...SKIP, ...asked]);
-    const out = {};
-    for (const name of Object.keys(mod)) {
-      if (typeof mod[name]?.test !== "function" || skip.has(name)) continue;
-      let timer;
-      out[name] = await Promise.race([
-        Promise.resolve()
-          .then(() => mod[name].test({}, env, ctx))
-          .then(() => "ok", first),
-        new Promise((r) => (timer = setTimeout(() => r("timeout"), TIMEOUT_MS))),
-      ]);
-      clearTimeout(timer);
+// The test module's own default export answers every request but the runner's (marked with
+// x-wd-runner: 1): a test that calls its own default fetch through a self binding reaches it.
+// A default export that is a class (a WorkerEntrypoint) is extended, an object is spread.
+async function runTests(request, env, ctx) {
+  const asked = new URL(request.url).searchParams.get("skip")?.split(",") ?? [];
+  const skip = new Set([...SKIP, ...asked]);
+  const out = {};
+  for (const name of Object.keys(mod)) {
+    if (typeof mod[name]?.test !== "function" || skip.has(name)) continue;
+    let timer;
+    out[name] = await Promise.race([
+      Promise.resolve()
+        .then(() => mod[name].test({}, env, ctx))
+        .then(() => "ok", first),
+      new Promise((r) => (timer = setTimeout(() => r("timeout"), TIMEOUT_MS))),
+    ]);
+    clearTimeout(timer);
+  }
+  return Response.json(out);
+}
+const isRunner = (request) => request.headers.get("x-wd-runner") === "1";
+const notRunner = () => new Response("not a test runner request", { status: 404 });
+const Own = mod.default;
+export default typeof Own === "function"
+  ? class extends Own {
+      fetch(request) {
+        if (isRunner(request)) return runTests(request, this.env, this.ctx);
+        return typeof super.fetch === "function" ? super.fetch(request) : notRunner();
+      }
     }
-    return Response.json(out);
-  },
-};
+  : {
+      ...(Own ?? {}),
+      fetch(request, env, ctx) {
+        if (isRunner(request)) return runTests(request, env, ctx);
+        return typeof Own?.fetch === "function" ? Own.fetch(request, env, ctx) : notRunner();
+      },
+    };
 `;
 
 for (const [name, t] of Object.entries(WD_TESTS)) {

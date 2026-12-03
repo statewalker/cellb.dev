@@ -361,6 +361,10 @@ export async function bundleWorker(
             path: ownModule(import.meta.dirname, "cloudflare-email"),
             external: true,
           }));
+          b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
+            path: ownModule(import.meta.dirname, "cloudflare-sockets"),
+            external: true,
+          }));
           b.onResolve({ filter: /^cellb:ws$/ }, () => ({
             path: ownModule(import.meta.dirname, "workers-globals-module"),
             external: true,
@@ -564,6 +568,9 @@ export function nodeIsolatedLoader(storage?: () => CellStorage | undefined): Mod
               }));
               b.onResolve({ filter: /^cloudflare:email$/ }, () => ({
                 path: ownModule(import.meta.dirname, "cloudflare-email"),
+              }));
+              b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
+                path: ownModule(import.meta.dirname, "cloudflare-sockets"),
               }));
               b.onResolve({ filter: /^memory:/ }, (a) => ({
                 path: a.path.slice(7),

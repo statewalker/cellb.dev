@@ -13,6 +13,7 @@ import {
   type WorkerModule,
 } from "../core/runtime.js";
 import { splitSqlStatements } from "../core/sql-split.js";
+import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
 import { systemClock } from "../ports.js";
@@ -393,6 +394,8 @@ export function createProjectRuntime(
   for (const s of config.services ?? [])
     if (s.service !== config.name && !support.services.supported)
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
+  // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
+  enableCompatibilityFlags(config.compatibility_flags ?? []);
   const sqlExtensions: string[] = [];
   let deleteAllPreservesAlarm = false;
   for (const f of config.compatibility_flags ?? []) {

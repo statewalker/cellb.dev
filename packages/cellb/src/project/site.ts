@@ -62,6 +62,7 @@ export function createProjectSite(opts: {
   const provided: Record<string, object> = {
     "cloudflare:workers": Object.fromEntries(WORKERS_MODULE_NAMES.map((n) => [n, null])),
     "cloudflare:email": { EmailMessage: null },
+    "cloudflare:sockets": { connect: null },
   };
   if (opts.nodeCompat)
     for (const name of [
