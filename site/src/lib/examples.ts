@@ -20,6 +20,11 @@ export interface Example {
   judge: "celld" | "workerd";
   knownGap?: string;
   workerdDiffers?: string;
+  /**
+   * Whether the scenario was recorded on the real `workerd serve` (P73), and whether CellB
+   * answers as it did there; `why` when it does not.
+   */
+  workerdServe?: { agrees: boolean; why?: string };
   recorded: { transcript: unknown[]; logs?: string[]; celld?: string };
 }
 
