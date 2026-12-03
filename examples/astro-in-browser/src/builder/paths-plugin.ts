@@ -9,6 +9,7 @@
 import type { Mount, PackageStore } from "@statewalker/webrun-bundler";
 import type { Plugin } from "esbuild-wasm";
 import type { CompiledComponent } from "./astro-plugin.js";
+import { imageSize } from "./image-size.js";
 
 const pkgOf = (spec: string) => {
   const parts = spec.split("/");
@@ -16,12 +17,35 @@ const pkgOf = (spec: string) => {
   return { name: parts.slice(0, n).join("/"), sub: parts.slice(n).join("/") };
 };
 
-async function readText(m: Mount, id: string): Promise<string> {
+async function readBytes(m: Mount, id: string): Promise<Uint8Array> {
   const path = `${m.root.replace(/\/$/, "")}${id.slice(m.prefix.length)}`;
   const chunks: Uint8Array[] = [];
   for await (const c of m.files.read(path)) chunks.push(c);
-  return new TextDecoder().decode(new Uint8Array(chunks.flatMap((c) => [...c])));
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }
+
+async function readText(m: Mount, id: string): Promise<string> {
+  return new TextDecoder().decode(await readBytes(m, id));
+}
+
+/** The client URL of a file the build emits: `/_astro/<name>.<hash><ext>`. */
+async function assetUrl(id: string, bytes: Uint8Array): Promise<string> {
+  const name = id.split("/").pop() as string;
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-1", bytes as BufferSource))]
+    .slice(0, 4)
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+  return `/_astro/${name.replace(/(\.[^.]+)$/, `.${hash}$1`)}`;
+}
+
+/** Image files an import turns into Astro's ImageMetadata, as Astro's Vite plugin does. */
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 
 const BUILTINS = new Set([
   "fs",
@@ -133,16 +157,43 @@ export function pathsPlugin(opts: {
       b.onLoad({ filter: /.*/, namespace: "url-asset" }, async (args) => {
         const m = locate(args.path);
         if (!m) return { errors: [{ text: `no tree for ${args.path}` }] };
-        const bytes = new TextEncoder().encode(await readText(m, args.path));
-        const name = args.path.split("/").pop() as string;
-        const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-1", bytes))]
-          .slice(0, 4)
-          .map((x) => x.toString(16).padStart(2, "0"))
-          .join("");
-        const url = `/_astro/${name.replace(/(\.[^.]+)$/, `.${hash}$1`)}`;
+        const bytes = await readBytes(m, args.path);
+        const url = await assetUrl(args.path, bytes);
         opts.clientAssets.set(url, bytes);
         opts.trace?.add("transform", `?url ${args.path} -> ${url}`, { bytes: bytes.length });
         return { contents: `export default ${JSON.stringify(url)};`, loader: "js" };
+      });
+      // An imported image (`import hero from "./hero.png"`, statewalker/cellb.dev#319): the file
+      // becomes a client asset under /_astro/, the module its ImageMetadata ({ src, width,
+      // height, format }), which <Image> takes.
+      b.onResolve({ filter: IMAGE }, async (args) => {
+        if (args.pluginData?.image) return undefined;
+        const r = await b.resolve(args.path, {
+          kind: args.kind,
+          importer: args.importer,
+          namespace: args.namespace,
+          resolveDir: args.resolveDir,
+          pluginData: { image: true },
+        });
+        if (r.errors.length) return { errors: r.errors };
+        if (r.external) return { path: r.path, external: true }; // a URL, left to the runtime
+        return { path: r.path, namespace: "image-asset" };
+      });
+      b.onLoad({ filter: /.*/, namespace: "image-asset" }, async (args) => {
+        const m = locate(args.path);
+        if (!m) return { errors: [{ text: `no tree for ${args.path}` }] };
+        const bytes = await readBytes(m, args.path);
+        const url = await assetUrl(args.path, bytes);
+        opts.clientAssets.set(url, bytes);
+        const ext = (args.path.match(IMAGE)?.[1] ?? "").toLowerCase();
+        const format = ext === "jpeg" ? "jpg" : ext;
+        const size = imageSize(bytes, format);
+        if (!size) return { errors: [{ text: `cannot read the size of the image ${args.path}` }] };
+        opts.trace?.add("transform", `image ${args.path} -> ${url}`, { bytes: bytes.length });
+        return {
+          contents: `export default ${JSON.stringify({ src: url, ...size, format })};`,
+          loader: "js",
+        };
       });
       // A package's `#imports` that name `.js` for TypeScript sources (`#settings/index.js`).
       b.onResolve({ filter: /^#/ }, async (args) => {

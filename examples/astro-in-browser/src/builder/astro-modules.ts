@@ -36,7 +36,11 @@ export { defineCollection, defineLiveCollection } from "astro/content/config";`;
     case "virtual:astro:get-image":
       return `import { getImage as _gi } from "astro:assets"; export const getImage = _gi;`;
     case "virtual:image-service":
-      return `export { default } from "astro/assets/services/noop";`;
+      // The no-op service transforms nothing, so an imported image (its ImageMetadata, whose
+      // file the build emits under /_astro/) is pointed at as it is, not through the image
+      // route, whose generic endpoint would fetch it from its own origin (statewalker/cellb.dev#319).
+      return `import noop from "astro/assets/services/noop";
+export default { ...noop, getURL: (o, c) => (o.src && typeof o.src === "object" && typeof o.src.src === "string" ? o.src.src : noop.getURL(o, c)) };`;
     case "astro:assets": {
       const imageConfig = {
         ...ctx.image,

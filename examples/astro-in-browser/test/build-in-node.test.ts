@@ -74,6 +74,18 @@ it("builds the Astro app from its sources and serves it on cellb", async () => {
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(
       new Uint8Array(readFileSync(join(import.meta.dirname, "../app/public/dot.png"))),
     );
+    // An imported image (statewalker/cellb.dev#319): emitted under /_astro/ with its size, and
+    // <Image> points straight at it (not at /_image, whose endpoint would fetch its own origin).
+    const tag = html.match(/<img[^>]*id="cell"[^>]*>/)?.[0] ?? "";
+    const cellSrc = tag.match(/\ssrc="([^"]+)"/)?.[1] ?? "";
+    expect(cellSrc).toMatch(/^\/_astro\/cell\.[0-9a-f]+\.png$/);
+    expect(tag).toContain('width="6"');
+    expect(tag).toContain('height="3"');
+    const cell = await get(cellSrc);
+    expect(cell.status).toBe(200);
+    expect(new Uint8Array(await cell.arrayBuffer())).toEqual(
+      new Uint8Array(readFileSync(join(import.meta.dirname, "../app/src/assets/cell.png"))),
+    );
   } finally {
     await runtime.close();
   }
