@@ -476,7 +476,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   },
   "wd-js-rpc-streams-cancel-reason-legacy": {
     knownGap:
-      "celld disconnects the transferred stream; cellb delivers the receiver's reason where workerd, without enhanced_error_serialization, gives the generic release error",
+      "celld disconnects the transferred stream; cellb delivers the receiver's reason where workerd, without enhanced_error_serialization, gives the generic release error (statewalker/cellb.dev#350)",
   },
   "wd-stub-storage": { judge: "workerd" },
   // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own runs expose

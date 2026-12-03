@@ -288,6 +288,8 @@ const WD_TESTS = {
   // cellb project is one script with one set of flags, so the two same-mode cells are vendored,
   // the peer being the module's own Peer entrypoint. The JSON flags become text vars ("true", or
   // "" for false: the test only tests their truthiness; celld takes only strings).
+  // PEER_MODULE and SELF_MODULE name upstream's modules, which never appear in a cellb stack (the
+  // code is one module here), so the test's "no receiver frames" check cannot fail in these cells.
   "wd-js-rpc-streams-cancel-reason-enhanced": {
     upstream: "js-rpc-streams-cancel-reason-mixed-test.js",
     durableObjects: {},
