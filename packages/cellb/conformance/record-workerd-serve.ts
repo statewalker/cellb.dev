@@ -33,7 +33,12 @@ const here = import.meta.dirname;
 const root = resolve(here, "../../..");
 // The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
 // without stopping workerd.
-const bin = workerdBinary;
+// The binary's path: the package's default export, or its `default` under some loaders (as in
+// e2e/workerd-interop.ts).
+const bin =
+  typeof workerdBinary === "string"
+    ? workerdBinary
+    : (workerdBinary as unknown as { default: string }).default;
 const out = resolve(here, "golden-workerd-serve");
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(scenarios);
 mkdirSync(out, { recursive: true });

@@ -1,0 +1,16 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "closeIsNotCounted": "AssertionError: undefined strictEqual 10",
+        "countsPayloadBytes": "AssertionError: undefined strictEqual 7",
+        "startsAtZero": "AssertionError: undefined strictEqual 0",
+        "staysCountedUntilPeerReads": "AssertionError: undefined strictEqual 262144"
+      }
+    }
+  ]
+}

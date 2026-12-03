@@ -7,13 +7,20 @@
   "wd-actor-fetch-rejection",
   "wd-actor-kv",
   "wd-actor-stub",
+  "wd-als",
   "wd-delete-all-deletes-alarm-disabled",
   "wd-delete-all-deletes-alarm-enabled",
+  "wd-jsrpc-callback-trace",
+  "wd-jsrpc-timing",
+  "wd-rpc-stub-gc-warning",
   "wd-sql",
+  "wd-sql-resizable-arraybuffer",
   "wd-sql-restrict-names",
   "wd-stub-storage",
   "wd-sync-kv",
+  "wd-websocket-buffered-amount",
   "wd-websocket-constructor",
   "wd-websocket-hibernation",
-  "wd-worker-loader"
+  "wd-worker-loader",
+  "wd-worker-loader-gc"
 ]

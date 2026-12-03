@@ -36,6 +36,11 @@ export interface Scenario {
   project?: string;
   /** A recorded celld behaviour cellb does not reproduce yet (tests expect a mismatch). */
   knownGap?: string;
+  /**
+   * A difference in browsers only (docs/gaps.md): the browser suites expect this scenario to
+   * fail there (it turns red if it starts to pass); Node is judged as usual.
+   */
+  browserGap?: string;
   /** Why workerd (conformance/record-workerd.ts) answers differently from celld's golden. */
   workerdDiffers?: string;
   /**
@@ -458,6 +463,14 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
       "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
   },
   "wd-stub-storage": { judge: "workerd" },
+  "wd-als": {
+    browserGap:
+      "AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md)",
+  },
+  "wd-websocket-buffered-amount": {
+    knownGap:
+      "celld's WebSocket has no bufferedAmount (undefined); cellb counts it, as workerd serve does (P73)",
+  },
   "wd-websocket-hibernation": {
     knownGap: "celld fails this test ('got '); cellb passes it, as workerd does",
   },

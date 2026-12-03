@@ -12,7 +12,7 @@ import Card from "@/components/ui/Card.astro";
 import Tabs from "@/components/ui/Tabs.astro";
 import Base from "@/layouts/Base.astro";
 import { docHref } from "@/lib/docs";
-import { exampleByName, exampleHref } from "@/lib/examples";
+import { exampleByName, exampleHref, examples } from "@/lib/examples";
 import { entry } from "@/lib/showcase";
 import { CELLD, REPO, repoFile, WORKERD } from "@/lib/site";
 import counterCode from "../demo/counter/project/src/index.ts?raw";
@@ -21,6 +21,11 @@ import counterNode from "../demo/counter/serve-node.ts?raw";
 import counterShard from "../demo/counter/shard-worker.ts?raw";
 import counterSw from "../demo/counter/sw.ts?raw";
 import counterTabs from "../demo/counter/tabs.ts?raw";
+
+// The conformance corpus' counts, from the generated examples (scripts/build-examples.ts).
+const scenarioCount = examples.length;
+const judgedByWorkerd = examples.filter((e) => e.judge === "workerd").length;
+const knownDifferences = examples.filter((e) => e.knownGap).length;
 
 // --- Code samples ----------------------------------------------------------
 // The demo's own files (src/demo/counter): the Durable Object, how Node serves it, and how a
@@ -542,8 +547,9 @@ const lifecycle = [
       <p class="text-muted-foreground">
         celld's examples, CellB's own probe projects and workerd's Durable Object tests run on the
         real celld, and their answers are recorded. CellB must give the same answers: in Node on
-        every pull request, and in Chromium in the browser test suite. That is 70 scenarios. For 5
-        of them workerd's answers are the expected ones, and 6 are{" "}
+        every pull request, and in Chromium in the browser test suite. That is {scenarioCount}{" "}
+        scenarios. For {judgedByWorkerd} of them workerd's answers are the expected ones, and{" "}
+        {knownDifferences} are{" "}
         <a href={docHref("packages/cellb/docs/gaps.md")} class="text-primary hover:underline">known differences</a>.
       </p>
       <p class="text-muted-foreground">
@@ -555,10 +561,10 @@ const lifecycle = [
 
     <div class="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
       {[
-        ["70", "recorded scenarios"],
+        [String(scenarioCount), "recorded scenarios"],
         ["2", "hosts replayed: Node, Chromium"],
-        ["5", "judged by workerd"],
-        ["6", "known differences"],
+        [String(judgedByWorkerd), "judged by workerd"],
+        [String(knownDifferences), "known differences"],
       ].map(([n, label]) => (
         <Card class="p-4">
           <p class="font-mono text-3xl font-semibold tracking-tight text-primary">{n}</p>

@@ -10,6 +10,9 @@
 //                    ("AssertionError: <actual> <operator> <expected>" for a failed assertion);
 //                    GET /?skip=a,b leaves those exports out (to split off a known gap); every
 //                    other request reaches the test module's own default export.
+// WD_ONLY=a,b vendors only those projects (the others keep the upstream commit they were vendored
+// at, and their recordings); projects.json always lists them all. `services` are the main
+// worker's service bindings to its own entrypoints (wrangler `services` to the project itself).
 // The output is committed, so tests need no workerd checkout. The scenarios and the celld
 // goldens are wired in conformance/scenarios.ts and recorded by conformance/record-celld.ts.
 import { execSync } from "node:child_process";
@@ -21,6 +24,7 @@ if (!src) throw new Error("set WORKERD_SRC to a workerd checkout");
 const tests = resolve(src, "src/workerd/api/tests");
 const out = resolve(import.meta.dirname, "../conformance/workerd-tests");
 const commit = execSync("git rev-parse HEAD", { cwd: src }).toString().trim();
+const only = process.env.WD_ONLY ? new Set(process.env.WD_ONLY.split(",")) : undefined;
 
 // Project name (wd-<upstream basename without -test.js>) → how to build it. Only what the
 // .wd-test declares for the main worker: tail workers and TEST_TMPDIR disks are workerd's own
@@ -214,6 +218,70 @@ const WD_TESTS = {
       "inheritGlobalOutbound",
     ],
   },
+  // statewalker/cellb.dev#282: the next batch. Tail workers (jsrpc-timing, jsrpc-callback-trace,
+  // rpc-stub-gc-warning) are workerd's instrumentation, left out as elsewhere.
+  // durable-object-offpeak-hint-test.js is not here: celld refuses its offpeak_location_hint flag,
+  // and celld judges every scenario.
+  "wd-websocket-buffered-amount": {
+    upstream: "websocket-buffered-amount-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-sql-resizable-arraybuffer": {
+    upstream: "sql-resizable-arraybuffer-test.js",
+    durableObjects: { ns: "DurableObjectExample" },
+    flags: ["nodejs_compat", "experimental"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-als": {
+    upstream: "als-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  // rpc and streams_enable_constructors: defaults at our compatibility_date.
+  "wd-jsrpc-timing": {
+    upstream: "jsrpc-timing-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "experimental", "precise_timers"],
+    vars: {},
+    services: { StreamingService: "StreamingService" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-jsrpc-callback-trace": {
+    upstream: "jsrpc-callback-trace-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "experimental"],
+    vars: {},
+    services: { CallbackService: "CallbackService" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-rpc-stub-gc-warning": {
+    upstream: "rpc-stub-gc-warning-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "experimental"],
+    vars: {},
+    services: { MyService: "MyService" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-worker-loader-gc": {
+    upstream: "worker-loader-gc-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "experimental"],
+    vars: {},
+    workerLoaders: [{ binding: "loader" }],
+    skip: [],
+  },
 };
 
 const runner = (
@@ -274,6 +342,7 @@ export default typeof Own === "function"
 `;
 
 for (const [name, t] of Object.entries(WD_TESTS)) {
+  if (only && !only.has(name)) continue;
   const dir = resolve(out, name);
   mkdirSync(dir, { recursive: true });
   const header = `// VENDORED from cloudflare/workerd@${commit} src/workerd/api/tests/${t.upstream} (Apache-2.0). Do not edit.\n`;
@@ -301,6 +370,15 @@ for (const [name, t] of Object.entries(WD_TESTS)) {
         }
       : {}),
     ...(t.workerLoaders.length ? { worker_loaders: t.workerLoaders } : {}),
+    ...(t.services
+      ? {
+          services: Object.entries(t.services).map(([binding, entrypoint]) => ({
+            binding,
+            service: name,
+            entrypoint,
+          })),
+        }
+      : {}),
   };
   writeFileSync(resolve(dir, "wrangler.jsonc"), `${JSON.stringify(config, null, 2)}\n`);
   writeFileSync(resolve(dir, "index.js"), runner(t.upstream, t.skip));
