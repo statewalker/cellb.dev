@@ -1,5 +1,11 @@
 # @statewalker/cellb
 
+## 0.20.1
+
+### Patch Changes
+
+- 276aae4: An `RpcTarget` returned by a JS-RPC call reaches the caller as a stub over it, as on workerd, with `dup()` and `[Symbol.dispose]()`. Before, the caller got the object itself (statewalker/cellb.dev#282).
+
 ## 0.20.0
 
 ### Minor Changes
