@@ -17,6 +17,7 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
 import { systemClock } from "../ports.js";
+import { applyClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
   type BindingKind,
@@ -316,16 +317,12 @@ export function createProjectRuntime(
       unsupported.push(`${kind} (${reasonOf(kind)})`);
     }
   const durableObjects: NonNullable<CellRuntimeOptions["durableObjects"]> = {};
-  const sqliteClasses = new Set<string>();
-  for (const m of config.migrations ?? []) {
-    for (const c of m.new_sqlite_classes ?? []) sqliteClasses.add(c);
-    for (const c of m.new_classes ?? []) sqliteClasses.add(c); // KV-backed on Cloudflare; SQLite here (superset)
-    for (const r of m.renamed_classes ?? [])
-      unsupported.push(`migrations.renamed_classes (${r.from} → ${r.to})`);
-    // Cloudflare deletes the class's objects and storage; CellB does not yet (#182).
-    for (const c of m.deleted_classes ?? [])
-      unsupported.push(`migrations.deleted_classes (${c}: its objects and their storage are kept)`);
-  }
+  // Class migrations, applied once per tag and recorded with the project's data (#182).
+  // `new_classes` are KV-backed on Cloudflare; SQLite here (a superset).
+  const classes = applyClassMigrations(host.openSql, config.migrations ?? [], {
+    bucket: !!host.storage,
+  });
+  unsupported.push(...classes.unsupported);
   // wrangler's module rule types: the bundles apply CompiledWasm, Data and Text (module-rules.ts)
   for (const [i, r] of (config.rules ?? []).entries())
     if (!["ESModule", "CommonJS", "CompiledWasm", "Data", "Text"].includes(r.type))
@@ -347,7 +344,30 @@ export function createProjectRuntime(
   }
   for (const b of config.durable_objects?.bindings ?? []) {
     if (b.script_name) unsupported.push(`durable_objects.bindings[${b.name}].script_name`);
-    durableObjects[b.name] = { className: b.class_name };
+    const deletedBy = classes.deletedBy(b.class_name);
+    let storageName = classes.storageOf(b.class_name);
+    if (storageName === undefined && deletedBy !== undefined) {
+      // As Cloudflare refuses a deploy that binds a deleted class.
+      unsupported.push(
+        `durable_objects.bindings[${b.name}]: class "${b.class_name}" was deleted by migration "${deletedBy}"`,
+      );
+      continue;
+    }
+    if (storageName === undefined) {
+      // A class no migration created keeps its own name, unless a migrated class's objects are
+      // stored under it.
+      if (classes.taken(b.class_name)) {
+        unsupported.push(
+          `durable_objects.bindings[${b.name}]: class "${b.class_name}" is not created by a migration, and another class's objects are stored under its name`,
+        );
+        continue;
+      }
+      storageName = b.class_name;
+    }
+    durableObjects[b.name] = {
+      className: b.class_name,
+      ...(storageName !== b.class_name ? { storageName } : {}),
+    };
   }
   const worker: WorkerModule = { ...module };
   let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["celldKv"]> | undefined;
@@ -564,10 +584,6 @@ export function createProjectRuntime(
         ) as never,
       }) as D1Like,
     );
-  for (const name of [...sqliteClasses])
-    if (!Object.values(durableObjects).some((d) => d.className === name)) {
-      // A migrated class without a binding is fine (reachable through other code paths only).
-    }
   return { runtime, unsupported };
 }
 
