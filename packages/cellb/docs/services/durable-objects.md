@@ -65,7 +65,10 @@ in the cell (`_cf_ALARM`) and published in celld's wake index on a fleet bucket.
 
 `migrations` apply in order, and each tag once per project. CellB records the tags applied with the
 project's data, in its own database `__cellb/migrations`, so a restart, a reload or a moved data
-directory does not apply them again. As on Cloudflare, a tag already applied may leave the config.
+directory does not apply them again. As on Cloudflare, a tag already applied may leave the config,
+except on a host whose cells live in a bucket: it opens CellB's own databases in memory, so it
+applies every tag again from the config at each start, and says so in `unsupported`. There, keep
+every migration that renames or deletes a class in the config.
 
 - **`new_sqlite_classes` and `new_classes`** create classes. Both are SQLite-backed here.
 - **`renamed_classes: [{ from, to }]`** keeps every object of `from`, with its storage, under `to`.

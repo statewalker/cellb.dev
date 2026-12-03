@@ -310,4 +310,16 @@ describe("Durable Object class migrations (statewalker/cellb.dev#182)", () => {
       ]);
     });
   });
+
+  it("on a bucket host, whose record is not kept across starts, says that applied tags must stay in the config", async () => {
+    const { applyClassMigrations } = await import("../src/project/class-migrations.js");
+    const state = applyClassMigrations(nodeSqliteOpener(), [V1, V2], { bucket: true });
+    expect(state.storageOf("New")).toBe("Old");
+    expect(state.unsupported).toEqual([
+      "migrations: this host keeps no record of the tags applied across starts (its cells are in a bucket): keep every renamed_classes and deleted_classes migration in the config",
+    ]);
+    expect(applyClassMigrations(nodeSqliteOpener(), [V1], { bucket: true }).unsupported).toEqual(
+      [],
+    );
+  });
 });

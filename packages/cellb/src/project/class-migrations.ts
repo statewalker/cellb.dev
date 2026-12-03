@@ -115,6 +115,16 @@ export function applyClassMigrations(
       }
       throw e;
     }
+    // A bucket host opens CellB's own databases in memory (its cells live in the bucket), so this
+    // record starts empty at each start and every tag applies again from the config: the same
+    // storage names only while the config keeps every migration that renamed or deleted a class.
+    if (
+      opts.bucket &&
+      migrations.some((m) => m.renamed_classes?.length || m.deleted_classes?.length)
+    )
+      unsupported.push(
+        "migrations: this host keeps no record of the tags applied across starts (its cells are in a bucket): keep every renamed_classes and deleted_classes migration in the config",
+      );
     // Deleted classes whose cells are still stored: delete them now, before any cell opens.
     for (const [storage, state] of storages) {
       if (state !== "dropping") continue;
