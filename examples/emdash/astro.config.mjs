@@ -16,6 +16,8 @@ export default defineConfig({
 		emdash({
 			database: d1({ binding: "DB", session: "auto", coalesce: true }),
 			storage: r2({ binding: "MEDIA" }),
+			// The build runs offline: no Noto Sans download for the admin (system fonts instead).
+			fonts: false,
 		}),
 	],
 	devToolbar: { enabled: false },

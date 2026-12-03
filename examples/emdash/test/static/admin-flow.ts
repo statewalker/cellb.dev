@@ -5,6 +5,59 @@ import { gradientPng } from "./png.ts";
 export const POST_TITLE = "Hello from cellb";
 export const POST_PATH = "/posts/hello-from-cellb";
 
+/** A virtual passkey authenticator for `page` (Chromium's WebAuthn domain, over CDP). */
+export async function addAuthenticator(context: BrowserContext, page: Page): Promise<void> {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+}
+
+/**
+ * EmDash's setup wizard: the template's seed goes into D1, then the first account (an admin)
+ * and its passkey, which leaves `site` signed in as that admin.
+ */
+export async function setupSite(
+  context: BrowserContext,
+  site: Page,
+  origin: string,
+  o: {
+    log: (m: string) => void;
+    shot: (page: Page, name: string, fullPage?: boolean) => Promise<unknown>;
+    title: string;
+    tagline: string;
+  },
+): Promise<void> {
+  const { log, shot } = o;
+  await addAuthenticator(context, site);
+  await site.goto(`${origin}/_emdash/admin`);
+  await expect(site.getByRole("heading", { name: "Set up your site" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await site.getByLabel("Site Title").fill(o.title);
+  await site.getByLabel("Tagline").fill(o.tagline);
+  await shot(site, "02-setup-site");
+  await site.getByRole("button", { name: /Continue/ }).click();
+  await expect(site.getByRole("heading", { name: "Create your account" })).toBeVisible({
+    timeout: 120_000,
+  });
+  await site.getByLabel("Your Email").fill("mikhail@example.com");
+  await site.getByLabel("Your Name").fill("Mikhail");
+  await site.getByRole("button", { name: /Continue/ }).click();
+  await site.getByRole("button", { name: "Create passkey" }).click();
+  await expect(site.getByText("Passkey created")).toBeVisible({ timeout: 60_000 });
+  await shot(site, "03-passkey-created");
+  log("passkey done");
+}
+
 /**
  * EmDash's whole first-use flow in its admin, as a person goes through it: the setup wizard
  * (the template's seed into D1), an account with a passkey (a virtual authenticator), a post
@@ -24,38 +77,7 @@ export async function adminFlow(
   },
 ): Promise<void> {
   const { log, shot } = o;
-  const cdp = await context.newCDPSession(site);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-
-  // The setup wizard: the template's seed goes into D1, then the account and its passkey.
-  await site.goto(`${origin}/_emdash/admin`);
-  await expect(site.getByRole("heading", { name: "Set up your site" })).toBeVisible({
-    timeout: 60_000,
-  });
-  await site.getByLabel("Site Title").fill(o.title);
-  await site.getByLabel("Tagline").fill(o.tagline);
-  await shot(site, "02-setup-site");
-  await site.getByRole("button", { name: /Continue/ }).click();
-  await expect(site.getByRole("heading", { name: "Create your account" })).toBeVisible({
-    timeout: 120_000,
-  });
-  await site.getByLabel("Your Email").fill("mikhail@example.com");
-  await site.getByLabel("Your Name").fill("Mikhail");
-  await site.getByRole("button", { name: /Continue/ }).click();
-  await site.getByRole("button", { name: "Create passkey" }).click();
-  await expect(site.getByText("Passkey created")).toBeVisible({ timeout: 60_000 });
-  await shot(site, "03-passkey-created");
-  log("passkey done");
+  await setupSite(context, site, origin, o);
 
   // A post with a featured image: the image goes to R2, the post to D1.
   await site.goto(`${origin}/_emdash/admin/content/posts/new`, { timeout: 60_000 });

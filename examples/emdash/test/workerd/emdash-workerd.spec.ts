@@ -1,76 +1,18 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { adminFlow, POST_PATH, POST_TITLE } from "../static/admin-flow.ts";
+import { config, errorsOf, freePort, root, stop, wranglerDev } from "./wrangler.ts";
 
 // Astro's build, as `astro build` leaves it (dist/server/wrangler.json, dist/client), run on
 // workerd by `wrangler dev`: D1, KV, R2 and the assets are Miniflare's, kept in a temporary
 // directory. The same admin flow as in the browser runs against it; then wrangler is restarted
 // on that directory and the post is read back. Screenshots go to screenshots/workerd/.
-const root = join(import.meta.dirname, "../..");
-const config = join(root, "dist/server/wrangler.json");
 const shots = join(root, "screenshots/workerd");
 mkdirSync(shots, { recursive: true });
 const shot = (page: Page, name: string, fullPage = false) =>
   page.screenshot({ path: join(shots, `${name}.png`), fullPage });
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as { port: number };
-      s.close(() => resolve(port));
-    });
-  });
-
-/** `wrangler dev` on `port`, its state in `persist`; resolves once the site answers. */
-async function wranglerDev(
-  port: number,
-  persist: string,
-): Promise<ChildProcess & { output: string[] }> {
-  const proc = spawn(
-    process.execPath,
-    [
-      join(root, "node_modules/wrangler/bin/wrangler.js"),
-      "dev",
-      "--config",
-      config,
-      "--ip",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--persist-to",
-      persist,
-      "--show-interactive-dev-session=false",
-      "--log-level",
-      "warn",
-    ],
-    { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" } },
-  ) as ChildProcess & { output: string[] };
-  proc.output = [];
-  const keep = (d: Buffer) => proc.output.push(d.toString());
-  proc.stdout?.on("data", keep);
-  proc.stderr?.on("data", keep);
-  for (let i = 0; i < 600; i++) {
-    if (proc.exitCode !== null) break;
-    const up = await fetch(`http://127.0.0.1:${port}/robots.txt`).then(
-      (r) => r.status < 500,
-      () => false,
-    );
-    if (up) return proc;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  proc.kill();
-  throw new Error(`wrangler dev did not start:\n${proc.output.join("")}`);
-}
-const stop = (p: ChildProcess) =>
-  new Promise<void>((resolve) => {
-    if (p.exitCode !== null || p.signalCode !== null) return resolve();
-    p.once("exit", () => resolve());
-    p.kill("SIGINT");
-  });
 
 test("Astro's build on workerd (wrangler dev): EmDash's admin flow, then a restart", async ({
   context,
@@ -97,8 +39,7 @@ test("Astro's build on workerd (wrangler dev): EmDash's admin flow, then a resta
         "This post was written in EmDash's admin and is stored in Miniflare's D1, with its " +
         "featured image in R2, the same build CellB runs in a browser tab.",
     });
-    const errors = server.output.join("").match(/^.*\b(Uncaught|✘ \[ERROR\]).*$/gm) ?? [];
-    expect(errors).toEqual([]);
+    expect(errorsOf(server)).toEqual([]);
 
     // A new workerd on the same state: the post comes back from D1, its image from R2.
     await stop(server);

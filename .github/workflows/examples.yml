@@ -53,7 +53,7 @@ jobs:
             browser: true
             dir: emdash
             run: pnpm test:browser
-          - name: Chromium — EmDash on workerd (wrangler dev, the reference)
+          - name: "Chromium — EmDash on workerd (wrangler dev): admin flow, members' sections"
             browser: true
             dir: emdash
             run: pnpm test:workerd

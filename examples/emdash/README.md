@@ -29,7 +29,7 @@ pnpm test                 # astro build, then vitest (Node)
 pnpm build:static         # astro build, the browser bundle, the static site in dist/static
 pnpm serve:static         # python3 -m http.server on 127.0.0.1:8080
 pnpm test:browser         # build:static, then Playwright in Chromium against a file server
-pnpm test:workerd         # astro build, then Playwright in Chromium against `wrangler dev` (workerd)
+pnpm test:workerd         # astro build, then Playwright against `wrangler dev` (workerd): admin flow, members
 pnpm dev:browser          # builds the app and its ServiceWorker, then the host page under Vite
 ```
 
@@ -78,6 +78,50 @@ wrangler is restarted on that directory the post and its image are read back. Sc
 `screenshots/workerd/`. To try the site by hand: `pnpm build`, then
 `pnpm exec wrangler dev --config dist/server/wrangler.json` and open `/_emdash/admin`.
 
+## Members' sections
+
+The site has sections that only some members can read, as an association's site would: a board
+section and a volunteers' section. EmDash has logins but no member groups. Its roles (Subscriber,
+Contributor, Author, Editor, Admin) are a ladder of editing rights, so the groups are kept in the
+site, and EmDash only provides the login.
+
+- **Every member is a Subscriber**, invited from the admin (or let in through an allowed email
+  domain). The member accepts the invite with a passkey and logs in on EmDash's login page.
+- **Each member's groups are in the `members` collection** (seed): a name, the email the member
+  logs in with, and the groups as checkboxes. Editors manage them in the admin like any other
+  content. Only published entries count.
+- **Each section is a collection with its own URL prefix**: `board_docs` under
+  `/members/board/`, `volunteer_docs` under `/members/volunteers/`
+  (`src/members/access.ts`, `src/pages/members/`). Neither turns on EmDash's search or SEO, so
+  neither appears in search, the sitemap or the feed.
+- **`src/middleware.ts` makes every check**, after EmDash's own middleware has set
+  `locals.user`. `/members/` needs a login (anonymous visitors are sent to the login page,
+  which brings them back). A section needs one of its groups (otherwise 403 and
+  `src/pages/no-access.astro`). These pages are `private, no-store` and never put in Astro's cache.
+  Staff (Contributor and above) read every section, as they can in the admin.
+- **Members get no EmDash API but logging in, comments, media files and search.** EmDash lets
+  any logged-in user read every published entry of every collection through
+  `/_emdash/api/content/…`, which would give a member the other groups' sections and the list of
+  members. A member who opens the admin is sent to `/members/`.
+
+`test/workerd/members-workerd.spec.ts` proves it on workerd. An admin sets the site up, lists
+Alice (board), Bob (volunteers) and Carol (no group), and invites them. Each accepts with a
+passkey of their own. The test then tries every way in, as an anonymous visitor, as each member
+and as the admin: the section pages, EmDash's content API, the admin, search, the sitemap and the
+feed. Finally Alice logs out, follows a link to a board document, logs in, and lands on it.
+Without the API block, Alice reads the board's documents through the content API and the test
+fails. Screenshots go to `screenshots/members/`.
+
+What it does not do yet:
+
+- **Files uploaded to EmDash's media library are public to anyone with the link**
+  (`/_emdash/api/media/file/…`). A section's private files need a route of its own that checks the
+  group and reads them from R2.
+- **Members cannot manage their passkeys in the admin**, since the admin is closed to them.
+  EmDash's `/_emdash/api/auth/…` stays open to them, so a page of the site can offer that.
+- **The members' check has run on workerd only.** CellB runs the same build in its tests above,
+  but not this spec.
+
 ## Internals
 
 ### The static site (`scripts/build-static.mjs`)
@@ -96,9 +140,12 @@ KV and R2 in SQLite WASM on OPFS.
 
 ### Decisions a reader would otherwise undo
 
-- **The template is unchanged except for its webfonts.** The build runs offline, so the Google
-  fonts entry of `astro.config.mjs` and the `<Font>` tags are replaced by system font stacks
-  (`src/styles/theme.css`).
+- **The template is unchanged except for its webfonts and the members' sections.** The build
+  runs offline, so the Google fonts entry of `astro.config.mjs` and the `<Font>` tags are
+  replaced by system font stacks (`src/styles/theme.css`), and EmDash's own Noto Sans for its
+  admin is turned off (`fonts: false`). The members' sections add `src/middleware.ts`,
+  `src/members/`, `src/pages/members/`, `src/pages/no-access.astro`, a "Members" menu item and
+  three collections in `seed/seed.json`.
 - **`.assetsignore` is applied after the build** (`scripts/apply-assetsignore.mjs`), the way
   `wrangler deploy` applies it, because CellB refuses the file, as celld does.
 - **`EMDASH_SITE_URL`** is EmDash's canonical URL. On Cloudflare EmDash reads it from

@@ -19,6 +19,8 @@ export default defineConfig({
   testDir: "test/workerd",
   outputDir: "test-results",
   timeout: 300_000,
+  // One wrangler at a time: two of them collide on ports wrangler picks itself.
+  workers: 1,
   projects: [
     {
       name: "chromium",

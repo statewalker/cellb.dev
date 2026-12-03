@@ -1,0 +1,40 @@
+---
+// A section's documents. src/middleware.ts has checked that this member may read the section.
+import { getEmDashCollection } from "emdash";
+import Base from "../../../layouts/Base.astro";
+import { isSection, SECTIONS } from "../../../members/access";
+
+const name = Astro.params.section;
+if (!isSection(name)) return Astro.rewrite("/404");
+const section = SECTIONS[name];
+// No Astro.cache here: the page differs per user (src/middleware.ts marks it private).
+const { entries } = await getEmDashCollection(section.collection, {
+	orderBy: { published_at: "desc" },
+	limit: 50,
+});
+---
+
+<Base title={section.label}>
+	<section class="band members">
+		<div class="frame">
+			<p><a href="/members/">Members</a></p>
+			<h1>{section.label}</h1>
+			<p>{section.description}</p>
+			<ul>
+				{
+					entries.map((entry) => (
+						<li>
+							<a href={`/members/${name}/${entry.id}`}>{entry.data.title as string}</a>
+						</li>
+					))
+				}
+			</ul>
+		</div>
+	</section>
+</Base>
+
+<style>
+	.members {
+		padding-block: clamp(3rem, 2rem + 4vw, 5.5rem);
+	}
+</style>

@@ -21,9 +21,9 @@
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.7",
     "@astrojs/react": "^7.1.8",
-    "@emdash-cms/cloudflare": "^1.5.0",
+    "@emdash-cms/cloudflare": "^1.7.0",
     "astro": "^7.4.11",
-    "emdash": "^1.5.0",
+    "emdash": "^1.7.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
