@@ -42,6 +42,12 @@ test("an Astro app built entirely in the browser runs on cellb", async ({ contex
     src,
   );
   expect(bytes).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); // a PNG
+  // An imported image (statewalker/cellb.dev#319): loaded from its own /_astro/ URL.
+  const cell = site.locator("img#cell");
+  await expect
+    .poll(() => cell.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth))
+    .toBe(6);
+  expect(await cell.getAttribute("src")).toMatch(/^\/_astro\/cell\.[0-9a-f]+\.png$/);
   await shot(site, "02-site-home", true);
   await site.getByRole("link", { name: /Hello from the browser/ }).click();
   await expect(site.getByText("No Node.js was involved in building it.")).toBeVisible();

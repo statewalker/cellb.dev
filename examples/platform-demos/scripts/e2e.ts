@@ -204,7 +204,18 @@ async function astroDemo(host: string, base: string, from: "dist" | "sources" = 
         img.ok && type.startsWith("image/") && bytes[1] === 0x50 && bytes[2] === 0x4e,
         `image ${src}: ${img.status} ${type}`,
       );
-      return `home, visits counter, post, API, client asset, image (${src.split("?")[0]})`;
+      // An imported image, built by the platform's Astro builder (statewalker/cellb.dev#319):
+      // <Image> points at the file it emitted under /_astro/, which answers with the image.
+      // (Astro's own build serves it through its image route, as its adapter configures.)
+      if (from === "sources") {
+        const tag = second.match(/<img[^>]*id="cell"[^>]*>/)?.[0] ?? "";
+        const cellSrc = tag.match(/\ssrc="([^"]+)"/)?.[1] ?? "";
+        assert(/^\/_astro\/cell\.[0-9a-f]+\.png$/.test(cellSrc), `imported image: ${tag}`);
+        const cell = await fetch(new URL(cellSrc, `${app.url}/`));
+        const head = new Uint8Array(await cell.arrayBuffer());
+        assert(cell.ok && head[1] === 0x50 && head[2] === 0x4e, `${cellSrc}: ${cell.status}`);
+      }
+      return `home, visits counter, post, API, client asset, image (${src.split("?")[0]})${from === "sources" ? ", imported image" : ""}`;
     });
     if (browserOn && app)
       await check(host, `${label}: React island hydrates in Chromium`, async () => {
