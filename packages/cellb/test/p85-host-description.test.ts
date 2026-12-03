@@ -159,7 +159,7 @@ describe("P85 host description", () => {
       await project.runtime.close();
     }
   });
-  // statewalker/cellb.dev#182: class migrations are applied (test/p90-do-class-migrations.test.ts),
+  // statewalker/cellb.dev#182: class migrations are applied (test/p91-do-class-migrations.test.ts),
   // no longer reported as unsupported.
   it("applies renamed_classes and deleted_classes migrations", async () => {
     const project = createProjectRuntime(

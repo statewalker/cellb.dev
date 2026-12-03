@@ -88,7 +88,7 @@ A migration changes stored data and does not run backwards: going back to an ear
 project after a rename or a delete needs the data as it was before the migration.
 
 celld 0.6.3 refuses `renamed_classes` and `deleted_classes` at deploy, so these follow Cloudflare
-and are checked by CellB's own tests (`test/p90-do-class-migrations.test.ts`), not against celld.
+and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), not against celld.
 `transferred_classes` (between scripts) is not supported.
 
 ## Who owns a cell depends on where it runs
