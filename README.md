@@ -38,7 +38,7 @@ browser and shows cellb's answers next to the recorded ones.
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Workers AI (`ai` binding) | no binding | yes, on an OpenAI-compatible endpoint the host names | yes | `p14-workers-ai`, Flue's `cloud` agent |
 | Python Workers (Pyodide) | supported | no, out of scope | no | not run |
-| Containers | experimental (Docker or Podman) | no; reported in `unsupported` | no | not run |
+| Containers | experimental (Docker or Podman) | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
 | Agent frameworks: Flue, pi, opencode | examples (`pi`, `opencode` need the network) | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
 
 Where cellb follows Cloudflare or workerd instead of celld, and what still differs, is in
