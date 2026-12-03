@@ -94,7 +94,8 @@ did not come from the migration", and the copy on Cloudflare keeps serving.
   failed. An object opened by id alone on cellb is not looked up on Cloudflare, and gets no
   import marker. That covers a name's id passed around as a string and read back with
   `idFromString`. Opened by name later, after its instance has closed, it refuses to replace
-  what it wrote meanwhile. Open migrating objects by name until they have moved.
+  what it wrote meanwhile; while that instance is still open, a request by name reaches it
+  unimported (#359). Open migrating objects by name until they have moved.
 - **These do not move:** KV namespaces, R2, D1, Queues, Workflows and secrets. Neither do
   KV-backed (non-SQLite) Durable Objects or virtual tables (FTS5), which the migrator does not
   export.

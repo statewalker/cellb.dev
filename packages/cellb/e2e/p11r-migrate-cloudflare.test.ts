@@ -270,7 +270,7 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
       expect(await byId.read()).toMatchObject({ count: 0, name: null });
       // Opened again (here: a restarted node) by name, the import would replace what the object
       // made meanwhile: refused, not skipped. (While the id-only instance stays open, a request
-      // by name reaches it: a follow-up.)
+      // by name reaches it: #359.)
       await n.close();
       n = await node(store);
       const r = await get(n.url, "/read/by-id");
