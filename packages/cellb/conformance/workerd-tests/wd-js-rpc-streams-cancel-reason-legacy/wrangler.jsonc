@@ -1,0 +1,24 @@
+{
+  "name": "wd-js-rpc-streams-cancel-reason-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "rpc",
+    "streams_enable_constructors",
+    "legacy_error_serialization"
+  ],
+  "vars": {
+    "PEER_MODULE": "peer-legacy",
+    "PEER_ENHANCED": "",
+    "SELF_MODULE": "runner-legacy",
+    "SELF_ENHANCED": ""
+  },
+  "services": [
+    {
+      "binding": "PEER",
+      "service": "wd-js-rpc-streams-cancel-reason-legacy",
+      "entrypoint": "Peer"
+    }
+  ]
+}

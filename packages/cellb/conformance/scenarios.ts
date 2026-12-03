@@ -466,6 +466,18 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     knownGap:
       "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
   },
+  // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282).
+  // celld cuts the transferred stream ("disconnected prematurely") before any cancel reason
+  // arrives, where workerd delivers it. Neither workerd recorder runs a project with services, so
+  // there is no workerd golden to judge by.
+  "wd-js-rpc-streams-cancel-reason-enhanced": {
+    knownGap:
+      "celld disconnects the transferred stream before the cancel reason arrives; cellb delivers the receiver's reason, as workerd does with enhanced_error_serialization",
+  },
+  "wd-js-rpc-streams-cancel-reason-legacy": {
+    knownGap:
+      "celld disconnects the transferred stream; cellb delivers the receiver's reason where workerd, without enhanced_error_serialization, gives the generic release error",
+  },
   "wd-stub-storage": { judge: "workerd" },
   // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own runs expose
   // (--expose-gc); celld and cellb have none, so both record "ReferenceError: gc is not defined"

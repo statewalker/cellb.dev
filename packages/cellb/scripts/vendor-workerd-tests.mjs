@@ -284,6 +284,38 @@ const WD_TESTS = {
   },
   // statewalker/cellb.dev#282, the third batch: the tests the RPC globals and stub.dup() unblock,
   // the WebSocket and SQL ones. `rpc` (in some .wd-tests): a default at our compatibility_date.
+  // The .wd-test's four runner/peer cells pair the error serialization modes across scripts. A
+  // cellb project is one script with one set of flags, so the two same-mode cells are vendored,
+  // the peer being the module's own Peer entrypoint. The JSON flags become text vars ("true", or
+  // "" for false: the test only tests their truthiness; celld takes only strings).
+  "wd-js-rpc-streams-cancel-reason-enhanced": {
+    upstream: "js-rpc-streams-cancel-reason-mixed-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "rpc", "streams_enable_constructors", "enhanced_error_serialization"],
+    vars: {
+      PEER_MODULE: "peer-enhanced",
+      PEER_ENHANCED: "true",
+      SELF_MODULE: "runner-enhanced",
+      SELF_ENHANCED: "true",
+    },
+    services: { PEER: "Peer" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-js-rpc-streams-cancel-reason-legacy": {
+    upstream: "js-rpc-streams-cancel-reason-mixed-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "rpc", "streams_enable_constructors", "legacy_error_serialization"],
+    vars: {
+      PEER_MODULE: "peer-legacy",
+      PEER_ENHANCED: "",
+      SELF_MODULE: "runner-legacy",
+      SELF_ENHANCED: "",
+    },
+    services: { PEER: "Peer" },
+    workerLoaders: [],
+    skip: [],
+  },
   "wd-jsrpc-pipelined-trace": {
     upstream: "jsrpc-pipelined-trace-test.js",
     durableObjects: {},
