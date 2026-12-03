@@ -100,6 +100,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   according to the module that asks: it finds a loaded Worker's proxy (a module under
   `<site>loaded/`) on the stack and gives that code empty objects, and anything else that reads
   the entry gets the project's.
+- **An `RpcStub` sent over RPC keeps its sender's handle.** `new RpcStub(target)`, `dup()`,
+  `[Symbol.dispose]()` and `instanceof RpcStub`, `RpcPromise`, `RpcProperty` and `ServiceStub`
+  behave as on workerd, but passing a stub in a call does not move its ownership: on workerd the
+  sender's handle is disposed and the receiver holds the target; on CellB both stay usable.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` throws
   ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from Worker code.
 - **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a
