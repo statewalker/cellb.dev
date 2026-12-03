@@ -69,15 +69,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `isolateScript` (the default of `loadProject`) each loaded Worker has a Dedicated Worker of its
   own, and these go with it.
 - **Configuration CellB does not support** is reported in `createProjectRuntime(...).unsupported`,
-  instead of being silently ignored: `migrations.renamed_classes`, `migrations.deleted_classes`
-  (the class's objects and storage are kept, where Cloudflare deletes them),
+  instead of being silently ignored: a class migration that does not apply, the storage of a
+  deleted class that the host's store cannot delete (a browser's OPFS pool, a bucket;
+  [Durable Objects](services/durable-objects.md#class-migrations-apply-once-per-tag-as-on-cloudflare)),
   `durable_objects.bindings[].script_name`, `containers` without an engine or a `cellb.containers`
   image ([Containers](services/containers.md)), service bindings to other scripts outside a
   fragment host (a fragment host binds them, README "Service bindings between fragments"), the
   Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, and
-  compatibility flags it does not know. Renaming a Flue agent renames its class, so it needs
-  `renamed_classes`. Browser tabs log it (`cellb: project … shard …: unsupported: …`).
+  compatibility flags it does not know. Browser tabs log it (`cellb: project … shard …: unsupported: …`).
 - **On Node, the project's text `vars` do not overwrite `process.env`.** Under nodejs_compat from
   compatibility date 2025-04-01, both hosts fill `process.env` with them, as workerd does
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
