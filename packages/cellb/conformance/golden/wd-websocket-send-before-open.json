@@ -1,0 +1,14 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sendBeforeAccept": "AssertionError: undefined throws function TypeError() { [native code] }",
+        "sendWhileConnecting": "AssertionError: undefined strictEqual 0"
+      }
+    }
+  ]
+}

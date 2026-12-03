@@ -1,0 +1,13 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "testCursorClose": "ok"
+      }
+    }
+  ]
+}

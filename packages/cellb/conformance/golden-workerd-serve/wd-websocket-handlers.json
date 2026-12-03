@@ -1,0 +1,17 @@
+{
+  "workerd": "workerd 2026-11-29",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "closeHandler": "ok",
+        "handlerDefaults": "ok",
+        "handlerPosition": "ok",
+        "nonCallableObjectRetained": "ok",
+        "nonObjectBecomesNull": "ok"
+      }
+    }
+  ]
+}

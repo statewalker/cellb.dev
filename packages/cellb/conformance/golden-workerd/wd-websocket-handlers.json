@@ -1,0 +1,17 @@
+{
+  "workerd": "miniflare 4.20260730.0",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "closeHandler": "ok",
+        "handlerDefaults": "AssertionError: undefined strictEqual null",
+        "handlerPosition": "AssertionError: [\"b:hi\",\"a\",\"c\"] deepStrictEqual [\"a\",\"b:hi\",\"c\"]",
+        "nonCallableObjectRetained": "ok",
+        "nonObjectBecomesNull": "AssertionError: 2 strictEqual null"
+      }
+    }
+  ]
+}

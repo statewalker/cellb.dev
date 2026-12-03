@@ -1,0 +1,14 @@
+{
+  "workerd": "miniflare 4.20260730.0",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sendBeforeAccept": "ok",
+        "sendWhileConnecting": "AssertionError: undefined strictEqual 0"
+      }
+    }
+  ]
+}

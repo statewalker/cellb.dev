@@ -194,6 +194,16 @@ export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
 }
 
 /**
+ * What an `RpcTarget` in a call's result becomes for the caller: a stub over it, as on workerd
+ * (`dup()`, `[Symbol.dispose]`). Set by ./rpc-stub.ts, which imports this module.
+ */
+let targetStub: (target: object) => unknown = (t) => t;
+export function setTargetStub(wrap: (target: object) => unknown): void {
+  targetStub = wrap;
+}
+const resultRef = (v: object) => (isRpcTarget(v) ? targetStub(v) : v);
+
+/**
  * A stub over an asynchronously obtained target: `fetch` and JS-RPC methods, arguments
  * and results crossing as between isolates. A method's result is an RpcPromise over what
  * `call` returns.
@@ -226,7 +236,10 @@ export function asyncStub(
             return fetch(from ? carryWebSocketHeaders(from, req) : req);
           };
         const method = (...args: unknown[]) =>
-          rpcCall(() => call(String(prop), cross(args)), cross);
+          rpcCall(
+            () => call(String(prop), cross(args)),
+            (v) => cross(v, resultRef),
+          );
         Object.defineProperty(method, RPC_PROPERTY, { value: true });
         return method;
       },

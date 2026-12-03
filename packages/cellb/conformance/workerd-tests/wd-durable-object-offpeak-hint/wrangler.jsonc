@@ -1,0 +1,28 @@
+{
+  "name": "wd-durable-object-offpeak-hint",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "offpeak_location_hint",
+    "nodejs_compat"
+  ],
+  "vars": {
+    "offpeakAllowed": "true"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ns",
+        "class_name": "OffpeakHintObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "OffpeakHintObject"
+      ]
+    }
+  ]
+}

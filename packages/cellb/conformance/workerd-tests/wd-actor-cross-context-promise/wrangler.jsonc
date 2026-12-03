@@ -1,0 +1,25 @@
+{
+  "name": "wd-actor-cross-context-promise",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "handle_cross_request_promise_resolution"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ns",
+        "class_name": "TestActor"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "TestActor"
+      ]
+    }
+  ]
+}

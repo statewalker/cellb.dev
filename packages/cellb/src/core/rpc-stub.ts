@@ -13,7 +13,15 @@
  * Not (yet) as workerd: within one realm, passing an RpcStub in a call does not move its
  * ownership (the sender's handle stays usable); to a loaded Worker's isolate it does.
  */
-import { cross, RPC_PROMISE, RPC_PROPERTY, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
+import {
+  cross,
+  RPC_PROMISE,
+  RPC_PROPERTY,
+  rpcCall,
+  SERVICE_STUB,
+  STUB,
+  setTargetStub,
+} from "./handles.js";
 
 const disposedError = () => new Error("RPC stub used after being disposed.");
 const LOCAL = Symbol("cellb.local-rpc-stub");
@@ -86,6 +94,9 @@ function localStub(holder: Holder): any {
 }
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
+// An RpcTarget a stub call returns reaches its caller as a stub over it, as on workerd.
+setTargetStub((target) => localStub({ target, refs: 1 }));
+
 export class RpcStub {
   constructor(target: unknown) {
     if (target === null || (typeof target !== "object" && typeof target !== "function"))

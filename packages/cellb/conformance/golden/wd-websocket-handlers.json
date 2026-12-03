@@ -1,0 +1,17 @@
+{
+  "celld": "0.6.3",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "closeHandler": "timeout",
+        "handlerDefaults": "AssertionError: undefined strictEqual null",
+        "handlerPosition": "AssertionError: [\"a\",\"c\",\"b:hi\"] deepStrictEqual [\"a\",\"b:hi\",\"c\"]",
+        "nonCallableObjectRetained": "timeout",
+        "nonObjectBecomesNull": "AssertionError: 2 strictEqual null"
+      }
+    }
+  ]
+}

@@ -25,8 +25,8 @@ const golden = (name: string) =>
   JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8")) as { transcript: Exchange[] };
 
 /**
- * Scenarios where CellB answers otherwise than workerd serve, and why. Every one but the last is
- * a scenario where celld and workerd disagree (record-workerd-serve.ts lists them) and CellB
+ * Scenarios where CellB answers otherwise than workerd serve, and why. The CELLD ones are
+ * scenarios where celld and workerd disagree (record-workerd-serve.ts lists them) and CellB
  * follows celld, whatever the storage format (statewalker/cellb.dev#269).
  */
 const CELLD = (what: string) => `cellb follows ${what}`;
@@ -78,6 +78,19 @@ export const differs: Record<string, string> = {
   "ws-details": CELLD("celld's WebSocket behaviour, where workerd's differs"),
   wsclient: CELLD("celld's WebSocket behaviour, where workerd's differs"),
   "wd-websocket-constructor-gaps": "the host's own WebSocket classes (as in docs/gaps.md)",
+  // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  "wd-sql-cursor-close":
+    "no SQLITE_LOCKED while a stepped cursor is open (statewalker/cellb.dev#338)",
+  "wd-actor-cross-context-promise":
+    "a settlement from another request runs during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
+  "wd-websocket-allow-half-open":
+    "readyState after a half-open close: CLOSED, as celld, not CLOSING (statewalker/cellb.dev#337)",
+  "wd-websocket-handlers": "the onX handler attributes (statewalker/cellb.dev#337)",
+  "wd-websocket-send-before-open":
+    "send() before accept() does not throw (statewalker/cellb.dev#337)",
+  "wd-websocket-send-before-open-legacy":
+    "send() before accept(), and InvalidStateError without pedantic_wpt (statewalker/cellb.dev#337)",
+  "wd-websocket-send-blob": "send(Blob) sends '[object Blob]' (statewalker/cellb.dev#337)",
 };
 
 async function target(name: string): Promise<Target> {

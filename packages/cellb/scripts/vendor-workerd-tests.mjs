@@ -282,6 +282,76 @@ const WD_TESTS = {
     workerLoaders: [{ binding: "loader" }],
     skip: [],
   },
+  // statewalker/cellb.dev#282, the third batch: the tests the RPC globals and stub.dup() unblock,
+  // the WebSocket and SQL ones. `rpc` (in some .wd-tests): a default at our compatibility_date.
+  "wd-jsrpc-pipelined-trace": {
+    upstream: "jsrpc-pipelined-trace-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "experimental"],
+    vars: {},
+    services: { CounterService: "CounterService" },
+    workerLoaders: [],
+    skip: [],
+  },
+  // The .wd-test's "flag-enabled" worker (its other two check the flag's absence). Its JSON
+  // bindings become text vars (celld takes only strings) where the test only tests truthiness.
+  "wd-durable-object-offpeak-hint": {
+    upstream: "durable-object-offpeak-hint-test.js",
+    durableObjects: { ns: "OffpeakHintObject" },
+    flags: ["offpeak_location_hint", "nodejs_compat"],
+    vars: { offpeakAllowed: "true" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-actor-cross-context-promise": {
+    upstream: "actor-cross-context-promise-test.js",
+    durableObjects: { ns: "TestActor" },
+    flags: ["nodejs_compat", "handle_cross_request_promise_resolution"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-websocket-allow-half-open": {
+    upstream: "websocket-allow-half-open-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "web_socket_auto_reply_to_close"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-websocket-handlers": {
+    upstream: "websocket-handlers-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
+  // The .wd-test's two workers: with pedantic_wpt, send() before accept() throws.
+  "wd-websocket-send-before-open": {
+    upstream: "websocket-send-before-open-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat", "pedantic_wpt"],
+    vars: { pedantic: "true" },
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-websocket-send-before-open-legacy": {
+    upstream: "websocket-send-before-open-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat"],
+    vars: {}, // the .wd-test's `pedantic = false`: left unset, as falsy
+    workerLoaders: [],
+    skip: [],
+  },
+  "wd-websocket-send-blob": {
+    upstream: "websocket-send-blob-test.js",
+    durableObjects: {},
+    flags: ["nodejs_compat"],
+    vars: {},
+    workerLoaders: [],
+    skip: [],
+  },
 };
 
 const runner = (
