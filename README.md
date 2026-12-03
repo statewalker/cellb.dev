@@ -57,6 +57,8 @@ packages/containers/   containers for cellb (experimental): ctx.container backed
                        sandboxes in browsers and Node, FilesApi mounts, examples (see its README)
 examples/flue/         a Flue agent app (Cloudflare target, Agents SDK) on cellb, in Node and Chromium
 examples/agents/       pi and opencode in Durable Objects on cellb, against the fake model
+examples/lunora/       Lunora's todo-app (built for Lunora's celld target) on cellb in Node and Chromium, and
+                       Lunora's celld conformance run on cellb
 examples/tesseract-ocr/  Tesseract OCR and PDF → PortableText in Durable Objects (wasm modules, alarms as a
                        job queue, Worker Loader) on cellb, in Node and Chromium
 examples/emdash/       EmDash (Astro CMS, Cloudflare build) on cellb, in Node and served statically to a browser
@@ -118,7 +120,9 @@ The examples, in `examples/` (`pnpm install` there: they have their own lockfile
    static site in Chromium.
 4. `cd astro-in-browser && pnpm test`: the in-browser builder on Node;
    `npx playwright test test/browser/emdash-in-browser.spec.ts` builds EmDash in a Chromium tab.
-5. `cd tesseract-ocr && pnpm fixtures && pnpm test`: Tesseract OCR and PDF conversion in Durable
+5. `cd lunora && pnpm test && pnpm test:browser && pnpm test:tck`: Lunora's todo-app on cellb in Node
+   and Chromium, and Lunora's celld conformance suite on cellb.
+6. `cd tesseract-ocr && pnpm fixtures && pnpm test`: Tesseract OCR and PDF conversion in Durable
    Objects on cellb in Node; `pnpm test:browser` builds it with `cellb build` and runs it in
    Chromium.
 

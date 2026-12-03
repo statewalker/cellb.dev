@@ -1,0 +1,12 @@
+This example contains files from Lunora (https://github.com/anolilab/lunora), commit 3742718,
+Copyright Daniel Bannert and the Lunora contributors, licensed under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0):
+
+- lunora/schema.ts, lunora/todos.ts, lunora/ratelimit/schema.ts, src/server/index.ts and
+  wrangler.jsonc, from examples/todo-app. src/server/index.ts and wrangler.jsonc are changed for
+  Lunora's celld target (no AdminRevocationDO).
+- tck/tck-worker.ts, tck/tck-legs.ts, tck/tck-bindings.ts, tck/tck-expect.ts and
+  tck/wrangler.jsonc, from packages/platform-celld/__tests__/celld. tck-worker.ts imports
+  createCelldShardPlatform from the published @lunora/platform-celld.
+- tck/cellb-tck.test.ts, from packages/platform-celld/__tests__/celld/celld-tck.test.ts, changed
+  to run the worker on cellb (see the file's header).
