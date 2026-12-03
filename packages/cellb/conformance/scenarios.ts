@@ -540,6 +540,14 @@ const workerdDiffers: Record<string, string> = {
 for (const name of wdProjects as string[])
   scenarios[name] = { steps: [{ path: "/" }], ...wdOverrides[name] };
 for (const [name, why] of Object.entries(workerdDiffers)) scenarios[name].workerdDiffers = why;
+// The vendored runner runs the tests only for its own requests; every other request reaches the
+// test module's default export (statewalker/cellb.dev#282).
+const wdSet = new Set(wdProjects as string[]);
+for (const [name, s] of Object.entries(scenarios))
+  if (wdSet.has(s.project ?? name))
+    s.steps = s.steps.map((st) =>
+      "path" in st ? { ...st, headers: { ...st.headers, "x-wd-runner": "1" } } : st,
+    );
 
 export interface Exchange {
   request: string;

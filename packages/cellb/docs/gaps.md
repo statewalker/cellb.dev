@@ -100,6 +100,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   according to the module that asks: it finds a loaded Worker's proxy (a module under
   `<site>loaded/`) on the stack and gives that code empty objects, and anything else that reads
   the entry gets the project's.
+- **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` throws
+  ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from Worker code.
+- **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a
+  project running in the realm enabled, so projects that share a realm (a fragment host, a
+  browser shard) see the union of their flags; unknown names are undefined, as on workerd.
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.

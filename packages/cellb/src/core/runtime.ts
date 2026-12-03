@@ -1,3 +1,5 @@
+// workerd's own globals (IdentityTransformStream, FixedLengthStream, crypto.DigestStream, Cloudflare)
+import "./workerd-extensions.js";
 import {
   type Container,
   type ContainerEngine,

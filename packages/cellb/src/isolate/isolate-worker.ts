@@ -5,6 +5,7 @@ import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { sahpoolOpener } from "../adapters/wasm-sqlite.js";
 import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "../project/browser-modules.js";
 import * as emailModule from "../project/cloudflare-email.js";
+import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import { workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
@@ -35,6 +36,7 @@ workersHostRegistry({
     waitUntil: scope.waitUntil,
   },
   emailModule,
+  socketsModule,
   ...workersGlobals,
   Request: workersGlobals.CellsRequest,
   Response: workersGlobals.CellsResponse,

@@ -13,8 +13,16 @@ const first = (e) =>
   e?.name === "AssertionError" && "operator" in e
     ? `AssertionError: ${show(e.actual)} ${e.operator} ${show(e.expected)}`.slice(0, 300)
     : `${e?.name ?? "Error"}: ${String(e?.message ?? e).split("\n")[0].slice(0, 200)}`;
+// The test module's own default export answers every request but the runner's (marked with
+// x-wd-runner: 1): a test that calls its own default fetch through a self binding reaches it.
+const own = typeof mod.default === "object" && mod.default !== null ? mod.default : {};
 export default {
+  ...own,
   async fetch(request, env, ctx) {
+    if (request.headers.get("x-wd-runner") !== "1") {
+      if (typeof own.fetch === "function") return own.fetch(request, env, ctx);
+      return new Response("not a test runner request", { status: 404 });
+    }
     const asked = new URL(request.url).searchParams.get("skip")?.split(",") ?? [];
     const skip = new Set([...SKIP, ...asked]);
     const out = {};
