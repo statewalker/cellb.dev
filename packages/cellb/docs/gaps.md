@@ -135,8 +135,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   the stores through native awaits as workerd and celld do. `enterWith()` throws there
   (`test/p18-native-async-context.test.ts` runs this on an AsyncContext built from Node's own).
   Event listeners (`addEventListener`, MessagePort `onmessage`) do not carry stores, on Node
-  either. A custom thenable (an object with its own \`then\`) is one such case: its callbacks run
-  without the store (workerd's \`als-test.js\`, \`wd-als\`, fails in a browser and passes on Node).
+  either. Nor does a custom thenable (an object with its own `then`): its callbacks run without the
+  store, so workerd's `als-test.js` (`wd-als`) fails in a browser and passes on Node.
 - **An object's events start in the async context the runtime instance was made in.** A call to an object
   is a new event, as on Cloudflare: the callee (and its constructor) does not see the caller's
   `AsyncLocalStorage` stores. Where Cloudflare has none, CellB has the stores that were current
