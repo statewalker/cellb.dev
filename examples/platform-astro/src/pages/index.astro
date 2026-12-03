@@ -1,4 +1,5 @@
 ---
+import { Image } from "astro:assets";
 import { env } from "cloudflare:workers";
 import Counter from "../components/Counter.tsx";
 
@@ -16,5 +17,6 @@ const posts = ["hello", "durable-objects", "islands"];
     <p id="visits">visits: {visits}</p>
     <ul>{posts.map((p) => <li><a href={`/posts/${p}`}>{p}</a></li>)}</ul>
     <Counter client:load start={0} />
+    <Image id="dot" src="/dot.png" width={4} height={4} alt="a dot, from public/" />
   </body>
 </html>

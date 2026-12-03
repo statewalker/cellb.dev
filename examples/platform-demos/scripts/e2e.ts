@@ -191,7 +191,18 @@ async function astroDemo(host: string, base: string, from: "dist" | "sources" = 
       const asset = second.match(/\/_astro\/[^"']+\.js/)?.[0];
       assert(asset, "no client script in the page");
       assert((await fetch(`${app.url}${asset}`)).ok, `asset ${asset}`);
-      return "home, visits counter, post, API, client asset";
+      // <Image> of a public/ file: its URL answers with the image (statewalker/cellb.dev#311).
+      const imgSrc = second.match(/<img[^>]*id="dot"[^>]*src="([^"]+)"|<img[^>]*src="([^"]+)"[^>]*id="dot"/);
+      const src = (imgSrc?.[1] ?? imgSrc?.[2])?.replace(/&amp;/g, "&");
+      assert(src, "no <Image> in the page");
+      const img = await fetch(new URL(src, `${app.url}/`));
+      const type = img.headers.get("content-type") ?? "";
+      const bytes = new Uint8Array(await img.arrayBuffer());
+      assert(
+        img.ok && type.startsWith("image/") && bytes[1] === 0x50 && bytes[2] === 0x4e,
+        `image ${src}: ${img.status} ${type}`,
+      );
+      return `home, visits counter, post, API, client asset, image (${src.split("?")[0]})`;
     });
     if (browserOn && app)
       await check(host, `${label}: React island hydrates in Chromium`, async () => {
