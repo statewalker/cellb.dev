@@ -463,6 +463,10 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
       "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
   },
   "wd-stub-storage": { judge: "workerd" },
+  // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own runs expose
+  // (--expose-gc); celld and cellb have none, so both record "ReferenceError: gc is not defined"
+  // and agree on that failure: a recorded failure, not a pass. Nothing after the first gc() is
+  // checked (statewalker/cellb.dev#282 keeps them open). A gc global would turn them red.
   "wd-als": {
     browserGap:
       "AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md)",
