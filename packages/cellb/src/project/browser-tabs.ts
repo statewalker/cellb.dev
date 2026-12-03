@@ -520,6 +520,8 @@ export function installProjectRouter(
   // The fragment host's tables (#259), per tab: which fragments exist, enabled or disabled, and
   // the origin's own peer id. With none (no tab told it yet), fragments are routed as before.
   const tables = new Map<string, { fragments: Record<string, FragmentState>; peerId?: string }>();
+  /** How long a fragment request waits for a tab's table when the worker has none. */
+  const TABLES_WAIT_MS = 10_000;
   // The tabs that told it their table since this worker started, and what waits for more.
   const heard = new Set<string>();
   let tableWaiters: (() => void)[] = [];
@@ -563,6 +565,26 @@ export function installProjectRouter(
   };
 
   /**
+   * Until a tab tells its table, asking the windows again every 500 ms, for at most `ms`: a
+   * restarted worker whose tabs answer late (statewalker/cellb.dev#362). Whether one did.
+   */
+  const tablesArrive = async (ms: number): Promise<boolean> => {
+    for (const until = Date.now() + ms; tables.size === 0 && Date.now() < until; ) {
+      const clients = await sw.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const c of clients) c.postMessage({ type: NEED_FRAGMENT_TABLE });
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(done, Math.min(500, Math.max(0, until - Date.now())));
+        function done() {
+          clearTimeout(timer);
+          resolve();
+        }
+        tableWaiters.push(done);
+      });
+    }
+    return tables.size > 0;
+  };
+
+  /**
    * `<base>peers/<self>/<rest>` → `<base><rest>`: the origin's own peer answers as itself. Another
    * peer's path is not the router's (the HTTPeers gateway's).
    */
@@ -592,7 +614,15 @@ export function installProjectRouter(
    * waking a shard; undefined to dispatch it.
    */
   const fragmentAnswer = async (path: string): Promise<Response | undefined> => {
-    if (!(await awaitTables())) return undefined;
+    if (!(await awaitTables())) {
+      // No table yet, though this worker served the fragment host before (a restart whose tabs
+      // answer late): dispatching would send a disabled fragment's request to a shard. It waits
+      // for a table, and answers 503 if none comes (statewalker/cellb.dev#362).
+      await dispatcher.ready;
+      if (!dispatcher.serves(FRAGMENTS_KEY)) return undefined;
+      if (!(await tablesArrive(TABLES_WAIT_MS)))
+        return text(503, "cellb: no tab has told the fragment host's fragments yet");
+    }
     const slash = path.indexOf("/", 1);
     let id: string;
     try {
