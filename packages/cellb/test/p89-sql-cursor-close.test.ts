@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { createCellRuntime, DurableObject, runInDurableObject } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
@@ -6,6 +8,8 @@ import { nodeSqliteOpener } from "../src/node.js";
 // workerd and celld, so a DROP fails meanwhile; close(), `using` and reading to the end release it.
 
 class O extends DurableObject {}
+setFlagsFromString("--expose-gc");
+const gc = runInNewContext("gc") as () => void;
 const LOCKED = /SQL error: step SQL cursor: database table is locked/;
 
 type Cursor = Iterator<Record<string, unknown>> &
@@ -105,4 +109,31 @@ describe("P89 SqlStorageCursor.close() and the lock of an open cursor", () => {
       expect(() => sql.exec("DROP TABLE missing")).toThrow(/no such table/);
       cursor.close();
     }));
+  it("a cursor dropped unfinished releases its statement once collected, as workerd's", async () => {
+    const rt = createCellRuntime({
+      worker: { O, default: {} },
+      durableObjects: { O: { className: "O" } },
+      openSql: nodeSqliteOpener(),
+    });
+    const ns = rt.env.O as { getByName(n: string): Parameters<typeof runInDurableObject>[0] };
+    const stub = ns.getByName("gc");
+    try {
+      await runInDurableObject(stub, async (_o, ctx) => {
+        const sql = ctx.storage.sql as Sql;
+        setUp(sql);
+        (() => sql.exec("SELECT id FROM big ORDER BY id").next())();
+        expect(() => sql.exec("DROP INDEX other_v")).toThrow(LOCKED);
+      });
+      // Collected between events, as an object's later request would find it.
+      for (let i = 0; i < 5; i++) {
+        gc();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      await runInDurableObject(stub, async (_o, ctx) => {
+        (ctx.storage.sql as Sql).exec("DROP INDEX other_v");
+      });
+    } finally {
+      await rt.close();
+    }
+  });
 });

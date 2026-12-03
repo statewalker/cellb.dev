@@ -238,8 +238,8 @@ const sqliteMessage = (e: unknown) =>
  * as SQLite's would), or it is done with it (read to the end, or closed).
  */
 interface CursorOwner {
-  opened(cursor: object): void;
-  released(cursor: object): void;
+  opened(cursor: object): WeakRef<object>;
+  released(ref: WeakRef<object>): void;
 }
 
 /**
@@ -255,7 +255,8 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
   #rows: unknown[][];
   #pos = 0;
   #owner?: CursorOwner;
-  #open = false;
+  /** Set while the cursor holds its statement open. */
+  #open?: WeakRef<object>;
   constructor(r: SqlResult, owner?: CursorOwner) {
     this.columnNames = r.columnNames;
     this.#rows = r.rows;
@@ -271,10 +272,7 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
     }
     const row = this.#rows[this.#pos++];
     if (this.#pos >= this.#rows.length) this.close();
-    else if (!this.#open) {
-      this.#open = true;
-      this.#owner?.opened(this);
-    }
+    else if (!this.#open && this.#owner) this.#open = this.#owner.opened(this);
     return row;
   }
   next(): IteratorResult<T> {
@@ -305,8 +303,8 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
     this.#rows = []; // as workerd: a closed cursor reads as done
     this.#pos = 0;
     if (!this.#open) return;
-    this.#open = false;
-    this.#owner?.released(this);
+    this.#owner?.released(this.#open);
+    this.#open = undefined;
   }
   [Symbol.dispose](): void {
     this.close();
@@ -413,17 +411,30 @@ export class SqlStorage {
     // of comments alone, is refused.
     if (lacksStatement(query)) throw new Error("SQL code did not contain a statement.");
     if (SURE_WRITES.test(query)) this.checkWrite();
-    if (this.#openCursors.size && dropsObject(query, (name) => this.#exists(name)))
+    if (this.#cursorOpen() && dropsObject(query, (name) => this.#exists(name)))
       throw new Error("SQL error: step SQL cursor: database table is locked");
     return new SqlStorageCursor<T>(this.internalExec(query, bindings), this.#cursors);
   }
 
-  /** Cursors that have started stepping and are not done (`SqlStorageCursor`). */
-  readonly #openCursors = new Set<object>();
+  /**
+   * Cursors that have started stepping and are not done (`SqlStorageCursor`), held weakly: a
+   * cursor dropped unfinished releases its statement once collected, as workerd's destructor does.
+   */
+  readonly #openCursors = new Set<WeakRef<object>>();
   readonly #cursors: CursorOwner = {
-    opened: (c) => void this.#openCursors.add(c),
-    released: (c) => void this.#openCursors.delete(c),
+    opened: (c) => {
+      const ref = new WeakRef(c);
+      this.#openCursors.add(ref);
+      return ref;
+    },
+    released: (ref) => void this.#openCursors.delete(ref),
   };
+
+  /** A cursor still holds its statement open (collected ones are pruned). */
+  #cursorOpen(): boolean {
+    for (const ref of this.#openCursors) if (!ref.deref()) this.#openCursors.delete(ref);
+    return this.#openCursors.size > 0;
+  }
 
   /** A table or index of that name exists (the name lowercased, as `dropsObject` gives it). */
   #exists(name: string): boolean {
