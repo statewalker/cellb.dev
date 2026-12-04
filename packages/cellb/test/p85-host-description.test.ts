@@ -159,8 +159,9 @@ describe("P85 host description", () => {
       await project.runtime.close();
     }
   });
-  // statewalker/cellb.dev#182: class migrations CellB does not apply yet are reported, never ignored.
-  it("reports renamed_classes and deleted_classes migrations as unsupported", async () => {
+  // statewalker/cellb.dev#182: class migrations are applied (test/p91-do-class-migrations.test.ts),
+  // no longer reported as unsupported.
+  it("applies renamed_classes and deleted_classes migrations", async () => {
     const project = createProjectRuntime(
       {
         name: "w",
@@ -174,9 +175,6 @@ describe("P85 host description", () => {
       { openSql: nodeSqliteOpener(), files: new MemFilesApi() } as ProjectHost,
     );
     await project.runtime.close();
-    expect(project.unsupported).toEqual([
-      "migrations.renamed_classes (Old → New)",
-      "migrations.deleted_classes (Gone: its objects and their storage are kept)",
-    ]);
+    expect(project.unsupported).toEqual([]);
   });
 });

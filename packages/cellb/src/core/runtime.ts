@@ -59,8 +59,12 @@ export interface CellRuntimeOptions {
   onUnhandledRejection?: RejectionHandler;
   /** The Worker's module namespace (what wrangler/celld bundle as main module). */
   worker: WorkerModule;
-  /** Durable Object bindings: env name → exported class name (wrangler `durable_objects.bindings`). */
-  durableObjects?: Record<string, { className: string }>;
+  /**
+   * Durable Object bindings (wrangler `durable_objects.bindings`), by env name: the exported class, and the storage name its objects are kept and
+   * addressed under (cell keys `<storage>/<id>`, namespace key, alarms), the class name by
+   * default. A renamed class keeps the storage name it was created with (statewalker/cellb.dev#182).
+   */
+  durableObjects?: Record<string, { className: string; storageName?: string }>;
   /**
    * Containers (wrangler `containers`): objects of a class in `images` get `ctx.container`, a
    * container of that image on `engine` (one per cell, kept across the object's instances,
@@ -167,7 +171,10 @@ export interface CellRuntime {
    * `cloudflare:workers` does: on Cloudflare it extends the current event).
    */
   waitUntil(p: Promise<unknown>): void;
-  /** Durable Object binding → class name (the namespace key used by idFromName). */
+  /**
+   * Durable Object binding → storage name: the class name, or the name a renamed class was
+   * created with (cell keys and the namespace key used by idFromName derive from it).
+   */
   readonly durableObjectBindings: Readonly<Record<string, string>>;
   /**
    * A binding's namespace whose stubs reach this node's cells only: a cell another node owns
@@ -386,12 +393,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   /** Cells last reached on another node, and how: the next call goes there directly. */
   const routes = new Map<string, { ep: ObjectEndpoint; until: number }>();
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
-  for (const [binding, { className }] of Object.entries(opts.durableObjects ?? {})) {
+  for (const [binding, { className, storageName }] of Object.entries(opts.durableObjects ?? {})) {
+    // Where the class's objects are kept and how they are addressed: a renamed class keeps the
+    // name it was created with. The exported class and ctx.exports keep the class's own name.
+    const storage = storageName ?? className;
     const cls = opts.worker[className] as DurableObjectClass | undefined;
     if (typeof cls !== "function")
       throw new Error(`Durable Object class "${className}" is not exported by the worker`);
     const hostFor = (id: DurableObjectId): ObjectHost => {
-      const cellKey = `${className}/${id.toString()}`;
+      const cellKey = `${storage}/${id.toString()}`;
       // Once close() has closed the cells, none opens again: its storage is closed or handed to
       // the next runtime. Until then (the grace period), work in flight still reaches objects.
       if (cellsClosed) throw new ObjectClosedError(cellKey, { notStarted: true });
@@ -408,7 +418,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           codec: storageCodec,
           waitUntil,
           backup,
-          onAlarmChange: (at) => alarms.set({ cellKey, className, idHex: id.toString() }, at),
+          onAlarmChange: (at) =>
+            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
           exports: exportsObj,
           facet: opts.facets,
           asyncRoot: eventsRoot,
@@ -423,14 +434,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       }
       return h;
     };
-    hostsByClass.set(className, hostFor);
+    hostsByClass.set(storage, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[className] ??
-      namespaceKey(opts.scriptName ?? "worker", className, format);
+      opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
     env[binding] = new DurableObjectNamespace(nsKey, (id) => {
-      const remote = opts.route?.(`${className}/${id.toString()}`, id);
-      if (remote) return () => httpEndpoint(postVia(remote), codec, binding, className, id);
-      const cellKey = `${className}/${id.toString()}`;
+      const remote = opts.route?.(`${storage}/${id.toString()}`, id);
+      if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
+      const cellKey = `${storage}/${id.toString()}`;
       // A cell not open yet waits for room in its store before its first event (OPFS pool).
       const ready = () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey));
       const local = localEndpoint(() => hostFor(id), ready);
@@ -456,7 +466,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           if (e instanceof DurableObjectRoutingError) throw e;
           throw new DurableObjectRoutingError(cellKey, { cause: e });
         }
-        return httpEndpoint(postVia(link), codec, binding, className, id);
+        return httpEndpoint(postVia(link), codec, binding, storage, id);
       };
       // The host reports a failed open as a broken object; the cause tells why.
       const elsewhere = (e: unknown): boolean => {
@@ -553,14 +563,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         };
       };
     });
-    bindingClasses[binding] = className;
+    bindingClasses[binding] = storage;
     localNamespaces.set(
       binding,
       new DurableObjectNamespace(
-        opts.namespaceKeys?.[className] ??
-          namespaceKey(opts.scriptName ?? "worker", className, format),
+        opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format),
         (id) => {
-          const cellKey = `${className}/${id.toString()}`;
+          const cellKey = `${storage}/${id.toString()}`;
           return localEndpoint(
             () => hostFor(id),
             () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),

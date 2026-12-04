@@ -29,6 +29,7 @@ import {
   type Step,
   scenarios,
 } from "../../packages/cellb/conformance/scenarios.ts";
+import { differs as workerdServeDiffers } from "../../packages/cellb/conformance/workerd-serve-differs.ts";
 import { buildProject } from "../../packages/cellb/src/project/build.ts";
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -204,6 +205,12 @@ for (const [name, s] of Object.entries(scenarios)) {
     // The example pages run in a tab: a browser-only gap is a known difference there.
     knownGap: prose(s.knownGap ?? (s.browserGap ? `in a browser, ${s.browserGap}` : undefined)),
     workerdDiffers: prose(s.workerdDiffers),
+    // Recorded on the real `workerd serve` too (P73): whether CellB answers as it did there.
+    workerdServe: existsSync(join(CONFORMANCE, "golden-workerd-serve", `${name}.json`))
+      ? workerdServeDiffers[name]
+        ? { agrees: false, why: prose(workerdServeDiffers[name]) }
+        : { agrees: true }
+      : undefined,
     recorded: golden,
   });
 }

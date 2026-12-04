@@ -249,7 +249,11 @@ answers 404. With `createFragmentHost({ peerId })`, `/peers/{peerId}/fragments/{
 `/fragments/{id}/…`. In a browser, the tabs tell the ServiceWorker their fragment table
 (`joinFragmentShards`' `add`, `remove`, `disable`, `enable`, and its `peerId`), and the router
 answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/<peerId>/…` as
-`<basePath>…`.
+`<basePath>…`. Once `disable(id)` resolves, every request to the fragment answers 503
+(statewalker/cellb.dev#362): the shards let it go only after the router acknowledged the table
+(`disable` fails after 15 s without one, and the fragment keeps running), a shard answers 503 for a
+fragment it let go on a disable, and a restarted router with no table yet waits for the tabs'
+tables (503 after 10 s) instead of dispatching.
 
 **Service bindings between fragments** (#192). A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,

@@ -46,6 +46,34 @@ export interface FragmentShardRemove {
   type: typeof FRAGMENT_REMOVE;
   id: string;
   withData?: boolean;
+  /**
+   * It leaves because it was disabled (statewalker/cellb.dev#362): until it is added again, the
+   * shard answers a page's request for it 503, as the router does, not 404.
+   */
+  disabled?: boolean;
+}
+
+/**
+ * A fragment's cells read from (`FRAGMENT_EXPORT`) or written into (`FRAGMENT_IMPORT`) every
+ * shard's pool, by a worker that runs none of them (statewalker/cellb.dev#261): only while no
+ * shard has the fragment loaded, so its pools are free.
+ */
+export const FRAGMENT_EXPORT = "cellb:fragment-export";
+export const FRAGMENT_IMPORT = "cellb:fragment-import";
+
+export interface FragmentPoolsExport {
+  type: typeof FRAGMENT_EXPORT;
+  id: string;
+  shards: number;
+}
+
+export interface FragmentPoolsImport {
+  type: typeof FRAGMENT_IMPORT;
+  id: string;
+  shards: number;
+  /** `[file name, bytes]`, as `FRAGMENT_EXPORT` gives them, or a Node data directory's. */
+  files: [string, Uint8Array][];
+  overwrite?: boolean;
 }
 
 /** What a shard worker of the fragment host is told when it starts. */
@@ -58,6 +86,8 @@ export interface FragmentShardInit {
    * reaches fragment `id`'s fragment DO at `/<path>`.
    */
   prefix: string;
+  /** Fragments disabled in the tabs and loaded nowhere: the shard answers 503 for them. */
+  disabled?: string[];
   /**
    * The route table (#192): where fragments this host does not serve are; a service binding to one
    * goes there over HTTP. Unlisted fragments are local.

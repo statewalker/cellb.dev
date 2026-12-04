@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { chromium } from "playwright";
@@ -27,7 +28,13 @@ const check = (ok, what) => {
 // 1. Node
 {
   const cwd = mkdtempSync(join(tmpdir(), "cellb-snippet-")); // its ./data
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  // A port the OS just handed out, not a random guess another process may hold.
+  const port = await new Promise((resolve) => {
+    const probe = createNetServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
   const tsx = createRequire(join(SITE, "package.json")).resolve("tsx/cli");
   const child = spawn(
     process.execPath,

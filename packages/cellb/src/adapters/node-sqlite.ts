@@ -4,6 +4,7 @@ import {
   fstatSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   rmdirSync,
@@ -410,7 +411,7 @@ export function nodeSqliteOpener(
 ): OpenCellSql {
   let temp: string | undefined;
   let opened = 0;
-  return (cellKey) => {
+  const open = (cellKey: string) => {
     const name = cellKey.replace(/[^\w.-]/g, "_");
     // The runtime's own databases (alarms index, cron state) log no pages: never captured.
     const capture = !!opts.pageCapture && !cellKey.startsWith("__cellb/");
@@ -428,4 +429,13 @@ export function nodeSqliteOpener(
       temporary: true,
     });
   };
+  return Object.assign(open, {
+    // A deleted class's files, with their WAL and journal; in memory there is nothing to delete.
+    dropClass(storageName: string) {
+      if (!dir || !existsSync(dir)) return;
+      const prefix = storageName.replace(/[^\w.-]/g, "_").replace(/\./g, "\\.");
+      const ours = new RegExp(`^${prefix}_[0-9a-f]{64}\\.sqlite(-wal|-shm|-journal)?$`);
+      for (const f of readdirSync(dir)) if (ours.test(f)) rmSync(join(dir, f), { force: true });
+    },
+  });
 }
