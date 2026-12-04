@@ -156,6 +156,28 @@ describe("P90 cell seed: an import before the first construction", () => {
     await rt.close();
   });
 
+  it("openObject opens a renamed class's object under its storage name, after its seed", async () => {
+    let seeded = 0;
+    const rt = createCellRuntime({
+      worker: { Box, default: {} },
+      // a class renamed from "OldBox" keeps its storage name (statewalker/cellb.dev#182)
+      durableObjects: { BOX: { className: "Box", storageName: "OldBox" } },
+      openSql: nodeSqliteOpener(),
+      seedCell: () => async (cell) => {
+        seeded++;
+        await fill(cell);
+      },
+    });
+    const ns = rt.env.BOX as any;
+    await rt.openObject("BOX", ns.idFromName("renamed"));
+    expect(seeded).toBe(1);
+    expect((await ns.getByName("renamed").read()).items).toHaveLength(2);
+    await expect(rt.openObject("NOPE", ns.idFromName("x"))).rejects.toThrow(
+      /no Durable Object binding/,
+    );
+    await rt.close();
+  });
+
   it("cells without a seed open as before", async () => {
     const rt = runtime(fill);
     const got = await (rt.env.BOX as any).getByName("plain").read();

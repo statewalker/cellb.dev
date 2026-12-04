@@ -675,8 +675,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       hosts.get(cellKey)?.restart();
     },
     async openObject(binding: string, id: DurableObjectId) {
-      const className = opts.durableObjects?.[binding]?.className;
-      const hostFor = className ? hostsByClass.get(className) : undefined;
+      // Hosts are kept by storage name: a renamed class's objects stay under its old name.
+      const bound = opts.durableObjects?.[binding];
+      const hostFor = bound ? hostsByClass.get(bound.storageName ?? bound.className) : undefined;
       if (!hostFor) throw new Error(`no Durable Object binding named "${binding}"`);
       await hostFor(id).deliver(() => undefined);
     },
