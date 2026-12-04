@@ -1,0 +1,161 @@
+---
+import { docHref } from "@/lib/docs";
+// workerd, CellB on Node and CellB in Chromium under the same closed-loop load, read from the last
+// recorded run of `pnpm bench:runtimes` (packages/cellb/bench/results/runtimes.json), so the page
+// shows exactly what the benchmark printed. Every ratio below is computed from that file.
+import run from "../../../../packages/cellb/bench/results/runtimes.json";
+import Icon from "./Icon.astro";
+
+type Result = (typeof run.results)[number];
+/** The load the table shows: the column of the benchmark where every runtime is saturated. */
+const CLIENTS = 32;
+
+const runtimes = [
+  { id: "workerd", label: "workerd", how: "HTTP" },
+  { id: "cellb-node", label: "CellB · Node", how: "HTTP" },
+  { id: "cellb-node-inproc", label: "CellB · Node", how: "in process" },
+  { id: "cellb-chromium", label: "CellB · Chromium", how: "in a worker" },
+] as const;
+
+const workloads = [
+  { id: "hello", label: "Stateless Worker", body: "answers ok" },
+  { id: "read", label: "Read", body: "a KV get in one of 64 objects" },
+  { id: "write", label: "Write", body: "a KV increment in one of 64 objects, one commit" },
+  { id: "hot", label: "One hot object", body: "every client increments the same object" },
+  { id: "sql", label: "SQL", body: "an indexed insert and an aggregate, one commit" },
+] as const;
+
+const at = (runtime: string, workload: string, clients = CLIENTS): Result | undefined =>
+  run.results.find(
+    (r) => r.runtime === runtime && r.workload === workload && r.clients === clients,
+  );
+
+const rps = (x: number) => Math.round(x).toLocaleString("en-US");
+const ms = (x: number) =>
+  x >= 10 ? Math.round(x).toString() : x >= 1 ? x.toFixed(1) : x.toFixed(2);
+/** CellB on Node over HTTP, as a share of workerd's throughput in the same run. */
+const share = (workload: string) => {
+  const w = at("workerd", workload);
+  const c = at("cellb-node", workload);
+  return w && c ? Math.round((c.rps / w.rps) * 100) : undefined;
+};
+const shares = workloads.map((w) => share(w.id)).filter((x): x is number => x !== undefined);
+const minShare = Math.min(...shares);
+const maxShare = Math.max(...shares);
+
+/** Idle memory and the mean CPU of a runtime over its stateful workloads. */
+const footprint = runtimes.map((rt) => {
+  const rows = run.results.filter((r) => r.runtime === rt.id);
+  const cpu = rows.filter((r) => r.workload !== "hello" && r.clients === CLIENTS);
+  return {
+    ...rt,
+    idle: rows[0]?.pssMBIdle,
+    peak: Math.max(...rows.map((r) => r.pssMBPeak)),
+    cpu: cpu.reduce((s, r) => s + r.cpuCores, 0) / Math.max(1, cpu.length),
+  };
+});
+---
+
+<div class="grid gap-4 sm:grid-cols-3">
+  <div class="rounded-xl border bg-card p-4">
+    <p class="font-mono text-3xl font-semibold tracking-tight text-primary">{minShare}–{maxShare}%</p>
+    <p class="mt-1 text-sm text-muted-foreground">
+      of workerd's throughput, CellB on Node over HTTP, at {CLIENTS} clients
+    </p>
+  </div>
+  <div class="rounded-xl border bg-card p-4">
+    <p class="font-mono text-3xl font-semibold tracking-tight text-primary">
+      {footprint[1].idle} / {footprint[0].idle} MB
+    </p>
+    <p class="mt-1 text-sm text-muted-foreground">idle memory (PSS): CellB on Node / workerd</p>
+  </div>
+  <div class="rounded-xl border bg-card p-4">
+    <p class="font-mono text-3xl font-semibold tracking-tight text-primary">0</p>
+    <p class="mt-1 text-sm text-muted-foreground">errors, on every runtime, workload and load</p>
+  </div>
+</div>
+
+<div class="mt-6 overflow-x-auto rounded-xl border bg-card">
+  <table class="w-full min-w-[760px] text-sm">
+    <thead>
+      <tr class="border-b bg-muted/40 text-left">
+        <th class="px-4 py-3 font-medium">{CLIENTS} clients · requests/s, p50 ms</th>
+        {runtimes.map((rt) => (
+          <th class:list={["px-4 py-3 text-right font-mono font-medium", rt.id !== "workerd" && "text-primary"]}>
+            {rt.label}
+            <span class="block text-[11px] font-normal text-muted-foreground">{rt.how}</span>
+          </th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {workloads.map((w) => (
+        <tr class="border-b last:border-0">
+          <td class="px-4 py-3">
+            <span class="font-medium">{w.label}</span>
+            <span class="block text-xs text-muted-foreground">{w.body}</span>
+          </td>
+          {runtimes.map((rt) => {
+            const r = at(rt.id, w.id);
+            return (
+              <td class="px-4 py-3 text-right font-mono tabular-nums">
+                {r ? (
+                  <>
+                    <span class="font-semibold">{rps(r.rps)}</span>
+                    <span class="block text-xs text-muted-foreground">{ms(r.p50)} ms</span>
+                  </>
+                ) : (
+                  <span class="text-muted-foreground">—</span>
+                )}
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+      <tr class="border-t bg-muted/20">
+        <td class="px-4 py-3">
+          <span class="font-medium">Memory (PSS), idle → peak</span>
+          <span class="block text-xs text-muted-foreground">the runtime's processes, not the load generator</span>
+        </td>
+        {footprint.map((f) => (
+          <td class="px-4 py-3 text-right font-mono tabular-nums">{f.idle} → {f.peak} MB</td>
+        ))}
+      </tr>
+      <tr>
+        <td class="px-4 py-3">
+          <span class="font-medium">CPU, stateful workloads</span>
+          <span class="block text-xs text-muted-foreground">mean cores busy, at {CLIENTS} clients</span>
+        </td>
+        {footprint.map((f) => (
+          <td class="px-4 py-3 text-right font-mono tabular-nums">{f.cpu.toFixed(2)}</td>
+        ))}
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<ol class="mt-6 list-decimal space-y-1.5 pl-5 text-xs leading-5 text-muted-foreground">
+  <li>
+    One machine: {run.machine.cpus} vCPUs ({run.machine.cpuModel}), {run.machine.memGB} GB, Node{" "}
+    {run.machine.node}. Closed-loop clients ({run.config.CLIENTS.join(", ")}) for{" "}
+    {run.config.DURATION_MS / 1000} s each after a {run.config.WARMUP_MS / 1000} s warm-up. workerd
+    and CellB on Node serve the same wrangler project over loopback HTTP, each object's SQLite on
+    local disk with one sync per commit.
+  </li>
+  <li>
+    "In process" calls the project's <code class="font-mono">fetch</code> with no HTTP, as a host adapter
+    embedding CellB does; calls issued together can share a commit, so a hot object scales with
+    clients there. Chromium runs the same project in a Dedicated Worker on OPFS, in process too.
+  </li>
+  <li>
+    CPU and memory are read from <code class="font-mono">/proc</code> for the runtime's whole
+    process tree; Chromium's include its browser, GPU and renderer processes.
+  </li>
+</ol>
+<a
+  href={docHref("packages/cellb/bench/README.md")}
+  class="mt-4 inline-block text-sm text-primary hover:underline"
+>
+  Reproduce: <code class="font-mono whitespace-nowrap">pnpm bench:runtimes</code>
+  <Icon name="externalLink" class="ml-1 inline size-3 align-[-1px]" />
+</a>

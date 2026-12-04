@@ -1,4 +1,4 @@
-# CellB
+# CellB glossary
 
 CellB runs Workers and their Durable Objects, as Cloudflare and celld define them, in a browser and
 in Node. This glossary pins down what each term means in CellB, because several of them mean
@@ -51,8 +51,10 @@ The application code a project deploys: a module whose default export handles re
 other exports are Durable Object classes and entrypoints.
 _Avoid_: script (except in "script name"), app
 
-**Project**:
-A Worker together with its wrangler configuration, assets and bindings, as celld deploys it.
+**Workers project**:
+A Worker together with its wrangler configuration, assets and bindings, as celld deploys it. CellB's
+docs and APIs (`loadProject`, `project.fetch`) say *project* for short; the statewalker glossary's
+Project (a repository) is a different thing.
 _Avoid_: site, app
 
 **Script name**:

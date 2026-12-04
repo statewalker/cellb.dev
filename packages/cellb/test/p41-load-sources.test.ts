@@ -11,7 +11,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
-import { files as helloHono } from "../../../site/src/from-sources/project.js";
+import { files as helloHono } from "../../../apps/website/src/from-sources/project.js";
 import { hasNodeCompat, readSourceProject } from "../src/project/source-project.js";
 
 const PKG = resolve(import.meta.dirname, "..");
