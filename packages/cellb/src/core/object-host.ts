@@ -11,6 +11,7 @@ import type {
   ValueCodec,
 } from "../ports.js";
 import type { AsyncRoot } from "./async-context.js";
+import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
@@ -170,6 +171,11 @@ export class ObjectHost {
     /** A facet: on open its rows move to this run's scope, as celld does. */
     facet?: boolean;
     acquire?: Lease["tryAcquire"];
+    /**
+     * Fills the cell before the object's first construction (an import from another runtime,
+     * statewalker/cellb.dev#325). Not for facets.
+     */
+    seed?: SeedFn;
     /** The async context events start in (`asyncRoot()`): not the caller's, as on Cloudflare. */
     asyncRoot?: AsyncRoot;
   }) {
@@ -223,6 +229,7 @@ export class ObjectHost {
     this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
     const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
+    this.#kv = kv;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
     if (opts.onAlarmChange) storage.onAlarmChange = opts.onAlarmChange;
     storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
@@ -270,7 +277,8 @@ export class ObjectHost {
     const load = opts.backup?.load;
     const replay = opts.backup?.replay;
     const acquire = opts.acquire;
-    if (!load && !replay && !acquire) {
+    const seed = opts.facet ? undefined : opts.seed;
+    if (!load && !replay && !acquire && !seed) {
       this.#nameFromMetadata(state);
       construct();
       return;
@@ -298,6 +306,9 @@ export class ObjectHost {
         if (opts.facet) this.#tables.rescope(this.#exec);
         else {
           this.#initWake();
+          // After the wake row exists: an alarm the seed sets bumps its sequence, so the commit
+          // publishes it to the fleet's wake index, as an alarm a first event sets would be.
+          if (seed) await this.#runSeed(seed);
           this.#scheduleRestoredAlarm(opts.onAlarmChange);
         }
         this.#nameFromMetadata(state);
@@ -552,6 +563,74 @@ export class ObjectHost {
         d.exec("ROLLBACK", []);
         throw e;
       }
+    }
+  }
+
+  readonly #kv: SyncKvStorage;
+
+  /**
+   * Runs the cell's seed before the object's first construction. Foreign keys are off meanwhile
+   * (an import may write a child row before its parent), and the seed's writes commit through
+   * the storage's own path, so they are logged and durable before any event runs.
+   */
+  async #runSeed(seed: SeedFn): Promise<void> {
+    const sql = this.#sql;
+    const exec = (q: string, params: unknown[] = []) => sql.internalExec(q, params);
+    const commit = async () => {
+      sql.commit();
+      await this.#out.barrier();
+    };
+    const tables = this.#tables;
+    const userObjects = () =>
+      exec(
+        "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+      ).rows as [string, string][];
+    const readState = (): CellSeedState => {
+      exec(IMPORT_TABLE);
+      const v = exec("SELECT state FROM _cf_IMPORT WHERE id = 1").rows[0]?.[0];
+      return v === "started" || v === "done" ? v : "none";
+    };
+    let state = readState();
+    await commit();
+    const cell: CellSeed = {
+      id: this.state.id,
+      get state() {
+        return state;
+      },
+      setState: (s) => {
+        exec("INSERT OR REPLACE INTO _cf_IMPORT (id, state) VALUES (1, ?)", [s]);
+        state = s;
+      },
+      hasData: () => {
+        if (userObjects().length) return true;
+        tables.init(exec);
+        if (tables.storedAlarm(exec) !== null) return true;
+        for (const _ of tables.kvList(exec, { limit: 1 })) return true;
+        return false;
+      },
+      reset: () => {
+        for (const [type, name] of userObjects())
+          exec(`DROP ${type} IF EXISTS "${name.replace(/"/g, '""')}"`);
+        this.#kv.deleteAll();
+        tables.deleteAlarm(exec);
+      },
+      exec: (q, params) => exec(q, params),
+      kvPut: (key, value) => this.#kv.put(key, value),
+      setAlarm: (at) => (at === null ? tables.deleteAlarm(exec) : tables.setAlarm(exec, at)),
+      commit,
+    };
+    const d = this.#driver;
+    const fk = Number(d.exec("PRAGMA foreign_keys", []).rows[0][0]);
+    d.exec("PRAGMA foreign_keys = OFF", []);
+    try {
+      await seed(cell);
+      await commit();
+    } catch (e) {
+      // What the failed seed left uncommitted is not kept.
+      sql.rollback();
+      throw e;
+    } finally {
+      d.exec(`PRAGMA foreign_keys = ${fk}`, []);
     }
   }
 

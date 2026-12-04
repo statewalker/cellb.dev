@@ -345,6 +345,11 @@ AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
 
+A project moving from Cloudflare runs the same way with `--migrate-from <its workers.dev URL>`
+(and `WORKER_MIGRATOR_TOKEN`): each named Durable Object copies itself, the first time a node opens
+it, from the Worker wrapped with `@rivet-dev/durable-object-migrator`, and `cellb migrate backfill`
+copies the rest ([docs/migrate-from-cloudflare.md](docs/migrate-from-cloudflare.md)).
+
 A project with a Workers AI binding (`"ai": { "binding": "AI" }`) needs an OpenAI-compatible
 endpoint behind it (llama.cpp, Ollama, a hosted API); without one, `ai` is in `unsupported`:
 
@@ -436,6 +441,7 @@ src/project         wrangler projects for Node and browsers, the in-browser site
 src/bindings        assets, cache, cron, D1 migrations, HTMLRewriter, KV, Queues, R2, Workflows, Worker Loader
 src/isolate         loaded Workers in a realm of their own (worker threads, Dedicated Workers)
 src/peer            celld's peer protocol, server and client (Node)
+src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
 vendor/             celld's KV, Queues and Workflows code; Miniflare's D1; html-rewriter-wasm
@@ -511,6 +517,8 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
   the caller passes in).
 - `worker-timers` — unthrottled heartbeat timers on a page's main thread.
 - `buffer`, `events`, `util`, `assert`, `path-browserify` — `nodejs_compat` in browsers.
+- `@rivet-dev/durable-object-migrator` (its fetch-only client) and `devalue` — migration from
+  Cloudflare: the export protocol of the Worker side, and the encoding of its KV values.
 
 ### What will surprise you
 

@@ -4,6 +4,7 @@
  *
  *   cellb build <project-dir> [--out <dir>]   writes a folder `loadProject` loads in a browser
  *   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] …   runs a node of a celld fleet
+ *   cellb migrate backfill --node URL --binding B --class C --script S   copies idle objects
  */
 import { asyncLocalStorageMode, FRAME, NO_FRAME } from "./core/async-mode.js";
 import { buildProject } from "./project/build.js";
@@ -19,6 +20,7 @@ const USAGE = `Usage:
               [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT]
               [--node NAME] [--lease-ttl MS] [--data DIR] [--durability fleet|bucket]
               [--containers MODULE] [--format celld|workerd] [--cluster-key KEY]
+              [--migrate-from WORKER_URL]
 
     Runs the project as a node of a celld fleet: the same bucket, ownership records and peer
     tunnel as \`celld --bucket\`, so celld and cellb nodes serve one set of cells together.
@@ -32,7 +34,20 @@ const USAGE = `Usage:
     --format workerd: a node of a workerd cluster instead (\`workerd serve --cluster-addr\`):
     workerd's bucket layout, and workerd's cluster port at --internal-listen, keyed by
     --cluster-key (WORKERD_CLUSTER_KEY); the bucket defaults to WORKERD_CLUSTER_BUCKET and the
-    endpoint to AWS_ENDPOINT_URL.`;
+    endpoint to AWS_ENDPOINT_URL.
+    --migrate-from (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN: migrates from
+    Cloudflare. Each named Durable Object copies itself, the first time this node opens it, from
+    the Worker wrapped with @rivet-dev/durable-object-migrator at that URL (its workers.dev URL).
+
+  cellb migrate backfill --node URL --binding BINDING --class CLASS --script SCRIPT
+                         [--state FILE] [--concurrency N]
+
+    Copies the objects of one class that got no request since the DNS cut-over: lists them with
+    Cloudflare's API and wakes each one by name on the cellb node at --node, which serves the
+    project with --migrate-from. Needs CELLB_MIGRATE_WORKER_URL, WORKER_MIGRATOR_TOKEN,
+    CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (CLOUDFLARE_API_URL for another API).
+    --state FILE keeps the position, so a stopped run resumes; run it again without the file
+    to confirm nothing was missed.`;
 
 /** Runs the command line `args` (without node and the script); returns the exit code. */
 export async function main(args: string[]): Promise<number> {
@@ -42,6 +57,7 @@ export async function main(args: string[]): Promise<number> {
     return command ? 0 : 1;
   }
   if (command === "serve") return serve(rest);
+  if (command === "migrate") return migrate(rest);
   if (command !== "build") {
     console.error(`cellb: unknown command ${JSON.stringify(command)}\n\n${USAGE}`);
     return 1;
@@ -170,6 +186,76 @@ async function serve(args: string[]): Promise<number> {
     await node.close(); // destroys the node's containers
     await engine?.close();
   });
+}
+
+async function migrate(args: string[]): Promise<number> {
+  const [sub, ...rest] = args;
+  if (sub !== "backfill") {
+    console.error(`cellb migrate: unknown subcommand ${JSON.stringify(sub)}\n\n${USAGE}`);
+    return 1;
+  }
+  const flags: Record<string, string> = {};
+  for (let i = 0; i < rest.length; i++) {
+    const [k, inline] = rest[i].replace(/^--/, "").split(/=(.*)/s, 2);
+    if (
+      !rest[i].startsWith("--") ||
+      !["node", "binding", "class", "script", "state", "concurrency"].includes(k)
+    ) {
+      console.error(`cellb migrate backfill: unknown argument ${rest[i]}\n\n${USAGE}`);
+      return 1;
+    }
+    flags[k] = inline ?? rest[++i];
+  }
+  const env = process.env;
+  const need = {
+    "--node": flags.node,
+    "--binding": flags.binding,
+    "--class": flags.class,
+    "--script": flags.script,
+    CELLB_MIGRATE_WORKER_URL: env.CELLB_MIGRATE_WORKER_URL,
+    WORKER_MIGRATOR_TOKEN: env.WORKER_MIGRATOR_TOKEN,
+    CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
+    CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
+  };
+  const missing = Object.entries(need)
+    .filter(([, v]) => !v)
+    .map(([k]) => k);
+  if (missing.length) {
+    console.error(`cellb migrate backfill: missing ${missing.join(", ")}\n\n${USAGE}`);
+    return 1;
+  }
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const { cloudflareBackfill } = await import("./migrate/cloudflare-import.js");
+  let startAt: string | null = null;
+  if (flags.state) {
+    try {
+      startAt = readFileSync(flags.state, "utf8").trim() || null;
+    } catch {}
+  }
+  const result = await cloudflareBackfill({
+    workerUrl: need.CELLB_MIGRATE_WORKER_URL as string,
+    token: need.WORKER_MIGRATOR_TOKEN as string,
+    nodeUrl: flags.node,
+    binding: flags.binding,
+    cloudflare: {
+      apiToken: need.CLOUDFLARE_API_TOKEN as string,
+      accountId: need.CLOUDFLARE_ACCOUNT_ID as string,
+      scriptName: flags.script,
+      className: flags.class,
+      apiUrl: env.CLOUDFLARE_API_URL,
+    },
+    startAt,
+    updateStartAt: (at) => {
+      if (flags.state) writeFileSync(flags.state, at);
+    },
+    concurrency: flags.concurrency ? Number(flags.concurrency) : undefined,
+  });
+  console.log(
+    `cellb migrate backfill: ${result.done} copied or already copied, ${result.failed.length} failed`,
+  );
+  for (const f of result.failed)
+    console.error(`  ${f.id}: ${(f.error as Error)?.message ?? f.error}`);
+  return result.failed.length ? 1 : 0;
 }
 
 /**
