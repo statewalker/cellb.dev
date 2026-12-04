@@ -1,5 +1,22 @@
 # @statewalker/cellb
 
+## 0.21.1
+
+### Patch Changes
+
+- 2c4ffa8: Browser fragment host: once `disable(id)` resolves, a request to the fragment answers 503, never a shard's 404 (statewalker/cellb.dev#362). `disable` lets the shards go only after the ServiceWorker acknowledged the table (it sends it again, and fails after 15 s, keeping the fragment running); a shard answers 503 for a fragment it unloaded on a disable; a restarted router with no table yet waits for the tabs' tables, and answers 503 rather than dispatching.
+
+## 0.21.0
+
+### Minor Changes
+
+- 36ab1d8: The browser fragment host (`joinFragmentShards`) gets the hand-over Node's fragment host has: `exportData(id, { handOver })` reads a disabled fragment's cells from every shard's pool, `importData(id, files, { overwrite })` writes them into the shards that own them, and a handed-over fragment runs in no tab, now or after a reload, until `reactivate(id)` or `remove(id, { withData: true })`.
+- dfeebf3: Durable Object class migrations are applied as on Cloudflare (#182). `renamed_classes` keeps every object of a class, with its storage, under the new name, and names keep reaching the same ids. `deleted_classes` deletes the class's objects (their files on Node; a store that cannot delete them reports it in `unsupported`), and a binding to a deleted class is refused. Each tag is applied once per project and recorded with the project's data (`__cellb/migrations`), so restarts and reloads do not apply it again.
+  
+  Migration note: this changes stored data and does not run backwards. A project that already renamed a class while CellB reported `renamed_classes` as unsupported wrote its new objects under the new name. After this release, the new name reaches the objects of the old one instead.
+  
+  A project whose config already lists `deleted_classes` (which CellB used to report as kept) has that class's data deleted at its first start after upgrading. A host whose cells live in a bucket keeps no record across starts, so it needs every renaming or deleting migration kept in the config, and reports this in `unsupported`.
+
 ## 0.20.3
 
 ### Patch Changes

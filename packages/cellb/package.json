@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/cellb",
-  "version": "0.20.3",
+  "version": "0.21.1",
   "description": "cellb: isomorphic Durable Objects runtime (celld/Cloudflare-compatible surface) for browsers and servers",
   "type": "module",
   "license": "MIT",
@@ -104,6 +104,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
+    "@rivet-dev/durable-object-migrator": "1.0.3",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
     "@statewalker/webrun-files": "^0.12.0",
     "@statewalker/webrun-files-browser": "^0.12.0",
@@ -119,6 +120,7 @@
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
     "capnp-es": "0.0.17",
+    "devalue": "^5.9.4",
     "events": "^3.3.0",
     "path-browserify": "^1.0.1",
     "sqlite-vec": "^0.1.9",

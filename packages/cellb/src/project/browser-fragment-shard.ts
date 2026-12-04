@@ -130,6 +130,9 @@ export function serveFragmentShard(opts: {
   };
   const internalHost = new URL(INTERNAL_ORIGIN).host;
   const fragments = new Map<string, Loaded>();
+  // Fragments that left this shard on a disable (statewalker/cellb.dev#362): a page's request for
+  // one answers 503, as the router's would, until it is added again.
+  const disabled = new Set<string>();
   let init: FragmentShardInit | undefined;
   let service: WorkerHttpService | undefined;
   let ready!: (s: WorkerHttpService) => void;
@@ -156,6 +159,8 @@ export function serveFragmentShard(opts: {
       ? split(url.pathname.slice(prefix.length))
       : undefined;
     const loaded = target && fragments.get(target.id);
+    if (target && !loaded && disabled.has(target.id))
+      return text(503, `cellb: fragment "${target.id}" is disabled`);
     if (!target || !loaded) return text(404, `no fragment "${target?.id ?? ""}" on this host`);
     const forwarded = new URL(target.path, url);
     forwarded.search = url.search;
@@ -480,6 +485,7 @@ export function serveFragmentShard(opts: {
     try {
       if (data?.type === FRAGMENT_SHARD_INIT) {
         init = data as FragmentShardInit;
+        for (const id of init.disabled ?? []) disabled.add(id);
         await applyPendingRemovals();
         service = serveHttpInWorker(serve);
         ready(service);
@@ -488,6 +494,7 @@ export function serveFragmentShard(opts: {
       if (data?.type === FRAGMENT_ADD) {
         await applyPendingRemovals((data as FragmentShardAdd).id);
         const unsupported = await add(data as FragmentShardAdd);
+        disabled.delete((data as FragmentShardAdd).id);
         return reply.postMessage({ ok: true, unsupported });
       }
       if (data?.type === FRAGMENT_EXPORT) {
@@ -499,7 +506,9 @@ export function serveFragmentShard(opts: {
         return reply.postMessage({ ok: true, written });
       }
       if (data?.type === FRAGMENT_REMOVE) {
-        const { id, withData } = data as FragmentShardRemove;
+        const { id, withData, disabled: disabling } = data as FragmentShardRemove;
+        if (disabling) disabled.add(id);
+        else disabled.delete(id);
         await remove(id);
         if (withData) await removeData(id);
         return reply.postMessage({ ok: true });

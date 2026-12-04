@@ -249,7 +249,11 @@ answers 404. With `createFragmentHost({ peerId })`, `/peers/{peerId}/fragments/{
 `/fragments/{id}/…`. In a browser, the tabs tell the ServiceWorker their fragment table
 (`joinFragmentShards`' `add`, `remove`, `disable`, `enable`, and its `peerId`), and the router
 answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/<peerId>/…` as
-`<basePath>…`.
+`<basePath>…`. Once `disable(id)` resolves, every request to the fragment answers 503
+(statewalker/cellb.dev#362): the shards let it go only after the router acknowledged the table
+(`disable` fails after 15 s without one, and the fragment keeps running), a shard answers 503 for a
+fragment it let go on a disable, and a restarted router with no table yet waits for the tabs'
+tables (503 after 10 s) instead of dispatching.
 
 **Service bindings between fragments** (#192). A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,
@@ -340,6 +344,11 @@ celld's node flags; requests for any cell, at any node, reach the cell's owner
 AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
+
+A project moving from Cloudflare runs the same way with `--migrate-from <its workers.dev URL>`
+(and `WORKER_MIGRATOR_TOKEN`): each named Durable Object copies itself, the first time a node opens
+it, from the Worker wrapped with `@rivet-dev/durable-object-migrator`, and `cellb migrate backfill`
+copies the rest ([docs/migrate-from-cloudflare.md](docs/migrate-from-cloudflare.md)).
 
 A project with a Workers AI binding (`"ai": { "binding": "AI" }`) needs an OpenAI-compatible
 endpoint behind it (llama.cpp, Ollama, a hosted API); without one, `ai` is in `unsupported`:
@@ -432,6 +441,7 @@ src/project         wrangler projects for Node and browsers, the in-browser site
 src/bindings        assets, cache, cron, D1 migrations, HTMLRewriter, KV, Queues, R2, Workflows, Worker Loader
 src/isolate         loaded Workers in a realm of their own (worker threads, Dedicated Workers)
 src/peer            celld's peer protocol, server and client (Node)
+src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
 vendor/             celld's KV, Queues and Workflows code; Miniflare's D1; html-rewriter-wasm
@@ -507,6 +517,8 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
   the caller passes in).
 - `worker-timers` — unthrottled heartbeat timers on a page's main thread.
 - `buffer`, `events`, `util`, `assert`, `path-browserify` — `nodejs_compat` in browsers.
+- `@rivet-dev/durable-object-migrator` (its fetch-only client) and `devalue` — migration from
+  Cloudflare: the export protocol of the Worker side, and the encoding of its KV values.
 
 ### What will surprise you
 

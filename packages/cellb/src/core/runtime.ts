@@ -21,6 +21,7 @@ import { withUpgrade } from "../ws/upgrade.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
+import type { SeedCell } from "./cell-seed.js";
 import type { ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler, storedExports } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
@@ -133,6 +134,11 @@ export interface CellRuntimeOptions {
   closeGraceMs?: number;
   /** SQLite extensions loaded into every cell database (celld's `sqlite_vec` flag). */
   sqlExtensions?: string[];
+  /**
+   * Fills a cell before its object's first construction: an import from another runtime, such
+   * as `cloudflareImport()` (statewalker/cellb.dev#325). Called each time a cell opens.
+   */
+  seedCell?: SeedCell;
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
@@ -197,6 +203,12 @@ export interface CellRuntime {
   hibernateIdle(idleMs?: number): number;
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
+  /**
+   * Opens one object on this node, as its first event would, without running any of its
+   * methods: its constructor runs, after the cell's seed (`seedCell`). Fails as an event would
+   * (CellOwnedElsewhereError when another node owns the cell).
+   */
+  openObject(binding: string, id: DurableObjectId): Promise<void>;
   /** Final backup of changed cells, then stops timers, closes every database and the storage. */
   close(): Promise<void>;
 }
@@ -416,6 +428,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
           format,
           container: containerOf(className, cellKey, id),
+          seed: opts.seedCell?.({ className, binding, id, cellKey }),
         });
         hosts.set(cellKey, h);
       }
@@ -660,6 +673,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     restartObject(cellKey: string) {
       hosts.get(cellKey)?.restart();
+    },
+    async openObject(binding: string, id: DurableObjectId) {
+      // Hosts are kept by storage name: a renamed class's objects stay under its old name.
+      const bound = opts.durableObjects?.[binding];
+      const hostFor = bound ? hostsByClass.get(bound.storageName ?? bound.className) : undefined;
+      if (!hostFor) throw new Error(`no Durable Object binding named "${binding}"`);
+      await hostFor(id).deliver(() => undefined);
     },
     hibernateIdle(idleMs = opts.hibernateAfterMs ?? 0) {
       const now = Date.now();
