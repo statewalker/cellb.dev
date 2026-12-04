@@ -8,18 +8,24 @@ Live demos, each app running in your browser tab: [EmDash served from a
 tab](https://emdash.cellb.dev) and [Astro (EmDash included) built in the
 tab](https://astro.cellb.dev).
 
-## What cellb does, next to celld
+## What cellb does, next to workerd and celld
 
-[celld](https://github.com/denoland/celld) runs Cloudflare Workers projects on a fleet of servers
-that share one bucket. cellb runs the same projects unchanged, in Node and in browsers, answers the
-same requests the same way, and stores cells in celld's format, so one cell can be served by celld,
-then by cellb, then by celld again. celld is the judge: its examples, cellb's own probe projects and
-workerd's Durable Object tests run on the real celld, are recorded, and are replayed against cellb in
-Node and in Chromium (70 scenarios; 5 are judged by workerd instead, where cellb passes stubs by
-reference as workerd does, and 6 are known differences, listed in
-[`packages/cellb/docs/gaps.md`](packages/cellb/docs/gaps.md)).
-Each scenario has a page on [cellb.dev/examples](https://cellb.dev/examples) that runs it in your
-browser and shows cellb's answers next to the recorded ones.
+[workerd](https://github.com/cloudflare/workerd) is Cloudflare's open-source Workers runtime, and
+cellb's reference: cellb's behaviour is aligned with the real `workerd serve`
+([ADR](packages/cellb/docs/adr/2026-12-04-workerd-is-the-reference.md)). cellb runs Workers
+projects unchanged, in Node and in browsers, stores cells in workerd's format or in
+[celld](https://github.com/denoland/celld)'s, and joins clusters of either on one shared bucket, so
+one cell can be served by workerd or celld, then by cellb, then by either again.
+
+Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
+celld's examples, cellb's own probe projects and workerd's Durable Object tests. P73 compares cellb
+with `workerd serve`; what still differs is listed in
+[`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)
+and is being aligned (statewalker/cellb.dev#274). Scenarios not yet aligned are still judged by
+celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario has a page on
+[cellb.dev/examples](https://cellb.dev/examples) that runs it in your browser and shows cellb's
+answers next to the recorded ones; [cellb.dev](https://cellb.dev/#compare) shows, per feature, how
+many answer as workerd does.
 
 | Feature | celld 0.6.3 | cellb, Node | cellb, browsers | How cellb is checked |
 |---|---|---|---|---|
@@ -41,7 +47,7 @@ browser and shows cellb's answers next to the recorded ones.
 | Containers | experimental (Docker or Podman) | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
 | Agent frameworks: Flue, pi, opencode | examples (`pi`, `opencode` need the network) | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
 
-Where cellb follows Cloudflare or workerd instead of celld, and what still differs, is in
+Where cellb and celld differ, and where cellb still follows celld rather than workerd, is in
 [`packages/cellb/docs/celld-compatibility.md`](packages/cellb/docs/celld-compatibility.md).
 
 ## Layout
