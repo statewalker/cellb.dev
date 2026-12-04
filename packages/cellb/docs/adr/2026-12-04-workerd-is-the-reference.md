@@ -33,10 +33,16 @@ workerd is the main reference for CellB's behaviour, and CellB is aligned with i
 - **Where celld and workerd disagree, CellB answers as `workerd serve` does.** Each scenario
   pinned in `workerd-serve-differs.ts` because "CellB follows celld" is a difference to remove.
 - **The judge moves to workerd.**
-  - A scenario CellB aligns becomes `judge: "workerd"`, with its celld transcript kept on file and
-    a `workerdDiffers` line, as `conformance.md` already describes.
+  - A scenario CellB aligns is judged by `workerd serve`'s recording
+    (`conformance/golden-workerd-serve/`), with its celld transcript kept on file.
+  - Today P09's `judge: "workerd"` reads only `conformance/golden-workerd/`, which Miniflare's
+    recorder writes, and only for Durable Objects, `vars` and Worker Loader projects. A first
+    change under statewalker/cellb.dev#274 lets the judge read `workerd serve`'s recordings, so that a KV,
+    D1, R2, Queues, Workflows or static-assets scenario can switch.
   - A scenario `workerd serve` cannot run stays judged by celld until it can. Today these are the
-    ones with `worker_loaders` (facets, Dynamic Workers) and `sqlite_vec`.
+    projects with `worker_loaders` (facets, Dynamic Workers), service bindings (`services`: the
+    `wd-jsrpc-*`, `wd-rpc-stub-gc-warning` and `wd-js-rpc-streams-cancel-reason-*` tests) or
+    `sqlite_vec`.
   - This ADR is the reason that `conformance.md` asks for before a scenario changes judge.
 
 ## Consequences

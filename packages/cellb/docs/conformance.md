@@ -40,8 +40,10 @@ celld transcript is recorded too, so the difference stays on file, and it carrie
 | `worker-details-pipeline` | calls and property reads on a Durable Object stub call's result before it settles (`stub.target().inc()`, `stub.nested().inner.n`) |
 | `isolation-api-pipeline` | the same on a loaded Worker's entrypoint, and from loaded code on a host binding's `RpcTarget` result |
 
-Every other scenario is still judged by celld. A scenario moves to `judge: "workerd"` once CellB
-answers as workerd serve does: the ADR above is the reason.
+Every other scenario is still judged by celld. A scenario moves to workerd's judgement once CellB
+answers as workerd serve does: the ADR above is the reason. For scenarios that only
+`workerd serve` records (KV, D1, R2, Queues, Workflows, static assets), the judge must first read
+`conformance/golden-workerd-serve/` (statewalker/cellb.dev#274).
 
 ## How a project is compared
 
