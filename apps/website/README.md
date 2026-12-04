@@ -75,7 +75,7 @@ directory whose `README.md` is rendered, goes to its page; any other file (sourc
 instance) goes to GitHub. Link to docs from `.astro` pages with
 `docHref("packages/cellb/docs/gaps.md")`, which makes the same choice. To publish another file,
 add it to `src/lib/docs.ts`, and add its path to the `paths` filters of
-`.github/workflows/site.yml` if it is outside the ones listed there, or an edit to it will not
+`.github/workflows/website.yml` if it is outside the ones listed there, or an edit to it will not
 republish the site.
 
 ## Builders
@@ -111,7 +111,7 @@ The ESM CDN, user code and bundler examples are in `src/builders/examples/`. The
 
 ## Publishing
 
-`.github/workflows/site.yml` builds the site on every pull request that touches it and publishes
+`.github/workflows/website.yml` builds the site on every pull request that touches it and publishes
 it from `main` to the httpeers static-site host, as
 [statewalker/httpeers](https://github.com/statewalker/httpeers) publishes its own sites. A site
 there is a first-level prefix of the `sites` bucket on `https://s3.httpeers.net`, named after its

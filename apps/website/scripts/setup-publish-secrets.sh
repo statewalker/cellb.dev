@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gives .github/workflows/site.yml and examples-publish.yml what they need to publish, once:
+# Gives .github/workflows/website.yml and examples-publish.yml what they need to publish, once:
 #
 #   1. reads RustFS's own key pair from /opt/httpeers/.env on the httpeers server (over ssh; it is
 #      kept nowhere else and this script writes it nowhere);

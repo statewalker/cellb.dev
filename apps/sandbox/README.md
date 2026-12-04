@@ -93,7 +93,7 @@ The site's build (`pnpm --filter @statewalker/cellb-site build`) runs
 `apps/website/scripts/build-sandbox.mjs`: this package is built with `SANDBOX_BASE=/sandbox/app/` and
 copied to `apps/website/dist/sandbox/app/`. The ServiceWorker is served next to the page
 (`<base>sw-worker.js`), so its scope is `/sandbox/app/` and it never meets the homepage demo's
-worker (scope `/`). The site's workflow (`.github/workflows/site.yml`) runs the unit tests and the
+worker (scope `/`). The site's workflow (`.github/workflows/website.yml`) runs the unit tests and the
 e2e on that build:
 
 ```sh
