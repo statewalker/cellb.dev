@@ -36,6 +36,11 @@ export const referencePages: RepoPage[] = [
     label: "workerd compatibility",
   },
   { file: "packages/cellb/docs/conformance.md", slug: "conformance", label: "Conformance" },
+  {
+    file: "packages/cellb/docs/adr/2026-12-04-workerd-is-the-reference.md",
+    slug: "adr/workerd-is-the-reference",
+    label: "ADR: workerd is the reference",
+  },
   { file: "packages/cellb/docs/security.md", slug: "security", label: "Security & isolation" },
   { file: "packages/cellb/docs/gaps.md", slug: "gaps", label: "Gaps" },
   { file: "packages/containers/README.md", slug: "containers", label: "Containers package" },
