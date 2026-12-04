@@ -72,7 +72,7 @@ rights of the page's origin. That is why this demo has an origin of its own.
 
 | Demo | Where | Published by |
 | --- | --- | --- |
-| landing page and `python/` | `https://cellb.dev/demos/containers/` | the site (`site/scripts/build-containers-demos.mjs`, `DEMOS_PAGES=python`), on every site deploy |
+| landing page and `python/` | `https://cellb.dev/demos/containers/` | the site (`apps/website/scripts/build-containers-demos.mjs`, `DEMOS_PAGES=python`), on every site deploy |
 | landing page, `python/` and `notebook/` | `https://containers.cellb.dev/` | `.github/workflows/examples-publish.yml` (run by hand), after testing the build |
 
 The Python demo can share cellb.dev's origin: its page runs this repository's code only, and the
@@ -92,6 +92,6 @@ controlled by it (`service-worker.ts`).
 
 - `e2e-browser/demos.spec.ts`: both demos from the dev server (`UPDATE_SCREENSHOTS=1` retakes the
   screenshots in `docs/images/`).
-- `site/scripts/check-containers.mjs` (`pnpm --filter @statewalker/cellb-site check:containers`):
+- `apps/website/scripts/check-containers.mjs` (`pnpm --filter @statewalker/cellb-site check:containers`):
   a build served by a plain file server with no COOP/COEP headers, as published: the site's copy
   (python) in the site workflow, the whole build in `examples-publish.yml` before it is published.

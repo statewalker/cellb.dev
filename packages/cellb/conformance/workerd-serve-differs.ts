@@ -1,6 +1,6 @@
 // The scenarios where CellB answers otherwise than the real `workerd serve` (P73,
 // test/p73-workerd-serve-conformance.test.ts), and why. Kept apart from the test so the site
-// (site/scripts/build-examples.ts) can show them without loading vitest.
+// (apps/website/scripts/build-examples.ts) can show them without loading vitest.
 
 /**
  * Scenarios where CellB answers otherwise than workerd serve, and why. The CELLD ones are

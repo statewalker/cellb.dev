@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { files as helloHono } from "../../../site/src/from-sources/project.ts";
+import { files as helloHono } from "../../../apps/website/src/from-sources/project.ts";
 import { buildProject } from "../src/project/build.ts";
 
 // loadProject from @statewalker/cellb/browser (#67): `cellb build` writes a folder into the dev

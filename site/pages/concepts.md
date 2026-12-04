@@ -1,0 +1,77 @@
+---
+title: How it works
+description: CellB's one runtime core and its ports, the path of a request, what happens inside a cell, ownership per deployment and durability.
+tags: [concepts]
+---
+
+# How it works
+
+CellB has one runtime core that does not know where it runs, plus a host adapter for each host.
+The same core runs a cell in a tab, in a Node process, or as one node of a celld or workerd fleet.
+
+## One core, ports for what differs
+
+The core reaches its host only through a small set of ports. Each host adapter supplies its own
+implementation:
+
+| Port | What it is | Implementations |
+|---|---|---|
+| `OpenCellSql` | A synchronous SQLite database per cell | `node:sqlite`, SQLite WASM on OPFS, SQLite WASM in memory |
+| `CellStorage` | Durability, backup, ownership and R2 objects | `celldBucket`, `workerdBucket`, `filesApiLtxLog`, `filesApiChangeLog` |
+| `Lease` | Per-cell ownership with an epoch and a "lost" signal | `celldBucket(…).ownership` |
+| `ObjectStore` | A bucket with conditional writes | S3 (`s3ObjectStore`), celld dev's SQLite store, memory, OPFS, IndexedDB |
+
+The SQL port is synchronous on purpose: `ctx.storage.sql.exec()` returns rows at once, as on
+Cloudflare, and both drivers are synchronous underneath.
+
+## The path of a request
+
+```txt
+Request ─► runtime.fetch ─► Worker's fetch(req, env, ctx)
+                                 │ env.COUNTER.getByName("a")
+                                 ▼
+                          stub ─┬─ local: the object's host ─► instance
+                                ├─ another shard (HTTP over a MessagePort)
+                                └─ the owner node (cells-http, celld's tunnel or workerd's cluster port)
+```
+
+## Inside a cell
+
+- **Implicit transaction.** The first SQL statement opens a transaction, and it commits when the
+  current turn of the event loop ends.
+- **Input gate.** Events are queued, so a read-modify-write across storage awaits is safe.
+- **Output gate.** A reply leaves only after the commit it depends on is durable.
+- **Reset.** If a commit fails or the lease is lost, the object breaks, and the next call builds a
+  fresh instance.
+
+## Ownership depends on the deployment
+
+| Deployment | Unit owned | Mechanism |
+|---|---|---|
+| One process | nothing to share | none needed |
+| A browser origin, sharded | a shard | one Web Lock per shard, held by one shard worker |
+| A fleet bucket (celld, CellB, browsers) | a cell | celld's `own.json` per cell, a node lease per node, epochs and self-fencing |
+
+## Durability
+
+With an LTX log (`celldBucket` or `filesApiLtxLog`) every acknowledged write is restorable: the
+RPO is 0. The first commit of a generation is a snapshot, and later commits carry only the changed
+pages. A periodic backup alone is cheaper, but it can lose up to one interval of writes.
+
+In a browser, with `bucket: { ltx, node }`, a shard keeps each cell exactly as celld keeps it: a
+snapshot and one LTX file per commit, in an OPFS directory. SQLite reads pages through a VFS from a
+store worker with an LRU page cache, so a cell's memory is its page cache, whatever its size.
+
+## Loaded Workers get a realm of their own
+
+In Node, a Worker Loader binding runs each loaded Worker in a worker thread of its own. In a
+browser, the browser's `loadProject` gives each loaded Worker a Dedicated Worker. Plain values in
+its `env` are copied, and bindings become stubs back to the parent, so a Worker can run plugin or
+agent-written code apart from its own globals ([Dynamic Workers](/services/dynamic-workers/)).
+
+## Read more
+
+- [Architecture](/architecture/)
+- [Ownership and durability](/architecture/ownership-and-durability/)
+- [Compatibility with celld](/compatibility/celld/)
+- [Storage formats: celld's or workerd's](/compatibility/workerd-format/)

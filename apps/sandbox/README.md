@@ -2,7 +2,7 @@
 
 > `@statewalker/cellb-sandbox` — private, not published. A demo of CellB, and the seed of a
 > CodeSandbox-like tool. Live at **https://cellb.dev/sandbox/app/**; about it:
-> **https://cellb.dev/sandbox/** (`site/src/pages/sandbox.astro`).
+> **https://cellb.dev/sandbox/** (`apps/website/src/pages/sandbox.astro`).
 
 ## What it is
 
@@ -90,10 +90,10 @@ build is served under (default `/`); the e2e serves `dist/` under that same path
 ### On cellb.dev
 
 The site's build (`pnpm --filter @statewalker/cellb-site build`) runs
-`site/scripts/build-sandbox.mjs`: this package is built with `SANDBOX_BASE=/sandbox/app/` and
-copied to `site/dist/sandbox/app/`. The ServiceWorker is served next to the page
+`apps/website/scripts/build-sandbox.mjs`: this package is built with `SANDBOX_BASE=/sandbox/app/` and
+copied to `apps/website/dist/sandbox/app/`. The ServiceWorker is served next to the page
 (`<base>sw-worker.js`), so its scope is `/sandbox/app/` and it never meets the homepage demo's
-worker (scope `/`). The site's workflow (`.github/workflows/site.yml`) runs the unit tests and the
+worker (scope `/`). The site's workflow (`.github/workflows/website.yml`) runs the unit tests and the
 e2e on that build:
 
 ```sh

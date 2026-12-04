@@ -112,7 +112,7 @@ cellb, at the root:
    and RustFS releases and starts RustFS on `127.0.0.1:9200`.
 5. `node packages/cellb/scripts/pack-check.mjs`: the package as it would be published.
 6. `pnpm --filter @statewalker/cellb-site dev`: the website at `http://localhost:4321`; `build`
-   writes it to `site/dist/`.
+   writes it to `apps/website/dist/`.
 
 `pnpm test` at the root runs every workspace's tests, and stops at the first one that fails.
 

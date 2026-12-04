@@ -1,6 +1,5 @@
 packages:
   - "packages/*"
-  - "site"
   - "apps/*"
 
 catalog:
