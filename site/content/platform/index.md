@@ -1,10 +1,8 @@
 ---
-title: Platform
+title: "Platform: tools as Durable Object apps"
 description: Developer tools written as Durable Object apps on CellB, an ESM CDN, user code as ESM, a bundler, an Astro builder and notebooks, that run unchanged on Wrangler, celld and CellB.
 tags: [platform]
 ---
-
-# Platform: tools as Durable Object apps
 
 The tools that turn sources into running apps are Durable Object apps themselves: a package store
 that caches the npm registry, a CDN that serves npm packages as ES modules, a server that serves a
@@ -60,6 +58,69 @@ Each picture is recorded from the tool running on CellB.
 - **Packages come from the package store.** A package is downloaded once per deployment.
 - **Module by module, or one bundle.** The ESM CDN and user code transform one file at a time with
   `@statewalker/webrun-modules`; the bundler runs `@statewalker/webrun-bundler` on esbuild-wasm.
+- **Builds are placed.** A small build runs in its `BuildJob` object. A build larger than
+  `IN_OBJECT_BUILD_MAX_BYTES` is queued, and a Node runner
+  (`packages/bundler/bin/webrun-build.ts --runner <origin>`) claims it, builds it with the same code
+  and native esbuild, and uploads the output. Cloudflare's isolates have 128 MB, and EmDash's build
+  needs far more. On hosts without that limit, EmDash builds inside the object too: about 35 s on
+  the Node runner, against 87 to 146 s inside the object (87 s on CellB in Node, 102 s on celld,
+  146 s on Wrangler). The details are in
+  [the platform's placement of builds](../../../packages/platform/README.md#placement-of-builds).
+- **Astro without Vite, wherever esbuild runs.** The [Astro builder](/platform/astro-builder/) is
+  the in-browser builder of [Astro built in a tab](/examples/astro-in-browser/), made a package:
+  `astro.config.mjs` and its integrations run, routes come from `src/pages` and the integrations,
+  `.astro` files are compiled by compiler-rs as WebAssembly, and webrun-bundler builds the server
+  and client bundles. workerd and celld refuse to evaluate code at run time, so there the whole
+  build runs in a [Worker Loader](/services/dynamic-workers/) isolate, which also keeps the
+  project's build-time code apart from the platform. CellB and browsers evaluate the config
+  directly; a browser tab must be cross-origin isolated, for the compiler's shared memory.
+- **One build per host.** The platform's `scripts/build.mjs` writes two folders: one for workerd
+  and celld, with the WebAssembly as module imports, since those runtimes refuse to compile it from
+  bytes, and one for CellB, with the WebAssembly embedded. `build:browser` turns the CellB folder
+  into a static site that runs every tool in a tab: a host page, a ServiceWorker and a shard worker
+  with SQLite on OPFS ([One build per host](../../../packages/platform/README.md#one-build-per-host)).
 
-[Containers](/platform/containers/) (experimental) give `ctx.container` on Wasmer sandboxes in
-browsers and Node.
+## What is checked
+
+The end-to-end scripts start the platform on each host and check every tool on small and large
+projects. They then run what was built on the same host and check its pages, its Durable Objects
+and its hydration in Chromium.
+
+| Check | Wrangler | celld | CellB, Node | CellB, Chromium tab |
+|---|---|---|---|---|
+| ESM CDN: react-dom, Observable Plot with d3 | yes | yes | yes | yes |
+| User code as ESM: a React page renders | yes | yes | yes | yes |
+| Bundler: a Hono app with a Durable Object, built and run | yes | yes | yes | built in the tab |
+| Astro app built from its sources, run, island hydrated | yes | yes | yes | built in the tab |
+| EmDash built from its sources (227 routes): setup seeds D1, pages render | yes | yes | yes | not tried |
+| Notebooks compiled in the object, cells run | yes | yes | yes | yes |
+
+The full table is in [the platform's results on each host](../../../packages/platform/README.md#results-on-each-host).
+The demo apps are in [Apps built by the tools](/examples/platform-demos/), and each package's page
+has its API: the [ESM CDN](/platform/esm-cdn/), the [bundler](/platform/bundler/), the
+[Astro builder](/platform/astro-builder/), [notebooks](/platform/notebooks/), and the
+[package store](/platform/platform-core/).
+
+## Run it
+
+```sh
+pnpm install                                   # at the repository root
+cd packages/platform
+pnpm run build                                 # dist/platform/workerd and dist/platform/cellb
+npx wrangler dev                               # on workerd, from the sources
+npx tsx scripts/serve-cellb.mjs dist/platform/cellb --port 8793   # on CellB in Node
+pnpm run build:browser && python3 -m http.server -d dist/browser 8080   # in a tab: open /__cellb/
+npx tsx scripts/e2e.ts all                     # every check on Wrangler, celld and CellB in Node
+pnpm run e2e:browser                           # the platform in a Chromium tab
+```
+
+## Containers
+
+[Containers](/platform/containers/) (experimental) give a Durable Object `ctx.container`: WASIX
+software in [Wasmer](https://docs.wasmer.io/runtime/js/) sandboxes, or Node-compatible tooling in
+[Lifo](https://lifo.sh), in browsers and in Node. How many fit on a node, isolated pools, layered
+files and Observable Framework in a container each have a page:
+[Containers per node](/platform/containers/capacity/),
+[Isolated container pools](/platform/containers/isolated-pools/),
+[Layered container files](/platform/containers/layered-files/) and
+[Observable Framework in containers](/platform/containers/observable-framework/).

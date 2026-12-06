@@ -176,6 +176,10 @@
           "label": "The platform Worker"
         },
         {
+          "page": "platform/platform-core",
+          "label": "Package store and storage"
+        },
+        {
           "page": "platform/esm-cdn",
           "label": "ESM CDN"
         },
@@ -192,8 +196,30 @@
           "label": "Notebooks"
         },
         {
-          "page": "platform/containers",
-          "label": "Containers package"
+          "label": "Containers",
+          "collapsed": true,
+          "items": [
+            {
+              "page": "platform/containers",
+              "label": "Containers package"
+            },
+            {
+              "page": "platform/containers/capacity",
+              "label": "Containers per node"
+            },
+            {
+              "page": "platform/containers/isolated-pools",
+              "label": "Isolated container pools"
+            },
+            {
+              "page": "platform/containers/layered-files",
+              "label": "Layered container files"
+            },
+            {
+              "page": "platform/containers/observable-framework",
+              "label": "Observable Framework in containers"
+            }
+          ]
         }
       ]
     },
@@ -227,6 +253,18 @@
         {
           "page": "examples/tesseract-ocr",
           "label": "Tesseract OCR"
+        },
+        {
+          "page": "examples/platform-demos",
+          "label": "Apps built by the tools"
+        },
+        {
+          "page": "examples/platform-astro",
+          "label": "A small Astro app"
+        },
+        {
+          "page": "examples/containers-demos",
+          "label": "Containers in a tab"
         }
       ]
     },
@@ -281,12 +319,20 @@
     "packages/astro-builder/README.md": "platform/astro-builder",
     "packages/notebooks/README.md": "platform/notebooks",
     "packages/containers/README.md": "platform/containers",
+    "packages/containers/docs/capacity.md": "platform/containers/capacity",
+    "packages/containers/docs/isolated-pools.md": "platform/containers/isolated-pools",
+    "packages/containers/docs/layered-files.md": "platform/containers/layered-files",
+    "packages/containers/docs/observable-framework.md": "platform/containers/observable-framework",
+    "packages/platform-core/README.md": "platform/platform-core",
     "examples/emdash/README.md": "examples/emdash",
     "examples/astro-in-browser/README.md": "examples/astro-in-browser",
     "examples/flue/README.md": "examples/flue",
     "examples/agents/README.md": "examples/agents",
     "examples/lunora/README.md": "examples/lunora",
     "examples/tesseract-ocr/README.md": "examples/tesseract-ocr",
+    "examples/platform-demos/README.md": "examples/platform-demos",
+    "packages/containers/examples/browser-demos/README.md": "examples/containers-demos",
+    "examples/platform-astro/README.md": "examples/platform-astro",
     "packages/cellb/README.md": "reference/package",
     "GLOSSARY.md": "glossary"
   },
@@ -317,11 +363,42 @@
     "/docs/gaps/": "/compatibility/gaps/",
     "/docs/adr/workerd-is-the-reference/": "/compatibility/workerd-is-the-reference/",
     "/docs/containers/": "/platform/containers/",
+    "/docs/containers-capacity/": "/platform/containers/capacity/",
+    "/docs/containers-isolated-pools/": "/platform/containers/isolated-pools/",
+    "/docs/containers-layered-files/": "/platform/containers/layered-files/",
+    "/docs/containers-observable-framework/": "/platform/containers/observable-framework/",
     "/docs/glossary/": "/glossary/",
     "/docs/benchmarks/": "/benchmarks/",
     "/docs/services/*": "/services/:splat",
+    "/docs/from-sources/": "/reference/package/#sources-in-a-browser-compile",
+    "/docs/tools/platform/": "/platform/package/",
+    "/docs/tools/esm-cdn/": "/platform/esm-cdn/",
+    "/docs/tools/bundler/": "/platform/bundler/",
+    "/docs/tools/astro-builder/": "/platform/astro-builder/",
+    "/docs/tools/notebooks/": "/platform/notebooks/",
+    "/docs/tools/platform-core/": "/platform/platform-core/",
+    "/docs/examples/flue/": "/examples/flue/",
+    "/docs/examples/agents/": "/examples/agents/",
+    "/docs/examples/emdash/": "/examples/emdash/",
+    "/docs/examples/astro-in-browser/": "/examples/astro-in-browser/",
+    "/docs/examples/platform-demos/": "/examples/platform-demos/",
+    "/docs/examples/containers-demos/": "/examples/containers-demos/",
+    "/docs/examples/platform-astro/": "/examples/platform-astro/",
+    "/builders/esm-cdn": "/platform/esm-cdn/",
+    "/builders/esm-cdn/": "/platform/esm-cdn/",
+    "/builders/user-code": "/platform/esm-cdn/",
+    "/builders/user-code/": "/platform/esm-cdn/",
+    "/builders/bundler": "/platform/bundler/",
+    "/builders/bundler/": "/platform/bundler/",
+    "/builders/astro": "/platform/astro-builder/",
+    "/builders/astro/": "/platform/astro-builder/",
+    "/builders/notebooks": "/platform/notebooks/",
+    "/builders/notebooks/": "/platform/notebooks/",
     "/builders": "/platform/",
     "/builders/*": "/platform/",
+    "/demos/containers/*": "https://containers.cellb.dev/:splat",
+    "/docs/:page": "/docs/:page/",
+    "/docs/:dir/:page": "/docs/:dir/:page/",
     "/containers": "/services/containers/"
   },
   "analytics": {

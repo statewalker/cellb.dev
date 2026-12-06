@@ -21,9 +21,23 @@ const examples = new Map(
   ).map((e) => [e.name, e]),
 );
 
-export default async function check({ page, path }: CheckContext) {
+/**
+ * What an example does on purpose, as the browser reports it. workerd's worker-loader test
+ * aborts dynamic workers (`abortIsolate()`, a `ctx.abort("self-destruct")`), and CellB logs each
+ * abort; the sqlite module error comes from the same scenario, a known difference.
+ */
+const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
+  "wd-worker-loader-gaps": {
+    console: [/aborted its isolate/, /^Exception loading sqlite3 module/],
+    pageError: [/^self-destruct$/],
+  },
+};
+
+export default async function check({ page, path, expect }: CheckContext) {
   const example = examples.get(/^\/examples\/([^/]+)\/$/.exec(path)?.[1] ?? "");
   if (!example) return;
+  for (const message of EXPECTED[example.name]?.console ?? []) expect("console", message);
+  for (const message of EXPECTED[example.name]?.pageError ?? []) expect("page-error", message);
   await page.click(".cr-button");
   const panel = page.locator("[data-run]");
   await page.waitForFunction(

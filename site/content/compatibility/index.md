@@ -1,40 +1,60 @@
 ---
-title: Compatibility
+title: Compatibility with workerd and celld
 description: How CellB answers next to workerd and celld, feature by feature, and how each answer is checked.
 tags: [compatibility]
 ---
 
-# Compatibility with workerd and celld
-
 [workerd](https://github.com/cloudflare/workerd) is Cloudflare's open-source Workers runtime and
 CellB's reference: CellB's behaviour is aligned with the real `workerd serve`
-([ADR](/compatibility/workerd-is-the-reference/)). CellB runs Workers projects unchanged, stores
-cells in workerd's format or in [celld](https://github.com/denoland/celld)'s, and joins clusters of
-either on one shared bucket.
+([ADR](/compatibility/workerd-is-the-reference/)). CellB stores objects in its format, joins its
+clusters, and replays the answers of the real `workerd serve`. It also runs Workers projects
+unchanged, stores cells in [celld](https://github.com/denoland/celld)'s format, and joins celld
+fleets on one shared bucket.
 
-Each scenario is recorded on the real runtimes and replayed against CellB in Node and in Chromium:
-celld's examples, CellB's own probe projects and workerd's Durable Object tests. Scenarios not yet
-aligned with workerd are still judged by celld 0.6.3 ([Conformance](/compatibility/conformance/)).
+- **37 / 71**: same answers as `workerd serve`;
+- **88**: recorded scenarios;
+- **2**: hosts replayed, Node and Chromium;
+- **15**: known differences.
 
-| Feature | celld 0.6.3 | CellB, Node | CellB, browsers | How CellB is checked |
-|---|---|---|---|---|
-| Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
-| Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
-| Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes (celld's code) | yes | `kv`, `kv-details` |
-| Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
-| R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
-| Workflows | supported | yes (celld's engine) | yes | `workflow`, `workflow-api` |
-| Cron triggers | supported | yes | yes | `cron` |
-| Static assets | supported | yes (Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
-| Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` |
-| Vectorize-style search | example | yes | yes | `vectordb` |
-| Workers AI (`ai` binding) | no binding | yes, on an OpenAI-compatible endpoint | yes | `p14-workers-ai`, Flue's `cloud` agent |
-| Python Workers (Pyodide) | supported | no, out of scope | no | not run |
-| Containers | experimental | experimental, Wasmer or Lifo | experimental, in workers | `packages/containers` tests and Chromium e2e |
-| Agent frameworks: Flue, pi, opencode | examples | yes, offline against a fake model | Flue | [Flue](/examples/flue/), [pi and opencode](/examples/agents/) |
+Of the 71 scenarios `workerd serve` runs, CellB gives the same answers in 37; each other one is
+pinned with its reason, in most of them because CellB still follows celld where the two differ.
+celld 0.6.3, Deno's fleet server, has had no release since October 2026. It is still the recorded
+judge of most of the 88 scenarios (5 are judged by workerd) until the judge moves to workerd
+([#331](https://github.com/statewalker/cellb.dev/issues/331)). CellB replays them in Node on every
+pull request and in Chromium in the browser test suite; 15 are
+[known differences](/compatibility/gaps/). How the recorded answers are judged is in
+[Conformance](/compatibility/conformance/).
+
+Every name in the last column opens an example page or the test that checks it. An example page
+shows the project's code, and a button that runs it on CellB in this tab and shows its answers next
+to the recorded ones.
+
+| Feature | workerd serve | CellB, Node | CellB, Chromium | CellB vs workerd | celld 0.6.3 | How CellB is checked |
+|---|---|---|---|---|---|---|
+| Workers (stateless handlers) | yes | yes | yes | 4 of 4 alike | supported | [hello](/examples/hello/), [webapi](/examples/webapi/), [router](/examples/router/), [body](/examples/body/) |
+| Durable Objects / cells | yes, its own storage format | yes, same storage format | yes, same storage format | 4 of 4 alike | supported | [counter](/examples/counter/), [rpc](/examples/rpc/), [alarm](/examples/alarm/), [async](/examples/async/), [workerd's tests](/examples/conformance/), [cells moved between celld and CellB](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/cellb/e2e) |
+| Durable Object facets | not in workerd serve: no `worker_loaders` | yes | yes | not recorded | supported | [facets](/examples/facets/), [facets-api](/examples/facets-api/) |
+| KV | yes, its own KV | yes (celld's code) | yes | 1 of 2 alike, others as celld | supported | [kv](/examples/kv/), [kv-details](/examples/kv-details/) |
+| Queues | yes, its own queues | yes (celld's code) | yes | 1 of 3 alike, others as celld | supported | [queues](/examples/queues/), [queues-api](/examples/queues-api/), [queues-details](/examples/queues-details/) |
+| D1 | yes, its own D1 | yes (Miniflare's simulator) | yes | 0 of 2 alike, others as celld | supported | [d1](/examples/d1/), [d1-details](/examples/d1-details/), [D1 migrations](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p08d-d1-migrations.test.ts) |
+| R2 | yes, its own R2 | yes, celld's bucket layout | yes | 2 of 4 alike, others as celld | supported | [r2](/examples/r2/), [r2-api](/examples/r2-api/), [r2-advanced](/examples/r2-advanced/), [r2-details](/examples/r2-details/) |
+| Workflows | yes, its own engine | yes (celld's engine) | yes | 0 of 2 alike, others as celld | supported | [workflow](/examples/workflow/), [workflow-api](/examples/workflow-api/) |
+| Cron triggers | yes | yes | yes | 1 of 1 alike | supported | [cron](/examples/cron/) |
+| Static assets | yes, its own | yes (Cloudflare's behaviour where celld has bugs) | yes | 0 of 4 alike, others as celld | supported | [static-assets](/examples/static-assets/), [assets-api](/examples/assets-api/), [assets-force](/examples/assets-force/), [assets-drop](/examples/assets-drop/) |
+| Dynamic Workers (Worker Loader) | not in workerd serve: no `worker_loaders` | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it) | not recorded | supported | [dynamic-worker-tails](/examples/dynamic-worker-tails/), [wd-worker-loader](/examples/wd-worker-loader/), [isolation-api](/examples/isolation-api/) |
+| WebSockets, hibernation | yes | yes | yes, over MessagePorts | 3 of 5 alike, others as celld | supported | [wsecho](/examples/wsecho/), [wsclient](/examples/wsclient/), [ws-details](/examples/ws-details/), [wd-websocket-constructor](/examples/wd-websocket-constructor/), [wd-websocket-hibernation](/examples/wd-websocket-hibernation/) |
+| Vectorize-style search | not: no `sqlite_vec` flag | yes | yes | not recorded | example | [vectordb](/examples/vectordb/) |
+| Workers AI (`ai` binding) | no binding | partial: text generation and embeddings, on an OpenAI-compatible endpoint | partial: text generation and embeddings | not recorded | no binding | [p14-workers-ai](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p14-workers-ai.test.ts), [Flue's cloud agent](/examples/flue/) |
+| Agent frameworks: Flue, pi, opencode | not run on it | yes, offline against a fake model | Flue | not recorded | examples (pi, opencode need the network) | [Flue agent app](/examples/flue/), [pi and opencode](/examples/agents/) |
+| Python Workers (Pyodide) | not run on it | no, out of scope | no | not recorded | supported | not run |
+| Containers | not run on it | experimental: WASIX software in Wasmer sandboxes, or Lifo | experimental: the same, in workers | not recorded | experimental (Docker or Podman) | [Containers](/services/containers/), [Python in Wasmer (live)](https://containers.cellb.dev/python/), [a notebook in Lifo (live)](https://containers.cellb.dev/notebook/), [Containers per node](/platform/containers/capacity/) |
+
+`workerd serve` is workerd 1.20261129.1, run from each project's `wrangler.jsonc`. "CellB vs
+workerd" counts the row's scenarios recorded on it, and those where CellB gives the same answers
+("as celld": where celld and workerd differ, CellB still answers as celld). The browser column is
+Chromium. `pnpm e2e:firefox` runs the browser suite in Firefox, where it passes too, with
+[known differences](/compatibility/gaps/); WebKit is not run. Where CellB follows celld, or
+Cloudflare, is in [Compatibility with celld](/compatibility/celld/).
 
 ## Read more
 

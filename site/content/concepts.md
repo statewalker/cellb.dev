@@ -4,8 +4,6 @@ description: CellB's one runtime core and its ports, the path of a request, what
 tags: [concepts]
 ---
 
-# How it works
-
 CellB has one runtime core that does not know where it runs, plus a host adapter for each host.
 The same core runs a cell in a tab, in a Node process, or as one node of a celld or workerd fleet.
 
@@ -83,18 +81,27 @@ display(html`<p>${counts.length} concurrent requests → ${new Set(counts).size}
 
 With an LTX log (`celldBucket` or `filesApiLtxLog`) every acknowledged write is restorable: the
 RPO is 0. The first commit of a generation is a snapshot, and later commits carry only the changed
-pages. A periodic backup alone is cheaper, but it can lose up to one interval of writes.
+pages. In a browser, SQLite WASM reports those pages through a hook on its database file. A
+periodic backup alone is cheaper, but it can lose up to one interval of writes.
 
-In a browser, with `bucket: { ltx, node }`, a shard keeps each cell exactly as celld keeps it: a
-snapshot and one LTX file per commit, in an OPFS directory. SQLite reads pages through a VFS from a
-store worker with an LRU page cache, so a cell's memory is its page cache, whatever its size.
+## Cells on LTX files in a browser
+
+With `bucket: { ltx, node }`, a browser shard keeps each cell exactly as celld keeps it: a snapshot
+and one LTX file per commit, in an OPFS directory. SQLite never holds the database. It reads pages
+through a VFS from a store worker, with an LRU page cache and read-ahead, so a cell's memory is its
+page cache, whatever its size. Each commit becomes one LTX file, written under a temporary name and
+moved into place. The store compacts a cell into a new snapshot when its files grow, and holds a Web
+Lock per cell, so only one tab or worker writes a cell at a time.
 
 ## Loaded Workers get a realm of their own
 
-In Node, a Worker Loader binding runs each loaded Worker in a worker thread of its own. In a
-browser, the browser's `loadProject` gives each loaded Worker a Dedicated Worker. Plain values in
-its `env` are copied, and bindings become stubs back to the parent, so a Worker can run plugin or
-agent-written code apart from its own globals ([Dynamic Workers](/services/dynamic-workers/)).
+In Node, a Worker Loader binding always runs each loaded Worker in an isolate of its own: a worker
+thread. In a browser it does so only when the host adapter gives an `isolateScript`, which the
+browser's `loadProject` sets by default: each loaded Worker then gets a Dedicated Worker. Without
+one (`browserProjectRuntime` and the shard functions, unless you pass it), loaded code runs in the
+realm of the project's worker. In an isolate, plain values in its `env` are copied, and bindings
+become stubs back to the parent. This is how a Worker runs plugin or agent-written code apart from
+its own globals; the [Dynamic Workers](/services/dynamic-workers/) page has the details.
 
 ## Read more
 
