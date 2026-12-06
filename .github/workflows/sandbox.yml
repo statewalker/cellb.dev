@@ -1,0 +1,114 @@
+name: sandbox
+
+# CellB sandbox (apps/sandbox) on a host of its own, https://sandbox.cellb.dev: built for the root
+# of that host, tested on every pull request that touches it, and published from main to the
+# httpeers static-site host, as examples-publish.yml publishes the examples. A site there is a
+# first-level prefix of the `sites` bucket named after its domain (https://s3.httpeers.net, S3 on
+# RustFS); the host serves `<domain>/…` for `Host: <domain>`. One-level names under cellb.dev
+# need nothing else on the server: the zone has a wildcard DNS record and Caddy a wildcard
+# certificate for *.cellb.dev (site/README.md, "Publishing").
+#
+# The sandbox used to be served at cellb.dev/sandbox/app/; the documentation site (site.json
+# `redirects`) sends those paths here. On its own origin its ServiceWorker (/sw-worker.js, scope
+# "/") shares the origin, and its storage (OPFS, the API key it can remember), with nothing else.
+#
+# Settings (repository → Settings → Secrets and variables → Actions):
+#   secret   HTTPEERS_S3_ACCESS_KEY_ID, HTTPEERS_S3_SECRET_ACCESS_KEY   credentials that can write
+#            the sandbox.cellb.dev prefix of the `sites` bucket (.github/scripts/setup-publish-secrets.sh)
+# Without the secrets the sandbox is built and tested, and the publish step says it was skipped.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/sandbox/**"
+      - "packages/cellb/**"
+      # Workspace packages the sandbox depends on, and the fake model its agent e2e talks to.
+      - "packages/astro-builder/**"
+      - "packages/bundler/**"
+      - "packages/platform-core/**"
+      - "examples/fake-openai/**"
+      - "package.json"
+      - ".nvmrc"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sandbox.yml"
+      - ".github/scripts/install-chromium.sh"
+      - ".github/scripts/install-rclone.sh"
+  pull_request:
+    paths:
+      - "apps/sandbox/**"
+      - "packages/cellb/**"
+      - "packages/astro-builder/**"
+      - "packages/bundler/**"
+      - "packages/platform-core/**"
+      - "examples/fake-openai/**"
+      - "package.json"
+      - ".nvmrc"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/sandbox.yml"
+      - ".github/scripts/install-chromium.sh"
+      - ".github/scripts/install-rclone.sh"
+  workflow_dispatch:
+
+# One publish at a time, the latest commit last; pull requests cancel their own older runs.
+concurrency:
+  group: sandbox-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SANDBOX_DOMAIN: sandbox.cellb.dev
+      # Built for the root of its host: its ServiceWorker is /sw-worker.js, with scope "/".
+      SANDBOX_BASE: /
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm --filter @statewalker/cellb-sandbox build
+      - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm --filter @statewalker/cellb-sandbox exec playwright
+      # Its unit tests, and its e2e in Chromium on the build, served at the root of its origin as
+      # it is published, over http and over https (as the host serves it: a request's scheme once
+      # got lost on its way to the page, and only https showed it).
+      - name: Unit tests
+        run: pnpm --filter @statewalker/cellb-sandbox test
+      - name: End to end (http)
+        run: pnpm --filter @statewalker/cellb-sandbox e2e
+      - name: End to end (https)
+        run: HTTPS=1 pnpm --filter @statewalker/cellb-sandbox e2e
+
+      - name: Publish to https://${{ env.SANDBOX_DOMAIN }}
+        if: github.event_name != 'pull_request'
+        env:
+          RCLONE_CONFIG_HTTPEERS_TYPE: s3
+          RCLONE_CONFIG_HTTPEERS_PROVIDER: Other
+          RCLONE_CONFIG_HTTPEERS_ENDPOINT: https://s3.httpeers.net
+          # Path-style addressing: virtual-host style would look up sites.s3.httpeers.net.
+          RCLONE_CONFIG_HTTPEERS_FORCE_PATH_STYLE: "true"
+          RCLONE_CONFIG_HTTPEERS_ACCESS_KEY_ID: ${{ secrets.HTTPEERS_S3_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_HTTPEERS_SECRET_ACCESS_KEY: ${{ secrets.HTTPEERS_S3_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RCLONE_CONFIG_HTTPEERS_ACCESS_KEY_ID" ] || [ -z "$RCLONE_CONFIG_HTTPEERS_SECRET_ACCESS_KEY" ]; then
+            echo "::notice::Not published: the HTTPEERS_S3_* secrets are not set."
+            exit 0
+          fi
+          # An incomplete build must not replace the published sandbox.
+          test -f apps/sandbox/dist/index.html || { echo "::error::apps/sandbox/dist/index.html is missing."; exit 1; }
+          test -f apps/sandbox/dist/sw-worker.js || { echo "::error::apps/sandbox/dist/sw-worker.js is missing."; exit 1; }
+
+          bash "${{ github.workspace }}/.github/scripts/install-rclone.sh"
+          # Within the host's own prefix: files the build no longer has are removed, after the
+          # new ones are uploaded (rclone's default), so the sandbox is never half missing.
+          rclone sync apps/sandbox/dist "httpeers:sites/$SANDBOX_DOMAIN" --checksum --stats-one-line -v
+          echo "::notice::Published https://$SANDBOX_DOMAIN (the host may serve old files for up to 60 s)."

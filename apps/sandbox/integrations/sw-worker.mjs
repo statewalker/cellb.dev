@@ -1,7 +1,8 @@
 // Serves webrun-http-browser's ServiceWorker runtime at <base>sw-worker.js (the page passes that URL
 // to hostSitesForWorker). Its scope is the sandbox's base path, so it can mount the site the runner
 // worker asks for (the running app: its client and its server) under its own path there, and it
-// stays clear of other ServiceWorkers on the origin (cellb.dev's homepage demo has scope "/").
+// stays clear of other ServiceWorkers on the origin when the sandbox is served under a path
+// (SANDBOX_BASE); on sandbox.cellb.dev its base, and so its scope, is "/".
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 

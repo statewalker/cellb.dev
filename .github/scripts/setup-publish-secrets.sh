@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Gives .github/workflows/website.yml and examples-publish.yml what they need to publish, once:
+# Gives .github/workflows/sandbox.yml and examples-publish.yml what they need to publish, once:
 #
 #   1. reads RustFS's own key pair from /opt/httpeers/.env on the httpeers server (over ssh; it is
 #      kept nowhere else and this script writes it nowhere);
 #   2. with it, using RustFS's own client `rc` (rustfs/cli), creates (or re-keys) a RustFS user whose policy reaches only the site's prefixes
 #      of the `sites` bucket — the root pair could rewrite or delete every site;
 #   3. checks the new pair can write and delete under sites/<domain>/.site/ (never served);
-#   4. stores the new pair as the repository's HTTPEERS_S3_* secrets and sets SITE_DOMAIN.
+#   4. stores the new pair as the repository's HTTPEERS_S3_* secrets.
+#
+# cellb.dev itself is not among the prefixes: the documentation site (site/) is published by
+# site.yml, through statewalker/statewalker-ci, with the `site-publish` environment's own key.
 #
 # Secrets go through stdin and environment variables, never argv or the terminal. Re-running it
 # rotates the user's secret key and the GitHub secrets together.
@@ -14,20 +17,20 @@
 # Needs: ssh access to the server, docker (runs rustfs/rc), openssl, gh logged in with admin on
 # the repository.
 #
-# Usage: apps/website/scripts/setup-publish-secrets.sh
+# Usage: .github/scripts/setup-publish-secrets.sh
 #   HTTPEERS_SSH   default kotelnikov@163.172.46.87
 #   REPO           default statewalker/cellb.dev
-#   SITE_DOMAIN    default cellb.dev            (where the workflow publishes)
-#   SITE_DOMAINS   default: cellb.dev, the examples' four hosts (<name>.cellb.dev), and the hosts
-#                  they moved from (cellb.httpeers.net, cellb-<name>.httpeers.net: redirects)
+#   SITE_DOMAIN    default sandbox.cellb.dev    (the prefix the new pair is checked against)
+#   SITE_DOMAINS   default: sandbox.cellb.dev, the examples' four hosts (<name>.cellb.dev), and
+#                  the hosts they moved from (cellb-<name>.httpeers.net: redirects)
 #                  (prefixes the user may write)
 #   SITE_USER      default cellb-site            (the RustFS user's access key)
 set -euo pipefail
 
 HTTPEERS_SSH=${HTTPEERS_SSH:-kotelnikov@163.172.46.87}
 REPO=${REPO:-statewalker/cellb.dev}
-SITE_DOMAIN=${SITE_DOMAIN:-cellb.dev}
-SITE_DOMAINS=${SITE_DOMAINS:-cellb.dev examples.cellb.dev emdash.cellb.dev astro.cellb.dev containers.cellb.dev cellb.httpeers.net cellb-examples.httpeers.net cellb-emdash.httpeers.net cellb-astro.httpeers.net cellb-containers.httpeers.net}
+SITE_DOMAIN=${SITE_DOMAIN:-sandbox.cellb.dev}
+SITE_DOMAINS=${SITE_DOMAINS:-sandbox.cellb.dev examples.cellb.dev emdash.cellb.dev astro.cellb.dev containers.cellb.dev cellb-examples.httpeers.net cellb-emdash.httpeers.net cellb-astro.httpeers.net cellb-containers.httpeers.net}
 SITE_USER=${SITE_USER:-cellb-site}
 ENDPOINT=https://s3.httpeers.net
 RC_IMAGE=rustfs/rc:v0.1.37  # RustFS's own client; MinIO no longer publishes mc images
@@ -90,9 +93,9 @@ rc "
   rc object remove site/sites/$SITE_DOMAIN/.site/publish-probe >/dev/null
 "
 
-echo "Setting secrets and SITE_DOMAIN on $REPO"
+echo "Setting secrets on $REPO"
 printf %s "$SITE_USER" | gh secret set HTTPEERS_S3_ACCESS_KEY_ID -R "$REPO"
 printf %s "$SITE_SK" | gh secret set HTTPEERS_S3_SECRET_ACCESS_KEY -R "$REPO"
-gh variable set SITE_DOMAIN -R "$REPO" --body "$SITE_DOMAIN"
 
-echo "Done. Publish: gh workflow run site.yml -R $REPO --ref main"
+echo "Done. Publish: gh workflow run sandbox.yml -R $REPO --ref main"
+echo "           and gh workflow run examples-publish.yml -R $REPO --ref main"

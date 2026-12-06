@@ -1,8 +1,8 @@
 # CellB sandbox
 
 > `@statewalker/cellb-sandbox` — private, not published. A demo of CellB, and the seed of a
-> CodeSandbox-like tool. Live at **https://cellb.dev/sandbox/app/**; about it:
-> **https://cellb.dev/sandbox/** (`apps/website/src/pages/sandbox.astro`).
+> CodeSandbox-like tool. Live at **https://sandbox.cellb.dev/**; about it:
+> **https://cellb.dev/examples/** ("Whole apps in a tab").
 
 ## What it is
 
@@ -87,19 +87,25 @@ pnpm --filter @statewalker/cellb-sandbox e2e      # after build: Chrome, via Pla
 `CHROME=/path/to/chrome` makes the e2e use an installed Chrome. `SANDBOX_BASE` sets the path the
 build is served under (default `/`); the e2e serves `dist/` under that same path.
 
-### On cellb.dev
+### On sandbox.cellb.dev
 
-The site's build (`pnpm --filter @statewalker/cellb-site build`) runs
-`apps/website/scripts/build-sandbox.mjs`: this package is built with `SANDBOX_BASE=/sandbox/app/` and
-copied to `apps/website/dist/sandbox/app/`. The ServiceWorker is served next to the page
-(`<base>sw-worker.js`), so its scope is `/sandbox/app/` and it never meets the homepage demo's
-worker (scope `/`). The site's workflow (`.github/workflows/website.yml`) runs the unit tests and the
-e2e on that build:
+The sandbox has a host of its own, **https://sandbox.cellb.dev/**, so its ServiceWorker
+(`/sw-worker.js`, scope `/`) and its storage (OPFS, the API key it can remember) share the origin
+with nothing else. `.github/workflows/sandbox.yml` builds it for the root of that host, runs the
+unit tests and the e2e on that build, over http and over https, and on `main` publishes `dist/`
+to the httpeers static-site host (`rclone sync` to `sites/sandbox.cellb.dev`, with the
+repository's `HTTPEERS_S3_*` secrets; pull requests only build and test):
 
 ```sh
-SANDBOX_BASE=/sandbox/app/ pnpm --filter @statewalker/cellb-sandbox build
-SANDBOX_BASE=/sandbox/app/ pnpm --filter @statewalker/cellb-sandbox e2e
+SANDBOX_BASE=/ pnpm --filter @statewalker/cellb-sandbox build
+pnpm --filter @statewalker/cellb-sandbox test
+SANDBOX_BASE=/ pnpm --filter @statewalker/cellb-sandbox e2e
+SANDBOX_BASE=/ HTTPS=1 pnpm --filter @statewalker/cellb-sandbox e2e
 ```
+
+It used to live at `https://cellb.dev/sandbox/app/`: the documentation site sends `/sandbox/…`
+there (`site/site.json`, `redirects`). Data a visitor kept on the old origin (OPFS projects, the
+API key) stays in that origin's storage.
 
 Rerun on save works in every browser. Writing edits back to the folder, and rerunning when a
 file changes on disk, need the File System Access API (Chrome, Edge); other browsers read the

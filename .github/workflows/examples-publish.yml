@@ -19,7 +19,7 @@ name: examples-publish
 # Chromium behind a plain file server before anything is published. One-level names under
 # cellb.dev need nothing on the server: the zone has a wildcard DNS record (*.cellb.dev) and Caddy
 # a wildcard certificate for *.cellb.dev in front of the sites host. The HTTPEERS_S3_* key must be
-# allowed to write each host's prefix (apps/website/scripts/setup-publish-secrets.sh, apps/website/README.md).
+# allowed to write each host's prefix (.github/scripts/setup-publish-secrets.sh, site/README.md).
 on:
   workflow_dispatch:
 
