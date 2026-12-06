@@ -1,0 +1,409 @@
+{
+  "title": "CellB",
+  "description": "An isomorphic Durable Objects runtime: the same Workers code in a browser tab, in Node, and next to workerd and celld.",
+  "url": "https://cellb.dev",
+  "repo": "statewalker/cellb.dev",
+  "image": "card.png",
+  "nav": [
+    {
+      "page": "",
+      "label": "Home"
+    },
+    {
+      "page": "getting-started"
+    },
+    {
+      "page": "concepts"
+    },
+    {
+      "label": "Guides",
+      "items": [
+        {
+          "page": "guides/browser",
+          "label": "Running in a browser"
+        },
+        {
+          "page": "guides/migrate-from-cloudflare",
+          "label": "Migrating from Cloudflare"
+        },
+        {
+          "page": "guides/browser-capacity",
+          "label": "Cells per browser"
+        },
+        {
+          "page": "guides/host-description",
+          "label": "Host description"
+        },
+        {
+          "page": "guides/security",
+          "label": "Security and isolation"
+        }
+      ]
+    },
+    {
+      "label": "Architecture",
+      "items": [
+        {
+          "page": "architecture",
+          "label": "Architecture"
+        },
+        {
+          "page": "architecture/ownership-and-durability",
+          "label": "Ownership and durability"
+        },
+        {
+          "page": "benchmarks",
+          "label": "Benchmarks"
+        }
+      ]
+    },
+    {
+      "label": "Services",
+      "items": [
+        {
+          "page": "services",
+          "label": "Overview"
+        },
+        {
+          "page": "services/workers",
+          "label": "Workers"
+        },
+        {
+          "page": "services/durable-objects",
+          "label": "Durable Objects"
+        },
+        {
+          "page": "services/durable-object-facets",
+          "label": "Durable Object facets"
+        },
+        {
+          "page": "services/kv",
+          "label": "KV"
+        },
+        {
+          "page": "services/d1",
+          "label": "D1"
+        },
+        {
+          "page": "services/r2",
+          "label": "R2"
+        },
+        {
+          "page": "services/queues",
+          "label": "Queues"
+        },
+        {
+          "page": "services/workflows",
+          "label": "Workflows"
+        },
+        {
+          "page": "services/cron-triggers",
+          "label": "Cron Triggers"
+        },
+        {
+          "page": "services/static-assets",
+          "label": "Static assets"
+        },
+        {
+          "page": "services/dynamic-workers",
+          "label": "Dynamic Workers"
+        },
+        {
+          "page": "services/websockets",
+          "label": "WebSockets"
+        },
+        {
+          "page": "services/workers-ai",
+          "label": "Workers AI"
+        },
+        {
+          "page": "services/containers",
+          "label": "Containers"
+        }
+      ]
+    },
+    {
+      "label": "Compatibility",
+      "items": [
+        {
+          "page": "compatibility",
+          "label": "Overview"
+        },
+        {
+          "page": "compatibility/celld",
+          "label": "celld"
+        },
+        {
+          "page": "compatibility/workerd-format",
+          "label": "Storage formats"
+        },
+        {
+          "page": "compatibility/conformance",
+          "label": "Conformance"
+        },
+        {
+          "label": "Conformance examples",
+          "items": [
+            {
+              "page": "examples/conformance",
+              "label": "All examples"
+            },
+            {
+              "generated": "conformance"
+            }
+          ],
+          "collapsed": true
+        },
+        {
+          "page": "compatibility/gaps",
+          "label": "Gaps"
+        },
+        {
+          "page": "compatibility/workerd-is-the-reference",
+          "label": "ADR: workerd is the reference"
+        }
+      ]
+    },
+    {
+      "label": "Platform",
+      "items": [
+        {
+          "page": "platform",
+          "label": "Overview"
+        },
+        {
+          "page": "platform/package",
+          "label": "The platform Worker"
+        },
+        {
+          "page": "platform/platform-core",
+          "label": "Package store and storage"
+        },
+        {
+          "page": "platform/esm-cdn",
+          "label": "ESM CDN"
+        },
+        {
+          "page": "platform/bundler",
+          "label": "Bundler"
+        },
+        {
+          "page": "platform/astro-builder",
+          "label": "Astro builder"
+        },
+        {
+          "page": "platform/notebooks",
+          "label": "Notebooks"
+        },
+        {
+          "label": "Containers",
+          "collapsed": true,
+          "items": [
+            {
+              "page": "platform/containers",
+              "label": "Containers package"
+            },
+            {
+              "page": "platform/containers/capacity",
+              "label": "Containers per node"
+            },
+            {
+              "page": "platform/containers/isolated-pools",
+              "label": "Isolated container pools"
+            },
+            {
+              "page": "platform/containers/layered-files",
+              "label": "Layered container files"
+            },
+            {
+              "page": "platform/containers/observable-framework",
+              "label": "Observable Framework in containers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "items": [
+        {
+          "page": "examples",
+          "label": "Overview"
+        },
+        {
+          "page": "examples/emdash",
+          "label": "EmDash"
+        },
+        {
+          "page": "examples/astro-in-browser",
+          "label": "Astro in a tab"
+        },
+        {
+          "page": "examples/flue",
+          "label": "Flue"
+        },
+        {
+          "page": "examples/agents",
+          "label": "pi and opencode"
+        },
+        {
+          "page": "examples/lunora",
+          "label": "Lunora"
+        },
+        {
+          "page": "examples/tesseract-ocr",
+          "label": "Tesseract OCR"
+        },
+        {
+          "page": "examples/platform-demos",
+          "label": "Apps built by the tools"
+        },
+        {
+          "page": "examples/platform-astro",
+          "label": "A small Astro app"
+        },
+        {
+          "page": "examples/containers-demos",
+          "label": "Containers in a tab"
+        }
+      ]
+    },
+    {
+      "label": "Reference",
+      "items": [
+        {
+          "page": "reference/package",
+          "label": "@statewalker/cellb"
+        },
+        {
+          "generated": "api"
+        },
+        {
+          "page": "glossary",
+          "label": "Glossary"
+        }
+      ]
+    }
+  ],
+  "files": {
+    "packages/cellb/docs/browser-host.md": "guides/browser",
+    "packages/cellb/docs/migrate-from-cloudflare.md": "guides/migrate-from-cloudflare",
+    "packages/cellb/docs/browser-capacity.md": "guides/browser-capacity",
+    "packages/cellb/docs/host-description.md": "guides/host-description",
+    "packages/cellb/docs/security.md": "guides/security",
+    "packages/cellb/docs/architecture.md": "architecture",
+    "packages/cellb/docs/ownership-and-durability.md": "architecture/ownership-and-durability",
+    "packages/cellb/bench/README.md": "benchmarks",
+    "packages/cellb/docs/services/workers.md": "services/workers",
+    "packages/cellb/docs/services/durable-objects.md": "services/durable-objects",
+    "packages/cellb/docs/services/durable-object-facets.md": "services/durable-object-facets",
+    "packages/cellb/docs/services/kv.md": "services/kv",
+    "packages/cellb/docs/services/d1.md": "services/d1",
+    "packages/cellb/docs/services/r2.md": "services/r2",
+    "packages/cellb/docs/services/queues.md": "services/queues",
+    "packages/cellb/docs/services/workflows.md": "services/workflows",
+    "packages/cellb/docs/services/cron-triggers.md": "services/cron-triggers",
+    "packages/cellb/docs/services/static-assets.md": "services/static-assets",
+    "packages/cellb/docs/services/dynamic-workers.md": "services/dynamic-workers",
+    "packages/cellb/docs/services/websockets.md": "services/websockets",
+    "packages/cellb/docs/services/workers-ai.md": "services/workers-ai",
+    "packages/cellb/docs/services/containers.md": "services/containers",
+    "packages/cellb/docs/celld-compatibility.md": "compatibility/celld",
+    "packages/cellb/docs/workerd-format.md": "compatibility/workerd-format",
+    "packages/cellb/docs/conformance.md": "compatibility/conformance",
+    "packages/cellb/docs/gaps.md": "compatibility/gaps",
+    "packages/cellb/docs/adr/2026-12-04-workerd-is-the-reference.md": "compatibility/workerd-is-the-reference",
+    "packages/platform/README.md": "platform/package",
+    "packages/esm-cdn/README.md": "platform/esm-cdn",
+    "packages/bundler/README.md": "platform/bundler",
+    "packages/astro-builder/README.md": "platform/astro-builder",
+    "packages/notebooks/README.md": "platform/notebooks",
+    "packages/containers/README.md": "platform/containers",
+    "packages/containers/docs/capacity.md": "platform/containers/capacity",
+    "packages/containers/docs/isolated-pools.md": "platform/containers/isolated-pools",
+    "packages/containers/docs/layered-files.md": "platform/containers/layered-files",
+    "packages/containers/docs/observable-framework.md": "platform/containers/observable-framework",
+    "packages/platform-core/README.md": "platform/platform-core",
+    "examples/emdash/README.md": "examples/emdash",
+    "examples/astro-in-browser/README.md": "examples/astro-in-browser",
+    "examples/flue/README.md": "examples/flue",
+    "examples/agents/README.md": "examples/agents",
+    "examples/lunora/README.md": "examples/lunora",
+    "examples/tesseract-ocr/README.md": "examples/tesseract-ocr",
+    "examples/platform-demos/README.md": "examples/platform-demos",
+    "packages/containers/examples/browser-demos/README.md": "examples/containers-demos",
+    "examples/platform-astro/README.md": "examples/platform-astro",
+    "packages/cellb/README.md": "reference/package",
+    "GLOSSARY.md": "glossary"
+  },
+  "generators": ["lib/api.ts", "lib/conformance-pages.ts"],
+  "aliases": {
+    "cloudflare:workers": "lib/cloudflare-workers.ts"
+  },
+  "check": "lib/check.ts",
+  "redirects": {
+    "/docs": "/getting-started/",
+    "/docs/": "/getting-started/",
+    "/docs/how-it-works": "/concepts/",
+    "/docs/how-it-works/": "/concepts/",
+    "/docs/tools": "/platform/",
+    "/docs/tools/": "/platform/",
+    "/docs/browser-host": "/guides/browser/",
+    "/docs/browser-host/": "/guides/browser/",
+    "/docs/browser-capacity/": "/guides/browser-capacity/",
+    "/docs/security/": "/guides/security/",
+    "/docs/architecture/": "/architecture/",
+    "/docs/ownership-and-durability/": "/architecture/ownership-and-durability/",
+    "/docs/celld-compatibility/": "/compatibility/celld/",
+    "/docs/workerd-format/": "/compatibility/workerd-format/",
+    "/docs/conformance/": "/compatibility/conformance/",
+    "/docs/gaps/": "/compatibility/gaps/",
+    "/docs/adr/workerd-is-the-reference/": "/compatibility/workerd-is-the-reference/",
+    "/docs/containers/": "/platform/containers/",
+    "/docs/containers-capacity/": "/platform/containers/capacity/",
+    "/docs/containers-isolated-pools/": "/platform/containers/isolated-pools/",
+    "/docs/containers-layered-files/": "/platform/containers/layered-files/",
+    "/docs/containers-observable-framework/": "/platform/containers/observable-framework/",
+    "/docs/glossary/": "/glossary/",
+    "/docs/benchmarks/": "/benchmarks/",
+    "/docs/services/*": "/services/:splat",
+    "/docs/from-sources/": "/reference/package/#sources-in-a-browser-compile",
+    "/docs/tools/platform/": "/platform/package/",
+    "/docs/tools/esm-cdn/": "/platform/esm-cdn/",
+    "/docs/tools/bundler/": "/platform/bundler/",
+    "/docs/tools/astro-builder/": "/platform/astro-builder/",
+    "/docs/tools/notebooks/": "/platform/notebooks/",
+    "/docs/tools/platform-core/": "/platform/platform-core/",
+    "/docs/examples/flue/": "/examples/flue/",
+    "/docs/examples/agents/": "/examples/agents/",
+    "/docs/examples/emdash/": "/examples/emdash/",
+    "/docs/examples/astro-in-browser/": "/examples/astro-in-browser/",
+    "/docs/examples/platform-demos/": "/examples/platform-demos/",
+    "/docs/examples/containers-demos/": "/examples/containers-demos/",
+    "/docs/examples/platform-astro/": "/examples/platform-astro/",
+    "/builders/esm-cdn": "/platform/esm-cdn/",
+    "/builders/esm-cdn/": "/platform/esm-cdn/",
+    "/builders/user-code": "/platform/esm-cdn/",
+    "/builders/user-code/": "/platform/esm-cdn/",
+    "/builders/bundler": "/platform/bundler/",
+    "/builders/bundler/": "/platform/bundler/",
+    "/builders/astro": "/platform/astro-builder/",
+    "/builders/astro/": "/platform/astro-builder/",
+    "/builders/notebooks": "/platform/notebooks/",
+    "/builders/notebooks/": "/platform/notebooks/",
+    "/builders": "/platform/",
+    "/builders/*": "/platform/",
+    "/demos/containers/*": "https://containers.cellb.dev/:splat",
+    "/docs/:page": "/docs/:page/",
+    "/docs/:dir/:page": "/docs/:dir/:page/",
+    "/containers": "/services/containers/"
+  },
+  "analytics": {
+    "websiteId": "55e1226e-2f8e-403c-8817-b50f6ceb5e98"
+  },
+  "privacy": "https://statewalker.com/privacy/",
+  "csp": {
+    "script-src": ["blob:"],
+    "connect-src": ["wss://example.com"]
+  }
+}

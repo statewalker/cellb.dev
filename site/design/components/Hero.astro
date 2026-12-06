@@ -1,0 +1,40 @@
+---
+// The old home's hero: a grid background fading out, a pill above the headline, the headline's
+// second line in the violet → magenta gradient, then the lead and the buttons.
+import { LinkButton } from "@astrojs/starlight/components";
+import { hero as words } from "../config.ts";
+
+const { data } = Astro.locals.starlightRoute.entry;
+const hero = data.hero!;
+// The pill and the gradient line belong to the home page's hero alone.
+const home = Astro.url.pathname === "/";
+const d = home ? words : { eyebrow: undefined, subtitle: undefined };
+---
+<section class="cb-hero">
+  <div class="grid" aria-hidden="true"></div>
+  <div class="inner">
+    {d.eyebrow && <span class="pill"><span class="dot"></span>{d.eyebrow}</span>}
+    <h1 id="_top">{data.title}{d.subtitle && <><br /><span class="gradient">{d.subtitle}</span></>}</h1>
+    {hero.tagline && <p class="lead" set:html={hero.tagline} />}
+    {hero.actions.length > 0 && (
+      <div class="actions">
+        {hero.actions.map(({ text, link, variant, icon }) => (
+          <LinkButton href={link} variant={variant} icon={icon?.name}>{text}</LinkButton>
+        ))}
+      </div>
+    )}
+  </div>
+</section>
+<style>
+  .cb-hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--cb-border); margin: -1rem calc(-1 * var(--sl-content-pad-x, 1.5rem)) 2rem; padding: 5rem 1.5rem 4rem; }
+  .grid { position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(to right, var(--cb-grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--cb-grid-line) 1px, transparent 1px);
+    background-size: 32px 32px; mask-image: radial-gradient(ellipse at top, black 30%, transparent 75%); }
+  .inner { position: relative; max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: 1.5rem; align-items: flex-start; }
+  .pill { display: inline-flex; align-items: center; gap: 0.5rem; border: 1px solid color-mix(in oklch, var(--cb-primary) 30%, transparent); background: color-mix(in oklch, var(--cb-primary) 8%, transparent); color: var(--cb-primary); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.75rem; font-weight: 500; }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--cb-primary); }
+  h1 { font-size: clamp(2.25rem, 5vw, 3.75rem); line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; color: var(--cb-foreground); margin: 0; text-wrap: balance; }
+  .gradient { background-image: linear-gradient(100deg, var(--cb-primary), var(--cb-accent-2)); background-clip: text; -webkit-background-clip: text; color: transparent; }
+  .lead { font-size: 1.125rem; color: var(--cb-muted-foreground); max-width: 36rem; margin: 0; text-wrap: pretty; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+</style>

@@ -27,7 +27,8 @@ npm install @statewalker/cellb
 npm install esbuild   # for loadProject and cellb build on Node (an optional peer dependency)
 ```
 
-The package has three entry points, one per host, and two more for bundling. Published, it is
+The package has nine entry points: the root for every host, one each for Node and browsers, and
+six more for pages, bundling, hosting and containers. Published, it is
 JavaScript with type declarations (`dist/`, built by `scripts/build.mjs`); in this repository the
 entry points are the TypeScript sources, which cellb's tests and browser pages import directly
 (the examples, in a workspace of their own, use the published package).
@@ -36,14 +37,15 @@ worker is started that way (checked with a Vite build, see `scripts/pack-check.m
 
 | Import | What it gives |
 |---|---|
-| `@statewalker/cellb` | the runtime (`createCellRuntime`, `createProjectRuntime` with `loadProjectBindings`), `DurableObject` and `WorkerEntrypoint`, the ports and `CellStorage`, `celldBucket`, the object stores (`s3ObjectStore`, `memoryObjectStore`, `filesApiObjectStore`), `filesApiLtxLog`, `filesApiChangeLog`, `filesApiBackup`, `wasmMemoryOpener` (in-memory SQLite WASM), links over ports, `CellRouter`, `createShardWorker`, the WebSocket classes (and `withUpgrade`, for an upgrade request a browser can make), and the errors embedders catch |
-| `@statewalker/cellb/node` | `loadProject` and `buildProject` (the `cellb build` command), `createFragmentHost` (many projects side by side, at `/fragments/{id}/`), `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `loadNodeProject`, `startProjectShards` (a project over worker threads), `applyNodeD1Migrations`, celld's peer protocol (`startCelldPeerServer`, `celldPeers`), and `startFleetNode` (the `cellb serve` command: a node of a celld fleet) |
+| `@statewalker/cellb` | the runtime (`createCellRuntime`, `createProjectRuntime` with `loadProjectBindings`), `DurableObject` and `WorkerEntrypoint`, the ports and `CellStorage`, `celldBucket` and `workerdBucket`, the object stores (`s3ObjectStore`, `memoryObjectStore`, `filesApiObjectStore`), `filesApiLtxLog`, `filesApiChangeLog`, `filesApiBackup`, `wasmMemoryOpener` (in-memory SQLite WASM), links over ports, `CellRouter`, `createShardWorker`, the WebSocket classes (and `withUpgrade`, for an upgrade request a browser can make), and the errors embedders catch |
+| `@statewalker/cellb/node` | `loadProject` and `buildProject` (the `cellb build` command), `createFragmentHost` (many projects side by side, at `/fragments/{id}/`), `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `loadNodeProject`, `startProjectShards` (a project over worker threads), `applyNodeD1Migrations`, celld's peer protocol (`startCelldPeerServer`, `celldPeers`), workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for browsers: `attachClusterBridge`, `serveClusterRelay`), and `startFleetNode` (the `cellb serve` command: a node of a celld fleet or a workerd cluster) |
 | `@statewalker/cellb/browser` | `loadProject` (a `cellb build` folder by URL, or sources with a compiler), `browserProjectRuntime`, `startProjectShards`, `joinProjectShards` and `serveProjectShard` (shards in workers and tabs), `joinFragmentShards` and `serveFragmentShard` (the fragment host's pool), `installProjectRouter` (the ServiceWorker side), `sahpoolOpener`, `idbObjectStore`, `serviceWorkerConnector` |
 | `@statewalker/cellb/tabs` | the tab side and the ServiceWorker side of a project shared by the tabs (`joinProjectShards`, `installProjectRouter`, `shardOwner`), and of the fragment host's pool (`joinFragmentShards`), without the shard runtime: what a page and its ServiceWorker import |
 | `@statewalker/cellb/site` | `createProjectSite`: a project's sources compiled in the browser and served by an in-browser HTTP server (`browserProjectRuntime({ site })`); `siteCompiler` for `loadProject`, and `siteHostOverPort` / `hostSitesForWorker` to host a worker's site from its page. Needs the optional peer dependencies `@statewalker/webrun-modules`, `@statewalker/webrun-site-builder` and `@statewalker/webrun-site-host` (the ServiceWorker host) |
 | `@statewalker/cellb/bundle` | `bundleCompiler`: a project's sources bundled in the browser for `loadProject`, with webrun-bundler on esbuild-wasm. Needs the optional peer dependency `@statewalker/webrun-bundler`; the caller passes esbuild-wasm, initialized |
 | `@statewalker/cellb/host-modules` | for bundlers other than cellb's own (webrun-bundler in a browser, say): the sources of `cloudflare:workers`, `node:*` and the Workers globals as cellb's realms provide them (`cellbHostModule`, `CELLS_GLOBALS_MODULE`) |
 | `@statewalker/cellb/isolate-worker` | the Dedicated Worker that runs a Worker-Loader Worker in a realm of its own (`isolateScript`) |
+| `@statewalker/cellb/container` | Cloudflare's container API over an engine: `createContainer` (`ctx.container`), the `ContainerEngine`, `ContainerHandle` and `ContainerSpec` types an engine implements, and `DEFAULT_INACTIVITY_MS`; the engines (Wasmer, Lifo) are in `@statewalker/cellb-containers` |
 
 Node 22.13 or later is needed for `node:sqlite`. `loadNodeProject` bundles a project with
 `esbuild`, which the embedder must install.

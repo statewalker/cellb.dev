@@ -4,8 +4,6 @@ description: The Cloudflare Workers services CellB runs in Node and in browsers,
 tags: [services]
 ---
 
-# Services
-
 A Workers project names its services in `wrangler.jsonc`; CellB gives each binding the behaviour
 Cloudflare documents, in Node and in a browser. Configuration CellB does not run is reported in
 `project.unsupported`, never silently ignored.
@@ -24,7 +22,7 @@ Cloudflare documents, in Node and in a browser. Configuration CellB does not run
 | Static assets | yes | yes | [Static assets](/services/static-assets/) |
 | Dynamic Workers (Worker Loader) | yes, a worker thread each | yes, a Dedicated Worker each | [Dynamic Workers](/services/dynamic-workers/) |
 | WebSockets, hibernation | yes | yes, over MessagePorts | [WebSockets](/services/websockets/) |
-| Workers AI (`ai` binding) | yes, on an OpenAI-compatible endpoint | yes | [Workers AI](/services/workers-ai/) |
+| Workers AI (`ai` binding) | partial: text generation and embeddings, on an OpenAI-compatible endpoint | partial: text generation and embeddings | [Workers AI](/services/workers-ai/) |
 | Containers | experimental: Wasmer or Lifo | experimental, in workers | [Containers](/services/containers/) |
 
 Python Workers (Pyodide) are out of scope. How each answer compares with workerd and celld is on

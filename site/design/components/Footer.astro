@@ -1,0 +1,31 @@
+---
+// Starlight's own footer (edit link, pagination), the privacy link the site standard asks for
+// (site.json `privacy`; the kit's own footer is replaced), then the old site's footer columns.
+import Default from "@astrojs/starlight/components/Footer.astro";
+import { footer as columns } from "../config.ts";
+import Logo from "./Logo.astro";
+
+const privacy = process.env.SITE_PRIVACY;
+const description = process.env.SITE_DESCRIPTION;
+---
+<Default {...Astro.props}><slot /></Default>
+<div class="cb-footer">
+  <div class="about"><Logo /><p>{description}</p>{privacy && <p><a href={privacy}>Privacy</a></p>}</div>
+  {columns.map((c) => (
+    <div class="col">
+      <p class="t">{c.title}</p>
+      {c.text && <p>{c.text}</p>}
+      {c.links && <ul>{c.links.map((l) => <li><a href={l.link}>{l.label}</a></li>)}</ul>}
+    </div>
+  ))}
+</div>
+<style>
+  .cb-footer { display: grid; gap: 2rem; grid-template-columns: 1fr; border-top: 1px solid var(--cb-border); margin-top: 3rem; padding-top: 2.5rem; font-size: 0.875rem; }
+  @media (min-width: 50rem) { .cb-footer { grid-template-columns: 1.4fr repeat(3, auto); } }
+  .about p { color: var(--cb-muted-foreground); max-width: 20rem; margin-top: 0.75rem; }
+  .t { font-weight: 500; color: var(--cb-foreground); margin-bottom: 0.5rem; }
+  .col p, .col li { color: var(--cb-muted-foreground); }
+  ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
+  a { color: var(--cb-muted-foreground); text-decoration: none; }
+  a:hover { color: var(--cb-foreground); }
+</style>

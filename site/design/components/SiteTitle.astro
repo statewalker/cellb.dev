@@ -1,0 +1,23 @@
+---
+// The CellB mark, the package's version, and the top bar's links (the old site's top bar).
+import { badge, header as links } from "../config.ts";
+import Logo from "./Logo.astro";
+
+const path = Astro.url.pathname;
+---
+<div class="cb-title">
+  <Logo />
+  <span class="cb-badge">{badge}</span>
+  <nav class="cb-nav" aria-label="Main">
+    {links.map((l) => <a href={l.link} aria-current={path.startsWith(l.link) && l.link !== '/' ? 'page' : undefined}>{l.label}</a>)}
+  </nav>
+</div>
+<style>
+  .cb-title { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+  .cb-badge { font-family: var(--sl-font-mono); font-size: 10px; border: 1px solid var(--cb-border); border-radius: 0.375rem; padding: 0.1rem 0.4rem; color: var(--cb-muted-foreground); white-space: nowrap; }
+  .cb-nav { display: none; gap: 1.25rem; font-size: 0.875rem; margin-left: 0.75rem; }
+  .cb-nav a { color: var(--cb-muted-foreground); text-decoration: none; white-space: nowrap; }
+  .cb-nav a:hover, .cb-nav a[aria-current='page'] { color: var(--cb-foreground); }
+  @media (min-width: 72rem) { .cb-nav { display: flex; } }
+  @media (max-width: 40rem) { .cb-badge { display: none; } }
+</style>
