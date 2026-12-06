@@ -986,6 +986,13 @@ importers:
       '@statewalker/cellb':
         specifier: workspace:^
         version: link:../packages/cellb
+    devDependencies:
+      sqlite-vec-wasm-demo:
+        specifier: 0.1.6
+        version: 0.1.6
+      tsx:
+        specifier: 'catalog:'
+        version: 4.23.15
 
 packages:
 

@@ -44,7 +44,7 @@ where it is needed. Placement is a deployment choice.
 A Durable Object as Workers code is written today: a class that extends `DurableObject`, its state
 in its own SQLite, and methods the Worker calls over RPC. CellB runs it unchanged.
 
-```ts src="apps/website/src/demo/counter/project/src/index.ts"
+```ts src="site/lib/demo/counter/project/src/index.ts"
 ```
 
 ## Try it in this tab
@@ -56,7 +56,7 @@ counter's `increment()`, and one committed write:
 ```js cell echo
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { createCellRuntime, wasmMemoryOpener } from "@statewalker/cellb";
-import * as worker from "../../apps/website/src/demo/counter/project/src/index.ts";
+import * as worker from "../lib/demo/counter/project/src/index.ts";
 
 const runtime = createCellRuntime({
   worker,

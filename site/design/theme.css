@@ -1,4 +1,4 @@
-/* cellb.dev design tokens (apps/website/src/styles/global.css), mapped onto Starlight's. */
+/* cellb.dev design tokens (from the Astro site it replaced), mapped onto Starlight's. */
 :root,
 ::backdrop {
   --cb-background: oklch(0.99 0.004 292);

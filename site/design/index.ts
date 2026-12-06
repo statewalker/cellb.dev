@@ -1,6 +1,7 @@
-// cellb.dev's look (apps/website): shadcn/ui-style tokens in violet (≈292°) with a magenta
-// accent, Inter and JetBrains Mono, the CellB mark, a top bar with the main links, dark code
-// blocks, a grid hero with a gradient headline, a footer in columns. It reads no content.
+// cellb.dev's look, taken over from the Astro site it replaced: shadcn/ui-style tokens in violet
+// (≈292°) with a magenta accent, Inter and JetBrains Mono, the CellB mark, a top bar with the main
+// links, dark code blocks, a grid hero with a gradient headline, a footer in columns. It reads no
+// content.
 import { createRequire } from "node:module";
 import type { StarlightPlugin } from "@astrojs/starlight/types";
 

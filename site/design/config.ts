@@ -1,5 +1,5 @@
 // What cellb.dev's chrome shows around every page: the badge, the top bar's links and the
-// footer's columns (apps/website's header and footer). Pages never import this.
+// footer's columns (as the Astro site it replaced had them). Pages never import this.
 import cellb from "../../packages/cellb/package.json" with { type: "json" };
 
 export const badge = `v${cellb.version} · on npm`;

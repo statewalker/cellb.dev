@@ -1,6 +1,6 @@
 // Generates one page per conformance scenario (examples/<name>) and an index
-// (examples/conformance) from the data apps/website's script writes
-// (apps/website/scripts/build-examples.ts: src/generated/examples.json and public/built/).
+// (examples/conformance) from the data scripts/build-examples.ts writes into .cache/examples/
+// (examples.json, built/ and vendor/; run when examples.json is missing).
 // Each page's "Run it in this tab" is a cell: it runs the project on CellB in a Dedicated
 // Worker and compares the answers with the ones celld (or workerd) recorded; lib/check.ts
 // presses Run on every page in `sw-site check`.
@@ -58,15 +58,16 @@ const fence = (text: string, info: string) => {
 const yaml = (s: string) => JSON.stringify(s);
 
 export default function generate(ctx: GenerateContext): GenerateResult {
-  const website = join(ctx.repoRoot, "apps/website");
-  const data = join(website, "src/generated/examples.json");
-  if (!existsSync(data)) execFileSync("pnpm", ["--dir", website, "examples"], { stdio: "inherit" });
+  const cache = join(ctx.siteDir, ".cache/examples");
+  const data = join(cache, "examples.json");
+  if (!existsSync(data))
+    execFileSync("pnpm", ["--dir", ctx.siteDir, "examples"], { stdio: "inherit" });
   const examples = JSON.parse(readFileSync(data, "utf8")) as Example[];
 
   // The built projects and sqlite-vec, as the run worker fetches them (/built/<project>/, /vendor/).
   mkdirSync(ctx.publicDir, { recursive: true });
   for (const d of ["built", "vendor"])
-    cpSync(join(website, "public", d), join(ctx.publicDir, d), { recursive: true });
+    cpSync(join(cache, d), join(ctx.publicDir, d), { recursive: true });
 
   mkdirSync(join(ctx.contentDir, "examples"), { recursive: true });
   mkdirSync(ctx.dataDir, { recursive: true });

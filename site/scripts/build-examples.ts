@@ -1,16 +1,16 @@
-// Precompiles the conformance projects into what the site's example pages load:
+// Precompiles the conformance projects into what the site's conformance pages load
+// (lib/conformance-pages.ts copies them into the build), all under .cache/examples/ (gitignored):
 //
-//   src/generated/examples.json        one entry per scenario: its sources, requests and the
-//                                      responses celld (or workerd) recorded
-//   public/built/<project>/            the project as `cellb build` writes it (buildProject):
-//                                      wrangler.json, worker.js, assets/ and cellb.json, which the
-//                                      pages load with the browser's loadProject
-//   public/vendor/sqlite-vec/          SQLite WASM with sqlite-vec, for the `vectordb` example
-//   public/built/demo-counter/         the homepage demo's project (src/demo/counter/project),
-//                                      as `cellb build` writes it, which the demo's tabs load
+//   examples.json          one entry per scenario: its sources, requests and the responses celld
+//                          (or workerd) recorded
+//   built/<project>/       the project as `cellb build` writes it (buildProject): wrangler.json,
+//                          worker.js, assets/ and cellb.json, which the pages load with the
+//                          browser's loadProject
+//   vendor/sqlite-vec/     SQLite WASM with sqlite-vec, for the `vectordb` example
 //
-// Run by `pnpm dev` and `pnpm build` (predev, prebuild) with tsx, which reads cellb's TypeScript
-// sources as the conformance tests do. Both outputs are generated: they are not committed.
+// Run with tsx (`pnpm --filter @statewalker/cellb-docs examples`), which reads cellb's TypeScript
+// sources as the conformance tests do; lib/conformance-pages.ts runs it when examples.json is
+// missing. Its outputs are generated: remove .cache/examples/ to rebuild them.
 import {
   copyFileSync,
   existsSync,
@@ -28,12 +28,13 @@ import {
   type Scenario,
   type Step,
   scenarios,
-} from "../../../packages/cellb/conformance/scenarios.ts";
-import { differs as workerdServeDiffers } from "../../../packages/cellb/conformance/workerd-serve-differs.ts";
-import { buildProject } from "../../../packages/cellb/src/project/build.ts";
+} from "../../packages/cellb/conformance/scenarios.ts";
+import { differs as workerdServeDiffers } from "../../packages/cellb/conformance/workerd-serve-differs.ts";
+import { buildProject } from "../../packages/cellb/src/project/build.ts";
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CONFORMANCE = resolve(SITE, "../../packages/cellb/conformance");
+const OUT = join(SITE, ".cache/examples");
+const CONFORMANCE = resolve(SITE, "../packages/cellb/conformance");
 const CELLD_EXAMPLES = "https://github.com/denoland/celld/tree/v0.6.3/examples";
 const REPO_TREE = "https://github.com/statewalker/cellb.dev/tree/HEAD";
 
@@ -148,20 +149,17 @@ const runSeconds = (s: Scenario) =>
 // sqlite-vec's SQLite WASM finds its .wasm next to its own module, which a bundle moves: the
 // worker imports it unbundled from /vendor/sqlite-vec/ (the `vectordb` example).
 const vec = join(SITE, "node_modules/sqlite-vec-wasm-demo");
-mkdirSync(join(SITE, "public/vendor/sqlite-vec"), { recursive: true });
+mkdirSync(join(OUT, "vendor/sqlite-vec"), { recursive: true });
 for (const f of ["sqlite3.mjs", "sqlite3.wasm"])
-  copyFileSync(join(vec, f), join(SITE, "public/vendor/sqlite-vec", f));
+  copyFileSync(join(vec, f), join(OUT, "vendor/sqlite-vec", f));
 
 const bundles = new Map<string, Promise<void>>();
-rmSync(join(SITE, "public/built"), { recursive: true, force: true });
-mkdirSync(join(SITE, "src/generated"), { recursive: true });
+rmSync(join(OUT, "built"), { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
 
 async function writeBundle(project: string, dir: string) {
-  await buildProject(dir, join(SITE, "public/built", project));
+  await buildProject(dir, join(OUT, "built", project));
 }
-
-// The homepage demo's project: the code the home page shows is the code its demo runs.
-await writeBundle("demo-counter", join(SITE, "src/demo/counter/project"));
 
 const entries = [];
 for (const [name, s] of Object.entries(scenarios)) {
@@ -215,5 +213,5 @@ for (const [name, s] of Object.entries(scenarios)) {
   });
 }
 await Promise.all(bundles.values());
-writeFileSync(join(SITE, "src/generated/examples.json"), JSON.stringify(entries, null, 1));
+writeFileSync(join(OUT, "examples.json"), JSON.stringify(entries, null, 1));
 console.log(`examples: ${entries.length} scenarios, ${bundles.size} projects bundled`);

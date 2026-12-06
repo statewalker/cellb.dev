@@ -12,7 +12,7 @@ import {
   scenarios,
   type Target,
   withContentLength,
-} from "../../../../packages/cellb/conformance/scenarios";
+} from "../../../packages/cellb/conformance/scenarios";
 import { REFERENCE_SERVER } from "./reference-server";
 
 export type RunMessage =
@@ -20,7 +20,7 @@ export type RunMessage =
   | { type: "done"; transcript: unknown[]; logs?: string[]; unsupported: string[] }
   | { type: "error"; error: string };
 
-/** SQLite WASM with sqlite-vec, served as its package ships it (see scripts/build-examples.ts). */
+/** SQLite WASM with sqlite-vec, served as its package ships it (see ../../scripts/build-examples.ts). */
 const VEC_MODULE = "/vendor/sqlite-vec/sqlite3.mjs";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;

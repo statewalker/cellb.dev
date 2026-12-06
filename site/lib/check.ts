@@ -13,10 +13,7 @@ interface Example {
 const examples = new Map(
   (
     JSON.parse(
-      readFileSync(
-        new URL("../../apps/website/src/generated/examples.json", import.meta.url),
-        "utf8",
-      ),
+      readFileSync(new URL("../.cache/examples/examples.json", import.meta.url), "utf8"),
     ) as Example[]
   ).map((e) => [e.name, e]),
 );

@@ -67,7 +67,7 @@ network, with live reload over a WebSocket into it.
 **[A Durable Object in your tab](/#try-it-in-this-tab).** The home page's `Counter`, Workers code as
 written for Cloudflare, run in this browser on CellB, with SQLite WASM. No server answers its
 requests. Its source is
-[`apps/website/src/demo/counter`](https://github.com/statewalker/cellb.dev/tree/HEAD/apps/website/src/demo/counter).
+[`site/lib/demo/counter`](https://github.com/statewalker/cellb.dev/tree/HEAD/site/lib/demo/counter).
 
 ## Apps tested on CellB
 
