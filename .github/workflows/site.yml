@@ -1,9 +1,10 @@
 name: site
 
 # The documentation site in site/, built with the statewalker site kit, @statewalker/site-astro
-# from npm (statewalker/statewalker-ci's site.yml; statewalker/statewalker-root#572). Until the
-# cutover it publishes to cellb.httpeers.net; cellb.dev is still the Astro site of apps/website
-# (website.yml). The cutover sets `domain: cellb.dev` here and removes website.yml.
+# from npm (statewalker/statewalker-ci's site.yml), published to cellb.dev. It replaced the Astro
+# site of apps/website at the cutover (statewalker/statewalker-root#572); the sandbox it served at
+# /sandbox/app/ moved to sandbox.cellb.dev (sandbox.yml), and site.json `redirects` sends the old
+# paths there. See site/README.md.
 on:
   push:
     branches: [main]
@@ -21,6 +22,6 @@ jobs:
   site:
     uses: statewalker/statewalker-ci/.github/workflows/site.yml@main
     with:
-      domain: cellb.httpeers.net
+      domain: cellb.dev
       preview-name: cellb
     secrets: inherit

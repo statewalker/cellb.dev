@@ -393,7 +393,12 @@
     "/builders/notebooks/": "/platform/notebooks/",
     "/builders": "/platform/",
     "/builders/*": "/platform/",
+    "/demos/containers": "https://containers.cellb.dev/",
     "/demos/containers/*": "https://containers.cellb.dev/:splat",
+    "/sandbox": "https://sandbox.cellb.dev/",
+    "/sandbox/": "https://sandbox.cellb.dev/",
+    "/sandbox/app/*": "https://sandbox.cellb.dev/:splat",
+    "/sandbox/*": "https://sandbox.cellb.dev/",
     "/docs/:page": "/docs/:page/",
     "/docs/:dir/:page": "/docs/:dir/:page/",
     "/containers": "/services/containers/"

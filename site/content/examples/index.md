@@ -36,7 +36,7 @@ write and publish posts; they stay in this browser. [How it is wired](/examples/
 CellB: a small app in a few seconds, or EmDash in about 115 s the first time and 65–78 s after
 (Chrome on a 4-CPU machine). [How it is wired](/examples/astro-in-browser/).
 
-**[CellB sandbox: an app from your folder](https://cellb.dev/sandbox/app/).** Open a folder with a
+**[CellB sandbox: an app from your folder](https://sandbox.cellb.dev/).** Open a folder with a
 Workers server (`wrangler.jsonc`, Hono, Durable Objects) and an HTML client in TS or React. The tab
 compiles both, runs the server on CellB and previews the app, and reruns it when you save. Or try
 the sample. Its source is
