@@ -775,6 +775,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      playwright:
+        specifier: ^1.65.0
+        version: 1.65.1
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

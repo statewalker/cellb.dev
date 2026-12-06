@@ -1,15 +1,17 @@
-// Checks the containers demos (packages/containers/examples/browser-demos) as published, served by a
-// plain file server that sends no COOP/COEP headers, as the static host does: the demos'
-// ServiceWorker must give each page cross-origin isolation.
+// Checks the containers demos (this folder's static build) as published, served by a plain file
+// server that sends no COOP/COEP headers, as the static host does: the demos' ServiceWorker must
+// give each page cross-origin isolation.
 //   - python/ (Wasmer): a script runs in a fresh Python container against the page's files, with
 //     no network, and the next run sees nothing of it;
 //   - notebook/ (Lifo), when the build has it: a build container installs Observable Framework
 //     through the page's network, and the preview updates live when the notebook is edited.
 //
-//   pnpm build && pnpm check:containers     the site's copy (dist/demos/containers/: python only)
-//   DEMOS_DIST=<dir> DEMOS_PATH=/ pnpm check:containers
-//                                           a build of the demos at the root of their own origin
-//                                           (.github/workflows/examples-publish.yml: both demos)
+//   pnpm --filter @statewalker/cellb-containers build:demos
+//   pnpm --filter @statewalker/cellb-containers check:demos
+//       the build in dist/, served at the root of its origin, as containers.cellb.dev serves it
+//       (.github/workflows/examples-publish.yml)
+//   DEMOS_DIST=<dir> DEMOS_PATH=/<path>/ pnpm --filter @statewalker/cellb-containers check:demos
+//       another build folder, served under <path> (a build made with DEMOS_BASE=/<path>/)
 //
 // Needs the Wasmer registry (and for the notebook the npm registry, jsDelivr and unpkg), and
 // Chromium (PW_CHROMIUM to use a given one).
@@ -20,9 +22,8 @@ import { createServer } from "node:http";
 import { extname, join, relative, resolve } from "node:path";
 import { chromium } from "playwright";
 
-const APP = process.env.DEMOS_PATH ?? "/demos/containers/";
-const SITE = new URL("..", import.meta.url).pathname;
-const ROOT = process.env.DEMOS_DIST ?? join(SITE, "dist", APP);
+const APP = process.env.DEMOS_PATH ?? "/";
+const ROOT = process.env.DEMOS_DIST ?? new URL("dist/", import.meta.url).pathname;
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",

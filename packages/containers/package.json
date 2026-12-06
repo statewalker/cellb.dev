@@ -24,7 +24,9 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "build:demos": "vite build --config examples/browser-demos/vite.config.ts",
+    "check:demos": "node examples/browser-demos/check-demos.mjs"
   },
   "dependencies": {
     "@statewalker/webrun-files": "catalog:",
@@ -40,6 +42,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "@playwright/test": "^1.65.0",
+    "playwright": "^1.65.0",
     "@lifo-sh/core": "0.10.37"
   },
   "peerDependencies": {

@@ -6,7 +6,7 @@ sandboxes and [Lifo](https://lifo.sh). A Durable Object of a `containers` class 
 that runs Python, PHP, bash or Node-compatible JavaScript next to it, in a tab or in a Node
 process, with no Docker daemon.
 
-**Live demos** (both engines, in your browser): [Python in Wasmer containers](https://cellb.dev/demos/containers/python/)
+**Live demos** (both engines, in your browser): [Python in Wasmer containers](https://containers.cellb.dev/python/)
 and [an Observable Framework notebook in Lifo containers](https://containers.cellb.dev/notebook/)
 ([examples/browser-demos](examples/browser-demos)).
 
@@ -26,7 +26,7 @@ work the same on either; each runs in a worker of its own.
 | Memory | ~265 MB per Python container in its own worker | ~31 MB per box in its own worker |
 | WebSockets into it | — | `getTcpPort().fetch()` upgrades, `containerWebSocket()` |
 | Tested in | Node and Chromium | Node and Chromium |
-| Demo | [Python in Wasmer containers](https://cellb.dev/demos/containers/python/) | [a notebook in Lifo containers](https://containers.cellb.dev/notebook/) |
+| Demo | [Python in Wasmer containers](https://containers.cellb.dev/python/) | [a notebook in Lifo containers](https://containers.cellb.dev/notebook/) |
 
 Use Wasmer for code you do not trust and for WASIX software (Python, PHP); use Lifo for your own
 JavaScript tooling (`npm install`, build steps, a dev server such as Observable Framework's).
