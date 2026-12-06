@@ -1,5 +1,5 @@
-// The "Run it in this tab" panel of a generated conformance page. It reuses cellb.dev's own
-// runner: run-worker.ts loads the built project (/built/<project>/) with loadProject, runs the
+// The "Run it in this tab" panel of a generated conformance page. Its runner,
+// examples/run-worker.ts, loads the built project (/built/<project>/) with loadProject, runs the
 // scenario on CellB, and the answers are aligned and compared as the old example pages did.
 import {
   alignBrowserDifferences,
@@ -108,10 +108,9 @@ export function runPanel(e: ExampleData): HTMLElement {
     const started = performance.now();
     try {
       status.textContent = "loading the project…";
-      const w = new Worker(
-        new URL("../../apps/website/src/examples/run-worker.ts", import.meta.url),
-        { type: "module" },
-      );
+      const w = new Worker(new URL("./examples/run-worker.ts", import.meta.url), {
+        type: "module",
+      });
       worker = w;
       status.textContent = "starting CellB…";
       const done = await new Promise<Extract<RunMessage, { type: "done" }>>((resolve, reject) => {

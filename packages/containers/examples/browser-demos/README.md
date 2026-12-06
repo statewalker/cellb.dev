@@ -1,13 +1,12 @@
 # Containers in a browser tab
 
-Two live demos of `@statewalker/cellb-containers`, one per engine, served as static sites:
-the Wasmer one at [cellb.dev/demos/containers/](https://cellb.dev/demos/containers/), the Lifo one
-at [containers.cellb.dev](https://containers.cellb.dev/), an origin of its own
+Two live demos of `@statewalker/cellb-containers`, one per engine, served as one static site at
+[containers.cellb.dev](https://containers.cellb.dev/), an origin of its own
 (see [Where they are published](#where-they-are-published)).
 
 | Demo | Engine | What it shows |
 | --- | --- | --- |
-| [Python in Wasmer containers](https://cellb.dev/demos/containers/python/) (`python/`) | Wasmer (WASIX sandboxes) | a script runs in a fresh Python container per run, against files from the page, with no network |
+| [Python in Wasmer containers](https://containers.cellb.dev/python/) (`python/`) | Wasmer (WASIX sandboxes) | a script runs in a fresh Python container per run, against files from the page, with no network |
 | [Notebook in a Lifo container](https://containers.cellb.dev/notebook/) (`notebook/`) | Lifo (a Linux-like OS in TypeScript) | Observable Framework installed by `npm` in the tab, then `observable preview` with live reload |
 
 ![Python in Wasmer containers: the script's output and the file it wrote back to the page](../../docs/images/python-1-run.png)
@@ -20,7 +19,8 @@ pnpm --filter @statewalker/cellb-containers exec vite --config examples/browser-
 
 Open the printed URL in Chrome or another Chromium-based browser (tested there; both demos need
 cross-origin isolation, which the dev server and, on a static host, the ServiceWorker provide).
-`vite build --config examples/browser-demos/vite.config.ts` builds the static site (`DEMOS_BASE`,
+`pnpm --filter @statewalker/cellb-containers build:demos` (`vite build --config
+examples/browser-demos/vite.config.ts`) builds the static site into `dist/` (`DEMOS_BASE`,
 `DEMOS_PAGES` and `DEMOS_NOTEBOOK_HREF` set where it is served, which demos it holds, and where
 the landing page links the notebook).
 
@@ -72,13 +72,12 @@ rights of the page's origin. That is why this demo has an origin of its own.
 
 | Demo | Where | Published by |
 | --- | --- | --- |
-| landing page and `python/` | `https://cellb.dev/demos/containers/` | the site (`apps/website/scripts/build-containers-demos.mjs`, `DEMOS_PAGES=python`), on every site deploy |
 | landing page, `python/` and `notebook/` | `https://containers.cellb.dev/` | `.github/workflows/examples-publish.yml` (run by hand), after testing the build |
 
-The Python demo can share cellb.dev's origin: its page runs this repository's code only, and the
-Python a visitor types runs inside Wasmer's sandbox, which has no access to the page's JavaScript.
-The notebook cannot (above): code from npm would have the rights of cellb.dev, whose other pages
-keep data in the browser (the sandbox can remember an API key).
+The notebook needs an origin of its own (above): code from npm would otherwise have the rights of
+the origin it shares, and other CellB pages keep data in the browser (the sandbox, on
+sandbox.cellb.dev, can remember an API key). The documentation site sends its old paths
+(`https://cellb.dev/demos/containers/…`) to the same paths on containers.cellb.dev.
 
 ## The ServiceWorker
 
@@ -92,6 +91,7 @@ controlled by it (`service-worker.ts`).
 
 - `e2e-browser/demos.spec.ts`: both demos from the dev server (`UPDATE_SCREENSHOTS=1` retakes the
   screenshots in `docs/images/`).
-- `apps/website/scripts/check-containers.mjs` (`pnpm --filter @statewalker/cellb-site check:containers`):
-  a build served by a plain file server with no COOP/COEP headers, as published: the site's copy
-  (python) in the site workflow, the whole build in `examples-publish.yml` before it is published.
+- `check-demos.mjs` (`pnpm --filter @statewalker/cellb-containers check:demos`, after
+  `build:demos`): the build in `dist/` served by a plain file server with no COOP/COEP headers, as
+  published; `examples-publish.yml` runs it before it publishes. `DEMOS_DIST` and `DEMOS_PATH`
+  check another build folder, served under another path.

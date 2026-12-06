@@ -36,7 +36,7 @@ write and publish posts; they stay in this browser. [How it is wired](/examples/
 CellB: a small app in a few seconds, or EmDash in about 115 s the first time and 65–78 s after
 (Chrome on a 4-CPU machine). [How it is wired](/examples/astro-in-browser/).
 
-**[CellB sandbox: an app from your folder](https://cellb.dev/sandbox/app/).** Open a folder with a
+**[CellB sandbox: an app from your folder](https://sandbox.cellb.dev/).** Open a folder with a
 Workers server (`wrangler.jsonc`, Hono, Durable Objects) and an HTML client in TS or React. The tab
 compiles both, runs the server on CellB and previews the app, and reruns it when you save. Or try
 the sample. Its source is
@@ -67,7 +67,7 @@ network, with live reload over a WebSocket into it.
 **[A Durable Object in your tab](/#try-it-in-this-tab).** The home page's `Counter`, Workers code as
 written for Cloudflare, run in this browser on CellB, with SQLite WASM. No server answers its
 requests. Its source is
-[`apps/website/src/demo/counter`](https://github.com/statewalker/cellb.dev/tree/HEAD/apps/website/src/demo/counter).
+[`site/lib/demo/counter`](https://github.com/statewalker/cellb.dev/tree/HEAD/site/lib/demo/counter).
 
 ## Apps tested on CellB
 

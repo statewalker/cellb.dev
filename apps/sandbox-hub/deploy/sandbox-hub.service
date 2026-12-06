@@ -14,7 +14,7 @@ Wants=network-online.target
 [Service]
 User=sandbox-hub
 Environment=SANDBOX_HUB_DIR=/var/lib/sandbox-hub
-Environment=SANDBOX_URL=https://cellb.httpeers.net/sandbox/app/
+Environment=SANDBOX_URL=https://sandbox.cellb.dev/
 ExecStart=/usr/bin/node /opt/sandbox-hub/sandbox-hub.mjs start
 Restart=on-failure
 RestartSec=5

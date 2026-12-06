@@ -19,7 +19,7 @@ name: examples-publish
 # Chromium behind a plain file server before anything is published. One-level names under
 # cellb.dev need nothing on the server: the zone has a wildcard DNS record (*.cellb.dev) and Caddy
 # a wildcard certificate for *.cellb.dev in front of the sites host. The HTTPEERS_S3_* key must be
-# allowed to write each host's prefix (apps/website/scripts/setup-publish-secrets.sh, apps/website/README.md).
+# allowed to write each host's prefix (.github/scripts/setup-publish-secrets.sh, site/README.md).
 on:
   workflow_dispatch:
 
@@ -102,12 +102,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Chromium
-        run: bash .github/scripts/install-chromium.sh pnpm --filter @statewalker/cellb-site exec playwright
+        run: bash .github/scripts/install-chromium.sh pnpm --filter @statewalker/cellb-containers exec playwright
       - name: The containers demos' static build, tested
         run: |
-          pnpm --filter @statewalker/cellb-containers exec vite build --config examples/browser-demos/vite.config.ts
+          pnpm --filter @statewalker/cellb-containers build:demos
           DEMOS_DIST="$GITHUB_WORKSPACE/packages/containers/examples/browser-demos/dist" DEMOS_PATH=/ \
-            pnpm --filter @statewalker/cellb-site check:containers
+            pnpm --filter @statewalker/cellb-containers check:demos
       - name: Publish
         env:
           RCLONE_CONFIG_HTTPEERS_TYPE: s3

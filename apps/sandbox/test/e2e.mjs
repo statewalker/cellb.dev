@@ -10,11 +10,11 @@
 //      and deleted: in the tab for the sample, and on disk for a picked folder.
 //
 // CHROME=/path/to/chrome node test/e2e.mjs   (default: Playwright's own Chromium)
-// SANDBOX_BASE=/sandbox/app/ for a build made with that base (as cellb.dev serves it): the site is
-// then served under that path only, as on cellb.dev.
-// HTTPS=1 serves it over https (a self-signed certificate made with openssl), as cellb.dev does:
-// requests reach the page's handlers through webrun-http-browser, which before 0.12.5 rebuilt
-// them as http://, so on https no request reached its handler.
+// SANDBOX_BASE=/some/path/ for a build made with that base: the site is then served under that
+// path only (sandbox.cellb.dev serves the default build, at "/").
+// HTTPS=1 serves it over https (a self-signed certificate made with openssl), as
+// sandbox.cellb.dev does: requests reach the page's handlers through webrun-http-browser, which
+// before 0.12.5 rebuilt them as http://, so on https no request reached its handler.
 
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";

@@ -1054,7 +1054,7 @@ export default function Sandbox() {
       />
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5">
         <a
-          href="https://cellb.dev/sandbox/"
+          href="https://cellb.dev/examples/#whole-apps-in-a-tab"
           title="About CellB sandbox"
           className="flex items-baseline gap-1.5 font-semibold tracking-tight"
         >

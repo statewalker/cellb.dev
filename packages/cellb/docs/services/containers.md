@@ -9,7 +9,7 @@ Podman. CellB runs them in browsers and in Node with
 [Lifo](https://lifo.sh), a Linux-like OS in TypeScript (shell, `node`, `npm`; for code you trust).
 No daemon, no image registry at run time, the same object code.
 
-Try both in a tab: [Python in Wasmer containers](https://cellb.dev/demos/containers/python/) and
+Try both in a tab: [Python in Wasmer containers](https://containers.cellb.dev/python/) and
 [an Observable Framework notebook in Lifo containers](https://containers.cellb.dev/notebook/).
 [Two engines: Wasmer and Lifo](../../../containers/README.md#two-engines-wasmer-and-lifo) compares them.
 

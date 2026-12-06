@@ -49,7 +49,7 @@ Here are fifty requests sent at once to one cell, in this tab. They all reach th
 ```js cell echo
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { createCellRuntime, wasmMemoryOpener } from "@statewalker/cellb";
-import * as worker from "../../apps/website/src/demo/counter/project/src/index.ts";
+import * as worker from "../lib/demo/counter/project/src/index.ts";
 
 const runtime = createCellRuntime({
   worker,

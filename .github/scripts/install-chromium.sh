@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs Playwright's Chromium for a CI job. Usage, with the command that runs playwright:
 #
-#   bash .github/scripts/install-chromium.sh pnpm --filter @statewalker/cellb-site exec playwright
+#   bash .github/scripts/install-chromium.sh pnpm --filter @statewalker/cellb-sandbox exec playwright
 #
 # `playwright install --with-deps` also installs Chromium's system libraries with apt. When the
 # runner cannot reach the Ubuntu mirrors ("Temporary failure resolving 'archive.ubuntu.com'"), that
