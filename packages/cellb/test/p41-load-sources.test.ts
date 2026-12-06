@@ -11,8 +11,8 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
-import { files as helloHono } from "../../../apps/website/src/from-sources/project.js";
 import { hasNodeCompat, readSourceProject } from "../src/project/source-project.js";
+import { files as helloHono } from "./fixtures/hello-hono-sources.js";
 
 const PKG = resolve(import.meta.dirname, "..");
 const COUNTER = join(PKG, "conformance/celld-examples/counter");
@@ -140,7 +140,7 @@ describe("bundleCompiler", () => {
     expect(body.buffer.isBuffer).toBe(true);
   });
 
-  test("the from-sources demo's Hono project, its npm packages from the registry", async () => {
+  test("the hello-hono fixture, its npm packages from the registry", async () => {
     const sources = new MemFilesApi();
     for (const [path, text] of Object.entries(helloHono))
       await sources.write(`/${path}`, [enc.encode(text)]);

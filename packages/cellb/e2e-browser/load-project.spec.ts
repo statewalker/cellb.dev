@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { files as helloHono } from "../../../apps/website/src/from-sources/project.ts";
 import { buildProject } from "../src/project/build.ts";
+import { files as helloHono } from "../test/fixtures/hello-hono-sources.ts";
 
 // loadProject from @statewalker/cellb/browser (#67): `cellb build` writes a folder into the dev
 // server's public/ directory, and a Dedicated Worker loads it by URL.
@@ -219,7 +219,7 @@ for (const compile of ["bundle", "site"] as const) {
   });
 }
 
-test("the from-sources demo's Hono project, bundled with its npm packages", async ({ page }) => {
+test("the hello-hono fixture, bundled with its npm packages", async ({ page }) => {
   test.setTimeout(120_000);
   // Its packages come from the npm registry: offline (a sandbox whose browser has no network),
   // test/p41-load-sources.test.ts covers the same bundle on Node.
