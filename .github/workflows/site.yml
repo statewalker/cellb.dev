@@ -1,8 +1,8 @@
 name: site
 
 # The documentation site in site/, built with the statewalker site kit, @statewalker/site-astro
-# from npm (statewalker/statewalker-ci's site.yml), published to cellb.dev. It replaced the Astro
-# site of apps/website at the cutover (statewalker/statewalker-root#572); the sandbox it served at
+# from npm (statewalker/statewalker-ci's site.yml), published to cellb.dev. It replaced the old
+# Astro site at the cutover (statewalker/statewalker-root#572); the sandbox that site served at
 # /sandbox/app/ moved to sandbox.cellb.dev (sandbox.yml), and site.json `redirects` sends the old
 # paths there. See site/README.md.
 on:

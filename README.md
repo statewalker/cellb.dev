@@ -23,8 +23,8 @@ with `workerd serve`; what still differs is listed in
 [`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)
 and is being aligned (statewalker/cellb.dev#274). Scenarios not yet aligned are still judged by
 celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario has a page on
-[cellb.dev/examples](https://cellb.dev/examples) that runs it in your browser and shows cellb's
-answers next to the recorded ones; [cellb.dev](https://cellb.dev/#compare) shows, per feature, how
+[cellb.dev](https://cellb.dev/examples/conformance/) that runs it in your browser and shows cellb's
+answers next to the recorded ones; [cellb.dev](https://cellb.dev/#supported-services-measured-against-workerd) shows, per feature, how
 many answer as workerd does.
 
 | Feature | celld 0.6.3 | cellb, Node | cellb, browsers | How cellb is checked |
@@ -76,18 +76,22 @@ examples/platform-demos/  the platform's demos: Astro, EmDash and Observable not
                        by the platform (packages/platform, as in this checkout), run on Wrangler, celld, cellb
 examples/fake-openai/  a scripted OpenAI-compatible model endpoint the examples test against
 examples/landing/      the page of https://examples.cellb.dev, which links to the published examples
-site/                  the cellb.dev website (Astro, Tailwind CSS, shadcn/ui tokens)
+apps/sandbox/          CellB sandbox: an app from a local folder, compiled and run in the tab
+                       (live: https://sandbox.cellb.dev)
+apps/sandbox-hub/      the sandbox's HTTPeers hub, a local Node app
+site/                  the cellb.dev documentation site, built by @statewalker/site-astro (see its README)
 .github/workflows/     ci (cellb's lint, typecheck, unit tests and packed package; on main, the npm release)
                        and interop against the real
                        celld and RustFS, on every pull request; examples (run by hand, on released cellb or
                        on cellb as this checkout would publish it); examples-publish (run by hand: the
-                       browser examples' static builds, tested, then published)
+                       browser examples' static builds, tested, then published); site (cellb.dev) and
+                       sandbox (sandbox.cellb.dev), built on pull requests and published from main
 .github/dependabot.yml weekly dependency updates, for both workspaces
 .changeset/            changesets for the published package (@statewalker/cellb)
 ```
 
-Two pnpm workspaces. The root one (`pnpm-workspace.yaml`) holds cellb, the platform packages and the
-website. The
+Two pnpm workspaces. The root one (`pnpm-workspace.yaml`) holds cellb, the platform packages, the
+sandbox and the documentation site. The
 examples are private apps in a workspace of their own (`examples/pnpm-workspace.yaml`, its own
 lockfile) and use cellb as its users do: `@statewalker/cellb` from npm, at a released range
 (a `~` range on the current release); `@statewalker/fake-openai`, which only they use, is a member of theirs. A change to
@@ -111,8 +115,10 @@ cellb, at the root:
 4. `pnpm run interop`: the celld interop suite. `scripts/interop-env.sh` downloads the pinned celld
    and RustFS releases and starts RustFS on `127.0.0.1:9200`.
 5. `node packages/cellb/scripts/pack-check.mjs`: the package as it would be published.
-6. `pnpm --filter @statewalker/cellb-site dev`: the website at `http://localhost:4321`; `build`
-   writes it to `apps/website/dist/`.
+6. The documentation site (`site/`), with the site kit from statewalker-knowledge:
+   `npx -p @statewalker/site-astro sw-site dev site` serves it, `build site` writes it, and
+   `check site` builds it and runs every page in Chromium (`site/README.md`).
+7. `pnpm --filter @statewalker/cellb-sandbox dev`: CellB sandbox at `http://localhost:4321`.
 
 `pnpm test` at the root runs every workspace's tests, and stops at the first one that fails.
 
