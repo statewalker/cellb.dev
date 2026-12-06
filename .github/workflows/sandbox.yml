@@ -88,7 +88,8 @@ jobs:
         run: HTTPS=1 pnpm --filter @statewalker/cellb-sandbox e2e
 
       - name: Publish to https://${{ env.SANDBOX_DOMAIN }}
-        if: github.event_name != 'pull_request'
+        # Only main publishes: a manual run on another branch builds and tests.
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           RCLONE_CONFIG_HTTPEERS_TYPE: s3
           RCLONE_CONFIG_HTTPEERS_PROVIDER: Other

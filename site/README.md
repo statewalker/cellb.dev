@@ -34,7 +34,7 @@ key. That key must be allowed to write the `cellb.dev/` prefix of the `sites` bu
 The httpeers host serves a site from a first-level prefix of the `sites` bucket on
 `https://s3.httpeers.net` (S3 on RustFS) named after its domain, for `Host: <domain>`, at once
 (old files for up to 60 s). It follows the build's `_redirects` (from `site.json` `redirects`,
-the first matching rule wins, and a file of the build wins over a redirect) and `_headers`.
+the first matching rule wins, and a redirect wins over a file of the build) and `_headers`.
 
 ### Domains
 
@@ -48,8 +48,11 @@ the first matching rule wins, and a file of the build wins over a redirect) and 
 | `containers.cellb.dev` | both containers demos (the Lifo notebook runs npm code: an origin of its own) | `examples-publish.yml` |
 
 The site sends the old paths of these apps to their hosts (`/sandbox/…` to sandbox.cellb.dev,
-`/demos/containers/…` to containers.cellb.dev), and serves the old site's ServiceWorker scripts
-(`/cellb-demo-sw.js`, `/sandbox/app/sw-worker.js`) as workers that unregister themselves.
+`/demos/containers/…` to containers.cellb.dev), and serves the old home page's ServiceWorker
+script (`/cellb-demo-sw.js`) as a worker that unregisters itself. The old sandbox's worker
+(`/sandbox/app/sw-worker.js`) cannot be replaced that way, since the host redirects that path
+before it looks for a file; it only passes requests through, so the redirect still reaches
+sandbox.cellb.dev.
 
 The apps are subdomains, not paths of cellb.dev: EmDash, the Astro builder and the sandbox take
 their whole origin (a ServiceWorker at `/`, absolute paths, cookies with `Path=/`), and a demo
