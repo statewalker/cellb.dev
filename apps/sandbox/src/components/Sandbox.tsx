@@ -1406,8 +1406,10 @@ function Welcome(props: {
   picker: boolean;
 }) {
   return (
-    <div className="bg-grid flex flex-1 items-center justify-center overflow-auto p-6">
-      <div className="bg-card w-full max-w-2xl rounded-xl border p-6 shadow-sm sm:p-8">
+    // Centred by the card's auto margins, not items-center: a card taller than the screen (a
+    // phone) then starts at the top and scrolls, where items-center pushed its top out of reach.
+    <div className="bg-grid flex flex-1 overflow-auto p-6">
+      <div className="bg-card m-auto w-full max-w-2xl rounded-xl border p-6 shadow-sm sm:p-8">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Run a full-stack app from a folder, in this tab
         </h1>
