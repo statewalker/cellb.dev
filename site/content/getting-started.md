@@ -31,7 +31,7 @@ without `async_hooks`). In a browser app, the bundler must handle
 takes a wrangler project folder and bundles its `main` with esbuild as it loads it; `data` is where
 the cells are stored.
 
-```ts run=false
+```ts
 import { loadProject } from "@statewalker/cellb/node";
 
 const project = await loadProject("./counter", { data: "./data" });
@@ -49,7 +49,7 @@ npx cellb build ./counter --out public/apps/counter
 The folder holds `wrangler.json`, `worker.js`, `assets/` and `cellb.json`, the manifest of the
 assets, since a static host cannot list a folder. Then, in a Dedicated Worker:
 
-```ts run=false
+```ts
 import { loadProject } from "@statewalker/cellb/browser";
 
 const project = await loadProject("/apps/counter/", { data: "counter" });
@@ -62,7 +62,7 @@ see [Running in a browser](/guides/browser/).
 
 ## A Worker and a Durable Object, without a project folder
 
-```ts run=false
+```ts
 import { createCellRuntime, DurableObject } from "@statewalker/cellb";
 import { nodeSqliteOpener } from "@statewalker/cellb/node";
 
@@ -88,6 +88,43 @@ const runtime = createCellRuntime({
 });
 await runtime.fetch(new Request("http://local/counter/a")); // {"n":1}
 await runtime.close();
+```
+
+The same code runs in this page. Only the SQL port differs: SQLite WASM in memory instead of
+`node:sqlite` files.
+
+```js cell echo
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import { createCellRuntime, DurableObject, wasmMemoryOpener } from "@statewalker/cellb";
+
+class Counter extends DurableObject {
+  increment() {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS c (id INTEGER PRIMARY KEY, n INTEGER)");
+    sql.exec("INSERT INTO c (id, n) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET n = n + 1");
+    return sql.exec("SELECT n FROM c WHERE id = 1").one().n;
+  }
+}
+
+const runtime = createCellRuntime({
+  worker: {
+    Counter,
+    default: {
+      fetch: async (req, env) =>
+        Response.json({ n: await env.COUNTER.getByName(new URL(req.url).pathname).increment() }),
+    },
+  },
+  durableObjects: { COUNTER: { className: "Counter" } },
+  openSql: wasmMemoryOpener(await sqlite3InitModule()),
+});
+invalidation.then(() => runtime.close());
+
+const lines = [];
+for (const path of ["/counter/a", "/counter/a", "/counter/b", "/counter/a"]) {
+  const res = await runtime.fetch(new Request(`http://local${path}`));
+  lines.push(`${path} → ${await res.text()}`);
+}
+display(html`<pre>${lines.join("\n")}</pre>`);
 ```
 
 ## Join a celld fleet

@@ -1,0 +1,170 @@
+/* cellb.dev design tokens (apps/website/src/styles/global.css), mapped onto Starlight's. */
+:root,
+::backdrop {
+  --cb-background: oklch(0.99 0.004 292);
+  --cb-foreground: oklch(0.18 0.03 292);
+  --cb-primary: oklch(0.52 0.23 292);
+  --cb-primary-foreground: oklch(0.99 0.01 292);
+  --cb-muted: oklch(0.96 0.01 292);
+  --cb-muted-foreground: oklch(0.5 0.03 292);
+  --cb-accent: oklch(0.95 0.03 292);
+  --cb-accent-2: oklch(0.62 0.24 340);
+  --cb-border: oklch(0.91 0.015 292);
+  --cb-code: oklch(0.17 0.03 292);
+  --cb-grid-line: oklch(0.52 0.23 292 / 0.07);
+  --cb-card: oklch(1 0 0);
+}
+:root[data-theme="dark"] {
+  --cb-background: oklch(0.15 0.025 292);
+  --cb-foreground: oklch(0.96 0.01 292);
+  --cb-primary: oklch(0.72 0.17 292);
+  --cb-primary-foreground: oklch(0.16 0.04 292);
+  --cb-muted: oklch(0.23 0.03 292);
+  --cb-muted-foreground: oklch(0.72 0.03 292);
+  --cb-accent: oklch(0.27 0.06 292);
+  --cb-accent-2: oklch(0.74 0.19 340);
+  --cb-border: oklch(1 0 0 / 0.1);
+  --cb-code: oklch(0.12 0.025 292);
+  --cb-grid-line: oklch(0.72 0.17 292 / 0.07);
+  --cb-card: oklch(0.19 0.03 292);
+}
+:root {
+  --sl-font: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --sl-color-accent-low: var(--cb-accent);
+  --sl-color-accent: var(--cb-primary);
+  --sl-color-accent-high: oklch(0.38 0.2 292);
+  --sl-color-white: var(--cb-foreground);
+  --sl-color-black: var(--cb-background);
+  --sl-color-bg: var(--cb-background);
+  --sl-color-bg-nav: color-mix(in oklch, var(--cb-background) 80%, transparent);
+  --sl-color-bg-sidebar: var(--cb-background);
+  --sl-color-hairline: var(--cb-border);
+  --sl-color-hairline-light: var(--cb-border);
+  --sl-color-hairline-shade: var(--cb-border);
+  --sl-color-gray-1: oklch(0.25 0.05 292);
+  --sl-color-gray-2: oklch(0.35 0.04 292);
+  --sl-color-gray-3: var(--cb-muted-foreground);
+  --sl-color-gray-4: oklch(0.7 0.02 292);
+  --sl-color-gray-5: var(--cb-border);
+  --sl-color-gray-6: var(--cb-muted);
+  --sl-color-gray-7: oklch(0.98 0.006 292);
+  --sl-color-text-accent: var(--cb-primary);
+  --sl-content-width: 46rem;
+  --sl-text-body: 0.9375rem;
+  --sl-nav-height: 3.5rem;
+}
+:root[data-theme="dark"] {
+  --sl-color-accent-high: oklch(0.88 0.08 292);
+  --sl-color-gray-1: oklch(0.92 0.02 292);
+  --sl-color-gray-2: oklch(0.82 0.03 292);
+  --sl-color-gray-5: oklch(0.3 0.03 292);
+  --sl-color-gray-6: var(--cb-muted);
+  --sl-color-gray-7: oklch(0.18 0.03 292);
+}
+header.header {
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--cb-border);
+}
+.sl-markdown-content {
+  line-height: 1.75;
+}
+.sl-markdown-content h2 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--cb-border);
+}
+.sl-markdown-content a {
+  text-underline-offset: 4px;
+  text-decoration-color: color-mix(in oklch, var(--cb-primary) 40%, transparent);
+}
+.sl-markdown-content :not(pre) > code {
+  background: var(--cb-muted);
+  border: 1px solid var(--cb-border);
+  border-radius: 0.375rem;
+  padding: 0.1em 0.35em;
+  font-size: 0.85em;
+}
+.sl-markdown-content table {
+  font-size: 0.875rem;
+}
+.sl-markdown-content th {
+  background: var(--cb-muted);
+}
+.sl-markdown-content img {
+  border: 1px solid var(--cb-border);
+  border-radius: 0.75rem;
+}
+::selection {
+  background: color-mix(in oklch, var(--cb-primary) 30%, transparent);
+}
+
+/* Live cells: a card under the code that ran. */
+.sw-cell:not(.sw-cell--inline):not(:empty) {
+  border: 1px solid var(--cb-border);
+  border-left: 3px solid var(--cb-primary);
+  border-radius: 0.625rem;
+  background: var(--cb-card);
+  padding: 0.75rem 1rem;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+.sw-cell:not(.sw-cell--inline):not(:empty)::before {
+  content: "live · ran in this tab";
+  display: block;
+  font-family: var(--sl-font-mono);
+  font-size: 0.6875rem;
+  color: var(--cb-primary);
+  margin-bottom: 0.4rem;
+  letter-spacing: 0.02em;
+}
+.sw-cell--inline {
+  font-family: var(--sl-font-mono);
+  font-size: 0.9em;
+  color: var(--cb-primary);
+}
+.sw-cell button {
+  font: inherit;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--cb-border);
+  background: var(--cb-primary);
+  color: var(--cb-primary-foreground);
+  cursor: pointer;
+}
+.sw-cell form {
+  margin: 0.25rem 0;
+}
+.sw-cell pre {
+  margin: 0;
+}
+.sw-cell pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Starlight wraps headings with an anchor link: the underline goes on the wrapper. */
+.sl-markdown-content .sl-heading-wrapper.level-h2 {
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--cb-border);
+}
+.sl-markdown-content .sl-heading-wrapper.level-h2 h2 {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+/* Caution badges (sidebar and pages): amber, readable in both schemes. */
+.sl-badge.caution {
+  background: oklch(0.95 0.05 85);
+  color: oklch(0.45 0.11 60);
+  border-color: oklch(0.85 0.1 80);
+}
+:root[data-theme="dark"] .sl-badge.caution {
+  background: oklch(0.3 0.06 70);
+  color: oklch(0.88 0.1 85);
+  border-color: oklch(0.45 0.08 70);
+}
+a[aria-current="page"] .sl-badge.caution {
+  background: transparent;
+  color: inherit;
+  border-color: currentColor;
+}

@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "apps/*"
+  - "site"
 
 catalog:
   "@jridgewell/remapping": ^2.3.5

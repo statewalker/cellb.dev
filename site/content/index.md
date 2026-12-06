@@ -1,5 +1,11 @@
 ---
-title: CellB
+title: One cell model
+kind: landing
+tagline: CellB runs Workers and Durable Objects unchanged in a browser tab, in Node, and alongside workerd (or celld) on one shared bucket. An architecture for rich, isomorphic applications built for people and for AI agents.
+cta: { text: Get started, link: /getting-started/ }
+links:
+  - { text: How it works, link: /concepts/ }
+  - { text: Try it here, link: "#try-it-in-this-tab" }
 description: An isomorphic Durable Objects runtime that runs the same Workers code in a browser tab, in Node, and next to workerd and celld.
 tags: [concepts, browser, node]
 ---
@@ -35,9 +41,42 @@ in its own SQLite, and methods the Worker calls over RPC. CellB runs it unchange
 ```ts src="apps/website/src/demo/counter/project/src/index.ts"
 ```
 
+## Try it in this tab
+
+The Worker above, imported as it is from the repository, runs here on CellB, with its SQLite in
+memory (SQLite WASM). Each click is one request through the Worker's `fetch`, one RPC call to the
+counter's `increment()`, and one committed write:
+
+```js cell echo
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import { createCellRuntime, wasmMemoryOpener } from "@statewalker/cellb";
+import * as worker from "../../apps/website/src/demo/counter/project/src/index.ts";
+
+const runtime = createCellRuntime({
+  worker,
+  durableObjects: { COUNTER: { className: "Counter" } },
+  openSql: wasmMemoryOpener(await sqlite3InitModule()),
+});
+invalidation.then(() => runtime.close());
+```
+
+```js cell echo
+const name = view(Inputs.radio(["alpha", "beta", "gamma"], { label: "Counter", value: "alpha" }));
+```
+
+```js cell echo
+const clicks = view(Inputs.button("Send a request"));
+```
+
+```js cell echo
+clicks; // runs again on every click
+const res = await runtime.fetch(new Request(`http://localhost/increment?name=${name}`));
+display(html`<code>GET /increment?name=${name}</code> → <code>${await res.text()}</code>`);
+```
+
 Load it in Node, or in a browser from the folder `cellb build` writes:
 
-```ts run=false
+```ts
 // Node: a folder with wrangler.json(c), its `main` bundled with esbuild
 import { loadProject } from "@statewalker/cellb/node";
 const project = await loadProject("./counter", { data: "./data" });

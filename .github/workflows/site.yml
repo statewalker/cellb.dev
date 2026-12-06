@@ -1,7 +1,7 @@
 name: site
 
-# The documentation site in site/, built with the statewalker site kit
-# (statewalker/statewalker-ci's site.yml; statewalker/statewalker-root#511, #513). Until the
+# The documentation site in site/, built with the statewalker site kit, @statewalker/site-astro
+# from npm (statewalker/statewalker-ci's site.yml; statewalker/statewalker-root#572). Until the
 # cutover it publishes to cellb.httpeers.net; cellb.dev is still the Astro site of apps/website
 # (website.yml). The cutover sets `domain: cellb.dev` here and removes website.yml.
 on:
@@ -23,6 +23,4 @@ jobs:
     with:
       domain: cellb.httpeers.net
       preview-name: cellb
-      # From source until the kit's packages are on npm; then `kit-version: ^1`.
-      kit-ref: main
     secrets: inherit

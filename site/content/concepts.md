@@ -44,6 +44,33 @@ Request ─► runtime.fetch ─► Worker's fetch(req, env, ctx)
 - **Reset.** If a commit fails or the lease is lost, the object breaks, and the next call builds a
   fresh instance.
 
+Here are fifty requests sent at once to one cell, in this tab. They all reach the same
+`Counter`, which takes them one at a time: every answer is a different count, and the last one is
+50.
+
+```js cell echo
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import { createCellRuntime, wasmMemoryOpener } from "@statewalker/cellb";
+import * as worker from "../../apps/website/src/demo/counter/project/src/index.ts";
+
+const runtime = createCellRuntime({
+  worker,
+  durableObjects: { COUNTER: { className: "Counter" } },
+  openSql: wasmMemoryOpener(await sqlite3InitModule()),
+});
+invalidation.then(() => runtime.close());
+
+const t0 = performance.now();
+const counts = await Promise.all(
+  Array.from({ length: 50 }, () =>
+    runtime.fetch(new Request("http://localhost/?name=shared")).then((r) => r.json()).then((j) => j.n),
+  ),
+);
+display(html`<p>${counts.length} concurrent requests → ${new Set(counts).size} distinct counts,
+  the highest ${Math.max(...counts)}, in ${Math.round(performance.now() - t0)} ms.</p>
+  <pre>${counts.join(" ")}</pre>`);
+```
+
 ## Ownership depends on the deployment
 
 | Deployment | Unit owned | Mechanism |

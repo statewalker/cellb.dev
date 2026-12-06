@@ -1,0 +1,124 @@
+/* The run panel, in Starlight's variables only: it follows whichever design the site uses. */
+.cr-panel {
+  font-size: var(--sl-text-sm);
+}
+.cr-bar-title {
+  color: var(--sl-color-gray-2);
+}
+.cr-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.cr-button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.35rem 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sl-color-accent);
+  color: var(--sl-color-black);
+  cursor: pointer;
+}
+.cr-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.cr-steps {
+  margin: 0.5rem 0 0;
+  padding-left: 1.4rem;
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-2);
+}
+.cr-steps li {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cr-status {
+  margin: 0.6rem 0 0 !important;
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+.cr-panel[data-state="same"] .cr-status {
+  color: var(--sl-color-accent-high);
+}
+.cr-panel[data-state="differs"] .cr-status,
+.cr-panel[data-state="failed"] .cr-status {
+  color: var(--sl-color-orange-high);
+}
+.cr-results:not(:empty) {
+  margin-top: 0.75rem !important;
+}
+.cr-row {
+  border-top: 1px solid var(--sl-color-gray-5);
+  padding: 0.75rem 0 0;
+  margin: 0.75rem 0 0 !important;
+}
+.cr-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.cr-row-title {
+  font-size: var(--sl-text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none !important;
+  padding: 0 !important;
+}
+.cr-badge {
+  flex: none;
+  font-size: var(--sl-text-xs);
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.375rem;
+}
+.cr-same {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+}
+.cr-differs {
+  background: var(--sl-color-orange-low);
+  color: var(--sl-color-orange-high);
+}
+.cr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.5rem !important;
+}
+.cr-cell {
+  min-width: 0;
+  margin: 0 !important;
+}
+.cr-label {
+  margin: 0 0 0.25rem !important;
+  font-family: var(--sl-font-mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sl-color-gray-3);
+}
+.cr-pre {
+  margin: 0 !important;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--sl-color-gray-6);
+  font-size: 0.7rem;
+  line-height: 1.6;
+}
+@media (max-width: 40rem) {
+  .cr-grid {
+    grid-template-columns: 1fr;
+  }
+}
