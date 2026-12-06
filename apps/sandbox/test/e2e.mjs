@@ -195,6 +195,28 @@ try {
     await status.waitFor({ timeout: 60_000 });
   };
 
+  step("on a phone, the start screen begins below the header and scrolls");
+  {
+    // A card taller than the screen, centred with items-center, overflowed above the scroll
+    // origin: its top was out of reach, under the header.
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      ignoreHTTPSErrors: HTTPS,
+    });
+    await phone.goto(APP);
+    const title = phone.locator("h1:visible").first();
+    await title.waitFor();
+    const header = await phone.locator("header:visible").first().boundingBox();
+    const top = (await title.boundingBox()).y;
+    if (top < header.y + header.height)
+      throw new Error(
+        `the title starts at ${top}, under the header ending at ${header.y + header.height}`,
+      );
+    await phone.close();
+  }
+
   step("try the sample");
   await page.getByRole("button", { name: "Try the sample" }).click();
   try {
