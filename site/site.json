@@ -336,10 +336,7 @@
     "packages/cellb/README.md": "reference/package",
     "GLOSSARY.md": "glossary"
   },
-  "generators": [
-    "lib/api.ts",
-    "lib/conformance-pages.ts"
-  ],
+  "generators": ["lib/api.ts", "lib/conformance-pages.ts"],
   "aliases": {
     "cloudflare:workers": "lib/cloudflare-workers.ts"
   },
@@ -406,8 +403,7 @@
   },
   "privacy": "https://statewalker.com/privacy/",
   "csp": {
-    "script-src": [
-      "blob:"
-    ]
+    "script-src": ["blob:"],
+    "connect-src": ["wss://example.com"]
   }
 }

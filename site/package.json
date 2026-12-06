@@ -1,5 +1,5 @@
 {
-  "name": "@statewalker/cellb-site",
+  "name": "@statewalker/cellb-docs",
   "private": true,
   "type": "module",
   "description": "cellb.dev's documentation site, built by @statewalker/site-astro (sw-site).",
