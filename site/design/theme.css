@@ -124,7 +124,9 @@ header.header {
   font-size: 0.9em;
   color: var(--cb-primary);
 }
-.sw-cell button {
+/* Observable Inputs' own sheet sets `color: inherit` on its buttons with the same specificity as
+   `.sw-cell button` and loads later: the extra class wins (statewalker/statewalker-root#600). */
+.sl-markdown-content .sw-cell button {
   font: inherit;
   padding: 0.35rem 0.8rem;
   border-radius: 0.5rem;
