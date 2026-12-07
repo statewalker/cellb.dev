@@ -221,9 +221,19 @@ export function setStubPrototype(proto: object): void {
 }
 export const getStubPrototype = (): object => stubPrototype;
 
-/** In one realm: a stub over a function or an `RpcTarget`; a stub or class handle is itself. */
+/**
+ * In one realm: a stub over a function or an `RpcTarget`; a stub, a class handle or an
+ * RpcPromise (pipelined: the callee awaits its value) is itself.
+ */
 function inRealm(v: object): unknown {
-  if ((v as Record<symbol, unknown>)[STUB] === true || isClassHandle(v)) return v;
+  const marks = v as Record<symbol, unknown>;
+  if (
+    marks[STUB] === true ||
+    marks[RPC_PROMISE] === true ||
+    marks[RPC_PROPERTY] === true ||
+    isClassHandle(v)
+  )
+    return v;
   return typeof v === "function" || isRpcTarget(v) ? targetStub(v) : v;
 }
 

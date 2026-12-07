@@ -14,10 +14,20 @@ export interface ListOptions {
   limit?: number;
 }
 
-/** `EXPORT` of core/handles.ts, by its registered name: importing handles.ts here is a cycle. */
+/**
+ * `EXPORT` and `STUB` of core/handles.ts, by their registered names: importing handles.ts here is
+ * a cycle. Stubs are left to the codec's host objects, which store `ctx.exports.X({ props })`
+ * and refuse any other stub with workerd's reason.
+ */
 const EXPORT = Symbol.for("cellb.export");
+const STUB = Symbol.for("cellb.stub");
+const isStub = (v: unknown): boolean =>
+  !!v &&
+  (typeof v === "object" || typeof v === "function") &&
+  ((v as Record<symbol, unknown>)[EXPORT] !== undefined ||
+    (v as Record<symbol, unknown>)[STUB] === true);
 const withoutStoredStubs = (v: unknown): unknown =>
-  v && typeof v === "object" && (v as Record<symbol, unknown>)[EXPORT]
+  isStub(v)
     ? null
     : Array.isArray(v)
       ? v.map(withoutStoredStubs)

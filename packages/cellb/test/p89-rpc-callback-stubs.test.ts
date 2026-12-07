@@ -35,6 +35,20 @@ export class Keeper extends DurableObject {
   target() {
     return new Watcher();
   }
+  get() {
+    return { foo: { bar: 42 } };
+  }
+  async use(v) {
+    return JSON.stringify(await v);
+  }
+  store() {
+    try {
+      this.ctx.storage.kv.put("k", this.env.KEEPER.getByName("b"));
+      return "stored";
+    } catch (e) {
+      return e.name + ": " + e.message;
+    }
+  }
 }
 export class Service extends WorkerEntrypoint {
   take(callback) { return describe(callback); }
@@ -56,6 +70,10 @@ export default {
       log: watcher.log,
       given: { ...describe(given.notify), result: await given.notify("x") },
       service: await env.SERVICE.take(() => 1),
+      // A pipelined RpcPromise passed on is its value, not a stub of it.
+      pipelined: await keeper.use(keeper.get().foo),
+      // A Durable Object stub is refused by storage with workerd's reason.
+      stored: await keeper.store(),
       // capnweb (Cloudflare OS's RPC to the browser) knows workerd's stubs by their prototype.
       // RpcStub is the global, as in workerd (cloudflare:workers lacks it: statewalker/cellb.dev#385).
       prototypes: [
@@ -94,6 +112,9 @@ describe("P89 functions and RpcTargets cross RPC as stubs, as on workerd", () =>
         log: ["later"],
         given: { ...stub, result: "notified x" },
         service: stub,
+        pipelined: '{"bar":42}',
+        stored:
+          "DataCloneError: Only ctx.exports.<name>({ props }) stubs and class handles can be stored.",
         prototypes: [true, true],
       });
     } finally {
