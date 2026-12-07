@@ -52,7 +52,8 @@ export interface TailEvent {
   scriptName: string;
   outcome: "ok" | "exception";
   eventTimestamp: number;
-  event: { request?: { url: string; method: string } } | null;
+  /** What the trace is for, as on workerd: a fetch's request, or an RPC call's method. */
+  event: { request: { url: string; method: string } } | { rpcMethod: string } | null;
   logs: TailLog[];
   exceptions: { name: string; message: string; timestamp: number }[];
   diagnosticsChannelEvents: unknown[];
@@ -253,7 +254,11 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
        * Runs one invocation of loaded code, then hands its logs/exceptions to the Tail Workers.
        * Returns the run's result as is (an RpcPromise stays one, for pipelining).
        */
-      const traced = (l: Loaded, request: Request | undefined, run: () => unknown): unknown => {
+      const traced = (
+        l: Loaded,
+        on: { request: Request } | { rpcMethod: string },
+        run: () => unknown,
+      ): unknown => {
         const from = l.logs.length;
         const t0 = Date.now();
         let r: unknown;
@@ -267,7 +272,10 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
             scriptName: id,
             outcome: exceptions.length ? "exception" : "ok",
             eventTimestamp: t0,
-            event: request ? { request: { url: request.url, method: request.method } } : null,
+            event:
+              "request" in on
+                ? { request: { url: on.request.url, method: on.request.method } }
+                : { rpcMethod: on.rpcMethod },
             logs: l.logs.splice(from),
             exceptions,
             diagnosticsChannelEvents: [],
@@ -362,7 +370,7 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
                         ? new Request(args[0] as RequestInfo, args[1] as RequestInit)
                         : undefined;
                     return {
-                      r: traced(l, request, () =>
+                      r: traced(l, request ? { request } : { rpcMethod: String(prop) }, () =>
                         stub[prop as string](...(request ? [request] : args)),
                       ),
                     };

@@ -15,11 +15,14 @@
  */
 import {
   cross,
+  getStubPrototype,
   RPC_PROMISE,
   RPC_PROPERTY,
   rpcCall,
   SERVICE_STUB,
   STUB,
+  STUB_OF,
+  setStubPrototype,
   setTargetStub,
 } from "./handles.js";
 
@@ -29,6 +32,8 @@ const LOCAL = Symbol("cellb.local-rpc-stub");
 interface Holder {
   target: any;
   refs: number;
+  /** Set when `cross` made the stub: what it stands for, for refusals (handles.ts STUB_OF). */
+  of?: string;
 }
 
 function release(holder: Holder): void {
@@ -73,7 +78,11 @@ function localStub(holder: Holder): any {
       },
     });
   };
-  const stub: any = new Proxy(typeof holder.target === "function" ? () => {} : {}, {
+  const callable = typeof holder.target === "function";
+  const stub: any = new Proxy(callable ? () => {} : {}, {
+    // A stub of an object has workerd's RpcStub.prototype (capnweb passes it on as a stub); a
+    // stub of a function stays a function to it.
+    getPrototypeOf: (t) => (callable ? Object.getPrototypeOf(t) : getStubPrototype()),
     apply: (_t, _this, args) =>
       rpcCall(() => {
         live();
@@ -81,6 +90,7 @@ function localStub(holder: Holder): any {
       }, cross),
     get(_t, prop) {
       if (prop === STUB || prop === LOCAL) return true;
+      if (prop === STUB_OF) return holder.of;
       if (prop === Symbol.dispose)
         return () => {
           if (disposed) return;
@@ -101,8 +111,14 @@ function localStub(holder: Holder): any {
 }
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
-// An RpcTarget a stub call returns reaches its caller as a stub over it, as on workerd.
-setTargetStub((target) => localStub({ target, refs: 1 }));
+// A function or an RpcTarget crossing a call in one realm becomes a stub over it, as on workerd.
+setTargetStub((target) =>
+  localStub({
+    target,
+    refs: 1,
+    of: typeof target === "function" ? "a function" : "an RpcTarget",
+  }),
+);
 
 export class RpcStub {
   constructor(target: unknown) {
@@ -123,6 +139,8 @@ export class RpcStub {
     );
   }
 }
+
+setStubPrototype(RpcStub.prototype);
 
 /** workerd's `RpcPromise`: what a stub call returns. */
 export class RpcPromise {

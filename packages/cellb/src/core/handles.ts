@@ -52,6 +52,11 @@ export function isClassHandle(v: unknown): v is ClassHandle {
 
 /** Answered `true` by cellb's stubs: they cross by reference. */
 export const STUB = Symbol.for("cellb.stub");
+/**
+ * Answered by a stub that `cross` made over a function or an `RpcTarget` in one realm: what it
+ * stands for (`"a function"`, `"an RpcTarget"`), so a refusal can name the value the code passed.
+ */
+export const STUB_OF = Symbol.for("cellb.stub-of");
 /** Answered by a value that may not cross, with workerd's reason. */
 export const REFUSE = Symbol.for("cellb.refuse");
 /** Answered by a `ctx.exports.X({ props })` stub or class handle: `{ name, props }` (storable). */
@@ -81,12 +86,13 @@ export function copyInRealm(v: unknown): unknown {
 
 /**
  * What crosses a stub, as in workerd: functions, `RpcTarget`s, stubs and class handles by
- * reference (`ref` says what stands for one on the far side; in one realm, the value itself),
- * arrays and plain objects walked, anything else copied (`copy`; in one realm, `copyInRealm`).
+ * reference (`ref` says what stands for one on the far side; in one realm, `inRealm`: a stub
+ * over a function or an `RpcTarget`, the value itself for a stub or a class handle), arrays and
+ * plain objects walked, anything else copied (`copy`; in one realm, `copyInRealm`).
  */
 export function cross<T>(
   v: T,
-  ref: (v: object) => unknown = (x) => x,
+  ref: (v: object) => unknown = (x) => inRealm(x),
   copy: (v: unknown) => unknown = copyInRealm,
 ): T {
   if (v === undefined || v === null || (typeof v !== "object" && typeof v !== "function"))
@@ -194,14 +200,42 @@ export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
 }
 
 /**
- * What an `RpcTarget` in a call's result becomes for the caller: a stub over it, as on workerd
- * (`dup()`, `[Symbol.dispose]`). Set by ./rpc-stub.ts, which imports this module.
+ * What a function or an `RpcTarget` becomes on the far side of a call in one realm, as an
+ * argument or in a result: a stub over it, as on workerd (callable, `dup()`,
+ * `[Symbol.dispose]`, calls returning promises; statewalker/cellb.dev#387). Set by
+ * ./rpc-stub.ts, which imports this module.
  */
 let targetStub: (target: object) => unknown = (t) => t;
 export function setTargetStub(wrap: (target: object) => unknown): void {
   targetStub = wrap;
 }
-const resultRef = (v: object) => (isRpcTarget(v) ? targetStub(v) : v);
+
+/**
+ * The prototype a stub of an object reports: workerd's `RpcStub.prototype`, by which capnweb
+ * (`typeForRpc`) passes a workerd stub on as one rather than as a plain object. Set by
+ * ./rpc-stub.ts.
+ */
+let stubPrototype: object = Object.prototype;
+export function setStubPrototype(proto: object): void {
+  stubPrototype = proto;
+}
+export const getStubPrototype = (): object => stubPrototype;
+
+/**
+ * In one realm: a stub over a function or an `RpcTarget`; a stub, a class handle or an
+ * RpcPromise (pipelined: the callee awaits its value) is itself.
+ */
+function inRealm(v: object): unknown {
+  const marks = v as Record<symbol, unknown>;
+  if (
+    marks[STUB] === true ||
+    marks[RPC_PROMISE] === true ||
+    marks[RPC_PROPERTY] === true ||
+    isClassHandle(v)
+  )
+    return v;
+  return typeof v === "function" || isRpcTarget(v) ? targetStub(v) : v;
+}
 
 /**
  * A stub over an asynchronously obtained target: `fetch` and JS-RPC methods, arguments
@@ -216,6 +250,7 @@ export function asyncStub(
   const stub: Record<string, any> = new Proxy(
     {},
     {
+      getPrototypeOf: () => stubPrototype,
       get(_t, prop) {
         if (prop === STUB) return true;
         if (prop === SERVICE_STUB) return service;
@@ -238,7 +273,7 @@ export function asyncStub(
         const method = (...args: unknown[]) =>
           rpcCall(
             () => call(String(prop), cross(args)),
-            (v) => cross(v, resultRef),
+            (v) => cross(v),
           );
         Object.defineProperty(method, RPC_PROPERTY, { value: true });
         return method;

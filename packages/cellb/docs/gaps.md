@@ -23,6 +23,11 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
   `src/core/handles.ts`) and into or out of a loaded Worker's isolate, in its `env`, `props`,
   arguments and results (`src/isolate/protocol.ts`). celld refuses them; these cases are judged
   against workerd ([Conformance](conformance.md#where-cellb-follows-workerd-instead)).
+- **The callee gets a stub, as on workerd.** Within one realm, a function or an `RpcTarget` in
+  a call's arguments or result reaches the other side as a stub over it: callable, with `dup()`
+  and `[Symbol.dispose]`, its calls returning RpcPromises, so code that keeps a callback past the
+  call (`cb.dup()`) works. A stub of an object reports workerd's `RpcStub.prototype`, by which
+  capnweb passes it on as a stub.
 - **A call on a stub returns an RpcPromise**, as on workerd: `stub.a().b()` and
   `await stub.a().x.y` work before `a()` settles. Across an isolate's port `b` is sent at once,
   naming `a`'s pending answer; in one realm, and to an object on another node, `b` runs once `a()`
