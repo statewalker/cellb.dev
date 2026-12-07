@@ -1,5 +1,5 @@
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
-import { cross, rpcCall, STUB } from "./handles.js";
+import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { closingWith, type ObjectHost } from "./object-host.js";
 import type { DurableObjectState } from "./state.js";
@@ -157,6 +157,8 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
     },
   });
   const stub = new Proxy(target, {
+    // workerd's RpcStub.prototype, by which capnweb passes the stub on (core/handles.ts).
+    getPrototypeOf: () => getStubPrototype(),
     get(t, prop, recv) {
       if (prop in t) return Reflect.get(t, prop, recv);
       if (prop === "then" || typeof prop === "symbol") return undefined;

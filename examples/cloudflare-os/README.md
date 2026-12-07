@@ -62,9 +62,9 @@ runners end to end when a checkout is present.
 | | `pnpm run-local` (wrangler dev) | `run-workerd.ts` (test harness) | `run-cellb.ts` (CellB, Node) |
 |---|---|---|---|
 | Sign-up, sign-in, models, admin settings | yes | yes | yes |
-| A workspace, a chat turn, `executeCode` in a Dynamic Worker | yes | yes | **no**: stops at `openWorkspace` (#387) |
-| Cloudflare Access (stand-in) | yes, with `.dev.vars` (below) | yes | not reached past sign-in |
-| AI Gateway (stand-in) | no: its hosts are fixed in code | yes | not reached |
+| A workspace, a chat turn, `executeCode` in a Dynamic Worker | yes | yes | yes, after 0.21.1 (0.21.1 stops at `openWorkspace`, #387) |
+| Cloudflare Access (stand-in) | yes, with `.dev.vars` (below) | yes | yes |
+| AI Gateway (stand-in) | no: its hosts are fixed in code | yes | yes, after 0.21.1 |
 | Frontend (static assets) | yes | no (API only) | served, not checked |
 | Gatekeepers (other Workers) | yes | no | no |
 
@@ -110,9 +110,11 @@ with `loadProject`. In the order the run meets them:
 2. **`ctx.exports.<Class>` as a namespace** (#386) for a class that only a migration declares. On workerd
    every migrated class is one; on CellB only a class with a `durable_objects` binding. Cloudflare
    OS declares no binding, so the runner adds one per migrated class.
-3. **A function passed over Durable Object RPC arrives as itself** (#387), not as a stub. The Overseer
-   calls `notifyClosed.dup()` on the callback the Workshop passes it, which fails on CellB
-   (`i.dup is not a function`). This is where the CellB run stops.
+3. **Fixed after 0.21.1** (#387): a function or an `RpcTarget` passed over Durable Object RPC
+   arrived as itself, not as a stub, so the Overseer's `notifyClosed.dup()` failed at
+   `openWorkspace`. Also fixed: CellB's stubs now have workerd's `RpcStub.prototype`, which capnweb
+   needs to pass a workspace to the browser, and a Worker Loader trace now names its RPC method,
+   which code mode needs to find `run()`'s output.
 4. Reported in `unsupported` (#388): the **Browser Run** binding (`browser`, PDF exports), **version
    metadata** (`version_metadata`), and the flags `allow_irrevocable_stub_storage` (persistent stubs,
    `ctx.restore()`) and `global_fetch_strictly_public`.

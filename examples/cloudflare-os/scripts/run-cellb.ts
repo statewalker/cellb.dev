@@ -10,7 +10,6 @@
 //   --smoke    run the smoke check (one chat turn), print the result and stop
 import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadProject } from "@statewalker/cellb/node";
 import { startAccessIssuer, startAccessProxy } from "../src/access-stub.ts";
 import {
   backendConfig,
@@ -33,7 +32,9 @@ const access = flag("access");
 const gateway = flag("gateway");
 
 // CellB gap (#385): names of `cloudflare:workers` Cloudflare OS imports (scripts/cellb-shims.ts).
+// Before CellB is imported: its runtime loads that module, and Node keeps the first copy it reads.
 if (!flag("no-shims")) applyCellbShims();
+const { loadProject } = await import("@statewalker/cellb/node");
 
 const dir = cfosDir();
 const work = join(EXAMPLE_DIR, ".work", "cellb");

@@ -23,6 +23,7 @@ import {
   REFUSE,
   RPC_PROPERTY,
   STUB,
+  STUB_OF,
 } from "../core/handles.js";
 import type { CellRuntime, WorkerModule } from "../core/runtime.js";
 import { H, type Send, withScheme } from "../transport/cells-link.js";
@@ -115,12 +116,11 @@ export function checkContract(
     if (v === null || (typeof v !== "object" && typeof v !== "function")) return;
     const refused = (v as Record<symbol, unknown>)[REFUSE];
     if (typeof refused === "string") throw refuse("not serializable", at, call);
-    if (typeof v === "function") {
-      if ((v as unknown as Record<symbol, unknown>)[STUB] === true)
-        throw refuse("a stub", at, call);
-      throw refuse("a function", at, call);
-    }
-    if ((v as Record<symbol, unknown>)[STUB] === true) throw refuse("a stub", at, call);
+    const marks = v as Record<symbol, unknown>;
+    if (marks[STUB] === true)
+      // A stub made over a function or an RpcTarget on the way (core/handles.ts) is named for it.
+      throw refuse(typeof marks[STUB_OF] === "string" ? marks[STUB_OF] : "a stub", at, call);
+    if (typeof v === "function") throw refuse("a function", at, call);
     if (isRpcTarget(v)) throw refuse("an RpcTarget", at, call);
     if (isClassHandle(v)) throw refuse("a class handle", at, call);
     if (v instanceof NativeRequest || v instanceof NativeResponse)
