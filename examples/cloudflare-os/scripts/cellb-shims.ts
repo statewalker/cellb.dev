@@ -4,7 +4,9 @@
 //
 // A probe, not a fix: it patches node_modules so the CellB run gets past module loading and shows
 // the next gap (#385). It adds only the names the installed CellB does not export. Idempotent; `--undo` restores the file.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+// pnpm hard-links package files to its store, shared by every install of an identical file (other
+// CellB versions, other projects), so the file is replaced (temp file + rename), never written in place.
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -28,15 +30,22 @@ export function applyCellbShims(undo = false): string {
   if (!existsSync(backup)) copyFileSync(file, backup);
   const original = readFileSync(backup, "utf8");
   if (undo) {
-    writeFileSync(file, original);
+    replaceFile(file, original);
     return file;
   }
   // Only names the installed CellB does not export yet.
   const missing = ["RpcStub", "restore", "tracing"].filter(
     (n) => !new RegExp(`export[^;]*\\b${n}\\b`).test(original),
   );
-  writeFileSync(file, missing.length ? `${original}\n${SHIMS}` : original);
+  replaceFile(file, missing.length ? `${original}\n${SHIMS}` : original);
   return file;
+}
+
+/** Writes a new file and renames it over `file`, so a hard link to the old content is left alone. */
+export function replaceFile(file: string, content: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, file);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

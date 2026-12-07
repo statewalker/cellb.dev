@@ -19,8 +19,9 @@ status, is `subjects/runtimes/research/cloudflare-os-local.md` in statewalker-ro
 ## Run it
 
 ```sh
-cd examples/cloudflare-os
-pnpm install --ignore-workspace
+cd examples
+pnpm install                        # the examples workspace (catalog versions)
+cd cloudflare-os
 node scripts/checkout.ts            # Cloudflare OS into .cloudflare-os, at the checked revision
 ```
 
