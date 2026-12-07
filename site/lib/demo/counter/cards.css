@@ -1,0 +1,75 @@
+/* The home page's counter cards (cards.ts), in the design's colors. */
+.cc-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+.sl-markdown-content .cc-card {
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--cb-border);
+  border-radius: 0.5rem;
+  background: var(--cb-background);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.sl-markdown-content .cc-name {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--cb-muted-foreground);
+}
+.sl-markdown-content .cc-name code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.cc-value {
+  font-family: var(--sl-font-mono);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--cb-foreground);
+}
+/* Starlight spaces every sibling in an article (`* + *`): not inside a card. */
+.sl-markdown-content .cc-card > *,
+.sl-markdown-content .cc-buttons > * {
+  margin: 0;
+}
+.sl-markdown-content .cc-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.sl-markdown-content .sw-cell .cc-button {
+  min-width: 2.25rem;
+  padding: 0.25rem 0.6rem;
+  font-weight: 600;
+}
+.sl-markdown-content .sw-cell .cc-reset {
+  margin-left: auto;
+  background: transparent;
+  color: var(--cb-foreground);
+  font-weight: 400;
+}
+.sl-markdown-content .cc-role {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--cb-muted-foreground);
+}
+.sl-markdown-content .cc-log {
+  margin: 0.4rem 0 0;
+  padding-left: 1.4rem;
+  font-size: 0.75rem;
+  color: var(--cb-muted-foreground);
+}
+.sl-markdown-content .cc-log li {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sl-markdown-content .cc-log code {
+  font-size: inherit;
+}

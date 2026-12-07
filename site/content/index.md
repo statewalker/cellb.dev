@@ -49,42 +49,20 @@ in its own SQLite, and methods the Worker calls over RPC. CellB runs it unchange
 
 ## Try it in this tab
 
-The Worker above, imported as it is from the repository, runs here on CellB, with its SQLite in
-memory (SQLite WASM). Each click is one request through the Worker's `fetch`, one RPC call to the
-counter's `increment()`, and one committed write:
+The Worker above runs here, in your browser, on CellB: no server answers these requests. Each card
+is one `Counter`, the Durable Object named `alpha`, `beta` or `gamma`. A button sends one request
+to the Worker's `fetch` (`POST /increment?name=alpha`, say), which makes one RPC call to that
+counter's `increment()`, `decrement()` or `reset()`; the card shows the count it answers.
 
-```js cell echo
-import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-import { createCellRuntime, wasmMemoryOpener } from "@statewalker/cellb";
-import * as worker from "../lib/demo/counter/project/src/index.ts";
+Each counter's SQLite runs in memory (SQLite WASM), and each commit is logged, before the answer
+leaves, to a bucket in this site's IndexedDB, as celld logs it to S3. Reload the page: the counts
+are still there. Open this page in a second tab: one tab runs the Worker, the other sends it its
+requests, and both tabs' cards follow every click. Close the tab that runs it, and the other takes
+over from the same storage.
 
-const runtime = createCellRuntime({
-  worker,
-  durableObjects: { COUNTER: { className: "Counter" } },
-  openSql: wasmMemoryOpener(await sqlite3InitModule()),
-});
-invalidation.then(() => runtime.close());
-```
-
-```js cell echo
-const name = view(Inputs.radio(["alpha", "beta", "gamma"], { label: "Counter", value: "alpha" }));
-```
-
-```js cell echo
-const clicks = view(Inputs.button("Send a request"));
-```
-
-```js cell echo
-const sent = { clicks: 0, log: [] }; // the requests so far, newest first
-```
-
-```js cell echo
-if (clicks > sent.clicks) { // a new click, not another counter picked
-  sent.clicks = clicks;
-  const res = await runtime.fetch(new Request(`http://localhost/increment?name=${name}`));
-  sent.log.unshift(html`<li><code>GET /increment?name=${name}</code> → <code>${await res.text()}</code></li>`);
-}
-display(sent.log.length ? html`<ol reversed>${sent.log}</ol>` : html`<p>No request yet: press the button.</p>`);
+```js cell
+import { counterCards } from "../lib/demo/counter/cards.ts";
+display(counterCards(["alpha", "beta", "gamma"], invalidation));
 ```
 
 Load it in Node, or in a browser from the folder `cellb build` writes:
@@ -98,7 +76,7 @@ const project = await loadProject("./counter", { data: "./data" });
 import { loadProject } from "@statewalker/cellb/browser";
 const project = await loadProject("/apps/counter/", { data: "counter" });
 
-const res = await project.fetch(new Request("http://localhost/increment?name=alpha"));
+const res = await project.fetch(new Request("http://localhost/increment?name=alpha", { method: "POST" }));
 ```
 
 ## Supported services, measured against workerd
