@@ -17,7 +17,8 @@ pnpm --filter @statewalker/cellb-docs examples            # rebuild the conforma
 
 | Path | What |
 | --- | --- |
-| `lib/demo/counter/project/` | The home page's Durable Object, shown on the home and concepts pages and run there in a cell, on CellB with SQLite WASM |
+| `lib/demo/counter/project/` | The home page's Durable Object (`increment`, `decrement`, `reset`, `get`), shown on the home and concepts pages and run there on CellB with SQLite WASM; valid for workerd as it is |
+| `lib/demo/counter/tabs.ts`, `cards.ts` | The home page's live cards: one tab of the site (a Web Lock's holder) runs the counter, its commits logged to a celld bucket in IndexedDB, so the counts outlive a reload; the other tabs reach it over a BroadcastChannel, and every tab's cards follow every change. `lib/check.ts` presses the buttons in two tabs and reloads |
 | `scripts/build-examples.ts` | Precompiles the conformance projects of `packages/cellb/conformance` into `.cache/examples/` (gitignored): `examples.json` (sources, requests and recorded answers), `built/<project>/` (each project as `cellb build` writes it) and `vendor/sqlite-vec/`. Run with tsx; the generator runs it when `examples.json` is missing, so remove `.cache/examples/` after changing the conformance projects |
 | `lib/conformance-pages.ts` | A generator (`site.json` `generators`): one page per scenario (`/examples/<name>/`) and the index (`/examples/conformance/`), from `.cache/examples/`, whose `built/` and `vendor/` it serves |
 | `lib/conformance-run.ts`, `lib/examples/` | Each scenario page's "Run it in this tab": a Dedicated Worker (`examples/run-worker.ts`) loads the built project with `loadProject`, runs the scenario on CellB and compares the answers with the recorded ones |

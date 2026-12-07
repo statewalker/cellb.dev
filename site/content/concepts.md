@@ -61,7 +61,7 @@ invalidation.then(() => runtime.close());
 const t0 = performance.now();
 const counts = await Promise.all(
   Array.from({ length: 50 }, () =>
-    runtime.fetch(new Request("http://localhost/?name=shared")).then((r) => r.json()).then((j) => j.n),
+    runtime.fetch(new Request("http://localhost/increment?name=shared", { method: "POST" })).then((r) => r.json()).then((j) => j.n),
   ),
 );
 display(html`<p>${counts.length} concurrent requests → ${new Set(counts).size} distinct counts,

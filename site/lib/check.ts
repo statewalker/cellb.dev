@@ -31,6 +31,7 @@ const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
 };
 
 export default async function check({ page, path, expect }: CheckContext) {
+  if (path === "/") return checkCounterDemo(page);
   const example = examples.get(/^\/examples\/([^/]+)\/$/.exec(path)?.[1] ?? "");
   if (!example) return;
   for (const message of EXPECTED[example.name]?.console ?? []) expect("console", message);
@@ -50,4 +51,68 @@ export default async function check({ page, path, expect }: CheckContext) {
   if (state === "failed") throw new Error(`${example.name}: ${status}`);
   if (state === "differs" && !example.knownGap)
     throw new Error(`${example.name}: ${status} (not a known difference)`);
+}
+
+type Page = CheckContext["page"];
+
+/**
+ * The home page's counter cards, as a reader uses them: the buttons change the stored count, a
+ * second tab of the site shows the first one's clicks and its own reach the first, and a reload
+ * finds the counts where they were.
+ */
+async function checkCounterDemo(page: Page) {
+  const ready = (p: Page) =>
+    p.waitForSelector("[data-counter-demo][data-ready]", { timeout: 20_000 });
+  const count = async (p: Page, name: string) =>
+    Number(await p.textContent(`[data-counter="${name}"]`));
+  const press = (p: Page, label: string) =>
+    p.getByRole("button", { name: label, exact: true }).click();
+  const until = async (p: Page, name: string, n: number) => {
+    try {
+      await p.waitForFunction(
+        ([name, n]) =>
+          document.querySelector(`[data-counter="${name}"]`)?.textContent === String(n),
+        [name, n] as const,
+        { timeout: 10_000 },
+      );
+    } catch {
+      throw new Error(`counter ${name}: ${await count(p, name)}, expected ${n}`);
+    }
+  };
+
+  await ready(page);
+  for (const name of ["alpha", "beta", "gamma"]) await until(page, name, 0); // a first visit
+  await press(page, "Increase alpha");
+  await until(page, "alpha", 1);
+  await press(page, "Increase alpha");
+  await press(page, "Increase alpha");
+  await until(page, "alpha", 3);
+  await press(page, "Decrease alpha");
+  await until(page, "alpha", 2);
+  await press(page, "Decrease beta");
+  await until(page, "beta", -1);
+  await press(page, "Reset beta");
+  await until(page, "beta", 0);
+
+  // A second tab: it reads the counts through the first one, which runs the Worker.
+  const second = await page.context().newPage();
+  try {
+    await second.goto(page.url());
+    await ready(second);
+    await until(second, "alpha", 2);
+    await press(second, "Increase gamma");
+    await until(second, "gamma", 1);
+    await until(page, "gamma", 1); // the first tab follows the second's click
+    await press(page, "Increase alpha");
+    await until(second, "alpha", 3); // and the other way
+  } finally {
+    await second.close();
+  }
+
+  // A reload: the counts come back from the browser's storage.
+  await page.reload();
+  await ready(page);
+  await until(page, "alpha", 3);
+  await until(page, "beta", 0);
+  await until(page, "gamma", 1);
 }
