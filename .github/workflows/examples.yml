@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Node (fake-openai, Flue, pi and opencode, EmDash, Tesseract OCR, Lunora, the in-browser builder)
+          - name: Node (fake-openai, Flue, pi and opencode, Cloudflare OS's stand-ins, EmDash, Tesseract OCR, Lunora, the in-browser builder)
             browser: false
             run: |
               pnpm --filter @statewalker/fake-openai test
@@ -38,6 +38,7 @@ jobs:
               pnpm --filter @statewalker/tesseract-ocr-example fixtures
               pnpm --filter @statewalker/tesseract-ocr-example test
               pnpm --filter @statewalker/agent-examples test
+              pnpm --filter @statewalker/cloudflare-os-example test
               pnpm --filter @statewalker/emdash-example test
               cd astro-in-browser
               pnpm exec vitest run

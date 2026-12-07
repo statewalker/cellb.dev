@@ -1,0 +1,33 @@
+{
+  "name": "@statewalker/cloudflare-os-example",
+  "version": "0.0.1",
+  "description": "Cloudflare OS run locally and offline, on workerd and on CellB, against a scripted model, with Cloudflare Access and AI Gateway stand-ins",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "checkout": "node scripts/checkout.ts",
+    "smoke:wrangler-dev": "node scripts/smoke-wrangler-dev.ts",
+    "start:workerd": "node scripts/run-workerd.ts",
+    "start:cellb": "node --experimental-async-context-frame scripts/run-cellb.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "capnweb": "^0.13.1",
+    "jose": "6.2.18",
+    "jsonc-parser": "^3.3.1",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@statewalker/cellb": "~0.21.1",
+    "@types/node": "catalog:",
+    "@types/ws": "^8.18.2",
+    "esbuild": "0.28.2",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
