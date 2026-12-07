@@ -21,7 +21,7 @@
   "dependencies": {
     "@jridgewell/remapping": "catalog:",
     "@jridgewell/sourcemap-codec": "catalog:",
-    "@observablehq/notebook-kit": "~2.11.0",
+    "@observablehq/notebook-kit": "~2.12.0",
     "@portabletext/markdown": "^2.9.4",
     "@portabletext/to-html": "^6.0.0",
     "@statewalker/cellb-bundler": "workspace:*",

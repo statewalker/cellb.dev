@@ -171,7 +171,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "workerd": "1.20261129.1",
+    "workerd": "1.20261202.1",
     "zod": "^3.25.0"
   }
 }
