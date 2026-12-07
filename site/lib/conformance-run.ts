@@ -71,7 +71,10 @@ function row(title: string, judge: string, theirs: string, ours: string, same: b
     ["CellB, in this tab", ours],
   ]) {
     const cell = el("div", "cr-cell");
-    cell.append(el("p", "cr-label", label), el("pre", "cr-pre", text));
+    const pre = el("pre", "cr-pre", text);
+    // A long exchange scrolls in its box: the keyboard reaches and scrolls it (WCAG 2.1.1).
+    pre.tabIndex = 0;
+    cell.append(el("p", "cr-label", label), pre);
     grid.append(cell);
   }
   r.append(head, grid);
