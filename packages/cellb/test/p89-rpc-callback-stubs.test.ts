@@ -50,6 +50,15 @@ export class Keeper extends DurableObject {
   pingForeign() {
     return this.foreign.ping();
   }
+  dropForeign() {
+    this.foreign[Symbol.dispose]();
+  }
+  useForeign(stub) {
+    return stub.ping();
+  }
+  hi(target) {
+    return target.hi();
+  }
   prototypeOf(v) {
     return Object.getPrototypeOf(v) === RpcStub.prototype;
   }
@@ -84,15 +93,24 @@ const remoteLike = () => new RemoteLike();
 // disposed is dead. Passed over RPC, the callee's stub holds a dup of its own, as on workerd
 // (rpc_params_dup_stubs), so the caller can dispose its copy when the call returns.
 class ForeignStub extends RpcTarget {
-  constructor(state = { alive: 0 }) {
-    super();
-    this.state = state;
-    this.disposed = false;
-    state.alive++;
-  }
-  dup() { return new ForeignStub(this.state); }
+  dup() { return foreignStub(this.state); }
   ping() { if (this.disposed) throw new Error("disposed"); return "pong"; }
   [Symbol.dispose]() { if (!this.disposed) { this.disposed = true; this.state.alive--; } }
+}
+// Callable, as capnweb's stubs are: a function whose prototype is the stub class.
+const foreignStub = (state = { alive: 0 }) => {
+  const stub = () => "called";
+  Object.setPrototypeOf(stub, ForeignStub.prototype);
+  Object.assign(stub, { state, disposed: false });
+  state.alive++;
+  return stub;
+};
+// A user's own RpcTarget with dup() and [Symbol.dispose]: not another RPC system's stub.
+class Resource extends RpcTarget {
+  constructor() { super(); this.dups = 0; }
+  dup() { this.dups++; return 7; }
+  [Symbol.dispose]() {}
+  hi() { return "hi"; }
 }
 class Watcher extends RpcTarget {
   constructor() { super(); this.log = []; }
@@ -115,10 +133,20 @@ export default {
       updated: await keeper.callUpdated(remoteLike()),
       // A foreign stub the caller disposes after the call stays alive in the callee's dup.
       foreign: await (async () => {
-        const stub = new ForeignStub();
+        const stub = foreignStub();
         await keeper.keepForeign(stub);
         stub[Symbol.dispose]();
-        return [await keeper.pingForeign(), stub.state.alive];
+        const kept = [await keeper.pingForeign(), stub.state.alive];
+        // Its dup is disposed with the callee's last handle; a stub only used makes none.
+        await keeper.dropForeign();
+        const used = foreignStub(stub.state);
+        const pong = await keeper.useForeign(used);
+        used[Symbol.dispose]();
+        return [...kept, stub.state.alive, pong];
+      })(),
+      resource: await (async () => {
+        const r = new Resource();
+        return [await keeper.hi(r), r.dups];
       })(),
       // A pipelined RpcPromise passed on is its value, not a stub of it.
       pipelined: await keeper.use(keeper.get().foo),
@@ -166,7 +194,8 @@ describe("P89 functions and RpcTargets cross RPC as stubs, as on workerd", () =>
         given: { ...stub, result: "notified x" },
         service: stub,
         updated: 42,
-        foreign: ["pong", 1],
+        foreign: ["pong", 1, 0, "pong"],
+        resource: ["hi", 0],
         pipelined: '{"bar":42}',
         stored:
           "DataCloneError: Only ctx.exports.<name>({ props }) stubs and class handles can be stored.",

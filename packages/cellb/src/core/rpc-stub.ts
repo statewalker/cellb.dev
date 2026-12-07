@@ -35,10 +35,16 @@ interface Holder {
   refs: number;
   /** Set when `cross` made the stub: what it stands for, for refusals (handles.ts STUB_OF). */
   of?: string;
+  /**
+   * The target is another RPC system's stub (capnweb's): `dup()` on this stub takes a dup of it,
+   * which the new handle owns. `owns: false` marks the caller's copy, which the caller disposes.
+   */
+  foreign?: boolean;
+  owns?: boolean;
 }
 
 function release(holder: Holder): void {
-  if (--holder.refs > 0) return;
+  if (--holder.refs > 0 || holder.owns === false) return;
   const dispose = holder.target?.[Symbol.dispose];
   if (typeof dispose === "function") Promise.resolve().then(() => dispose.call(holder.target));
 }
@@ -103,6 +109,13 @@ function localStub(holder: Holder): any {
       if (prop === "dup")
         return () => {
           live();
+          // Another RPC system's stub: a dup of it of its own, disposed with this handle's last
+          // copy (as workerd does since rpc_params_dup_stubs), so the caller may dispose its own.
+          if (holder.foreign) {
+            const own = holder.target.dup();
+            if (own && (typeof own === "object" || typeof own === "function"))
+              return localStub({ ...holder, target: own, refs: 1, owns: true });
+          }
           holder.refs++;
           return localStub(holder);
         };
@@ -118,16 +131,27 @@ function localStub(holder: Holder): any {
 setTargetStub((target) => {
   const of =
     typeof target === "function" && !(target instanceof RpcTarget) ? "a function" : "an RpcTarget";
-  // A stub of another RPC system (capnweb's: its own `dup()` and `[Symbol.dispose]`): the stub
-  // holds a dup of its own, as workerd does since rpc_params_dup_stubs (2026-01-20), so the caller
-  // may dispose its copy when the call returns. The dup is disposed with the last handle.
-  const t = target as { dup?: unknown; [Symbol.dispose]?: unknown };
-  const own =
-    typeof t.dup === "function" && typeof t[Symbol.dispose] === "function"
-      ? (t.dup as () => object)()
-      : target;
-  return localStub({ target: own, refs: 1, of });
+  return localStub({
+    target,
+    refs: 1,
+    of,
+    ...(isForeignStub(target) && { foreign: true, owns: false }),
+  });
 });
+
+/**
+ * Another RPC system's stub, by capnweb's shape: a callable RpcTarget with its own `dup()` and
+ * `[Symbol.dispose]`. A user's own RpcTarget with those methods is not one.
+ */
+function isForeignStub(v: object): boolean {
+  const t = v as { dup?: unknown; [Symbol.dispose]?: unknown };
+  return (
+    typeof v === "function" &&
+    v instanceof RpcTarget &&
+    typeof t.dup === "function" &&
+    typeof t[Symbol.dispose] === "function"
+  );
+}
 
 export class RpcStub {
   constructor(target: unknown) {
