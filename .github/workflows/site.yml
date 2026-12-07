@@ -26,5 +26,5 @@ jobs:
       preview-name: cellb
       # 0.2.1: `sw-site check` applies `_redirects` before files, as the host does
       # (statewalker/statewalker-knowledge#95).
-      site-astro-version: "^0.2.1"
+      site-astro-version: "^0.3.0"
     secrets: inherit
