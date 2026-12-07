@@ -41,6 +41,27 @@ export class Keeper extends DurableObject {
   async use(v) {
     return JSON.stringify(await v);
   }
+  callUpdated(target) {
+    return target.updated(21);
+  }
+  keepForeign(stub) {
+    this.foreign = stub.dup();
+  }
+  pingForeign() {
+    return this.foreign.ping();
+  }
+  dropForeign() {
+    this.foreign[Symbol.dispose]();
+  }
+  useForeign(stub) {
+    return stub.ping();
+  }
+  hi(target) {
+    return target.hi();
+  }
+  prototypeOf(v) {
+    return Object.getPrototypeOf(v) === RpcStub.prototype;
+  }
   store() {
     try {
       this.ctx.storage.kv.put("k", this.env.KEEPER.getByName("b"));
@@ -52,6 +73,44 @@ export class Keeper extends DurableObject {
 }
 export class Service extends WorkerEntrypoint {
   take(callback) { return describe(callback); }
+}
+// A callable RpcTarget, as capnweb's stubs are: a Proxy over a function whose prototype chain
+// leads to RpcTarget. workerd passes it as an RpcTarget.
+class CallableTarget extends RpcTarget {}
+const callableTarget = () =>
+  new Proxy(() => "called", { getPrototypeOf: () => CallableTarget.prototype });
+// A target whose method has no Function.prototype.apply, as a capnweb stub's method (a Proxy
+// that reads \`apply\` as a remote property): the call goes through the function itself.
+class RemoteLike extends RpcTarget {
+  constructor() {
+    super();
+    this.updated = (n) => n * 2;
+    Object.setPrototypeOf(this.updated, null);
+  }
+}
+const remoteLike = () => new RemoteLike();
+// A stub of another RPC system (capnweb's): dup() gives an independent handle, and a handle
+// disposed is dead. Passed over RPC, the callee's stub holds a dup of its own, as on workerd
+// (rpc_params_dup_stubs), so the caller can dispose its copy when the call returns.
+class ForeignStub extends RpcTarget {
+  dup() { return foreignStub(this.state); }
+  ping() { if (this.disposed) throw new Error("disposed"); return "pong"; }
+  [Symbol.dispose]() { if (!this.disposed) { this.disposed = true; this.state.alive--; } }
+}
+// Callable, as capnweb's stubs are: a function whose prototype is the stub class.
+const foreignStub = (state = { alive: 0 }) => {
+  const stub = () => "called";
+  Object.setPrototypeOf(stub, ForeignStub.prototype);
+  Object.assign(stub, { state, disposed: false });
+  state.alive++;
+  return stub;
+};
+// A user's own RpcTarget with dup() and [Symbol.dispose]: not another RPC system's stub.
+class Resource extends RpcTarget {
+  constructor() { super(); this.dups = 0; }
+  dup() { this.dups++; return 7; }
+  [Symbol.dispose]() {}
+  hi() { return "hi"; }
 }
 class Watcher extends RpcTarget {
   constructor() { super(); this.log = []; }
@@ -70,6 +129,25 @@ export default {
       log: watcher.log,
       given: { ...describe(given.notify), result: await given.notify("x") },
       service: await env.SERVICE.take(() => 1),
+      // A method is called as itself, not through its \`apply\` property.
+      updated: await keeper.callUpdated(remoteLike()),
+      // A foreign stub the caller disposes after the call stays alive in the callee's dup.
+      foreign: await (async () => {
+        const stub = foreignStub();
+        await keeper.keepForeign(stub);
+        stub[Symbol.dispose]();
+        const kept = [await keeper.pingForeign(), stub.state.alive];
+        // Its dup is disposed with the callee's last handle; a stub only used makes none.
+        await keeper.dropForeign();
+        const used = foreignStub(stub.state);
+        const pong = await keeper.useForeign(used);
+        used[Symbol.dispose]();
+        return [...kept, stub.state.alive, pong];
+      })(),
+      resource: await (async () => {
+        const r = new Resource();
+        return [await keeper.hi(r), r.dups];
+      })(),
       // A pipelined RpcPromise passed on is its value, not a stub of it.
       pipelined: await keeper.use(keeper.get().foo),
       // A Durable Object stub is refused by storage with workerd's reason.
@@ -79,6 +157,9 @@ export default {
       prototypes: [
         Object.getPrototypeOf(await keeper.target()) === RpcStub.prototype,
         Object.getPrototypeOf(keeper) === RpcStub.prototype,
+        await keeper.prototypeOf(callableTarget()),
+        // A plain function's stub stays a function (capnweb passes it as a callback).
+        await keeper.prototypeOf(() => 1),
       ],
     });
   },
@@ -112,10 +193,13 @@ describe("P89 functions and RpcTargets cross RPC as stubs, as on workerd", () =>
         log: ["later"],
         given: { ...stub, result: "notified x" },
         service: stub,
+        updated: 42,
+        foreign: ["pong", 1, 0, "pong"],
+        resource: ["hi", 0],
         pipelined: '{"bar":42}',
         stored:
           "DataCloneError: Only ctx.exports.<name>({ props }) stubs and class handles can be stored.",
-        prototypes: [true, true],
+        prototypes: [true, true, true, false],
       });
     } finally {
       await runtime.close();

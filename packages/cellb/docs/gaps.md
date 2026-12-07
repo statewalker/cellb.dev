@@ -26,8 +26,13 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 - **The callee gets a stub, as on workerd.** Within one realm, a function or an `RpcTarget` in
   a call's arguments or result reaches the other side as a stub over it: callable, with `dup()`
   and `[Symbol.dispose]`, its calls returning RpcPromises, so code that keeps a callback past the
-  call (`cb.dup()`) works. A stub of an object reports workerd's `RpcStub.prototype`, by which
-  capnweb passes it on as a stub.
+  call (`cb.dup()`) works. A stub of an object (a callable `RpcTarget` included) reports workerd's
+  `RpcStub.prototype`, by which capnweb passes it on as a stub. A stub over another RPC system's
+  stub (capnweb's: a callable `RpcTarget` with its own `dup()` and `[Symbol.dispose]`) takes a
+  dup of it when the callee calls `dup()`, and disposes that dup with its last handle, as workerd
+  does since `rpc_params_dup_stubs`: the caller may dispose its copy when the call returns.
+  Unlike workerd, a parameter's stub the callee keeps without `dup()` is not disposed when the
+  call returns.
 - **A call on a stub returns an RpcPromise**, as on workerd: `stub.a().b()` and
   `await stub.a().x.y` work before `a()` settles. Across an isolate's port `b` is sent at once,
   naming `a`'s pending answer; in one realm, and to an object on another node, `b` runs once `a()`

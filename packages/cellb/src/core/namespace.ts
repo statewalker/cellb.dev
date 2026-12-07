@@ -75,7 +75,7 @@ async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Pr
   const r = await h.deliver((obj) => {
     const m = obj[method];
     if (typeof m !== "function") throw new TypeError(`${method} is not a function`); // celld's wording
-    return m.apply(obj, copied);
+    return Reflect.apply(m, obj, copied);
   });
   return cross(r);
 }

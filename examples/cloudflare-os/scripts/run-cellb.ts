@@ -38,7 +38,7 @@ const { loadProject } = await import("@statewalker/cellb/node");
 
 const dir = cfosDir();
 const work = join(EXAMPLE_DIR, ".work", "cellb");
-if (!flag("no-build")) prepareCheckout(dir);
+if (!flag("no-build")) prepareCheckout(dir, { access });
 
 // The stand-ins. The issuer needs no port of its own: the backend's JWKS fetch is answered by the
 // outbound hook, as are the hard-coded Cloudflare API hosts.

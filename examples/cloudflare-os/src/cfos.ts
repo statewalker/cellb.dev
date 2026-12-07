@@ -64,8 +64,11 @@ export function backendConfig(dir: string, options: BackendOptions): WranglerCon
 }
 
 /** Runs `pnpm run-local`'s build steps that the backend needs (dependencies, typed-storage, the frontend). */
-export function prepareCheckout(dir: string): void {
-  const pnpm = (args: string[]) => execFileSync("pnpm", args, { cwd: dir, stdio: "inherit" });
+export function prepareCheckout(dir: string, options: { access?: boolean } = {}): void {
+  // The frontend signs in through Cloudflare Access only when built with VITE_CF_ACCESS_MODE
+  // (workshop-frontend's useAuth.ts); otherwise it shows its password form.
+  const env = { ...process.env, VITE_CF_ACCESS_MODE: options.access ? "true" : "false" };
+  const pnpm = (args: string[]) => execFileSync("pnpm", args, { cwd: dir, stdio: "inherit", env });
   if (!existsSync(join(dir, "node_modules"))) pnpm(["install", "--frozen-lockfile"]);
   pnpm(["exec", "vp", "run", "--cache", "@gadgets/typed-storage#build"]);
   pnpm(["exec", "vp", "run", "--cache", "@gadgets/workshop-frontend#build:assets"]);

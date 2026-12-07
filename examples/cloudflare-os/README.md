@@ -57,6 +57,20 @@ Flags of both runners: `--access` (users come through the Access proxy), `--gate
 `--smoke` they keep serving and print the URL. `pnpm test` runs the stand-ins' tests, and the two
 runners end to end when a checkout is present.
 
+## In the browser
+
+`node --experimental-async-context-frame scripts/run-cellb.ts --access` serves Cloudflare OS's
+own frontend on CellB at <http://localhost:8787>, through the Access stand-in, as
+`alice@example.com`. Add the scripted model to her account over the API, as `src/smoke.ts` does
+(`addModel` with provider `ollama`, the printed model URL and no key, then `setPreferredModel` and
+`completeOnboarding`). Then a chat turn runs code in a Dynamic Worker:
+
+![Cloudflare OS on CellB: the home page, signed in through the Access stand-in](docs/cellb-home.png)
+
+![A chat turn on CellB: the scripted model runs executeCode, and the code returns 6*7=42](docs/cellb-chat.png)
+
+(CellB after 0.21.1; captured with Playwright, 1280×800.)
+
 ## What runs where
 
 | | `pnpm run-local` (wrangler dev) | `run-workerd.ts` (test harness) | `run-cellb.ts` (CellB, Node) |
@@ -85,7 +99,9 @@ CF_ACCESS_AUD=local-cloudflare-os
 
 and run `node scripts/smoke-wrangler-dev.ts --access` (issuer on 8790, proxy on 8788). A client
 must send a same-origin `Origin` on the `/api` upgrade, as browsers do: the backend refuses `/api`
-behind Access otherwise.
+behind Access otherwise. The frontend signs in through Access only when built with
+`VITE_CF_ACCESS_MODE=true` (otherwise it shows its password form): the runners build it so with
+`--access`; for `pnpm run-local`, set it in the environment.
 
 **AI Gateway and Workers AI** (`src/cloudflare-apis-stub.ts`). The backend builds
 `https://gateway.ai.cloudflare.com/v1/{account}/{gateway}/{route}` and reads each call's cost from
