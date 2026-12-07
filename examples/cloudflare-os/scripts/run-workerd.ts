@@ -24,7 +24,7 @@ const access = flag("access");
 const gateway = flag("gateway");
 
 const dir = cfosDir();
-if (!flag("no-build")) prepareCheckout(dir);
+if (!flag("no-build")) prepareCheckout(dir, { access });
 // Cloudflare OS's own Wrangler, so the harness runs the workerd its lockfile pins.
 // Typed here for the calls used: the example does not depend on wrangler itself.
 type TestHarness = { listen(): Promise<{ url: URL }>; dispose?(): Promise<void> };

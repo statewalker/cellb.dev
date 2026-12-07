@@ -31,6 +31,13 @@ const toRequest = (req: IncomingMessage, body?: Uint8Array): Request => {
 
 const closeCode = (code: number | undefined) =>
   code && code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000;
+/**
+ * A client's close code as the Worker's `WebSocket.close()` accepts it: 1000 or 3000-4999, as
+ * the Web API's. A browser leaving the page closes with 1001, which it would refuse (and the
+ * throw, in a `ws` event handler, would end the process).
+ */
+export const workerCloseCode = (code: number | undefined) =>
+  code === 1000 || (code !== undefined && code >= 3000 && code <= 4999) ? code : 1000;
 
 export async function serveNode(
   handler: (request: Request) => Promise<Response>,
@@ -81,7 +88,7 @@ export async function serveNode(
         worker.send(binary ? (new Uint8Array(data).buffer as ArrayBuffer) : data.toString());
       });
       client.on("close", (code: number, reason: Buffer) =>
-        worker.close(closeCode(code), reason.toString()),
+        worker.close(workerCloseCode(code), reason.toString()),
       );
       worker.addEventListener("message", (event) => {
         if (process.env.DEBUG_WS) console.error(`ws <- ${String(event.data).slice(0, 600)}`);

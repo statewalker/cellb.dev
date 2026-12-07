@@ -13,6 +13,7 @@
  * Not (yet) as workerd: within one realm, passing an RpcStub in a call does not move its
  * ownership (the sender's handle stays usable); to a loaded Worker's isolate it does.
  */
+import { RpcTarget } from "./durable-object.js";
 import {
   cross,
   getStubPrototype,
@@ -63,7 +64,7 @@ function localStub(holder: Holder): any {
           throw new TypeError(
             `The RPC receiver does not implement the method "${path.join(".")}".`,
           );
-        return v.apply(receiver, cross(args));
+        return Reflect.apply(v, receiver, cross(args)); // not v.apply: a remote method reads `apply` as a property
       }, cross);
     return new Proxy(method, {
       get(t, prop) {
@@ -79,10 +80,12 @@ function localStub(holder: Holder): any {
     });
   };
   const callable = typeof holder.target === "function";
+  // A plain function's stub stays a function (capnweb passes it as a callback). Any other stub,
+  // a callable RpcTarget's included (capnweb's own stubs are), has workerd's RpcStub.prototype,
+  // as on workerd: capnweb passes it on as a stub, and Cloudflare OS tells it from a capnweb stub.
+  const plainFunction = callable && !(holder.target instanceof RpcTarget);
   const stub: any = new Proxy(callable ? () => {} : {}, {
-    // A stub of an object has workerd's RpcStub.prototype (capnweb passes it on as a stub); a
-    // stub of a function stays a function to it.
-    getPrototypeOf: (t) => (callable ? Object.getPrototypeOf(t) : getStubPrototype()),
+    getPrototypeOf: (t) => (plainFunction ? Object.getPrototypeOf(t) : getStubPrototype()),
     apply: (_t, _this, args) =>
       rpcCall(() => {
         live();
@@ -112,13 +115,19 @@ function localStub(holder: Holder): any {
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
 // A function or an RpcTarget crossing a call in one realm becomes a stub over it, as on workerd.
-setTargetStub((target) =>
-  localStub({
-    target,
-    refs: 1,
-    of: typeof target === "function" ? "a function" : "an RpcTarget",
-  }),
-);
+setTargetStub((target) => {
+  const of =
+    typeof target === "function" && !(target instanceof RpcTarget) ? "a function" : "an RpcTarget";
+  // A stub of another RPC system (capnweb's: its own `dup()` and `[Symbol.dispose]`): the stub
+  // holds a dup of its own, as workerd does since rpc_params_dup_stubs (2026-01-20), so the caller
+  // may dispose its copy when the call returns. The dup is disposed with the last handle.
+  const t = target as { dup?: unknown; [Symbol.dispose]?: unknown };
+  const own =
+    typeof t.dup === "function" && typeof t[Symbol.dispose] === "function"
+      ? (t.dup as () => object)()
+      : target;
+  return localStub({ target: own, refs: 1, of });
+});
 
 export class RpcStub {
   constructor(target: unknown) {

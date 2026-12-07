@@ -317,7 +317,11 @@ export function entrypointStub(
       const fn = instance?.[method];
       if (typeof fn !== "function")
         throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
-      return fn.apply(instance, typeof target === "function" ? args : [...args, env, objectCtx()]);
+      return Reflect.apply(
+        fn,
+        instance,
+        typeof target === "function" ? args : [...args, env, objectCtx()],
+      );
     },
     async (req) => {
       const instance = make();
