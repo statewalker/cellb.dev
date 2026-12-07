@@ -63,6 +63,8 @@ packages/containers/   containers for cellb (experimental): ctx.container backed
                        sandboxes in browsers and Node, FilesApi mounts, examples (see its README)
 examples/flue/         a Flue agent app (Cloudflare target, Agents SDK) on cellb, in Node and Chromium
 examples/agents/       pi and opencode in Durable Objects on cellb, against the fake model
+examples/cloudflare-os/  Cloudflare OS offline on workerd and (as far as it goes) on cellb: a scripted model, Cloudflare
+                       Access and AI Gateway stand-ins, and the cellb gaps it meets
 examples/lunora/       Lunora's todo-app (built for Lunora's celld target) on cellb in Node and Chromium, and
                        Lunora's celld conformance run on cellb
 examples/tesseract-ocr/  Tesseract OCR and PDF → PortableText in Durable Objects (wasm modules, alarms as a

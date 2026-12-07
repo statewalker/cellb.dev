@@ -130,6 +130,40 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  cloudflare-os:
+    dependencies:
+      capnweb:
+        specifier: ^0.13.1
+        version: 0.13.1
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@statewalker/cellb':
+        specifier: ~0.21.1
+        version: 0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   emdash:
     dependencies:
       '@astrojs/cloudflare':
@@ -3678,6 +3712,28 @@ packages:
       esbuild:
         optional: true
 
+  '@statewalker/cellb@0.21.1':
+    resolution: {integrity: sha512-+jwTr07EfLUPEY2Tc62OzMvQX7KbUFxLm8abylBi011FP735ZViLltS4iYNaPsfRhUhxYeFSFNtmqnVHjtJnbQ==}
+    engines: {node: '>=22.13'}
+    hasBin: true
+    peerDependencies:
+      '@statewalker/webrun-bundler': ^0.2.0
+      '@statewalker/webrun-modules': ^0.4.0
+      '@statewalker/webrun-site-builder': ^0.3.0
+      '@statewalker/webrun-site-host': ^0.6.0
+      esbuild: '>=0.25'
+    peerDependenciesMeta:
+      '@statewalker/webrun-bundler':
+        optional: true
+      '@statewalker/webrun-modules':
+        optional: true
+      '@statewalker/webrun-site-builder':
+        optional: true
+      '@statewalker/webrun-site-host':
+        optional: true
+      esbuild:
+        optional: true
+
   '@statewalker/db-api@0.1.7':
     resolution: {integrity: sha512-pOrHF9vIseL4QgjK2voyHHJmKTV1MPaGo2MwWemVYTOZ0aQ8E3NP/IKCBh0gu+IjFY8FnPJ00FxafS0YxjwxVw==}
 
@@ -3718,14 +3774,26 @@ packages:
   '@statewalker/webrun-http-browser@0.17.2':
     resolution: {integrity: sha512-3KMqiP2RtOhQsJJntzw+8de+ANJBXONzu6JbMYtSVRv4cND5GltjbOVU9G0LIf+B5j6eoFGwq+c5WcZevBYeyg==}
 
+  '@statewalker/webrun-http-browser@0.19.0':
+    resolution: {integrity: sha512-WS86jZ9pc5B/E56FCJoFf92bV0BvW8rwETTCWnS8T8WMRUvr0rLlkPcURhvclaJDV/okne8FpquLobbpIw4kZQ==}
+
   '@statewalker/webrun-http-streams@0.8.2':
     resolution: {integrity: sha512-bCEmDUSmXJmduNsn6eLj0Yv7HmfBNpNR3DUqA2Zndtd4Ct+WYVWlcxtblTQXH/eBRDoekRj8xyR1sJo5O3SRYw==}
 
   '@statewalker/webrun-modules@0.4.0':
     resolution: {integrity: sha512-F0h6bHGQwxXiXBayjeWzMddf+5C9VGHfW8sRZCKGLeZB4Q71Dv2Jg+GOzz9zmwCDrNoEVZFk3G4UlskHFpqY8Q==}
 
+  '@statewalker/webrun-msgpack@0.16.0':
+    resolution: {integrity: sha512-DmEfFHwfI4bwjNlGd1FiQNUL2nus6Ja0QG9FYbMsH7/rXa9PUTjFnClgIHf6DH0Qc/5DUjvJDtDB9Atf2TXu3g==}
+
   '@statewalker/webrun-rpc@0.15.2':
     resolution: {integrity: sha512-BfgZKmF5bdGpulZ1BSizM3R52m7Zq2iQR3/Iehc2wk37nqyGoeUmu76gbRaF9fBniADDnjqGSKekVISgKy/d4A==}
+
+  '@statewalker/webrun-rpc@0.17.0':
+    resolution: {integrity: sha512-78gX3LIJ9v8ukd5aM8w3hBIPOjJrRCfUwluDUg6EH+WXbZsdaCpFNuMTFwW4wgv12Ju4h30M2EnzF07BjcoDlA==}
+
+  '@statewalker/webrun-streams-ws@0.5.3':
+    resolution: {integrity: sha512-BNSty94Ez9+pdl8B/SdQM/pati3uqQB14pVKBfOFWObFF0ZGXRZ7oEo9hMprQliLGiWsVD1sR23qGgJtocOd0Q==}
 
   '@statewalker/webrun-streams@0.6.2':
     resolution: {integrity: sha512-MF3gqrjPi5wdgvgtWHd4IuTgjPr0vEU23Mugf4pL+nw3ufYFT58HgT8o86bPAyuvtM8KcDavyCE24iBhjqiMjg==}
@@ -5319,8 +5387,20 @@ packages:
   caniuse-lite@1.0.30001828:
     resolution: {integrity: sha512-7MWeT+3DlrpuDybTWHl4Zb1Z80Z1fLLnOXuBjDXebzDVcqnEWUlV8JcbASg8B8BhcW8QT2UiR1KAtzYFIZHZYA==}
 
+  capnp-es@0.0.17:
+    resolution: {integrity: sha512-uIm/Aju0TNUkL51aBbhPl/2fWsSMiqDjnTnPYyx6oCAQReGCRDl7kZPDNZFer2WhOwR9+B/72olbxUV1GgoKbw==}
+    hasBin: true
+    peerDependencies:
+      typescript: ^5.7.3 || ^6.0.0
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   capnweb@0.12.0:
     resolution: {integrity: sha512-jgZ/LMtMVTi+RVlooIslH78Gg23XbDTdvcLghWx3oz17D6u5GuJARt+uhZk/wcTo+f81eeabfnow4d3zLBj+JQ==}
+
+  capnweb@0.13.1:
+    resolution: {integrity: sha512-JEE/MYKv41blYv5MGGzKiT3DT4qz00AQ+NsmPSdVFVSKuy2/ggUI4aDGJO+jEvAXNXuZURoxo7hCfx+VKbM32g==}
 
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
@@ -6715,9 +6795,6 @@ packages:
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
-
-  jose@6.2.17:
-    resolution: {integrity: sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==}
 
   jose@6.2.18:
     resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
@@ -8761,18 +8838,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.22.2:
-    resolution: {integrity: sha512-/rEZ2ejown2N5gxVTHUu9bVVC7ttu0/Tgzf5hbTOixR3Fs7mbbXgn2DbdbcKgJOmpQMtrIUWivtYuVMnp/W/yA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
@@ -10575,7 +10640,7 @@ snapshots:
       '@oslojs/encoding': 1.1.0
       '@oslojs/webauthn': 1.0.0
       astro: 7.4.13(@types/node@26.6.6)(aws4fetch@1.0.20)(esbuild@0.28.2)(idb-keyval@6.3.0)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
-      jose: 6.2.17
+      jose: 6.2.18
       ulidx: 2.4.1
       zod: 4.6.7
     optionalDependencies:
@@ -10604,7 +10669,7 @@ snapshots:
       '@cloudflare/workers-types': 5.20261120.1
       astro: 7.4.13(@types/node@26.6.6)(aws4fetch@1.0.20)(esbuild@0.28.2)(idb-keyval@6.3.0)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       emdash: 1.5.0(0c631689c9b4a7c0f6e4ffddb75bc6e6)
-      jose: 6.2.17
+      jose: 6.2.18
       kysely: 0.29.8
       kysely-d1: 0.4.0(kysely@0.29.8)
       ulidx: 2.4.1
@@ -12643,7 +12708,7 @@ snapshots:
       express: 5.3.0
       express-rate-limit: 8.7.4(express@5.3.0)
       hono: 4.13.19
-      jose: 6.2.17
+      jose: 6.2.18
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
@@ -14204,6 +14269,39 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  '@statewalker/cellb@0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      '@sqlite.org/sqlite-wasm': 3.54.1-build1
+      '@statewalker/webrun-files': 0.12.0
+      '@statewalker/webrun-files-browser': 0.12.0
+      '@statewalker/webrun-files-mem': 0.12.0
+      '@statewalker/webrun-files-node': 0.12.0
+      '@statewalker/webrun-http-browser': 0.19.0
+      '@statewalker/webrun-http-streams': 0.8.2
+      '@statewalker/webrun-msgpack': 0.16.0
+      '@statewalker/webrun-rpc': 0.17.0
+      '@statewalker/webrun-streams': 0.6.2
+      '@statewalker/webrun-streams-ws': 0.5.3
+      acorn: 8.19.0
+      assert: 2.1.0
+      buffer: 6.0.3
+      capnp-es: 0.0.17(typescript@7.0.2)
+      events: 3.3.0
+      path-browserify: 1.0.1
+      sqlite-vec: 0.1.9
+      util: 0.12.5
+      worker-timers: 8.0.36
+      ws: 8.23.0
+    optionalDependencies:
+      '@statewalker/webrun-bundler': 0.2.0(esbuild-wasm@0.28.2)
+      '@statewalker/webrun-modules': 0.4.0
+      esbuild: 0.28.2
+    transitivePeerDependencies:
+      - bufferutil
+      - typescript
+      - utf-8-validate
+
   '@statewalker/db-api@0.1.7': {}
 
   '@statewalker/db-sqlite-browser@0.2.5':
@@ -14259,6 +14357,13 @@ snapshots:
       '@statewalker/webrun-streams': 0.6.2
       idb-keyval: 6.3.0
 
+  '@statewalker/webrun-http-browser@0.19.0':
+    dependencies:
+      '@statewalker/webrun-http-streams': 0.8.2
+      '@statewalker/webrun-rpc': 0.17.0
+      '@statewalker/webrun-streams': 0.6.2
+      idb-keyval: 6.3.0
+
   '@statewalker/webrun-http-streams@0.8.2':
     dependencies:
       '@statewalker/webrun-streams': 0.6.2
@@ -14278,7 +14383,19 @@ snapshots:
       semver: 7.8.6
       sucrase: 3.35.1
 
+  '@statewalker/webrun-msgpack@0.16.0':
+    dependencies:
+      '@statewalker/webrun-rpc': 0.17.0
+
   '@statewalker/webrun-rpc@0.15.2':
+    dependencies:
+      '@statewalker/webrun-streams': 0.6.2
+
+  '@statewalker/webrun-rpc@0.17.0':
+    dependencies:
+      '@statewalker/webrun-streams': 0.6.2
+
+  '@statewalker/webrun-streams-ws@0.5.3':
     dependencies:
       '@statewalker/webrun-streams': 0.6.2
 
@@ -15596,7 +15713,13 @@ snapshots:
 
   caniuse-lite@1.0.30001828: {}
 
+  capnp-es@0.0.17(typescript@7.0.2):
+    optionalDependencies:
+      typescript: 7.0.2
+
   capnweb@0.12.0: {}
+
+  capnweb@0.13.1: {}
 
   ccount@2.0.1: {}
 
@@ -16003,7 +16126,7 @@ snapshots:
       consola: 3.4.2
       croner: 10.0.1
       highlight.js: 11.11.2
-      jose: 6.2.17
+      jose: 6.2.18
       jpeg-js: 0.4.4
       jsonc-parser: 3.3.1
       kysely: 0.29.8
@@ -16021,7 +16144,7 @@ snapshots:
       smol-toml: 1.9.1
       ulidx: 2.4.1
       upng-js: 2.1.0
-      ws: 8.22.2
+      ws: 8.23.0
       y-protocols: 1.0.7(yjs@13.6.33)
       yjs: 13.6.33
       zod: 4.6.7
@@ -16821,8 +16944,6 @@ snapshots:
       '@pkgjs/parseargs': 0.11.0
 
   jiti@2.7.0: {}
-
-  jose@6.2.17: {}
 
   jose@6.2.18: {}
 
@@ -19067,8 +19188,6 @@ snapshots:
   ws@8.21.3: {}
 
   ws@8.22.0: {}
-
-  ws@8.22.2: {}
 
   ws@8.23.0: {}
 
