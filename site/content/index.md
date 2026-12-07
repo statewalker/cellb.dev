@@ -75,9 +75,16 @@ const clicks = view(Inputs.button("Send a request"));
 ```
 
 ```js cell echo
-clicks; // runs again on every click
-const res = await runtime.fetch(new Request(`http://localhost/increment?name=${name}`));
-display(html`<code>GET /increment?name=${name}</code> → <code>${await res.text()}</code>`);
+const sent = { clicks: 0, log: [] }; // the requests so far, newest first
+```
+
+```js cell echo
+if (clicks > sent.clicks) { // a new click, not another counter picked
+  sent.clicks = clicks;
+  const res = await runtime.fetch(new Request(`http://localhost/increment?name=${name}`));
+  sent.log.unshift(html`<li><code>GET /increment?name=${name}</code> → <code>${await res.text()}</code></li>`);
+}
+display(sent.log.length ? html`<ol reversed>${sent.log}</ol>` : html`<p>No request yet: press the button.</p>`);
 ```
 
 Load it in Node, or in a browser from the folder `cellb build` writes:
