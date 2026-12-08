@@ -165,7 +165,7 @@
     "@statewalker/webrun-site-host": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
-    "capnweb": "^0.6.1",
+    "capnweb": "^0.13.1",
     "esbuild": "^0.28.2",
     "esbuild-wasm": "0.28.2",
     "html-rewriter-wasm": "^0.4.1",
@@ -176,7 +176,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "workerd": "1.20261129.1",
+    "workerd": "1.20261203.1",
     "zod": "^3.25.0",
     "sharp": "^0.35.5"
   }
