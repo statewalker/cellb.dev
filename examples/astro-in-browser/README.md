@@ -5,7 +5,7 @@ compiler and esbuild run as WebAssembly, packages come from the npm registry, an
 runs in CellB's shards with its Durable Objects on CellB's LTX storage. Two apps are built this way,
 a small Astro app (`app/`) and [EmDash](https://github.com/emdash-cms/emdash)'s `blog-cloudflare`
 template
-(`../emdash`), which brings `astro.config.mjs`, its integrations, 227 routes, React islands, D1,
+(`../emdash`, EmDash 1.7.1), which brings `astro.config.mjs`, its integrations, 240 routes, React islands, D1,
 R2, KV and a cron trigger. The same builder runs on Node, and its output runs on CellB in Node too.
 The package is private, since it is a test of CellB and of webrun-bundler and not a library.
 
@@ -122,12 +122,13 @@ R2 and KV, and checks that its cron trigger runs `scheduled()`.
 
 ## Measurements
 
-On a 4-CPU machine with Chrome for Testing 153 (`emdash-in-browser.spec.ts`):
+On a 4-CPU machine with Chrome for Testing 158 (`emdash-in-browser.spec.ts`, EmDash 1.7.1: 240 routes,
+3,232 inputs, a 26.5 MB Worker; one run each, 2026-12-08):
 
 | | cold | warm |
 |---|---|---|
-| EmDash through the package store | ~115 s | ~65–78 s |
-| EmDash, packages in memory | ~75 s | |
+| EmDash through the package store | ~79 s | ~54 s |
+| EmDash, packages in memory | ~48 s | |
 
 The renderer process peaks at about 2.0 GB, during the server bundle. Under a cgroup memory limit
 on everything (Chromium, the Vite dev server, the test runner) the spec passes at 3 GB and the tab

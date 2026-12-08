@@ -1,0 +1,20 @@
+---
+// Shown (with status 403) by src/middleware.ts to a member whose groups do not open a section.
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Members only">
+	<section class="band members">
+		<div class="frame">
+			<h1>This section is for another group of members.</h1>
+			<p>Ask the association if you think you should be in it.</p>
+			<p><a href="/members/">Back to the members' page</a></p>
+		</div>
+	</section>
+</Base>
+
+<style>
+	.members {
+		padding-block: clamp(3rem, 2rem + 4vw, 5.5rem);
+	}
+</style>

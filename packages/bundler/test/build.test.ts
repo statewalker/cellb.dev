@@ -50,6 +50,21 @@ describe("buildProject", () => {
     });
   });
 
+  // statewalker/cellb.dev#396: Astro's Cloudflare adapter (14.4.9) writes the project's
+  // `migrations_dir` into dist/server/wrangler.json relative to that folder ("../../migrations"),
+  // outside the files the platform gets. The build has no migrations then, as wrangler finds none.
+  it("builds a config whose migrations_dir lies outside the project, with no migrations", async () => {
+    const files = await project({
+      "/wrangler.json": `{ "name": "w", "main": "index.js",
+        "d1_databases": [{ "binding": "DB", "database_name": "d", "migrations_dir": "../../migrations" }] }`,
+      "/index.js": `export default { fetch: () => new Response("ok") };`,
+    });
+    const out = await buildProject({ files, esbuild, spec: { sourcemap: false } });
+    expect([...out.files.keys()].sort()).toEqual(["/worker.js", "/wrangler.json"]);
+    const config = JSON.parse(new TextDecoder().decode(out.files.get("/wrangler.json")));
+    expect(config.d1_databases).toEqual([{ binding: "DB", database_name: "d" }]);
+  });
+
   it("wraps the default handler for host compatibility, keeping named exports", async () => {
     const files = await project({
       "/wrangler.json": `{ "name": "w", "main": "index.js", "d1_databases": [{ "binding": "DB" }] }`,
