@@ -1,0 +1,34 @@
+---
+// One document of a section. src/middleware.ts has checked that this member may read it.
+import { decodeSlug, getEmDashEntry } from "emdash";
+import { PortableText } from "emdash/ui";
+import Base from "../../../layouts/Base.astro";
+import { isSection, SECTIONS } from "../../../members/access";
+import "../../../styles/prose.css";
+
+const name = Astro.params.section;
+const slug = decodeSlug(Astro.params.slug);
+if (!isSection(name) || !slug) return Astro.rewrite("/404");
+const section = SECTIONS[name];
+// No Astro.cache here: the page differs per user (src/middleware.ts marks it private).
+const { entry } = await getEmDashEntry(section.collection, slug);
+if (!entry) return Astro.rewrite("/404");
+---
+
+<Base title={entry.data.title as string}>
+	<article class="band members">
+		<div class="frame">
+			<p><a href={`/members/${name}/`}>{section.label}</a></p>
+			<h1>{entry.data.title as string}</h1>
+			<div class="prose">
+				<PortableText value={entry.data.content} />
+			</div>
+		</div>
+	</article>
+</Base>
+
+<style>
+	.members {
+		padding-block: clamp(3rem, 2rem + 4vw, 5.5rem);
+	}
+</style>

@@ -1,0 +1,70 @@
+---
+// The members' area: the sections this member may read. src/middleware.ts has checked the login.
+import Base from "../../layouts/Base.astro";
+import { canRead, memberGroups, SECTIONS, type SectionName } from "../../members/access";
+
+const user = Astro.locals.user!;
+const groups = await memberGroups(user);
+const names = Object.keys(SECTIONS) as SectionName[];
+const open = names.filter((name) => canRead(user, groups, name));
+---
+
+<Base title="Members">
+	<section class="band members">
+		<div class="frame">
+			<h1>Members</h1>
+			<p class="members__who">Logged in as {user.name ?? user.email}.</p>
+			{
+				open.length === 0 ? (
+					<p>No section is open to you yet. Ask the association to add you to a group.</p>
+				) : (
+					<ul class="members__sections">
+						{open.map((name) => (
+							<li>
+								<a href={`/members/${name}/`}>{SECTIONS[name].label}</a>
+								<span> — {SECTIONS[name].description}</span>
+							</li>
+						))}
+					</ul>
+				)
+			}
+			<button type="button" id="logout">Log out</button>
+		</div>
+	</section>
+</Base>
+
+<script>
+	// EmDash's logout is a POST with its CSRF header (X-EmDash-Request), so not a plain form.
+	document.getElementById("logout")?.addEventListener("click", async () => {
+		await fetch("/_emdash/api/auth/logout", {
+			method: "POST",
+			headers: { "X-EmDash-Request": "1" },
+		});
+		location.href = "/";
+	});
+</script>
+
+<style>
+	.members {
+		padding-block: clamp(3rem, 2rem + 4vw, 5.5rem);
+	}
+	.members h1 {
+		margin-bottom: 0.5rem;
+	}
+	.members__who {
+		margin-bottom: 1.5rem;
+	}
+	#logout {
+		margin-top: 2rem;
+		padding: 0.4rem 1rem;
+		border: 1px solid currentColor;
+		border-radius: 999px;
+		background: none;
+		font: inherit;
+		cursor: pointer;
+	}
+	.members__sections {
+		padding-left: 1.2rem;
+		line-height: 2;
+	}
+</style>
