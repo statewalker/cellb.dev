@@ -74,6 +74,12 @@ export async function adminFlow(
     title: string;
     tagline: string;
     body: string;
+    /**
+     * The build is `astro build`'s, whose Cloudflare adapter serves /_image through the Images
+     * binding: check the image came back transformed. The in-browser builder of astro-in-browser
+     * uses Astro's no-op image service, which serves the original.
+     */
+    imagesBinding?: boolean;
   },
 ): Promise<void> {
   const { log, shot } = o;
@@ -153,8 +159,9 @@ export async function adminFlow(
   log("image read back");
   // Astro's /_image endpoint resized and re-encoded it through env.IMAGES (the Images binding the
   // Cloudflare adapter declares): WebP at the requested 1200×630, not the uploaded PNG as is.
-  const src = (await img.getAttribute("src")) ?? "";
-  if (src.startsWith("/_image?")) {
+  if (o.imagesBinding) {
+    const src = (await img.getAttribute("src")) ?? "";
+    expect(src).toMatch(/^\/_image\?.*f=webp/);
     const served = await site.evaluate(async (url) => {
       const res = await fetch(url);
       const bitmap = await createImageBitmap(await res.blob());

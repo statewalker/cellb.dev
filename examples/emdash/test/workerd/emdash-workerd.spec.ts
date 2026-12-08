@@ -31,6 +31,7 @@ test("Astro's build on workerd (wrangler dev): EmDash's admin flow, then a resta
       (m) => m.type() === "error" && log(`site console: ${m.text().slice(0, 200)}`),
     );
     await adminFlow(context, site, origin, {
+      imagesBinding: true,
       log,
       shot: (page, name, full) => shot(page, name, full),
       title: "Cells on workerd",

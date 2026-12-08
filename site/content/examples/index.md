@@ -33,7 +33,7 @@ write and publish posts; they stay in this browser. [How it is wired](/examples/
 
 **[Astro, built in the tab](https://astro.cellb.dev/).** An Astro app's sources built in the tab
 (esbuild and Astro's compiler as WebAssembly, packages from the npm registry), then run there on
-CellB: a small app in a few seconds, or EmDash in about 115 s the first time and 65–78 s after
+CellB: a small app in a few seconds, or EmDash 1.7.1 in about 80 s the first time and 55 s after
 (Chrome on a 4-CPU machine). [How it is wired](/examples/astro-in-browser/).
 
 **[CellB sandbox: an app from your folder](https://sandbox.cellb.dev/).** Open a folder with a
