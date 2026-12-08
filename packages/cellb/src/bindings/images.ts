@@ -210,7 +210,7 @@ export function canvasImageCodec(): ImageCodec {
         const rotate = ((t.rotate ?? 0) % 360) as number;
         if (rotate || t.flip) {
           const swap = rotate === 90 || rotate === 270;
-          const c = new OffscreenCanvas(
+          const c: OffscreenCanvas = new OffscreenCanvas(
             swap ? img.height : img.width,
             swap ? img.width : img.height,
           );
@@ -223,7 +223,7 @@ export function canvasImageCodec(): ImageCodec {
         }
         if (t.width || t.height) {
           const box = fitBox(img.width, img.height, t);
-          const c = new OffscreenCanvas(box.canvasWidth, box.canvasHeight);
+          const c: OffscreenCanvas = new OffscreenCanvas(box.canvasWidth, box.canvasHeight);
           const g = ctx2d(c);
           const bg = t.background ?? (t.fit === "pad" ? "#ffffff" : undefined);
           if (bg) {
@@ -242,7 +242,8 @@ export function canvasImageCodec(): ImageCodec {
         }
       }
       const type = outputType(output.format);
-      const c = img instanceof OffscreenCanvas ? img : new OffscreenCanvas(img.width, img.height);
+      const c: OffscreenCanvas =
+        img instanceof OffscreenCanvas ? img : new OffscreenCanvas(img.width, img.height);
       if (!(img instanceof OffscreenCanvas)) {
         const g = ctx2d(c);
         if (output.background || type === "image/jpeg") {
