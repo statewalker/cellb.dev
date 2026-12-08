@@ -184,7 +184,7 @@ Wrangler, celld, Node and in a tab, and so does what they build.
 | [ESM CDN](/platform/esm-cdn/) | npm packages as ES modules from your own origin: resolved, downloaded once into a package store, transformed file by file (TypeScript, CommonJS, CSS) and served immutable. No install step, no third-party CDN at run time | `GET /npm/browser/react-dom@19/client?graph` |
 | [User code as ESM](/platform/esm-cdn/) | a project's files, frozen into snapshots named by their hash and served one module at a time: TSX straight into the browser, npm imports bound to the CDN. For editors, playgrounds and agents that write code | `POST /p/<id>/snapshots` → `<base>~/index.html` |
 | [Bundler](/platform/bundler/) | a project bundled with esbuild-wasm into one Worker that Wrangler, celld and CellB run as they get it: a download, a wrangler project, a Worker Loader payload. Small builds run in a Durable Object, large ones on a Node runner | `POST /builds` → `/b/<id>/project.zip` |
-| [Astro builder](/platform/astro-builder/) | Astro sites built from their sources without Node or Vite: config and integrations, compiler-rs as WebAssembly, server and client bundles. EmDash's 227 routes build in a Durable Object; a small Astro app builds in your tab | `POST /builds` (an `astro.config.*` project) |
+| [Astro builder](/platform/astro-builder/) | Astro sites built from their sources without Node or Vite: config and integrations, compiler-rs as WebAssembly, server and client bundles. EmDash's 240 routes build in a Durable Object; a small Astro app builds in your tab | `POST /builds` (an `astro.config.*` project) |
 | [Notebooks](/platform/notebooks/) | Markdown and Observable Notebook Kit documents compiled to live pages inside a Durable Object; their cells import d3, Plot and any npm package from the same origin | `POST /nb/<site>/build` → `/nb/<site>/<page>.html` |
 | [One build, every host](/platform/) | each tool, and what it builds, runs unchanged on Wrangler (workerd), celld and CellB in Node, and the tools run in a browser tab too: checked end to end on each host, with Astro, EmDash and notebooks | `scripts/e2e.ts all` |
 
@@ -210,8 +210,8 @@ tab is reopened. [Open the live demo](https://emdash.cellb.dev/) ·
 ![The host tab's build log: EmDash's 225 routes built in the browser in about 73 seconds](./media/emdash-built-in-tab.png)
 
 Astro's compiler and esbuild run as WebAssembly in workers, with packages from the npm registry kept
-in a package store that is itself a Durable Object. EmDash's 225 routes build in about 65–78 s warm
-and 115 s cold (4-CPU machine, Chrome for Testing 153) and run on CellB at once, each cell kept in
+in a package store that is itself a Durable Object. EmDash's 240 routes build in about 55 s warm
+and 80 s cold (4-CPU machine, Chrome for Testing 158) and run on CellB at once, each cell kept in
 OPFS as LTX files, celld's one-file-per-commit page log. [Open the live demo](https://astro.cellb.dev/) ·
 [How it is wired](/examples/astro-in-browser/)
 
