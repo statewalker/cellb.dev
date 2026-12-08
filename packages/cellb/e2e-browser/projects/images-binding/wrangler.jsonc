@@ -1,0 +1,7 @@
+{
+  "name": "images-binding",
+  "main": "index.js",
+  "compatibility_date": "2026-02-24",
+  // As Astro's Cloudflare adapter writes it (imageService "cloudflare-binding", the default).
+  "images": { "binding": "IMAGES" }
+}

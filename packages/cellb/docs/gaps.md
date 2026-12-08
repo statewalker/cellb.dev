@@ -105,6 +105,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   embeddings through the host adapter's `ai` endpoint, with Workers AI model ids mapped to its models;
   image, speech and classification models throw. `options.gateway` is ignored, and
   `env.AI.gateway()` throws.
+- **The Images binding (`images`) transforms locally, as `wrangler dev` does.** `info()` reads the
+  image's header on every host. `input().transform().output()` applies `width`, `height`, `fit`,
+  `rotate`, `flip` and `background` with sharp in Node (an optional peer dependency: without it a
+  transform rejects with `ImagesError` 9523) and with `OffscreenCanvas` in a browser, which writes
+  JPEG, PNG and WebP only. Other transform options are ignored; `draw()`, `text()`, hosted images
+  and `rgb`/`rgba` output are refused.
 - **`env` and `exports` of `cloudflare:workers` are empty in a Worker loaded into a site
   project's realm.** Every project gets its own. A loaded Worker gets its own too (its
   `WorkerCode.env` and stubs of its own entrypoints) on Node, in a browser bundle's realm, and in

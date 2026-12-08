@@ -274,8 +274,24 @@ export async function buildProject(opts: {
       out.set(`/assets${p.slice(dir.length)}`, await readFile(files, p));
     built.assets = { ...config.assets, directory: "assets" };
   }
-  // D1 migrations too (the folder each database names, `migrations` by default).
+  // D1 migrations too (the folder each database names, `migrations` by default). A folder outside
+  // the project (Astro's adapter writes "../../migrations" into dist/server/wrangler.json) holds
+  // nothing the build was given: no migrations, as wrangler finds none there.
+  const outside = (dir: string) => {
+    let depth = 0;
+    for (const part of dir.split("/")) {
+      if (part === "..") depth--;
+      else if (part && part !== ".") depth++;
+      if (depth < 0) return true;
+    }
+    return false;
+  };
+  if (config.d1_databases?.some((db) => db.migrations_dir && outside(db.migrations_dir)))
+    built.d1_databases = config.d1_databases.map(({ migrations_dir, ...db }) =>
+      migrations_dir && outside(migrations_dir) ? db : { ...db, migrations_dir },
+    );
   for (const db of config.d1_databases ?? []) {
+    if (db.migrations_dir && outside(db.migrations_dir)) continue;
     const dir = `/${(db.migrations_dir ?? "migrations").replace(/^\.?\/+/, "").replace(/\/+$/, "")}`;
     for (const p of await listFiles(files, dir)) out.set(p, await readFile(files, p));
   }

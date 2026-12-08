@@ -133,7 +133,8 @@
     "@statewalker/webrun-modules": "catalog:",
     "@statewalker/webrun-site-builder": "catalog:",
     "@statewalker/webrun-site-host": "catalog:",
-    "esbuild": ">=0.25"
+    "esbuild": ">=0.25",
+    "sharp": ">=0.33"
   },
   "peerDependenciesMeta": {
     "@statewalker/webrun-bundler": {
@@ -149,6 +150,9 @@
       "optional": true
     },
     "esbuild": {
+      "optional": true
+    },
+    "sharp": {
       "optional": true
     }
   },
@@ -173,6 +177,7 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "workerd": "1.20261129.1",
-    "zod": "^3.25.0"
+    "zod": "^3.25.0",
+    "sharp": "^0.35.5"
   }
 }

@@ -9,9 +9,9 @@ these exercise the platform as it is in this checkout: they read its build
 | Demo | What it is | How the platform handles it |
 |---|---|---|
 | [`../platform-astro`](../platform-astro) | Astro SSR: pages, an API route, a React island, a Durable Object (`Visits`) | `astro build`, then the bundler, in its object (1.2 MB worker) |
-| [`../emdash`](../emdash) | [EmDash](https://github.com/emdash-cms/emdash)'s `blog-cloudflare` template (D1, KV sessions, R2 media, cron, passkeys), the example next to this one | `astro build`, then the bundler: 758 files, 38.5 MB in, a 22.9 MB worker out, on the Node runner (or in the object on hosts without the 128 MB limit) |
+| [`../emdash`](../emdash) | [EmDash](https://github.com/emdash-cms/emdash)'s `blog-cloudflare` template (D1, KV sessions, R2 media, cron, passkeys), the example next to this one | `astro build`, then the bundler: 768 files, 41.9 MB in, a 25.2 MB worker out (EmDash 1.7.1), on the Node runner (or in the object on hosts without the 128 MB limit) |
 | `platform-astro`, from sources (`astro-src`) | the same app's sources alone, no `dist/` | built by the platform's port of the in-browser Astro builder of [`../astro-in-browser`](../astro-in-browser), in its object |
-| `emdash`, from sources (`emdash-src`) | EmDash's sources alone (28 files, 0.2 MB) | built by the same builder: on the Node runner by default, in the object with `--emdash-src-tier object` |
+| `emdash`, from sources (`emdash-src`) | EmDash's sources alone (38 files, 0.2 MB; 240 routes) | built by the same builder: on the Node runner by default, in the object with `--emdash-src-tier object` |
 | `notebooks/` | two Markdown notebooks (one using `echo`, `run=false`, an inline `${…}` and a data loader's output), a data loader (`numbers.json.js`, importing `d3-array`), a SQL database (`warehouse.sql`) for a precomputed `sql` cell and an Observable Notebook Kit HTML document with Inputs, d3 and Observable Plot | sent as sources; compiled to pages in a `NotebookSite` object; their npm imports come from the site's module server. Then rendered by `packages/notebooks/theme`, an Astro theme the platform builds from its sources |
 
 ## How to use it
@@ -94,5 +94,8 @@ For each host, the platform is started on it, then for each demo:
 - **EmDash logs `Error processing $media https://images.unsplash.com/…`** during setup without
   network access to Unsplash. The seed's sample images are downloaded then, and the posts are
   created without them.
+- **`emdash-src` fails on Wrangler with `Asset too large`.** The builder puts EmDash 1.7.1's
+  client into one 25.6 MiB file, over Workers' 25 MiB limit for an asset; CellB has no such limit
+  ([#404](https://github.com/statewalker/cellb.dev/issues/404)).
 - **The astro visit counter starts above 1**, because the host's readiness probe loads `/` first.
   The check compares two consecutive loads.

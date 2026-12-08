@@ -5,26 +5,9 @@ import { gradientPng } from "./png.ts";
 export const POST_TITLE = "Hello from cellb";
 export const POST_PATH = "/posts/hello-from-cellb";
 
-/**
- * EmDash's whole first-use flow in its admin, as a person goes through it: the setup wizard
- * (the template's seed into D1), an account with a passkey (a virtual authenticator), a post
- * with a featured image (uploaded to R2), published; then the public pages and the image read
- * back. Used by the static build's spec and by the in-browser build's.
- */
-export async function adminFlow(
-  context: BrowserContext,
-  site: Page,
-  origin: string,
-  o: {
-    log: (m: string) => void;
-    shot: (page: Page, name: string, fullPage?: boolean) => Promise<unknown>;
-    title: string;
-    tagline: string;
-    body: string;
-  },
-): Promise<void> {
-  const { log, shot } = o;
-  const cdp = await context.newCDPSession(site);
+/** A virtual passkey authenticator for `page` (Chromium's WebAuthn domain, over CDP). */
+export async function addAuthenticator(context: BrowserContext, page: Page): Promise<void> {
+  const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
@@ -36,8 +19,25 @@ export async function adminFlow(
       automaticPresenceSimulation: true,
     },
   });
+}
 
-  // The setup wizard: the template's seed goes into D1, then the account and its passkey.
+/**
+ * EmDash's setup wizard: the template's seed goes into D1, then the first account (an admin)
+ * and its passkey, which leaves `site` signed in as that admin.
+ */
+export async function setupSite(
+  context: BrowserContext,
+  site: Page,
+  origin: string,
+  o: {
+    log: (m: string) => void;
+    shot: (page: Page, name: string, fullPage?: boolean) => Promise<unknown>;
+    title: string;
+    tagline: string;
+  },
+): Promise<void> {
+  const { log, shot } = o;
+  await addAuthenticator(context, site);
   await site.goto(`${origin}/_emdash/admin`);
   await expect(site.getByRole("heading", { name: "Set up your site" })).toBeVisible({
     timeout: 60_000,
@@ -56,6 +56,34 @@ export async function adminFlow(
   await expect(site.getByText("Passkey created")).toBeVisible({ timeout: 60_000 });
   await shot(site, "03-passkey-created");
   log("passkey done");
+}
+
+/**
+ * EmDash's whole first-use flow in its admin, as a person goes through it: the setup wizard
+ * (the template's seed into D1), an account with a passkey (a virtual authenticator), a post
+ * with a featured image (uploaded to R2), published; then the public pages and the image read
+ * back. Used by the static build's spec and by the in-browser build's.
+ */
+export async function adminFlow(
+  context: BrowserContext,
+  site: Page,
+  origin: string,
+  o: {
+    log: (m: string) => void;
+    shot: (page: Page, name: string, fullPage?: boolean) => Promise<unknown>;
+    title: string;
+    tagline: string;
+    body: string;
+    /**
+     * The build is `astro build`'s, whose Cloudflare adapter serves /_image through the Images
+     * binding: check the image came back transformed. The in-browser builder of astro-in-browser
+     * uses Astro's no-op image service, which serves the original.
+     */
+    imagesBinding?: boolean;
+  },
+): Promise<void> {
+  const { log, shot } = o;
+  await setupSite(context, site, origin, o);
 
   // A post with a featured image: the image goes to R2, the post to D1.
   await site.goto(`${origin}/_emdash/admin/content/posts/new`, { timeout: 60_000 });
@@ -129,4 +157,17 @@ export async function adminFlow(
     })
     .toBeGreaterThan(0);
   log("image read back");
+  // Astro's /_image endpoint resized and re-encoded it through env.IMAGES (the Images binding the
+  // Cloudflare adapter declares): WebP at the requested 1200×630, not the uploaded PNG as is.
+  if (o.imagesBinding) {
+    const src = (await img.getAttribute("src")) ?? "";
+    expect(src).toMatch(/^\/_image\?.*f=webp/);
+    const served = await site.evaluate(async (url) => {
+      const res = await fetch(url);
+      const bitmap = await createImageBitmap(await res.blob());
+      return { type: res.headers.get("content-type"), w: bitmap.width, h: bitmap.height };
+    }, src);
+    expect(served).toEqual({ type: "image/webp", w: 1200, h: 630 });
+    log("image transformed by env.IMAGES");
+  }
 }

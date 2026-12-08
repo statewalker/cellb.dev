@@ -65,6 +65,76 @@
 					"searchable": true
 				}
 			]
+		},
+		{
+			"slug": "members",
+			"label": "Members",
+			"labelSingular": "Member",
+			"supports": ["revisions"],
+			"fields": [
+				{
+					"slug": "title",
+					"label": "Name",
+					"type": "string",
+					"required": true
+				},
+				{
+					"slug": "email",
+					"label": "Email (as the member logs in)",
+					"type": "string",
+					"required": true,
+					"unique": true,
+					"indexed": true
+				},
+				{
+					"slug": "groups",
+					"label": "Groups",
+					"type": "multiSelect",
+					"validation": {
+						"options": ["board", "volunteers"]
+					}
+				}
+			]
+		},
+		{
+			"slug": "board_docs",
+			"label": "Board documents",
+			"labelSingular": "Board document",
+			"urlPattern": "/members/board/{slug}",
+			"supports": ["drafts", "revisions", "preview"],
+			"fields": [
+				{
+					"slug": "title",
+					"label": "Title",
+					"type": "string",
+					"required": true
+				},
+				{
+					"slug": "content",
+					"label": "Content",
+					"type": "portableText"
+				}
+			]
+		},
+		{
+			"slug": "volunteer_docs",
+			"label": "Volunteer documents",
+			"labelSingular": "Volunteer document",
+			"urlPattern": "/members/volunteers/{slug}",
+			"supports": ["drafts", "revisions", "preview"],
+			"fields": [
+				{
+					"slug": "title",
+					"label": "Title",
+					"type": "string",
+					"required": true
+				},
+				{
+					"slug": "content",
+					"label": "Content",
+					"type": "portableText"
+				}
+			]
 		}
 	],
 	"taxonomies": [
@@ -147,6 +217,11 @@
 					"type": "custom",
 					"label": "Posts",
 					"url": "/posts"
+				},
+				{
+					"type": "custom",
+					"label": "Members",
+					"url": "/members"
 				}
 			]
 		}
@@ -931,6 +1006,78 @@
 								}
 							],
 							"_key": "k0"
+						}
+					]
+				}
+			}
+		],
+		"board_docs": [
+			{
+				"id": "board-minutes",
+				"slug": "minutes-november",
+				"status": "published",
+				"data": {
+					"title": "Board minutes, November",
+					"content": [
+						{
+							"_type": "block",
+							"style": "normal",
+							"_key": "m0",
+							"children": [
+								{
+									"_type": "span",
+									"text": "Present: the board. The budget for next year was approved.",
+									"_key": "s0"
+								}
+							]
+						},
+						{
+							"_type": "block",
+							"style": "normal",
+							"_key": "m1",
+							"children": [
+								{
+									"_type": "span",
+									"text": "Only members of the board group can read this page.",
+									"_key": "s1"
+								}
+							]
+						}
+					]
+				}
+			}
+		],
+		"volunteer_docs": [
+			{
+				"id": "volunteer-rota",
+				"slug": "rota-december",
+				"status": "published",
+				"data": {
+					"title": "Volunteer rota, December",
+					"content": [
+						{
+							"_type": "block",
+							"style": "normal",
+							"_key": "m0",
+							"children": [
+								{
+									"_type": "span",
+									"text": "Saturday mornings: the front desk. Sunday afternoons: the garden.",
+									"_key": "s0"
+								}
+							]
+						},
+						{
+							"_type": "block",
+							"style": "normal",
+							"_key": "m1",
+							"children": [
+								{
+									"_type": "span",
+									"text": "Only members of the volunteers group can read this page.",
+									"_key": "s1"
+								}
+							]
 						}
 					]
 				}

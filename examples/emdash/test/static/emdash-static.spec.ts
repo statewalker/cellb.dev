@@ -108,6 +108,7 @@ test("the static build: EmDash in the browser, with the file server stopped", as
         log(`host console: ${m.text().slice(0, 200)}`),
     );
     await adminFlow(context, site, origin, {
+      imagesBinding: true,
       log,
       shot: (page, name, full) => shot(page, name, full),
       title: "Cells in the Browser",

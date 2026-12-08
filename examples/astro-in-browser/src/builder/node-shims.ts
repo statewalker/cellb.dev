@@ -21,13 +21,16 @@ export function statSync(p) { p = norm(p); const f = vfs().get(p); if (!f && !is
   return { isFile: () => !!f, isDirectory: () => !f, size: f?.length ?? 0, mtimeMs: 0 }; }
 export function readdirSync(p) { const d = norm(p) + "/"; const s = new Set(); for (const k of vfs().keys()) if (k.startsWith(d)) s.add(k.slice(d.length).split("/")[0]); return [...s]; }
 export function mkdirSync() {}
+// No symlinks in the VFS: a path is its own real path (EmDash 1.7.1's seed reads $media.file so).
+export function realpathSync(p) { const n = norm(p); if (!existsSync(n)) throw enoent(n); return n; }
+realpathSync.native = realpathSync;
 export const promises = {
   readFile: async (p, e) => readFileSync(p, e), writeFile: async (p, d) => writeFileSync(p, d),
   mkdir: async () => {}, rename: async (a, b) => { const v = vfs().get(norm(a)); if (v) { vfs().set(norm(b), v); vfs().delete(norm(a)); } },
   unlink: async (p) => { vfs().delete(norm(p)); }, stat: async (p) => statSync(p), readdir: async (p) => readdirSync(p),
-  access: async (p) => { if (!existsSync(p)) throw enoent(p); },
+  access: async (p) => { if (!existsSync(p)) throw enoent(p); }, realpath: async (p) => realpathSync(p),
 };
-export default { existsSync, readFileSync, writeFileSync, statSync, readdirSync, mkdirSync, promises };
+export default { existsSync, readFileSync, writeFileSync, statSync, readdirSync, mkdirSync, realpathSync, promises };
 `;
 
 const fsPromises = `import fs from "node:fs"; const p = fs.promises; export default p;
