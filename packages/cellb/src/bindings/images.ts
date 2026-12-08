@@ -339,8 +339,9 @@ export function sharpImageCodec(load: () => Promise<Sharp> = importSharp): Image
 }
 
 async function importSharp(): Promise<Sharp> {
-  // A specifier bundlers leave alone: a browser bundle of cellb never carries sharp.
-  const name = "sharp";
+  // A specifier no bundler can read (esbuild and Vite fold a constant one): browser bundles of
+  // cellb never try to resolve sharp, and only Node, which has no OffscreenCanvas, loads it.
+  const name = ["sh", "arp"].join("");
   const m = await import(/* @vite-ignore */ name);
   return (m.default ?? m) as Sharp;
 }
