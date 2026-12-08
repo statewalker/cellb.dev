@@ -40,6 +40,7 @@ import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import {
+  checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
   hasNodeCompat,
@@ -440,8 +441,7 @@ export async function loadNodeProject(
 ): Promise<ProjectRuntime & { config: WranglerConfig }> {
   const { processEnv: processEnvMode, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
-  if (!config.main && !config.assets)
-    throw new Error("wrangler config has neither `main` nor `assets`");
+  checkRunnableConfig(config);
   const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   const standardBinaryType = flags.includes("websocket_standard_binary_type");

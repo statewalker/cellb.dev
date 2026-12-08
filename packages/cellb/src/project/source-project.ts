@@ -10,6 +10,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles } from "../bindings/assets.js";
 import { filesApiReader, readJson } from "./built-project.js";
 import {
+  checkRunnableConfig,
   containerFileText,
   hasNodeCompat,
   readContainerFiles,
@@ -59,8 +60,7 @@ export async function readSourceProject(files: FilesApi): Promise<SourceProject 
     if (config) break;
   }
   if (!config) return undefined;
-  if (!config.main && !config.assets)
-    throw new Error("wrangler config has neither `main` nor `assets`");
+  checkRunnableConfig(config);
   config = await readContainerFiles(config, async (file) => {
     const bytes = await reader.bytes(`/${file}`);
     if (!bytes) throw new Error(`cellb.containers: no file ${file} in the project`);

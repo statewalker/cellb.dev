@@ -775,6 +775,27 @@ export function withResourceIds(config: WranglerConfig): WranglerConfig {
 }
 
 /**
+ * Refuses a project CellB cannot run as configured: one without `main` or `assets`, or a Python
+ * Worker. workerd runs Python Workers (Pyodide, the `python_workers` flag) only from
+ * config.capnp; its `serve` of a wrangler config refuses a `.py` main too. CellB has no Pyodide
+ * runtime (statewalker/cellb.dev#400): Python runs here in a container (`@statewalker/cellb-containers`).
+ */
+export function checkRunnableConfig(config: WranglerConfig): void {
+  if (!config.main && !config.assets)
+    throw new Error("wrangler config has neither `main` nor `assets`");
+  const python = config.main?.endsWith(".py")
+    ? `${config.main} is a Python Worker`
+    : (config.compatibility_flags ?? []).includes("python_workers")
+      ? "the python_workers flag asks for a Python Worker"
+      : undefined;
+  if (python)
+    throw new Error(
+      `${python}: CellB does not run Python Workers (workerd runs them from config.capnp only). ` +
+        "Run Python in a container class instead (@statewalker/cellb-containers, python/python).",
+    );
+}
+
+/**
  * Whether `config` asks for nodejs_compat: the `nodejs_compat` or `nodejs_compat_v2` flag, as in
  * workerd and Wrangler. Other `nodejs_compat_*` flags (the process.env ones) tune nodejs_compat
  * and do nothing without it.
