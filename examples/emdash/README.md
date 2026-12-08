@@ -8,11 +8,17 @@ any static file server. The package is private, since it is a test of CellB and 
 tab. The same app built from its sources in the tab: <https://astro.cellb.dev>
 ([astro-in-browser](../astro-in-browser/README.md)).
 
+**Versions:** EmDash 1.7.1 (`emdash`, `@emdash-cms/cloudflare`), Astro 7.4 with
+`@astrojs/cloudflare` 14.4, on CellB 0.22 (`~0.22.0`, from npm). EmDash 1.7.1's build declares the
+Images binding (below); CellB provides it from the release after 0.22.0, so until that release
+this example runs on CellB as this checkout would publish it (`examples.yml` with
+`cellb: packed`).
+
 ## Why it exists
 
 EmDash is a large, real Cloudflare app that CellB did not write. It is Astro's Cloudflare adapter
 output with D1 (Kysely, multi-statement triggers), KV sessions, R2 media, a cron trigger, static assets,
-cookies and passkeys, `waitUntil` from `cloudflare:workers`, a top-level `await`, and
+the Images binding (`env.IMAGES`, behind Astro's `/_image` endpoint), cookies and passkeys, `waitUntil` from `cloudflare:workers`, a top-level `await`, and
 `node:module`/`node:crypto` in its dependencies. Running it exposed gaps in CellB around these,
 which have since been closed.
 
@@ -62,8 +68,10 @@ What `test/static/emdash-static.spec.ts` proves in Chromium, with `dist/static` 
    virtual authenticator), and its session cookie signs the admin in.
 3. A post is written in the editor, a featured image is uploaded to R2 through the media library,
    and the post is saved and published.
-4. The home page, the post (with its image read back from R2) and the posts list render. No
-   request reached the file server, and the shard logged no error.
+4. The home page, the post (with its image read back from R2) and the posts list render. The
+   post's image comes through Astro's `/_image` endpoint, which resizes the uploaded PNG and
+   re-encodes it to WebP with the Images binding (on `OffscreenCanvas` in the tab). No request
+   reached the file server, and the shard logged no error.
 5. With the file server back, the host tab is closed and the site is reopened at `/`. The
    ServiceWorker sends it to the host page (`/__cellb/?next=/`), and the post is read back from
    OPFS.

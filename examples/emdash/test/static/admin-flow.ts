@@ -151,4 +151,16 @@ export async function adminFlow(
     })
     .toBeGreaterThan(0);
   log("image read back");
+  // Astro's /_image endpoint resized and re-encoded it through env.IMAGES (the Images binding the
+  // Cloudflare adapter declares): WebP at the requested 1200×630, not the uploaded PNG as is.
+  const src = (await img.getAttribute("src")) ?? "";
+  if (src.startsWith("/_image?")) {
+    const served = await site.evaluate(async (url) => {
+      const res = await fetch(url);
+      const bitmap = await createImageBitmap(await res.blob());
+      return { type: res.headers.get("content-type"), w: bitmap.width, h: bitmap.height };
+    }, src);
+    expect(served).toEqual({ type: "image/webp", w: 1200, h: 630 });
+    log("image transformed by env.IMAGES");
+  }
 }
