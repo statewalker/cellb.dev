@@ -12,6 +12,12 @@ once, so an object written by one runtime reads the same in the other:
 Both derive ids the same way (HMAC-SHA-256 keyed by the SHA-256 of the namespace key); only the
 key differs. KV values are V8-serialized in both.
 
+The workerd layout is workerd 1.20261129.1's, the version the tests pin. workerd 1.20261207.1
+moved to a new layout (`do/<namespace hash>/<actor hex>/leader.json`, one log session per epoch,
+`alarms/<node>/<time>/...`), which CellB does not read or write yet:
+statewalker/cellb.dev#410. Until then a CellB node shares a bucket only with `workerd serve`
+1.20261129.1.
+
 ## Choosing one
 
 A runtime instance's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,

@@ -264,3 +264,7 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and
   binding spans (#397), a trace continued on another node (#398), hibernatable WebSocket events,
   dynamic Worker consoles, `cpu_time_ms` and any export from a browser (#399).
+- **workerd 1.20261207's cluster bucket layout.** `workerdBucket` reads and writes workerd
+  1.20261129.1's layout. workerd 1.20261207.1 moved to a new one (`do/<namespace hash>/<actor>`,
+  `leader.json`), so CellB nodes share a bucket only with 1.20261129.1 nodes for now
+  (statewalker/cellb.dev#410, [Storage formats](workerd-format.md)).
