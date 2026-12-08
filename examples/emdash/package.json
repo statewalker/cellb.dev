@@ -30,7 +30,7 @@
     "@playwright/test": "^1.65.0",
     "@sparticuz/chromium": "^158.0.0",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
-    "@statewalker/cellb": "~0.16.0",
+    "@statewalker/cellb": "~0.21.1",
     "@statewalker/webrun-files-mem": "^0.12.0",
     "@types/node": "catalog:",
     "esbuild": "0.28.2",
