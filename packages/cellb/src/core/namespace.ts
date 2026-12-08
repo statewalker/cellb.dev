@@ -1,3 +1,10 @@
+import { Attributes } from "../telemetry/otlp.js";
+import {
+  currentSpanContext,
+  fetchResponseAttributes,
+  fetchSpanAttributes,
+  withSpan,
+} from "../telemetry/tracer.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
@@ -43,14 +50,24 @@ export function localEndpoint(
 function endpointOf(h: ObjectHost): ObjectEndpoint {
   return {
     local: h,
-    fetch: (req) =>
-      h.deliver(async (obj) => {
+    fetch: (req) => {
+      // The caller's span, before the event starts in the object's own async context.
+      const parent = currentSpanContext();
+      return h.deliver(async (obj) => {
         if (typeof obj.fetch !== "function")
           throw new Error("Handler does not export a fetch() function.");
         let res: Response;
         try {
-          const r = await obj.fetch(closingWith(req, h.closing));
-          res = r instanceof Response ? r : new Response(String(r)); // a non-Response is sent as text (celld)
+          const r = await h.traced(
+            { type: "fetch", request: req },
+            parent,
+            async () => {
+              const r = await obj.fetch(closingWith(req, h.closing));
+              return r instanceof Response ? r : new Response(String(r)); // a non-Response is sent as text (celld)
+            },
+            (r, root) => root.push("http.response.status_code", r.status),
+          );
+          res = r;
         } catch (e) {
           // celld: the stub's fetch() rejects with "rejected: <name>: <message> [at …]".
           const err = e as Error;
@@ -66,18 +83,50 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             "rejected: Error: a WebSocket response to a request without Upgrade: websocket",
           );
         return res;
-      }),
+      });
+    },
     call: async (method, args) => deliverCall(h, method, cross(args)),
   };
 }
 
 async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
+  const parent = currentSpanContext();
   const r = await h.deliver((obj) => {
     const m = obj[method];
     if (typeof m !== "function") throw new TypeError(`${method} is not a function`); // celld's wording
-    return Reflect.apply(m, obj, copied);
+    return h.traced({ type: "jsrpc", method }, parent, async () => Reflect.apply(m, obj, copied));
   });
   return cross(r);
+}
+
+/**
+ * A stub's call as workerd traces it in the caller: `durable_object_subrequest`, then the call's
+ * own span (`fetch`, or `jsRpcSession` with its `jsRpcCall`).
+ */
+function tracedFetch(id: DurableObjectId, req: Request, send: () => Promise<Response>) {
+  return withSpan(
+    "durable_object_subrequest",
+    new Attributes().push("objectId", id.toString()),
+    () => withSpan("fetch", fetchSpanAttributes(req), send, fetchResponseAttributes),
+  );
+}
+
+function tracedCall<T>(id: DurableObjectId, method: string, send: () => Promise<T>) {
+  return withSpan(
+    "durable_object_subrequest",
+    new Attributes().push("objectId", id.toString()),
+    () =>
+      withSpan("jsRpcSession", new Attributes(), () =>
+        withSpan(
+          "jsRpcCall",
+          new Attributes()
+            .push("jsrpc.target_kind", "fetcher")
+            .push("jsrpc.operation", "call")
+            .push("jsrpc.method", method),
+          send,
+        ),
+      ),
+  );
 }
 
 export class DurableObjectNamespace {
@@ -153,7 +202,8 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
         : input instanceof Request
           ? input.headers
           : undefined;
-      return endpoint().fetch(source ? carryWebSocketHeaders(source, req) : req);
+      const sent = source ? carryWebSocketHeaders(source, req) : req;
+      return tracedFetch(id, sent, () => endpoint().fetch(sent));
     },
   });
   const stub = new Proxy(target, {
@@ -162,7 +212,8 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
     get(t, prop, recv) {
       if (prop in t) return Reflect.get(t, prop, recv);
       if (prop === "then" || typeof prop === "symbol") return undefined;
-      return (...args: unknown[]) => rpcCall(() => endpoint().call(String(prop), args));
+      return (...args: unknown[]) =>
+        rpcCall(() => tracedCall(id, String(prop), () => endpoint().call(String(prop), args)));
     },
   }) as unknown as DurableObjectStub;
   // workerd's `stub.dup()`: a Durable Object stub holds nothing to release, so it is itself.

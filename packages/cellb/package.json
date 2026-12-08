@@ -25,7 +25,8 @@
     "./bundle": "./src/bundle.ts",
     "./host-modules": "./src/project/host-modules.ts",
     "./isolate-worker": "./src/isolate/isolate-worker.ts",
-    "./container": "./src/container.ts"
+    "./container": "./src/container.ts",
+    "./telemetry": "./src/telemetry/index.ts"
   },
   "files": [
     "dist",
@@ -72,6 +73,10 @@
       "./container": {
         "types": "./dist/container.d.ts",
         "default": "./dist/container.js"
+      },
+      "./telemetry": {
+        "types": "./dist/telemetry/index.d.ts",
+        "default": "./dist/telemetry/index.js"
       }
     }
   },

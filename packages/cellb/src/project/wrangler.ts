@@ -178,7 +178,15 @@ interface QueueDispatcher {
 export interface ProjectHost
   extends Pick<
     CellRuntimeOptions,
-    "openSql" | "storage" | "clock" | "peers" | "route" | "format" | "wakePollMs" | "seedCell"
+    | "openSql"
+    | "storage"
+    | "clock"
+    | "peers"
+    | "route"
+    | "format"
+    | "wakePollMs"
+    | "seedCell"
+    | "telemetry"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -482,6 +490,7 @@ export function createProjectRuntime(
       }),
     },
     openSql: host.openSql,
+    telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm,
     scriptName: config.name ?? "worker",
@@ -517,10 +526,15 @@ export function createProjectRuntime(
     queueDispatcher = {
       deliver: async (batch) => {
         const pending: Promise<unknown>[] = [];
-        await handler?.(batch, env, {
-          waitUntil: (p: Promise<unknown>) => pending.push(p),
-          passThroughOnException() {},
-        });
+        const b = batch as { queue?: string; messages?: unknown[] };
+        await runtime.runTracedEvent(
+          { type: "queue", queueName: b.queue ?? "", batchSize: b.messages?.length ?? 0 },
+          async () =>
+            handler?.(batch, env, {
+              waitUntil: (p: Promise<unknown>) => pending.push(p),
+              passThroughOnException() {},
+            }),
+        );
         await Promise.allSettled(pending);
       },
     };
@@ -557,7 +571,15 @@ export function createProjectRuntime(
       const db = host.openSql("__cellb/cron");
       const stop = binding(host, "cron", "triggers.crons").startCronTriggers(
         crons,
-        (c, x) => runtime.runEvent(() => scheduled(c, env, x)),
+        (c, x) =>
+          runtime.runTracedEvent(
+            {
+              type: "scheduled",
+              cron: (c as { cron: string }).cron,
+              scheduledTime: (c as { scheduledTime: number }).scheduledTime,
+            },
+            async () => scheduled(c, env, x),
+          ),
         host.clock ?? systemClock,
         cronState(db),
       );
