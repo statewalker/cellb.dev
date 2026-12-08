@@ -146,8 +146,8 @@ importers:
         version: 8.23.0
     devDependencies:
       '@statewalker/cellb':
-        specifier: ~0.21.1
-        version: 0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)
+        specifier: ~0.22.0
+        version: 0.22.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -3727,8 +3727,8 @@ packages:
       esbuild:
         optional: true
 
-  '@statewalker/cellb@0.21.1':
-    resolution: {integrity: sha512-+jwTr07EfLUPEY2Tc62OzMvQX7KbUFxLm8abylBi011FP735ZViLltS4iYNaPsfRhUhxYeFSFNtmqnVHjtJnbQ==}
+  '@statewalker/cellb@0.22.0':
+    resolution: {integrity: sha512-gU+kzDfSE9FGQ0/Xia1oT02tt+twp4eIw0gMfjayPxxNH4g4F+1wMvEstplLhMPpIOc3i8vYjiyWVYTsKi/7sQ==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
@@ -14313,9 +14313,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@statewalker/cellb@0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)':
+  '@statewalker/cellb@0.22.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
+      '@rivet-dev/durable-object-migrator': 1.0.3
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
       '@statewalker/webrun-files': 0.12.0
       '@statewalker/webrun-files-browser': 0.12.0
@@ -14331,6 +14332,7 @@ snapshots:
       assert: 2.1.0
       buffer: 6.0.3
       capnp-es: 0.0.17(typescript@7.0.2)
+      devalue: 5.9.4
       events: 3.3.0
       path-browserify: 1.0.1
       sqlite-vec: 0.1.9
@@ -14342,7 +14344,10 @@ snapshots:
       '@statewalker/webrun-modules': 0.4.0
       esbuild: 0.28.2
     transitivePeerDependencies:
+      - '@alchemy.run/cloudflare'
+      - alchemy
       - bufferutil
+      - effect
       - typescript
       - utf-8-validate
 

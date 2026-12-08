@@ -69,16 +69,16 @@ own frontend on CellB at <http://localhost:8787>, through the Access stand-in, a
 
 ![A chat turn on CellB: the scripted model runs executeCode, and the code returns 6*7=42](docs/cellb-chat.png)
 
-(CellB after 0.21.1; captured with Playwright, 1280×800.)
+(CellB 0.22.0; captured with Playwright, 1280×800.)
 
 ## What runs where
 
 | | `pnpm run-local` (wrangler dev) | `run-workerd.ts` (test harness) | `run-cellb.ts` (CellB, Node) |
 |---|---|---|---|
 | Sign-up, sign-in, models, admin settings | yes | yes | yes |
-| A workspace, a chat turn, `executeCode` in a Dynamic Worker | yes | yes | yes, after 0.21.1 (0.21.1 stops at `openWorkspace`, #387) |
+| A workspace, a chat turn, `executeCode` in a Dynamic Worker | yes | yes | yes, from 0.22.0 |
 | Cloudflare Access (stand-in) | yes, with `.dev.vars` (below) | yes | yes |
-| AI Gateway (stand-in) | no: its hosts are fixed in code | yes | yes, after 0.21.1 |
+| AI Gateway (stand-in) | no: its hosts are fixed in code | yes | yes, from 0.22.0 |
 | Frontend (static assets) | yes | no (API only) | served, not checked |
 | Gatekeepers (other Workers) | yes | no | no |
 
@@ -114,26 +114,27 @@ harness; `wrangler dev` sends Worker subrequests from workerd straight to the ne
 Without a gateway at all, models run direct: an **Ollama** model with an API URL (as above) needs
 neither Access nor the gateway.
 
-## CellB: what it lacks for Cloudflare OS
+## CellB: what it took
 
 `run-cellb.ts` bundles the backend with Wrangler (`wrangler deploy --dry-run`) and loads the bundle
-with `loadProject`. In the order the run meets them:
+with `loadProject`. CellB 0.22.0 runs it with no workaround; these are the gaps the run found, in
+the order it met them:
 
-1. **`cloudflare:workers` exports** (#385). Cloudflare OS imports `RpcStub`, `restore` and `tracing`, and
-   capnweb looks for `ServiceStub`, `RpcPromise` and `RpcProperty` there. CellB exports none of
-   them. `scripts/cellb-shims.ts` adds them to the installed CellB as a probe (`--no-shims` to run
-   without).
-2. **`ctx.exports.<Class>` as a namespace** (#386) for a class that only a migration declares. On workerd
-   every migrated class is one; on CellB only a class with a `durable_objects` binding. Cloudflare
-   OS declares no binding, so the runner adds one per migrated class.
-3. **Fixed after 0.21.1** (#387): a function or an `RpcTarget` passed over Durable Object RPC
-   arrived as itself, not as a stub, so the Overseer's `notifyClosed.dup()` failed at
-   `openWorkspace`. Also fixed: CellB's stubs now have workerd's `RpcStub.prototype`, which capnweb
-   needs to pass a workspace to the browser, and a Worker Loader trace now names its RPC method,
-   which code mode needs to find `run()`'s output.
-4. Reported in `unsupported` (#388): the **Browser Run** binding (`browser`, PDF exports), **version
-   metadata** (`version_metadata`), and the flags `allow_irrevocable_stub_storage` (persistent stubs,
-   `ctx.restore()`) and `global_fetch_strictly_public`.
+1. **`cloudflare:workers` exports** (#385, 0.22.0). Cloudflare OS imports `RpcStub`, `restore` and
+   `tracing`, and capnweb looks for `ServiceStub`, `RpcPromise` and `RpcProperty` there.
+2. **`ctx.exports.<Class>` as a namespace** (#386, 0.22.0) for a class that only a migration
+   declares. Cloudflare OS declares no `durable_objects` binding: it reaches every class through
+   `ctx.exports`.
+3. **Stubs over Durable Object RPC** (#387, 0.22.0): a function or an `RpcTarget` passed in a call
+   arrives as a stub with `dup()`, so the Overseer's `notifyClosed.dup()` works at `openWorkspace`.
+   CellB's stubs have workerd's `RpcStub.prototype`, which capnweb needs to pass a workspace to the
+   browser, and a Worker Loader trace names its RPC method, which code mode needs to find `run()`'s
+   output.
+4. **Bindings and flags** (#388, 0.22.0): `version_metadata` is supported;
+   `allow_irrevocable_stub_storage` and `global_fetch_strictly_public` are accepted (the second is
+   not enforced, so the fake model on localhost stays reachable). Still missing: the **Browser
+   Run** binding (`browser`, PDF exports), reported in `unsupported`, and persistent stubs
+   (`ctx.restore()`, #393).
 
 Found for statewalker/statewalker-root#608.
 
@@ -148,4 +149,4 @@ Found for statewalker/statewalker-root#608.
 | `src/smoke.ts` | the check: drives the real API (Cap'n Web over `/api`) through one chat turn |
 | `src/serve-node.ts` | a handler on `node:http`, WebSocket upgrades included (for CellB) |
 | `src/cfos.ts` | the checkout, the backend's local config, the Wrangler bundle |
-| `scripts/*` | the runners, the checkout, the CellB shims |
+| `scripts/*` | the runners and the checkout |
