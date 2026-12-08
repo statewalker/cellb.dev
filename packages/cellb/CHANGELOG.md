@@ -1,5 +1,40 @@
 # @statewalker/cellb
 
+## 0.22.0
+
+### Minor Changes
+
+- bdc5428: Migrate a Workers project's Durable Objects from Cloudflare while it serves, with Rivet's `@rivet-dev/durable-object-migrator`.
+  
+  - **Lazy copy.** Run `cellb serve --migrate-from <workers.dev URL>` (with `WORKER_MIGRATOR_TOKEN`), or pass `migrateFrom` to `startFleetNode`. Each named object then copies itself, before its first construction, from the Worker wrapped with the migrator: its SQL tables, KV values and pending alarm.
+  - **Backfill.** `cellb migrate backfill` and `cloudflareBackfill()` copy the objects nobody requested.
+  - **New runtime option.** `seedCell` (with `cloudflareImport()`) fills a cell before its object's first construction.
+  - **New runtime method.** `runtime.openObject(binding, id)` opens one object on a node.
+  
+  See `docs/migrate-from-cloudflare.md`.
+- 74c95d7: Gaps found running Cloudflare OS on CellB:
+  
+  - **`cloudflare:workers` exports `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub`, `restore` and `tracing`** (#385), on Node and in browser bundles. capnweb reads the stub classes from there to pass the runtime's stubs, a Durable Object stub included, through a session. `tracing` runs spans that record nothing.
+  - **`ctx.exports.<Class>` is a namespace for every class a migration creates** (#386), with or without a `durable_objects` binding, as on workerd. A binding to the class reaches the same objects, and an unbound class gets no name in `env`.
+  - **`version_metadata` is supported** (#388): each load gets a new version id and its load time. `allow_irrevocable_stub_storage` and `global_fetch_strictly_public` are accepted. The second is not enforced, so `fetch` still reaches private addresses, as in local development. Browser Run (`browser`) is still reported unsupported.
+
+### Patch Changes
+
+- 174a7fd: RPC within one runtime behaves more like workerd, so Cloudflare OS runs on CellB:
+  
+  - **Callbacks and RpcTargets arrive as stubs.** A function or an `RpcTarget` passed in a call (Durable Object, service binding, `ctx.exports`), or returned from one, reaches the other side as a stub over it. The stub has `dup()` and `[Symbol.dispose]`, and its calls return promises.
+  - **capnweb recognises CellB's stubs.** Durable Object stubs and stubs of objects report `RpcStub.prototype`, which capnweb uses to pass a stub on to the browser.
+  - **Worker Loader traces name the call.** A Tail Worker's trace of an RPC call now has `event: { rpcMethod }`.
+  
+  (#387)
+- 413568f: More of workerd's RPC behaviour within one runtime, found by running Cloudflare OS's frontend on CellB:
+  
+  - **Stubs of other RPC systems keep their own dup.** A stub over another RPC system's stub (capnweb's: a callable RpcTarget with its own `dup()` and `[Symbol.dispose]`) takes a dup of it when the callee calls `dup()`. That dup is disposed with the stub's last handle, as on workerd since `rpc_params_dup_stubs`, so the caller can dispose its copy once the call returns.
+  - **Methods are called through `Reflect.apply`.** A method called through a stub no longer uses its `apply` property. A capnweb stub's method reads `apply` as a remote property.
+  - **Callable RpcTargets report `RpcStub.prototype`.** A stub of a callable RpcTarget (capnweb's stubs are callable) now has workerd's `RpcStub.prototype`, as other stubs of objects do.
+  
+  (#387 follow-up)
+
 ## 0.21.1
 
 ### Patch Changes
