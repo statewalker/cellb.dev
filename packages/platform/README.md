@@ -130,7 +130,7 @@ Each demo is built and run on every host.
 | Themed notebook site exported as static files, its cells run from a file server | yes | yes | yes | exported in the tab |
 | Notebook pages, hosted or exported, load notebook-kit's built-ins (`Inputs`…) from the site, not esm.sh | yes | yes | yes | yes |
 | Astro demo built from its sources in the object, then run and hydrated | yes (Worker Loader) | yes (Worker Loader) | yes | yes (built in the tab, run on CellB) |
-| EmDash 1.7.1 built from its sources on the Node runner (240 routes), setup seeds D1 | no: one client asset is over 25 MiB (#404) | not run since 1.7.1 | yes | n/a |
+| EmDash 1.7.1 built from its sources on the Node runner (240 routes), setup seeds D1 | yes | not run since 1.7.1 | yes | n/a |
 | EmDash built from its sources in the object | 146 s (Worker Loader) | 102 s (Worker Loader, `CELLD_V8_HEAP_LIMIT_MB=4096`) | 87 s | not tried |
 
 ## Internals
@@ -204,8 +204,10 @@ build does for an on-demand (`output: "server"`) site, without Vite:
 - `astro.config.mjs` is bundled and evaluated, and its integrations' hooks run (EmDash's
   included, with its Vite plugin's virtual modules);
 - `.astro` files are compiled with compiler-rs;
-- the server bundle is one Worker module, and the client bundles hold the islands, the renderers
-  and the component scripts.
+- the server bundle is one Worker module. On the client, each island and renderer is an entry of
+  its own, with what they share and what they import lazily split into chunks, as Vite does
+  (every file well under Workers' 25 MiB asset limit; EmDash 1.7.1's largest is 5.8 MiB), and the
+  component scripts are inlined.
 
 `astro-builder/src/project.ts` writes what Astro's Cloudflare build writes (`wrangler.json`,
 `server/entry.mjs`, `client/`). `bundler/src/any.ts` then sends that through `buildProject`, so

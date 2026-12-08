@@ -94,8 +94,5 @@ For each host, the platform is started on it, then for each demo:
 - **EmDash logs `Error processing $media https://images.unsplash.com/…`** during setup without
   network access to Unsplash. The seed's sample images are downloaded then, and the posts are
   created without them.
-- **`emdash-src` fails on Wrangler with `Asset too large`.** The builder puts EmDash 1.7.1's
-  client into one 25.6 MiB file, over Workers' 25 MiB limit for an asset; CellB has no such limit
-  ([#404](https://github.com/statewalker/cellb.dev/issues/404)).
 - **The astro visit counter starts above 1**, because the host's readiness probe loads `/` first.
   The check compares two consecutive loads.
