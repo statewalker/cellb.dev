@@ -52,7 +52,7 @@ to the recorded ones.
 | Containers | not supported in `wrangler.json` | experimental: WASIX software in Wasmer sandboxes, or Lifo | experimental: the same, in workers | not recorded | experimental (Docker or Podman) | [Containers](/services/containers/), [Python in Wasmer (live)](https://containers.cellb.dev/python/), [a notebook in Lifo (live)](https://containers.cellb.dev/notebook/), [Containers per node](/platform/containers/capacity/) |
 | Telemetry (OTLP traces and logs) | yes: `OTEL_EXPORTER_OTLP_*`, or `WORKERD_OTEL=1` into the bucket | yes, the same requests and rows | no export | byte for byte, ids and times aside | no | [p93](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p93-telemetry-otlp.test.ts), [Telemetry](/compatibility/telemetry/) |
 
-`workerd serve` is workerd 1.20261129.1, run from each project's `wrangler.jsonc`. "CellB vs
+`workerd serve` is workerd 1.20261207.1, run from each project's `wrangler.jsonc`. "CellB vs
 workerd" counts the row's scenarios recorded on it, and those where CellB gives the same answers
 ("as celld": where celld and workerd differ, CellB still answers as celld). The browser column is
 Chromium. `pnpm e2e:firefox` runs the browser suite in Firefox, where it passes too, with

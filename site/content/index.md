@@ -296,9 +296,9 @@ A cell is safe when only one runtime instance writes it at a time and every ackn
 be restored somewhere else. On a shared bucket, CellB uses the ownership protocol of the runtime it
 shares it with, celld's or workerd's, to guarantee both.
 
-1. **Take.** The first owner writes the cell's ownership record (`own.json` in the bucket) only if
-   none exists. Each later owner raises the record's epoch, a counter that shuts out the previous
-   owner, with a conditional write.
+1. **Take.** The first owner writes the cell's ownership record (`leader.json` in a workerd
+   bucket, `own.json` in a celld one) only if none exists. Each later owner raises the record's
+   epoch, a counter that shuts out the previous owner, with a conditional write.
 2. **Run.** One event runs at a time, as Cloudflare's input and output gates order them. The first
    SQL statement opens a transaction that commits at the end of the event.
 3. **Log.** Each commit is written to the bucket as an LTX file. A new owner's first commit is a full

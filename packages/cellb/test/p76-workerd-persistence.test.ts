@@ -89,7 +89,7 @@ const files = async (store: ObjectStore, prefix: string) => {
 /** The object's database as a reader of the bucket rebuilds it: integrity and row count. */
 async function fromBucket(store: ObjectStore, name: string) {
   const prefix = await prefixOf(name);
-  const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}own.json`))?.body));
+  const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}leader.json`))?.body));
   const keys = (await store.list(prefix)).map((k) => k.slice(prefix.length));
   const state = await replayObject(
     own.epoch,
@@ -248,7 +248,7 @@ describe("P76 workerd format: a bounded bucket, persistent local copies", () => 
     // It restarts as a new instance (workerd's ids are new each start) on the files it left.
     store.reads.length = 0;
     const a3 = node(store, "aaa3", after);
-    // own.json still names the dead instance: the next epoch recovers its session from the bucket.
+    // leader.json still names the dead instance: the next epoch recovers its session from the bucket.
     expect(await a3.stub("eve").dump()).toEqual({ n: 2, notes: ["e1", "e2"] });
     expect(store.reads.some((k) => /\/(snapshot|log)\//.test(k))).toBe(true);
     await a3.stop();

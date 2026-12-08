@@ -71,7 +71,7 @@ describe("P72 the workerd bucket", () => {
 
     const id = await workerdActorIdFromName("b-Counter", "alice");
     const prefix = `v1/do/${await workerdNamespaceHash("b-Counter")}/${id}/`;
-    const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}own.json`))?.body));
+    const own = JSON.parse(new TextDecoder().decode((await store.get(`${prefix}leader.json`))?.body));
     expect(own).toEqual({ node: "aaaa", epoch: 1, from: 1 });
     const keys = (await store.list(prefix)).map((k) => k.slice(prefix.length));
     // One snapshot of session 1 (compaction deleted the one it replaced), batches after it.
@@ -85,7 +85,7 @@ describe("P72 the workerd bucket", () => {
     await a.bucket.close();
     // A clean stop releases the object.
     const released = JSON.parse(
-      new TextDecoder().decode((await store.get(`${prefix}own.json`))?.body),
+      new TextDecoder().decode((await store.get(`${prefix}leader.json`))?.body),
     );
     expect(released).toEqual({ node: "", epoch: 1, from: 1 });
   });
