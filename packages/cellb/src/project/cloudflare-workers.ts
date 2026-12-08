@@ -32,3 +32,81 @@ export function abortIsolate(reason?: unknown): never {
     `abortIsolate(${String(reason ?? "")}): this code runs in no isolate of its own (cellb runs only loaded Workers in isolates)`,
   );
 }
+
+/**
+ * workerd's stub classes: `instanceof` answers for cellb's stubs as workerd's do for its own.
+ * capnweb reads them from this module to recognise the runtime's stubs and pass them through a
+ * session (statewalker/cellb.dev#385).
+ */
+export { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "../core/rpc-stub.js";
+
+/**
+ * The key of a class's `[restore](params)` method, which persistent stubs call to rebuild an
+ * object (workerd's `allow_irrevocable_stub_storage`). cellb keeps `ctx.exports` stubs in
+ * storage by name and props instead, so it never calls this method.
+ */
+export const restore: unique symbol = Symbol.for("cloudflare:workers.restore");
+
+/**
+ * workerd's tracing `Span`, as one that records nothing: cellb has no tracing backend. Its
+ * methods chain as workerd's do; `isTraced` is false and the context is all zeros.
+ */
+export class Span {
+  get isTraced(): boolean {
+    return false;
+  }
+  spanContext(): { traceId: string; spanId: string; traceFlags: number } {
+    return { traceId: "0".repeat(32), spanId: "0".repeat(16), traceFlags: 0 };
+  }
+  setAttribute(_key: string, _value: unknown): this {
+    return this;
+  }
+  setAttributes(_attributes: Record<string, unknown>): this {
+    return this;
+  }
+  recordException(_exception: unknown): void {}
+  updateName(_name: string): this {
+    return this;
+  }
+  setStatus(_status: { code: string; message?: string }): this {
+    return this;
+  }
+  addLink(_link: unknown): this {
+    return this;
+  }
+  addLinks(_links: readonly unknown[]): this {
+    return this;
+  }
+  end(): void {}
+}
+
+/**
+ * workerd's `tracing` (user spans in Workers traces). Spans record nothing; each callback runs
+ * with the arguments given and its result is returned, as on workerd.
+ */
+export const tracing = {
+  Span,
+  enterSpan<T, A extends unknown[]>(
+    _name: string,
+    fn: (span: Span, ...args: A) => T,
+    ...args: A
+  ): T {
+    return fn(new Span(), ...args);
+  },
+  startActiveSpan<T, A extends unknown[]>(
+    _name: string,
+    fn: (span: Span, ...args: A) => T,
+    ...args: A
+  ): T {
+    return fn(new Span(), ...args);
+  },
+  startSpan(_name: string): Span {
+    return new Span();
+  },
+  getActiveSpan(): Span | undefined {
+    return undefined;
+  },
+  withActiveSpan<T, A extends unknown[]>(_span: Span, fn: (...args: A) => T, ...args: A): T {
+    return fn(...args);
+  },
+};

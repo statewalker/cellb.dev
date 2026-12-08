@@ -1,0 +1,8 @@
+{
+  // Names of cloudflare:workers beyond the base classes (statewalker/cellb.dev#385), and
+  // ctx.exports.<Class> of a migrated class with no durable_objects binding (#386).
+  "name": "workers-module",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Notes"] }]
+}

@@ -87,7 +87,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   fragment host (a fragment host binds them, README "Service bindings between fragments"), the
   Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, and
-  compatibility flags it does not know. Browser tabs log it (`cellb: project … shard …: unsupported: …`).
+  compatibility flags it does not know, and the bindings of Cloudflare's services CellB does not
+  provide (`browser` for Browser Run, `hyperdrive`, `vectorize`, `send_email` and others in
+  `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
 - **On Node, the project's text `vars` do not overwrite `process.env`.** Under nodejs_compat from
   compatibility date 2025-04-01, both hosts fill `process.env` with them, as workerd does
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
@@ -116,6 +118,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   behave as on workerd, but within one realm passing a stub in a call does not move its ownership:
   on workerd the sender's handle is disposed and the receiver holds the target; on CellB both stay
   usable. To a loaded Worker's isolate, the stub moves as on workerd.
+- **`tracing` of `cloudflare:workers` records nothing.** `tracing.enterSpan()`,
+  `startActiveSpan()` and `withActiveSpan()` run their callback with its arguments and return its
+  result, as on workerd, but a span is not kept anywhere: CellB has no tracing backend.
+- **Persistent stubs (`ctx.restore()`, `[restore]` methods) are not provided.** `restore` of
+  `cloudflare:workers` exists so code that imports it loads, and `allow_irrevocable_stub_storage` is
+  accepted: `ctx.exports` stubs are stored by name and props with or without it (above).
+- **`global_fetch_strictly_public` is accepted, not enforced.** `fetch` from Worker code still
+  reaches private and loopback addresses, as in local development, where the services a project
+  calls often run on the same machine.
+- **`version_metadata` names each load.** Every load of a project is a deploy of its own: a new
+  random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` throws
   ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from Worker code.
 - **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a

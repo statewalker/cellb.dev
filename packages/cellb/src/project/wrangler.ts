@@ -39,6 +39,8 @@ export interface WranglerConfig {
   compatibility_flags?: string[];
   vars?: Record<string, unknown>;
   durable_objects?: { bindings?: { name: string; class_name: string; script_name?: string }[] };
+  /** The Worker's version: a new id each time the project is loaded (a new deploy). */
+  version_metadata?: { binding: string };
   migrations?: {
     tag: string;
     new_sqlite_classes?: string[];
@@ -277,6 +279,16 @@ const KV_OBJECTS = "__CELLS_KV_OBJECTS";
 const D1_OBJECTS = "__CELLS_D1_OBJECTS";
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
 const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS";
+/**
+ * workerd's `version_metadata` binding: each load of a project is a deploy of its own, with a new
+ * version id and the time it was loaded; CellB has no version tags.
+ */
+function versionMetadata(): { id: string; tag: string; timestamp: string } {
+  return { id: crypto.randomUUID(), tag: "", timestamp: new Date().toISOString() };
+}
+
+/** Prefix of the bindings of migrated classes reached only through ctx.exports. */
+const EXPORTS_OBJECTS = "__CELLS_EXPORTS_";
 
 /**
  * Builds a runtime from a wrangler config and the Worker's module namespace — the same
@@ -369,6 +381,18 @@ export function createProjectRuntime(
       ...(storageName !== b.class_name ? { storageName } : {}),
     };
   }
+  // As on workerd, ctx.exports.<Class> is a namespace for every migrated class, bound or not:
+  // a class with no binding gets one that only routes calls, kept out of env (#386).
+  const bound = new Set(Object.values(durableObjects).map((d) => d.className));
+  for (const c of classes.live()) {
+    if (bound.has(c) || typeof (module as Record<string, unknown>)[c] !== "function") continue;
+    const storageName = classes.storageOf(c);
+    durableObjects[`${EXPORTS_OBJECTS}${c}`] = {
+      className: c,
+      exportsOnly: true,
+      ...(storageName !== c ? { storageName } : {}),
+    };
+  }
   const worker: WorkerModule = { ...module };
   let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["celldKv"]> | undefined;
   if (config.kv_namespaces?.length) {
@@ -440,13 +464,23 @@ export function createProjectRuntime(
       f === "nodejs_compat_do_not_populate_process_env"
     )
       continue; // the host fills process.env or not (populatesProcessEnv)
+    else if (f === "allow_irrevocable_stub_storage")
+      continue; // ctx.exports stubs are stored either way; ctx.restore() is not provided
+    else if (f === "global_fetch_strictly_public")
+      continue; // accepted, not enforced: fetch reaches private addresses, as in local development
     else unsupported.push(`compatibility_flags: ${f}`);
   }
 
   const runtime = createCellRuntime({
     worker,
     durableObjects,
-    vars: { ...config.vars, MINIFLARE_BLOBS: filesApiBlobService(host.files) },
+    vars: {
+      ...config.vars,
+      MINIFLARE_BLOBS: filesApiBlobService(host.files),
+      ...(config.version_metadata && {
+        [config.version_metadata.binding]: versionMetadata(),
+      }),
+    },
     openSql: host.openSql,
     sqlExtensions,
     deleteAllPreservesAlarm,

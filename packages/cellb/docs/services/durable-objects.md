@@ -106,6 +106,10 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
   An object that avoids `_cf_` names sees no difference.
 - **`ctx.exports.X({ props })` stubs and class handles can be stored**, as on workerd. celld refuses
   to store them and cannot read them back.
+- **`ctx.exports.<Class>` is a namespace for every class a migration creates**, as on workerd:
+  `ctx.exports.Notes.getByName("a")` works with no `durable_objects` binding, and a binding to the
+  class reaches the same objects. Such a class gets no name in `env`. The `workers-module`
+  scenario is judged against workerd.
 - **A timer set before `blockConcurrencyWhile()` fires while its callback runs**, as on celld;
   workerd holds it.
 

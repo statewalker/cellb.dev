@@ -50,6 +50,7 @@ for (const name of names) {
     compatibility_flags?: string[];
     vars?: Record<string, string>;
     durable_objects?: { bindings: { name: string; class_name: string }[] };
+    migrations?: { new_sqlite_classes?: string[]; new_classes?: string[] }[];
     worker_loaders?: { binding: string }[];
   };
   const unmapped = [
@@ -71,10 +72,16 @@ for (const name of names) {
     compatibilityFlags: config.compatibility_flags ?? [],
     bindings: config.vars ?? {},
     durableObjects: Object.fromEntries(
-      (config.durable_objects?.bindings ?? []).map((b) => [
-        b.name,
-        { className: b.class_name, useSQLite: true },
-      ]),
+      [
+        ...(config.durable_objects?.bindings ?? []),
+        // As wrangler: every migrated class is a namespace (ctx.exports.<Class>), bound or not.
+        // Miniflare declares namespaces only for bindings, so an unbound class gets one that
+        // the scenarios do not use.
+        ...(config.migrations ?? [])
+          .flatMap((m) => [...(m.new_sqlite_classes ?? []), ...(m.new_classes ?? [])])
+          .filter((c) => !config.durable_objects?.bindings.some((b) => b.class_name === c))
+          .map((c) => ({ name: `__EXPORTS_${c}`, class_name: c })),
+      ].map((b) => [b.name, { className: b.class_name, useSQLite: true }]),
     ),
     workerLoaders: Object.fromEntries((config.worker_loaders ?? []).map((l) => [l.binding, {}])),
   });

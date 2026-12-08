@@ -375,6 +375,11 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/pipeline" }],
     judge: "workerd",
   },
+  // cloudflare:workers beyond the base classes, and ctx.exports of a class with no binding.
+  "workers-module": {
+    steps: [{ path: "/names" }, { path: "/exports" }],
+    judge: "workerd",
+  },
   "isolation-api-pipeline": {
     project: "isolation-api",
     steps: [{ path: "/pipeline" }],

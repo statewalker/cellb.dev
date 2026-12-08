@@ -14,11 +14,17 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
+import * as workersModule from "./cloudflare-workers.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
-const WORKERS_CLASSES =
-  "const m = globalThis.__cellsWorkersModule; export const DurableObject = m.DurableObject, WorkerEntrypoint = m.WorkerEntrypoint, WorkflowEntrypoint = m.WorkflowEntrypoint, RpcTarget = m.RpcTarget, abortIsolate = m.abortIsolate; export default m;";
+/** Every name of cellb's `cloudflare:workers` (src/project/cloudflare-workers.ts), read from it. */
+const WORKERS_CLASSES = `const m = globalThis.__cellsWorkersModule; export const ${Object.keys(
+  workersModule,
+)
+  .filter((n) => n !== "ABORT_ISOLATE")
+  .map((n) => `${n} = m.${n}`)
+  .join(", ")}; export default m;`;
 
 /**
  * `cloudflare:workers` for a project's own bundle: the classes, and the project's `env` and

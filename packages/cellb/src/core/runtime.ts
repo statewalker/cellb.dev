@@ -64,7 +64,18 @@ export interface CellRuntimeOptions {
    * addressed under (cell keys `<storage>/<id>`, namespace key, alarms), the class name by
    * default. A renamed class keeps the storage name it was created with (statewalker/cellb.dev#182).
    */
-  durableObjects?: Record<string, { className: string; storageName?: string }>;
+  durableObjects?: Record<
+    string,
+    {
+      className: string;
+      storageName?: string;
+      /**
+       * Reached only through `ctx.exports.<Class>` (a migrated class with no binding, as on
+       * workerd): the namespace is not put in `env`; the binding name only routes calls.
+       */
+      exportsOnly?: boolean;
+    }
+  >;
   /**
    * Containers (wrangler `containers`): objects of a class in `images` get `ctx.container`, a
    * container of that image on `engine` (one per cell, kept across the object's instances,
@@ -393,7 +404,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   /** Cells last reached on another node, and how: the next call goes there directly. */
   const routes = new Map<string, { ep: ObjectEndpoint; until: number }>();
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
-  for (const [binding, { className, storageName }] of Object.entries(opts.durableObjects ?? {})) {
+  for (const [binding, { className, storageName, exportsOnly }] of Object.entries(
+    opts.durableObjects ?? {},
+  )) {
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
     const storage = storageName ?? className;
@@ -437,7 +450,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     hostsByClass.set(storage, hostFor);
     const nsKey =
       opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
-    env[binding] = new DurableObjectNamespace(nsKey, (id) => {
+    const namespace = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
       const cellKey = `${storage}/${id.toString()}`;
@@ -563,6 +576,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         };
       };
     });
+    if (!exportsOnly) env[binding] = namespace;
     bindingClasses[binding] = storage;
     localNamespaces.set(
       binding,
@@ -579,7 +593,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     );
     // ctx.exports.<Class> of a class with a namespace is also that namespace, as in workerd
     // (`ctx.exports.MyActor.getByName("a")`); it stays usable as a facet class handle.
-    const ns = env[binding] as DurableObjectNamespace;
+    const ns = namespace;
     const exported = exportsObj[className] as Record<string, unknown> | undefined;
     if (exported && !("getByName" in exported))
       for (const [m, d] of Object.entries(

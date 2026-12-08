@@ -653,6 +653,9 @@ importers:
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
+      capnweb:
+        specifier: ^0.6.1
+        version: 0.6.1
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -3813,6 +3816,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  capnweb@0.6.1:
+    resolution: {integrity: sha512-fmhV26QPd1ewf5R74h55oVZnGwIcSaRMzbfLQUy8+zOBjuTmT3KXoT8wxHvnp1m9Ht9BoUUS5ZwNLoVLfQTyBg==}
 
   cborg@6.2.1:
     resolution: {integrity: sha512-DwiF3Jd5RW6kJuTQMzQb/sdZD03utp15EcQNOMTvE/ZYCdDPzETsGOY5lj8imKxbsEuYvOzcMSiKLiT4C2/2Lw==}
@@ -9721,6 +9727,8 @@ snapshots:
   capnp-es@0.0.17(typescript@7.0.2):
     optionalDependencies:
       typescript: 7.0.2
+
+  capnweb@0.6.1: {}
 
   cborg@6.2.1: {}
 
