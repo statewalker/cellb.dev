@@ -10,6 +10,7 @@
 //   --smoke    run the smoke check (one chat turn), print the result and stop
 import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadProject } from "@statewalker/cellb/node";
 import { startAccessIssuer, startAccessProxy } from "../src/access-stub.ts";
 import {
   backendConfig,
@@ -23,18 +24,12 @@ import { fakeModel } from "../src/fake-model.ts";
 import { installOutbound } from "../src/outbound.ts";
 import { serveNode } from "../src/serve-node.ts";
 import { runSmoke } from "../src/smoke.ts";
-import { applyCellbShims } from "./cellb-shims.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
 const port = Number(args[args.indexOf("--port") + 1] || 0) || (flag("smoke") ? 0 : 8787);
 const access = flag("access");
 const gateway = flag("gateway");
-
-// CellB gap (#385): names of `cloudflare:workers` Cloudflare OS imports (scripts/cellb-shims.ts).
-// Before CellB is imported: its runtime loads that module, and Node keeps the first copy it reads.
-if (!flag("no-shims")) applyCellbShims();
-const { loadProject } = await import("@statewalker/cellb/node");
 
 const dir = cfosDir();
 const work = join(EXAMPLE_DIR, ".work", "cellb");
@@ -96,18 +91,9 @@ const {
   minify: _m,
   ...runConfig
 } = config;
-// CellB gap (#386): on workerd `ctx.exports.<Class>` is a namespace for every class a migration declares;
-// on CellB only for classes with a `durable_objects` binding. Cloudflare OS declares none (it reaches
-// every class through ctx.exports), so the runner adds one binding per migrated class.
-const classes = (
-  (config.migrations ?? []) as { new_sqlite_classes?: string[]; new_classes?: string[] }[]
-).flatMap((m) => [...(m.new_sqlite_classes ?? []), ...(m.new_classes ?? [])]);
-const durable_objects = {
-  bindings: classes.map((name) => ({ name: `__CELLB_EXPORTS_${name}`, class_name: name })),
-};
 writeFileSync(
   join(project, "wrangler.json"),
-  JSON.stringify({ ...runConfig, durable_objects, main: "server.js" }, null, 2),
+  JSON.stringify({ ...runConfig, main: "server.js" }, null, 2),
 );
 
 const data = join(work, "data");

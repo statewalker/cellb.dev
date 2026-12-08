@@ -146,8 +146,8 @@ importers:
         version: 8.23.0
     devDependencies:
       '@statewalker/cellb':
-        specifier: ~0.21.1
-        version: 0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)
+        specifier: ~0.22.0
+        version: 0.22.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -3314,6 +3314,21 @@ packages:
   '@remix-run/multipart-parser@1.1.1':
     resolution: {integrity: sha512-ofIL0mdDH73NtiiowYf7yMlI9vv60Xe1jEzuJl2gGLnwScT7ai2wB0osvMmXJmumzxZ237YaMo2drM5hb7ULxg==}
 
+  '@rivet-dev/durable-object-migrator@1.0.3':
+    resolution: {integrity: sha512-mM+i1pSYDYqRecE+lhwpK+hi/ZUewiBFOPHGdzrtOu5Y62OxoHf804dTaxH7tQz4fzjfbnh1GluL8CXs3+2OFw==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@alchemy.run/cloudflare': 2.0.0-beta.84
+      alchemy: 2.0.0-beta.84
+      effect: ^4.0.6
+    peerDependenciesMeta:
+      '@alchemy.run/cloudflare':
+        optional: true
+      alchemy:
+        optional: true
+      effect:
+        optional: true
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -3712,8 +3727,8 @@ packages:
       esbuild:
         optional: true
 
-  '@statewalker/cellb@0.21.1':
-    resolution: {integrity: sha512-+jwTr07EfLUPEY2Tc62OzMvQX7KbUFxLm8abylBi011FP735ZViLltS4iYNaPsfRhUhxYeFSFNtmqnVHjtJnbQ==}
+  '@statewalker/cellb@0.22.0':
+    resolution: {integrity: sha512-gU+kzDfSE9FGQ0/Xia1oT02tt+twp4eIw0gMfjayPxxNH4g4F+1wMvEstplLhMPpIOc3i8vYjiyWVYTsKi/7sQ==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
@@ -5684,6 +5699,9 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  devalue@5.9.4:
+    resolution: {integrity: sha512-sPAT4pztbu6586/hrhOnMKS17IJrvg12mXiSPSS3W5qDeN2RGgvZ0diZCm31dBbnevfVmujNO3IM2wrS4Y2Rhg==}
 
   devalue@6.0.3:
     resolution: {integrity: sha512-3woMEITftG1wKeO/4d/QXH1DVKctTSZg3jNGPpjp9hNr5Hos8MCFF5McTML5ZtgKDObm2R591B0spRp2IVernA==}
@@ -9433,7 +9451,7 @@ snapshots:
       '@astrojs/internal-helpers': 0.13.2
       '@astrojs/runtime': 0.1.2
       common-ancestor-path: 2.0.0
-      devalue: 6.0.3
+      devalue: 6.0.4
       magic-string: 1.4.5
       rolldown: 1.2.19
       smol-toml: 1.9.1
@@ -13934,6 +13952,10 @@ snapshots:
     dependencies:
       '@remix-run/headers': 1.1.1
 
+  '@rivet-dev/durable-object-migrator@1.0.3':
+    dependencies:
+      devalue: 5.9.4
+
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
 
@@ -14269,9 +14291,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@statewalker/cellb@0.21.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)':
+  '@statewalker/cellb@0.22.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
+      '@rivet-dev/durable-object-migrator': 1.0.3
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
       '@statewalker/webrun-files': 0.12.0
       '@statewalker/webrun-files-browser': 0.12.0
@@ -14287,6 +14310,7 @@ snapshots:
       assert: 2.1.0
       buffer: 6.0.3
       capnp-es: 0.0.17(typescript@7.0.2)
+      devalue: 5.9.4
       events: 3.3.0
       path-browserify: 1.0.1
       sqlite-vec: 0.1.9
@@ -14298,7 +14322,10 @@ snapshots:
       '@statewalker/webrun-modules': 0.4.0
       esbuild: 0.28.2
     transitivePeerDependencies:
+      - '@alchemy.run/cloudflare'
+      - alchemy
       - bufferutil
+      - effect
       - typescript
       - utf-8-validate
 
@@ -15944,6 +15971,8 @@ snapshots:
     optional: true
 
   detect-libc@2.1.2: {}
+
+  devalue@5.9.4: {}
 
   devalue@6.0.3: {}
 
