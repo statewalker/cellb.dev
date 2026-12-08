@@ -39,6 +39,7 @@ celld transcript is recorded too, so the difference stays on file, and it carrie
 | `worker-details-rpc-target` | returns an `RpcTarget` from a Durable Object method as a stub |
 | `worker-details-pipeline` | calls and property reads on a Durable Object stub call's result before it settles (`stub.target().inc()`, `stub.nested().inner.n`) |
 | `isolation-api-pipeline` | the same on a loaded Worker's entrypoint, and from loaded code on a host binding's `RpcTarget` result |
+| `workers-module` | exports `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub`, `restore` and `tracing` from `cloudflare:workers`; `ctx.exports.<Class>` is a namespace for a migrated class with no binding |
 
 Every other scenario is still judged by celld. A scenario moves to workerd's judgement once CellB
 answers as workerd serve does: the ADR above is the reason. For scenarios that only

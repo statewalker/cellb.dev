@@ -21,6 +21,7 @@ export const BINDING_KINDS = [
   "worker_loaders",
   "ai",
   "containers",
+  "version_metadata",
   // Cloudflare's, which CellB does not provide
   "hyperdrive",
   "vectorize",
@@ -31,7 +32,6 @@ export const BINDING_KINDS = [
   "mtls_certificates",
   "pipelines",
   "images",
-  "version_metadata",
   "secrets_store_secrets",
 ] as const;
 export type BindingKind = (typeof BINDING_KINDS)[number];
@@ -47,7 +47,6 @@ const NEVER = new Set<BindingKind>([
   "mtls_certificates",
   "pipelines",
   "images",
-  "version_metadata",
   "secrets_store_secrets",
 ]);
 
@@ -61,6 +60,10 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "websocket_standard_binary_type",
   "nodejs_compat_populate_process_env",
   "nodejs_compat_do_not_populate_process_env",
+  // Stubs of ctx.exports are stored with or without it; ctx.restore() is not provided (#388).
+  "allow_irrevocable_stub_storage",
+  // Accepted, not enforced: fetch reaches private addresses, as in local development (#388).
+  "global_fetch_strictly_public",
 ] as const;
 
 export type BindingSupport =

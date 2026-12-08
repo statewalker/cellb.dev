@@ -161,6 +161,7 @@
     "@statewalker/webrun-site-host": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
+    "capnweb": "^0.6.1",
     "esbuild": "^0.28.2",
     "esbuild-wasm": "0.28.2",
     "html-rewriter-wasm": "^0.4.1",

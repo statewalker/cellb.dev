@@ -153,7 +153,7 @@ export default {
       // A Durable Object stub is refused by storage with workerd's reason.
       stored: await keeper.store(),
       // capnweb (Cloudflare OS's RPC to the browser) knows workerd's stubs by their prototype.
-      // RpcStub is the global, as in workerd (cloudflare:workers lacks it: statewalker/cellb.dev#385).
+      // RpcStub is the global, as in workerd (also exported by cloudflare:workers).
       prototypes: [
         Object.getPrototypeOf(await keeper.target()) === RpcStub.prototype,
         Object.getPrototypeOf(keeper) === RpcStub.prototype,

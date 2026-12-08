@@ -1,0 +1,32 @@
+{
+  "workerd": "miniflare 4.20260730.0",
+  "transcript": [
+    {
+      "request": "GET /names",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "kinds": ["function", "function", "function", "function"],
+        "instances": [true, true, true],
+        "result": 2,
+        "restore": "symbol",
+        "span": {
+          "args": 5,
+          "traced": false
+        }
+      }
+    },
+    {
+      "request": "GET /exports",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "methods": ["function", "function", "function", "function", "function"],
+        "sameId": true,
+        "viaModule": "one",
+        "viaId": "one",
+        "other": null
+      }
+    }
+  ]
+}

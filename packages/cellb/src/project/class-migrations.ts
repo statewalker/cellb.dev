@@ -30,6 +30,8 @@ export interface ClassMigration {
 export interface ClassMigrationState {
   /** A live class's storage name; undefined for a class no migration created. */
   storageOf(className: string): string | undefined;
+  /** The live classes the migrations created (renamed ones under their new name). */
+  live(): string[];
   /** The tag that deleted a class, if it was deleted and not created again. */
   deletedBy(className: string): string | undefined;
   /** Whether a storage name is taken (by a live, renamed or deleted class). */
@@ -156,6 +158,7 @@ export function applyClassMigrations(
   }
   return {
     storageOf: (c) => classes.get(c),
+    live: () => [...classes.keys()],
     deletedBy: (c) => deleted.get(c)?.tag,
     taken: (s) => storages.has(s),
     unsupported,
