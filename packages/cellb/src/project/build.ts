@@ -14,7 +14,7 @@ import {
   builtConfig,
 } from "./built-project.js";
 import { readAssetDirectory, readWranglerConfig } from "./node-project.js";
-import { hasNodeCompat } from "./wrangler.js";
+import { checkRunnableConfig, hasNodeCompat } from "./wrangler.js";
 
 export interface BuildProjectOptions {
   /**
@@ -37,8 +37,7 @@ export async function buildProject(
   dir = resolve(dir);
   outDir = resolve(outDir);
   const config = readWranglerConfig(dir);
-  if (!config.main && !config.assets)
-    throw new Error("wrangler config has neither `main` nor `assets`");
+  checkRunnableConfig(config);
   const nodeCompat = hasNodeCompat(config);
   const code = config.main
     ? await bundleWorkerForBrowser(resolve(dir, config.main), {

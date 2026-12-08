@@ -7,10 +7,19 @@ once, so an object written by one runtime reads the same in the other:
 |---|---|---|
 | Ids (`idFromName`) | namespace key `cells:v1:<len>:<script>:<Class>` | workerd's `uniqueKey`, `<script>-<Class>` |
 | Tables in the object's database | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_WAKE`, `_cf_FACETS` | `_cf_KV(key, value) WITHOUT ROWID`, `_cf_METADATA(key, value)` with the alarm at key 1 in nanoseconds |
-| Bucket layout | `celldBucket`: `cells/<Class>:<id>/own.json`, LTX files | `workerdBucket`: `v1/do/<ns>/<id>/own.json`, snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto |
+| Bucket layout | `celldBucket`: `cells/<Class>:<id>/own.json`, LTX files | `workerdBucket`: `v1/do/<ns>/<id>/leader.json`, snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto |
 
 Both derive ids the same way (HMAC-SHA-256 keyed by the SHA-256 of the namespace key); only the
 key differs. KV values are V8-serialized in both.
+
+The workerd layout is workerd 1.20261207.1's. That release renamed an object's ownership record
+from `own.json` to `leader.json` (same fields: `node`, `epoch`, `from`) and reads no `own.json`, so
+objects a 1.20261129 cluster left in a bucket start empty on it (statewalker/cellb.dev#410).
+CellB keeps such objects: when an object has no `leader.json` but an `own.json` (CellB 0.17 to
+0.22 wrote one too), a node takes it over from that record, at its next epoch and recovering its
+last session, unless a live node holds it. It advances `own.json` to the same claim before it
+writes `leader.json`, so a node still on an older CellB sees the object was taken over. Upgrade a
+cluster's nodes together: an older node reads only `own.json`.
 
 ## Choosing one
 
@@ -68,7 +77,7 @@ memory (its dormant objects); here it survives a restart.
 `workerd serve --experimental wrangler.json --cluster-addr …` with `WORKERD_CLUSTER_BUCKET` set to
 the same bucket and prefix forms a cluster with CellB nodes in this format:
 
-- **Objects move** on a clean stop of their owner (it releases them: `own.json` names no node) and
+- **Objects move** on a clean stop of their owner (it releases them: `leader.json` names no node) and
   when a dead owner's lease runs out (workerd's is about 20 s; `workerdBucket`'s `leaseTtlMs`,
   20 s by default). The next node to open one claims the next epoch and restores the last session.
 - **Alarms move with them**: both runtimes keep workerd's alarm index (`v1/alarms/…`), so a node

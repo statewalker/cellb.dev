@@ -1,25 +1,27 @@
 ---
 title: One cell model
 kind: landing
-tagline: CellB runs Workers and Durable Objects unchanged in a browser tab, in Node, and alongside workerd (or celld) on one shared bucket. An architecture for rich, isomorphic applications built for people and for AI agents.
+tagline: CellB runs Workers and Durable Objects unchanged in a browser tab, in Node, and alongside workerd on one shared bucket. An architecture for rich, isomorphic applications built for people and for AI agents.
 cta: { text: Get started, link: /getting-started/ }
 links:
   - { text: How it works, link: /concepts/ }
   - { text: Try it here, link: "#try-it-in-this-tab" }
-description: An isomorphic Durable Objects runtime that runs the same Workers code in a browser tab, in Node, and next to workerd and celld.
+description: An isomorphic Durable Objects runtime that runs the same Workers code in a browser tab, in Node, and next to workerd.
 tags: [concepts, browser, node]
 ---
 
 CellB (`@statewalker/cellb`) runs Cloudflare Workers and their Durable Objects, unmodified, in a
-**browser tab**, in **Node**, and side by side with **workerd** and **celld** on one shared bucket.
+**browser tab**, in **Node**, and side by side with **workerd** on one shared bucket.
 A Worker module and its Durable Object classes get synchronous SQLite storage, input and output
 gates, stubs with `fetch` and RPC, alarms, WebSockets, Worker Loaders and facets, wherever they run.
 
-[workerd](https://github.com/cloudflare/workerd) is Cloudflare's open-source Workers runtime, whose
-nodes share Durable Objects through one bucket; it is the runtime CellB develops against.
-[celld](https://celld.dev), Deno's fleet server, is still supported, at 0.6.3. A
-[cell](/glossary/) is one Durable Object instance: its name, its SQLite database, and exactly one
-owner at a time.
+[workerd](https://github.com/cloudflare/workerd) is Cloudflare's open-source Workers runtime. Since
+December 2026 it also does what celld did: `workerd serve ./wrangler.json` runs a wrangler project,
+and `--cluster-addr` spreads its Durable Objects over machines that share one bucket. It is the
+runtime CellB develops against and is judged by. celld itself is folded into workerd (celld.dev now
+leads to workerd); CellB still reads and writes celld 0.6.3's bucket format, so existing celld
+fleets keep working. A [cell](/glossary/) is one Durable Object instance: its name, its SQLite
+database, and exactly one owner at a time.
 
 ```sh
 npm install @statewalker/cellb
@@ -32,12 +34,12 @@ same program can run entirely in a tab, entirely on servers, or across both, wit
 where it is needed. Placement is a deployment choice.
 
 - **Isomorphic.** A Worker module and its Durable Object classes run unmodified in a browser tab,
-  in Node, and on workerd or celld. Where a cell runs is a deployment choice, not a rewrite.
+  in Node, and on workerd. Where a cell runs is a deployment choice, not a rewrite.
 - **Durable.** Each cell owns a synchronous SQLite database. Every commit is logged before the reply
   leaves, so every acknowledged write survives a crash.
-- **Movable.** CellB stores cells exactly as workerd does, or exactly as celld does. One cell can be
-  served by workerd or celld, then by CellB in Node, then by a browser, through one shared bucket
-  and with no conversion.
+- **Movable.** CellB stores cells exactly as workerd does (or as celld did). One cell can be served
+  by workerd, then by CellB in Node, then by a browser, through one shared bucket and with no
+  conversion.
 
 ## The code you already write
 
@@ -55,7 +57,7 @@ to the Worker's `fetch` (`POST /increment?name=alpha`, say), which makes one RPC
 counter's `increment()`, `decrement()` or `reset()`; the card shows the count it answers.
 
 Each counter's SQLite runs in memory (SQLite WASM), and each commit is logged, before the answer
-leaves, to a bucket in this site's IndexedDB, as celld logs it to S3. Reload the page: the counts
+leaves, to a bucket in this site's IndexedDB, as a server node logs it to S3. Reload the page: the counts
 are still there. Open this page in a second tab: one tab runs the Worker, the other sends it its
 requests, and both tabs' cards follow every click. Close the tab that runs it, and the other takes
 over from the same storage.
@@ -83,8 +85,8 @@ const res = await project.fetch(new Request("http://localhost/increment?name=alp
 
 CellB stores objects in workerd's format, joins its clusters, and replays the answers of the real
 `workerd serve`. Of the 71 scenarios `workerd serve` runs, CellB gives the same answers in 37; each
-other one is pinned with its reason, in most of them because CellB still follows celld where the two
-differ. All 88 recorded scenarios are replayed in Node on every pull request and in Chromium in the
+other one is pinned with its reason, in most of them because CellB still answers as celld did where
+the two differ; those are being aligned with workerd. All 88 recorded scenarios are replayed in Node on every pull request and in Chromium in the
 browser test suite; 15 are [known differences](/compatibility/gaps/). The per-feature table, with a
 runnable example page for each check, is on the [compatibility](/compatibility/) page.
 
@@ -117,8 +119,9 @@ Node and in Chromium.
   and workerd's. Tests: [p78](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p78-cluster-relay.test.ts),
   [four nodes in Chromium](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/e2e-browser/workerd-cluster.spec.ts).
 - **Answers judged by workerd.** Every scenario that `workerd serve` can run is recorded on it, and
-  CellB in workerd's format replays it. Where celld and workerd disagree (D1, KV, Queues, Workflows,
-  static assets), CellB follows celld, and each such scenario is pinned with its reason. workerd's
+  CellB in workerd's format replays it. Where celld and workerd disagreed (D1, KV, Queues,
+  Workflows, static assets), CellB still answers as celld did, each such scenario pinned with its
+  reason until it is aligned. workerd's
   own Durable Object tests run on CellB too. Tests:
   [p73](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p73-workerd-serve-conformance.test.ts),
   [workerd's tests](/examples/conformance/).
@@ -126,6 +129,13 @@ Node and in Chromium.
   `workerd serve --cluster-addr`: the same cluster key and bucket (`WORKERD_CLUSTER_KEY`,
   `WORKERD_CLUSTER_BUCKET`), its cluster port at `--internal-listen`. See
   [Storage formats](/compatibility/workerd-format/), which also says what still differs.
+- **Telemetry in workerd's format.** With `OTEL_EXPORTER_OTLP_ENDPOINT`, a CellB node sends the
+  traces and logs `workerd serve` sends, byte for byte: one trace per invocation, `fetch` and Durable
+  Object calls as child spans, `console.*` as log records. With `WORKERD_OTEL=1` it writes the rows
+  of workerd's bundled telemetry Worker under the cluster bucket's `services/telemetry/`. Tests:
+  [p93](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p93-telemetry-otlp.test.ts)
+  replays a recording of workerd 1.20261207.1. See
+  [Telemetry](/compatibility/telemetry/).
 
 ## Where it runs
 
@@ -135,8 +145,8 @@ package has one entry point per host.
 | Host | Entry point | How |
 |---|---|---|
 | In the browser | `@statewalker/cellb/browser` | SQLite WASM in Dedicated Workers: on OPFS pools, on LTX files in OPFS read page by page, or in memory with an IndexedDB log. Requests through a ServiceWorker, even at the origin's root; WebSockets over MessagePorts. A site's cells split into a fixed number of shards that the open tabs share; another tab takes over when one closes. `loadProject` loads the folder that `cellb build` writes, from any static host |
-| On the server | `@statewalker/cellb/node` | `node:sqlite`, one file per cell. `loadProject` runs a wrangler project as celld deploys it. Loaded Workers in worker threads of their own. Speaks celld's peer protocol, and workerd's cluster protocol, to reach owners on other nodes |
-| In the cloud, with celld | `celldBucket(…)` | One S3-compatible bucket (S3, R2, MinIO, Tigris) shared by celld nodes, CellB nodes and browsers. Exactly one owner per cell, through celld's ownership records and node leases. A node whose lease lapses stops serving its cells before another node may take them |
+| On the server | `@statewalker/cellb/node` | `node:sqlite`, one file per cell. `loadProject` runs a wrangler project as `workerd serve` does. Loaded Workers in worker threads of their own. Speaks workerd's cluster protocol, and celld's peer protocol, to reach owners on other nodes |
+| On a celld fleet's bucket | `celldBucket(…)` | celld 0.6.3's layout, for fleets started on celld: one S3-compatible bucket (S3, R2, MinIO, Tigris) shared by celld nodes, CellB nodes and browsers. Exactly one owner per cell, through celld's ownership records and node leases. A node whose lease lapses stops serving its cells before another node may take them |
 | In a cluster, with workerd | `workerdBucket(…)` | workerd's ids, tables and bucket layout: objects move between `workerd serve` and CellB nodes, alarms with them. workerd's cluster port: object-to-object fetch, WebSockets and RPC between live nodes, both ways. Browser tabs and workers join through a relay that holds no key |
 
 Read more in [Running in a browser](/guides/browser/), [Architecture](/architecture/) and
@@ -165,19 +175,19 @@ stateful services that run close to whoever uses them, human or machine.
   through a Fetcher you control. It is not a sandbox for hostile code: see
   [Security and isolation](/guides/security/).
 - **Local-first apps.** Cells answer from OPFS inside the tab, with no network and no server.
-  Configure a fleet bucket and the same cells are logged in celld's format, so a server node can
+  Configure a cluster bucket and the same cells are logged in its format, so a server node can
   serve them when the tab is closed. [Try EmDash in your tab](https://emdash.cellb.dev/).
 - **Apps for people and for agents.** A cell is an addressable endpoint with `fetch`, RPC and
   WebSockets. A person's UI and an agent's tool calls reach the same state through the same object,
   with one owner and one transaction model.
 - **Workers without native binaries.** Run a wrangler project inside vitest, Node or Chromium, with
-  no workerd or celld binary. Tests of agent apps run offline against `@statewalker/fake-openai`.
+  no workerd binary. Tests of agent apps run offline against `@statewalker/fake-openai`.
 
 ## Tools
 
 The tools that build apps are Durable Object apps too: an ESM CDN, a server for a project's own
 code, a bundler, an Astro builder and a notebook compiler. Like any CellB project, they run on
-Wrangler, celld, Node and in a tab, and so does what they build.
+Wrangler, workerd, Node and in a tab, and so does what they build.
 
 | Tool | What it does | API |
 |---|---|---|
@@ -225,28 +235,10 @@ OPFS as LTX files, celld's one-file-per-commit page log. [Open the live demo](ht
 
 See [all examples and demos](/examples/).
 
-## On a fleet or in a cluster
+## In a cluster
 
-The same project joins servers when you need them. On the bucket celld nodes use, each object is
-restored from it on first use:
-
-```ts title="fleet.ts"
-import { celldBucket, s3ObjectStore } from "@statewalker/cellb";
-import { loadProject } from "@statewalker/cellb/node";
-
-// The same project on the bucket celld nodes use: each object is restored from it on first use
-const project = await loadProject("./project", {
-  bucket: celldBucket(s3ObjectStore({ endpoint, bucket, region, accessKeyId, secretAccessKey }), {
-    node: "cellb-1",
-  }),
-});
-
-const res = await project.fetch(new Request("http://localhost/?name=alice"));
-console.log(await res.json()); // {"name":"alice","n":…}, the count celld nodes see too
-await project.close(); // releases the objects, so celld can take them at once
-```
-
-And as a node of a workerd cluster, next to `workerd serve --cluster-addr`:
+The same project joins servers when you need them, as a node of a workerd cluster, next to
+`workerd serve --cluster-addr`:
 
 ```ts title="cluster.ts"
 import { s3ObjectStore, workerdBucket } from "@statewalker/cellb";
@@ -280,25 +272,43 @@ await startWorkerdClusterPort(runtime, bucket, { key, scriptName: "my-worker", p
 //   cellb serve ./my-worker --format workerd --internal-listen 10.0.0.2:7000
 ```
 
+On the bucket of an existing celld fleet, each object is restored from it on first use:
+
+```ts title="fleet.ts"
+import { celldBucket, s3ObjectStore } from "@statewalker/cellb";
+import { loadProject } from "@statewalker/cellb/node";
+
+// The same project on the bucket celld nodes use: each object is restored from it on first use
+const project = await loadProject("./project", {
+  bucket: celldBucket(s3ObjectStore({ endpoint, bucket, region, accessKeyId, secretAccessKey }), {
+    node: "cellb-1",
+  }),
+});
+
+const res = await project.fetch(new Request("http://localhost/?name=alice"));
+console.log(await res.json()); // {"name":"alice","n":…}, the count celld nodes see too
+await project.close(); // releases the objects, so celld can take them at once
+```
+
 ## One writer and no lost writes
 
 A cell is safe when only one runtime instance writes it at a time and every acknowledged write can
 be restored somewhere else. On a shared bucket, CellB uses the ownership protocol of the runtime it
 shares it with, celld's or workerd's, to guarantee both.
 
-1. **Take.** The first owner writes the cell's ownership record (`own.json` in the bucket) only if
-   none exists. Each later owner raises the record's epoch, a counter that shuts out the previous
-   owner, with a conditional write.
+1. **Take.** The first owner writes the cell's ownership record (`leader.json` in a workerd
+   bucket, `own.json` in a celld one) only if none exists. Each later owner raises the record's
+   epoch, a counter that shuts out the previous owner, with a conditional write.
 2. **Run.** One event runs at a time, as Cloudflare's input and output gates order them. The first
    SQL statement opens a transaction that commits at the end of the event.
 3. **Log.** Each commit is written to the bucket as an LTX file. A new owner's first commit is a full
    snapshot. A reply leaves only once its write is durable.
-4. **Move.** Closing releases the record. The next owner, whether celld, Node or a tab, restores the
+4. **Move.** Closing releases the record. The next owner, whether workerd, Node or a tab, restores the
    latest snapshot and the commits after it, and continues.
 
 ## Measured and reproducible
 
-The rows celld.dev reports, measured for CellB on Node and in Chromium by the benchmark in the
+The rows celld's site reported, measured for CellB on Node and in Chromium by the benchmark in the
 repository, from its last recorded run (one 4-vCPU VM with 16 GB, Node v22.23.4, headless Chromium;
 measured 2026-11-07, trivial cells). These are CellB's own costs, not a fleet's, and not a
 comparison with celld's numbers, which come from other hardware.
@@ -340,12 +350,12 @@ Each of these runs in your browser tab, on CellB:
 ## How it is checked
 
 Each scenario is recorded on the real runtimes and replayed against CellB in Node and in Chromium:
-celld's examples, CellB's own probe projects and workerd's Durable Object tests. workerd is the
+`workerd serve`, celld's examples, CellB's own probe projects and workerd's Durable Object tests. workerd is the
 reference ([ADR](/compatibility/workerd-is-the-reference/)); the per-feature table is on the
 [compatibility](/compatibility/) page.
 
 ## Build once, place every cell where it belongs
 
-Start from a Worker you have, run it in Node or a tab, and join a celld fleet or a workerd cluster
-when you need servers. [Read the docs](/getting-started/) or
+Start from a Worker you have, run it in Node or a tab, and join a workerd cluster (or an existing
+celld fleet) when you need servers. [Read the docs](/getting-started/) or
 [view the code on GitHub](https://github.com/statewalker/cellb.dev).

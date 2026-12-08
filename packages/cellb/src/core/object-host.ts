@@ -10,6 +10,8 @@ import type {
   SyncSqlDriver,
   ValueCodec,
 } from "../ports.js";
+import type { Attributes } from "../telemetry/otlp.js";
+import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
@@ -178,11 +180,14 @@ export class ObjectHost {
     seed?: SeedFn;
     /** The async context events start in (`asyncRoot()`): not the caller's, as on Cloudflare. */
     asyncRoot?: AsyncRoot;
+    /** Traces the object's events, as workerd's OTLP export does (`telemetry/`). */
+    telemetry?: { telemetry: Telemetry; service: string; entrypoint: string };
   }) {
     this.#backup = opts.backup;
     this.cellKey = opts.cellKey;
     this.#epoch = opts.epoch;
     this.#opts = opts;
+    if (opts.telemetry) this.#telemetry = { ...opts.telemetry, id: opts.id.toString() };
     this.#open = () => {
       this.#db = opts.openSql(opts.cellKey);
       // Storage that takes no pages: the driver need not record them (statewalker/cellb.dev#194).
@@ -350,6 +355,32 @@ export class ObjectHost {
       )
       .finally(() => (this.#saving = undefined));
     return this.#saving;
+  }
+
+  /**
+   * Runs one event of the object (inside `deliver`) as a traced invocation: its root span, its
+   * logs and the spans of its subrequests, continuing the caller's trace (`parent`). Untraced
+   * without telemetry.
+   */
+  traced<T>(
+    event: InvocationEvent,
+    parent: SpanContext | undefined,
+    fn: () => Promise<T>,
+    outcome?: (result: T, root: Attributes) => void,
+  ): Promise<T> {
+    const t = this.#telemetry;
+    if (!t) return fn();
+    return t.telemetry.invocation(
+      {
+        service: t.service,
+        entrypoint: t.entrypoint,
+        durableObjectId: t.id,
+        event,
+        parent,
+      },
+      fn,
+      outcome,
+    );
   }
 
   /**
@@ -726,6 +757,7 @@ export class ObjectHost {
     return () => publish(this.cellKey, row);
   }
   readonly #opts: { durability: CellDurability; facet?: boolean };
+  readonly #telemetry?: { telemetry: Telemetry; service: string; entrypoint: string; id: string };
 
   /**
    * celld records the name an object was addressed by (`_cf_METADATA.actor_name`) and gives it

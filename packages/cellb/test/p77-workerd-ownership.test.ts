@@ -159,7 +159,7 @@ describe("P77 workerd's ownership and log rules", () => {
     await a.stop();
     // Still named by aaaa: a node that can reach its record waits out its lease, as after a
     // crash, rather than taking an object whose acknowledged writes may be missing.
-    expect((await json(f.store, `${await prefixOf("bea")}own.json`)).node).toBe("aaaa");
+    expect((await json(f.store, `${await prefixOf("bea")}leader.json`)).node).toBe("aaaa");
   });
 
   it("a renewal that landed although its answer failed does not fence the node", async () => {
@@ -204,11 +204,11 @@ describe("P77 workerd's ownership and log rules", () => {
     const a = node(store, "aaaa");
     await a.stub("gus").add("one");
     await a.stub("gus").add("two");
-    await a.stop(); // own.json {node: "", epoch: 1, from: 1}
+    await a.stop(); // leader.json {node: "", epoch: 1, from: 1}
     const prefix = await prefixOf("gus");
     // A claim by a node that died before its session opened: epoch 2, still recovering 1.
     await store.put(
-      `${prefix}own.json`,
+      `${prefix}leader.json`,
       new TextEncoder().encode(
         JSON.stringify({ node: "ffffffffffffffffffffffffffffffff", epoch: 2, from: 1 }),
       ),
@@ -216,7 +216,56 @@ describe("P77 workerd's ownership and log rules", () => {
     const b = node(store, "bbbb");
     expect(await b.stub("gus").notes()).toEqual(["one", "two"]);
     await b.bucket.flush();
-    expect(await json(store, `${prefix}own.json`)).toEqual({ node: "bbbb", epoch: 3, from: 3 });
+    expect(await json(store, `${prefix}leader.json`)).toEqual({ node: "bbbb", epoch: 3, from: 3 });
+    await b.stop();
+  });
+
+  it("an object a cellb <= 0.22 bucket recorded in own.json keeps its data and fences the old node", async () => {
+    const store = memoryObjectStore();
+    const a = node(store, "aaaa");
+    await a.stub("ola").add("one");
+    await a.stub("ola").add("two");
+    await a.stop();
+    const prefix = await prefixOf("ola");
+    // What workerd 1.20261129 and cellb 0.17-0.22 left: the same record under own.json.
+    const old = await json(store, `${prefix}leader.json`);
+    await store.put(`${prefix}own.json`, new TextEncoder().encode(JSON.stringify(old)));
+    await store.delete(`${prefix}leader.json`);
+    const b = node(store, "bbbb");
+    expect(await b.stub("ola").notes()).toEqual(["one", "two"]);
+    await b.bucket.flush();
+    const leader = await json(store, `${prefix}leader.json`);
+    expect(leader.node).toBe("bbbb");
+    expect(leader.epoch).toBeGreaterThan(old.epoch);
+    // An old node reading own.json sees it has been taken over.
+    expect((await json(store, `${prefix}own.json`)).epoch).toBeGreaterThan(old.epoch);
+    await b.stop();
+  });
+
+  it("an object a live node holds through own.json is not taken", async () => {
+    const store = memoryObjectStore();
+    const t = Date.now();
+    const prefix = await prefixOf("pia");
+    await store.put(
+      `${prefix}own.json`,
+      new TextEncoder().encode(JSON.stringify({ node: "cccc", epoch: 3, from: 2 })),
+    );
+    await store.put(
+      "v1/nodes/cccc.json",
+      new TextEncoder().encode(
+        JSON.stringify({
+          node: "cccc",
+          address: "x:1",
+          expires_ms: t + 600_000,
+          instance: 1,
+          draining: false,
+          write: 1,
+        }),
+      ),
+    );
+    const b = node(store, "bbbb", { now: () => t });
+    await expect(b.stub("pia").add("x")).rejects.toThrow();
+    expect(await store.get(`${prefix}leader.json`)).toBeUndefined();
     await b.stop();
   });
 
@@ -224,7 +273,7 @@ describe("P77 workerd's ownership and log rules", () => {
     const store = memoryObjectStore();
     const a = node(store, "aaaa");
     await a.stub("hal").add("one");
-    const key = `${await prefixOf("hal")}own.json`;
+    const key = `${await prefixOf("hal")}leader.json`;
     const own = await json(store, key);
     await store.put(
       key,
@@ -243,9 +292,9 @@ describe("P77 workerd's ownership and log rules", () => {
     await a.bucket.flush();
     // Another node owns it now, alive.
     const prefix = await prefixOf("ivy");
-    const own = await json(store, `${prefix}own.json`);
+    const own = await json(store, `${prefix}leader.json`);
     await store.put(
-      `${prefix}own.json`,
+      `${prefix}leader.json`,
       new TextEncoder().encode(JSON.stringify({ ...own, node: "cccc", epoch: own.epoch + 1 })),
     );
     await store.put(

@@ -33,7 +33,7 @@ test("cells and facets continue across browser nodes through an OPFS bucket in w
   expect(await run("facet-store", "browser-a", ["/"])).toEqual([{ facet: 1, parent: 1 }]);
   expect(await run("facet-store", "browser-b", ["/"])).toEqual([{ facet: 2, parent: 2 }]);
 
-  // workerd's layout in the bucket: v1/nodes, v1/do/<ns>/<actor>/{own.json,snapshot/…,log/…}.
+  // workerd's layout in the bucket: v1/nodes, v1/do/<ns>/<actor>/{leader.json,snapshot/…,log/…}.
   const keys: string[] = await page.evaluate(async (dir) => {
     const out: string[] = [];
     const walk = async (h: FileSystemDirectoryHandle, path: string) => {
@@ -45,7 +45,7 @@ test("cells and facets continue across browser nodes through an OPFS bucket in w
     await walk(await root.getDirectoryHandle(dir), "");
     return out.sort();
   }, fleet);
-  expect(keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/own\.json$/.test(k))).toBe(true);
+  expect(keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/leader\.json$/.test(k))).toBe(true);
   expect(
     keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/snapshot\/z[0-9a-f]+\/z[0-9a-f]+$/.test(k)),
   ).toBe(true);

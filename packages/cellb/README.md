@@ -5,20 +5,23 @@ browser and in Node. A Worker module and its Durable Object classes, unmodified,
 SQLite storage, input and output gates, stubs with `fetch` and RPC, alarms, WebSockets, Worker
 Loaders and facets. In a browser the cells live in SQLite on OPFS inside Dedicated Workers and are
 reached through a ServiceWorker; in Node they live in `node:sqlite`. Cells are stored exactly as
-celld stores them, so one cell can move between cellb in a browser, cellb in Node and celld nodes
-through one bucket.
+`workerd serve` stores them (or as celld 0.6.3 did), so one cell can move between cellb in a
+browser, cellb in Node and workerd nodes through one bucket.
 
 ## Why it exists
 
-Workers and Durable Objects normally need a server: Cloudflare, workerd (which Miniflare wraps) or
-celld, all native binaries. That leaves out a browser tab, which can hold durable state in OPFS
+Workers and Durable Objects normally need a server: Cloudflare or workerd (which Miniflare wraps,
+and which now also does what celld did), all native binaries. That leaves out a browser tab, which can hold durable state in OPFS
 but cannot run a binary, accept a socket, or start a server. cellb is the runtime written for that
 constraint: pure TypeScript, synchronous SQLite through WebAssembly, HTTP through a ServiceWorker,
 WebSockets over MessagePorts. The same core runs in Node, so a project behaves the same on both.
 
-celld is the reference, not an afterthought. cellb answers every recorded celld request the same
-way, stores cells in celld's format, and speaks celld's ownership and peer protocols, so a fleet can
-mix celld nodes, cellb nodes and browsers.
+workerd is the reference, not an afterthought
+([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)). cellb replays the answers of the real
+`workerd serve`, stores cells in its format, speaks its cluster protocol and exports traces and logs
+as it does ([docs/telemetry.md](docs/telemetry.md)), so a cluster can mix workerd nodes, cellb nodes
+and browsers. celld has been folded into workerd (celld.dev leads there); cellb still reads and
+writes celld 0.6.3's format and speaks its peer protocol, so existing celld fleets keep working.
 
 ## How to use it
 
@@ -314,7 +317,24 @@ thread count it was made with: a run with another count is refused rather than o
 empty. Each thread's alarm index is its own: with `files` it is in memory, so an alarm set before a
 restart fires once its object is used again.
 
-### A wrangler project on a bucket shared with celld
+### A node of a workerd cluster
+
+`workerd serve --cluster-addr` runs a wrangler project's Durable Objects on several machines that
+share one bucket. `cellb serve --format workerd` joins such a cluster as one more node, with
+workerd's variables: the cluster key and bucket, the S3 endpoint and credentials, and workerd's
+telemetry settings ([docs/telemetry.md](docs/telemetry.md)):
+
+```sh
+export WORKERD_CLUSTER_KEY=… WORKERD_CLUSTER_BUCKET=s3://cells/app
+export AWS_ENDPOINT_URL=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318   # optional, or WORKERD_OTEL=1
+npx cellb serve ./counter --format workerd --internal-listen 10.0.0.2:7000
+```
+
+Objects move between `workerd serve` and cellb nodes, and calls reach whichever node owns the
+object ([docs/workerd-format.md](docs/workerd-format.md)).
+
+### A wrangler project on the bucket of a celld fleet
 
 ```ts
 import { celldBucket } from "@statewalker/cellb";
@@ -460,15 +480,19 @@ docs/               topic pages
 
 ### Decisions a reader would otherwise undo
 
-- **celld's storage format is the only one** — ids, internal tables, V8-serialized values, LTX
-  logs — so cells move between cellb and celld without conversion
-  ([docs/celld-compatibility.md](docs/celld-compatibility.md)).
+- **Storage is a runtime's own format**, workerd's (`workerdBucket`) or celld 0.6.3's
+  (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between cellb and
+  that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
+  [docs/celld-compatibility.md](docs/celld-compatibility.md)).
 - **KV, Queues and Workflows run celld's own JavaScript**, vendored unchanged, so a queue, workflow
   instance or KV namespace written by celld continues on cellb, and back.
-- **celld judges conformance**, because cellb's storage must be celld's; workerd is recorded to
-  pin where celld differs, and judges only where cellb follows it on purpose: stubs, functions and
-  `RpcTarget`s pass by reference, and calls on a pending result are pipelined, which celld
-  refuses ([docs/conformance.md](docs/conformance.md)).
+- **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
+  P73 replays the real `workerd serve`, and each scenario where cellb still answers as celld did is
+  pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
+  still judged by their celld 0.6.3 recordings ([docs/conformance.md](docs/conformance.md)).
+- **No Python Workers.** workerd runs them only from config.capnp; cellb has no Pyodide and refuses
+  a `.py` main with a clear message (statewalker/cellb.dev#400).
+  Python runs in a container class instead (`@statewalker/cellb-containers`).
 - **The gates use no `AsyncLocalStorage`**, which browsers lack.
 - **A browser origin has a fixed number of shards**, because an OPFS pool is exclusive per worker
   ([docs/browser-host.md](docs/browser-host.md)).
@@ -494,8 +518,8 @@ docs/               topic pages
   without a log or backup would come back empty; a cell whose last changes are not backed up yet
   stays open until they are.
 
-Objects can be kept in workerd's format instead of celld's, in a bucket that `workerd serve`
-instances share ([docs/workerd-format.md](docs/workerd-format.md)).
+Objects are kept in workerd's format in a bucket that `workerd serve` instances share
+([docs/workerd-format.md](docs/workerd-format.md)), or in celld's for an existing celld fleet.
 What cellb does not do yet is in [docs/gaps.md](docs/gaps.md); how it matches celld is in
 [docs/celld-compatibility.md](docs/celld-compatibility.md), and service by service (KV, D1, R2,
 Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, and what is not, is in
@@ -572,7 +596,7 @@ Run from `packages/cellb` after `pnpm install` at the repository root.
 | `pnpm interop:browser` | the same for Chromium |
 | `pnpm probes:browser` | the exploratory probes in Chromium (`e2e-browser/probes`), measurements printed, not part of `pnpm e2e`; among them the storage labs: `ltx-lab` (SQLite over a cell's LTX files; `LTX_STORE=worker`, `LTX_SYNC=1`) and `sqlite-lab` (SQLite in N workers, six storage modes). Add a spec name to run one |
 | `pnpm bench:cluster` | celld nodes and `cellb serve` nodes on one RustFS bucket (needs `scripts/interop-env.sh`): throughput and latency of celld-only, CellB-only and mixed clusters, failover after a `SIGKILL`, a graceful leave. See [bench/README.md](bench/README.md#hybrid-clusters) |
-| `pnpm bench`, `pnpm bench:browser` | the numbers celld.dev reports, measured for cellb: durability (one writer, acknowledged writes after a `SIGKILL`, durable write latency, failover), speed (stateless requests, waking a hibernated cell) and density (memory per resident cell), on Node and in Chromium. See [bench/README.md](bench/README.md); `bench/results/` holds the last recorded runs |
+| `pnpm bench`, `pnpm bench:browser` | the numbers celld's site reported, measured for cellb: durability (one writer, acknowledged writes after a `SIGKILL`, durable write latency, failover), speed (stateless requests, waking a hibernated cell) and density (memory per resident cell), on Node and in Chromium. See [bench/README.md](bench/README.md); `bench/results/` holds the last recorded runs |
 | `pnpm mutate`, `pnpm mutate:browser` | mutation harnesses in a throw-away copy, after a baseline run; `MUTANTS=0,3` runs a subset |
 | `pnpm browser:dev` | the demo pages in `e2e-browser/pages`: `/` (one cell worker), `/sharded/`, `/backup/`, and `/host/`, the host app that runs a project folder |
 

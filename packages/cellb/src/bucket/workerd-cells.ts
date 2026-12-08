@@ -11,9 +11,11 @@ import {
   parseDescendingKey,
   percentDecode,
   replayObject,
+  WORKERD_LEADER_RECORD,
+  WORKERD_LEGACY_LEADER_RECORD,
   type WorkerdFrame,
+  type WorkerdLeaderRecord,
   type WorkerdNodeRecord,
-  type WorkerdOwnerRecord,
   type WorkerdPage,
   workerdFacetPart,
   workerdNamespaceHash,
@@ -27,14 +29,14 @@ import {
  * lease expired.
  *
  *   v1/nodes/<node>.json                  this node's lease, renewed every ttl/3
- *   v1/do/<ns>/<actor>/own.json           claimed with the next epoch (conditional write),
+ *   v1/do/<ns>/<actor>/leader.json           claimed with the next epoch (conditional write),
  *                                         opened (`from` = epoch) once the session's snapshot is in
  *   v1/do/<ns>/<actor>/snapshot/<s>/<f>   the state a session starts from, and compactions
  *   v1/do/<ns>/<actor>/log/<s>/<end>      one batch per commit: each changed database's pages
  *
  * An object's databases are lanes, named as workerd names them: the root's `db`, facet `a`'s
  * `a/db`, its facet `b`'s `a/b/db` (names URI-encoded).
- * A commit is acknowledged once its batch is in the bucket and own.json still names this
+ * A commit is acknowledged once its batch is in the bucket and leader.json still names this
  * session (workerd's rule), and only while this node's lease holds (self-fencing).
  *
  * Not here: workerd's peer protocol (a request for an object a live workerd node owns is not
@@ -75,9 +77,9 @@ interface Obj {
   epoch: number;
   /** The session this epoch recovers (the last one opened; 0: none). */
   from: number;
-  /** The claim's version of own.json, for the opening write. */
+  /** The claim's version of leader.json, for the opening write. */
   claimEtag: string;
-  /** Set once the session is open (its snapshot in, own.json naming it); what the root got. */
+  /** Set once the session is open (its snapshot in, leader.json naming it); what the root got. */
   opening?: Promise<Uint8Array | undefined | "keep">;
   opened: boolean;
   /** Facets' databases restored with the root, until each facet opens (then dropped). */
@@ -353,9 +355,9 @@ export function workerdBucket(
     o.files.push({ key: batchKey, frame: end });
     o.logBytes += batch.length;
   };
-  /** own.json still names our session (after an upload: workerd's acknowledgement rule). */
+  /** leader.json still names our session (after an upload: workerd's acknowledgement rule). */
   const stillOurs = async (o: Obj) => {
-    const cur = await readJson<WorkerdOwnerRecord>(`${o.prefix}own.json`);
+    const cur = await readJson<WorkerdLeaderRecord>(`${o.prefix}${WORKERD_LEADER_RECORD}`);
     return !!cur && cur.value.node === node && cur.value.epoch === o.epoch;
   };
 
@@ -364,20 +366,34 @@ export function workerdBucket(
       await ensureLease();
       if (!authorized()) throw new Error(`node ${node}: lease lapsed; ${cellKey} is not claimed`);
       const prefix = await prefixOf(cellKey);
-      const key = `${prefix}own.json`;
-      const cur = await readJson<WorkerdOwnerRecord>(key);
-      let claim: WorkerdOwnerRecord;
+      const key = `${prefix}${WORKERD_LEADER_RECORD}`;
+      const cur = await readJson<WorkerdLeaderRecord>(key);
+      let claim: WorkerdLeaderRecord;
       let etag: string;
       try {
+        const liveHolder = async (holder: string) => {
+          if (!holder || holder === node) return false;
+          const lease = await readJson<WorkerdNodeRecord>(`${V1}nodes/${holder}.json`);
+          return !!lease && lease.value.expires_ms > now();
+        };
         if (!cur) {
-          claim = { node, epoch: 1, from: 0 };
+          // A bucket written before the rename: carry its object over, never start it empty
+          // (its sessions would be lost, then pruned). The old record is advanced first, so
+          // a node still reading own.json sees it was taken over.
+          const legacyKey = `${prefix}${WORKERD_LEGACY_LEADER_RECORD}`;
+          const legacy = await readJson<WorkerdLeaderRecord>(legacyKey);
+          if (legacy) {
+            if (await liveHolder(legacy.value.node)) return undefined; // a live owner
+            claim = { node, epoch: legacy.value.epoch + 1, from: legacy.value.from };
+            await store.put(legacyKey, enc.encode(JSON.stringify(claim)), {
+              ifMatch: legacy.etag,
+            });
+          } else {
+            claim = { node, epoch: 1, from: 0 };
+          }
           etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifNoneMatch: "*" });
         } else {
-          const holder = cur.value.node;
-          if (holder && holder !== node) {
-            const lease = await readJson<WorkerdNodeRecord>(`${V1}nodes/${holder}.json`);
-            if (lease && lease.value.expires_ms > now()) return undefined; // a live owner
-          }
+          if (await liveHolder(cur.value.node)) return undefined; // a live owner
           // workerd's successor(): the next epoch, recovering the last one that opened.
           claim = { node, epoch: cur.value.epoch + 1, from: cur.value.from };
           etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifMatch: cur.etag });
@@ -441,7 +457,7 @@ export function workerdBucket(
               () => false,
             );
           await o.cleaning;
-          const rec = await readJson<WorkerdOwnerRecord>(key);
+          const rec = await readJson<WorkerdLeaderRecord>(key);
           if (rec?.value.node !== node || rec.value.epoch !== o.epoch) return;
           const released = await store
             .put(key, enc.encode(JSON.stringify({ node: "", epoch: o.epoch, from: o.epoch })), {
@@ -562,8 +578,8 @@ export function workerdBucket(
       for (const w of alarmIndex.wanted()) {
         if (w.at > t) continue;
         const k = `${w.namespace}/${w.actor}`;
-        const own = await readJson<WorkerdOwnerRecord>(
-          `${V1}do/${w.namespace}/${w.actor}/own.json`,
+        const own = await readJson<WorkerdLeaderRecord>(
+          `${V1}do/${w.namespace}/${w.actor}/${WORKERD_LEADER_RECORD}`,
         );
         const owner = own?.value.node;
         const live =
@@ -684,7 +700,7 @@ export function workerdBucket(
    * Opens the session an object was claimed for: from this node's own copy when the record of
    * its last clean release shows the bucket holds nothing newer (workerd keeps a dormant object's
    * file the same way), else restored from the session it recovers; then its opening snapshot,
-   * then own.json naming it open.
+   * then leader.json naming it open.
    */
   const open = async (
     o: Obj,
@@ -724,8 +740,8 @@ export function workerdBucket(
       for (const [name, bytes] of databases) if (name !== "db") o.pending.set(name, bytes);
     }
     await putSnapshot(o, databases);
-    const key = `${o.prefix}own.json`;
-    const opened: WorkerdOwnerRecord = { node, epoch: o.epoch, from: o.epoch };
+    const key = `${o.prefix}${WORKERD_LEADER_RECORD}`;
+    const opened: WorkerdLeaderRecord = { node, epoch: o.epoch, from: o.epoch };
     try {
       o.ownEtag = await store.put(key, enc.encode(JSON.stringify(opened)), {
         ifMatch: o.claimEtag,
@@ -767,7 +783,7 @@ export function workerdBucket(
     /** The live node other than this one that owns the object, and where to reach it. */
     async locate(cellKey: string): Promise<{ node: string; address: string } | undefined> {
       const prefix = await prefixOf(splitCellKey(cellKey).root);
-      const own = await readJson<WorkerdOwnerRecord>(`${prefix}own.json`);
+      const own = await readJson<WorkerdLeaderRecord>(`${prefix}${WORKERD_LEADER_RECORD}`);
       const owner = own?.value.node;
       if (!owner || owner === node) return undefined;
       const at = await nodeAddress(owner);

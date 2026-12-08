@@ -181,7 +181,15 @@ interface QueueDispatcher {
 export interface ProjectHost
   extends Pick<
     CellRuntimeOptions,
-    "openSql" | "storage" | "clock" | "peers" | "route" | "format" | "wakePollMs" | "seedCell"
+    | "openSql"
+    | "storage"
+    | "clock"
+    | "peers"
+    | "route"
+    | "format"
+    | "wakePollMs"
+    | "seedCell"
+    | "telemetry"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -490,6 +498,7 @@ export function createProjectRuntime(
       }),
     },
     openSql: host.openSql,
+    telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm,
     scriptName: config.name ?? "worker",
@@ -526,10 +535,15 @@ export function createProjectRuntime(
     queueDispatcher = {
       deliver: async (batch) => {
         const pending: Promise<unknown>[] = [];
-        await handler?.(batch, env, {
-          waitUntil: (p: Promise<unknown>) => pending.push(p),
-          passThroughOnException() {},
-        });
+        const b = batch as { queue?: string; messages?: unknown[] };
+        await runtime.runTracedEvent(
+          { type: "queue", queueName: b.queue ?? "", batchSize: b.messages?.length ?? 0 },
+          async () =>
+            handler?.(batch, env, {
+              waitUntil: (p: Promise<unknown>) => pending.push(p),
+              passThroughOnException() {},
+            }),
+        );
         await Promise.allSettled(pending);
       },
     };
@@ -566,7 +580,15 @@ export function createProjectRuntime(
       const db = host.openSql("__cellb/cron");
       const stop = binding(host, "cron", "triggers.crons").startCronTriggers(
         crons,
-        (c, x) => runtime.runEvent(() => scheduled(c, env, x)),
+        (c, x) =>
+          runtime.runTracedEvent(
+            {
+              type: "scheduled",
+              cron: (c as { cron: string }).cron,
+              scheduledTime: (c as { scheduledTime: number }).scheduledTime,
+            },
+            async () => scheduled(c, env, x),
+          ),
         host.clock ?? systemClock,
         cronState(db),
       );
@@ -759,6 +781,25 @@ export function withResourceIds(config: WranglerConfig): WranglerConfig {
       d.database_id ? d : { ...d, database_id: d.database_name ?? d.binding },
     ),
   };
+}
+
+/**
+ * Refuses a project CellB cannot run as configured: one without `main` or `assets`, or a Python
+ * Worker. workerd runs Python Workers (Pyodide, the `python_workers` flag) only from
+ * config.capnp; its `serve` of a wrangler config refuses a `.py` main too. CellB has no Pyodide
+ * runtime (statewalker/cellb.dev#400): Python runs here in a container (`@statewalker/cellb-containers`).
+ */
+export function checkRunnableConfig(config: WranglerConfig): void {
+  if (!config.main && !config.assets)
+    throw new Error("wrangler config has neither `main` nor `assets`");
+  // Only a Python main module: the flag alone changes nothing for a JavaScript Worker, which
+  // ran before and still runs.
+  const python = config.main?.endsWith(".py") ? `${config.main} is a Python Worker` : undefined;
+  if (python)
+    throw new Error(
+      `${python}: CellB does not run Python Workers (workerd runs them from config.capnp only). ` +
+        "Run Python in a container class instead (@statewalker/cellb-containers, python/python).",
+    );
 }
 
 /**

@@ -21,6 +21,12 @@ import {
   cloudflareWakeRoute,
 } from "../migrate/cloudflare-import.js";
 import { loadNodeProject, readWranglerConfig } from "../project/node-project.js";
+import {
+  type CreatedTelemetry,
+  createTelemetry,
+  type TelemetrySettings,
+  telemetryFromEnvironment,
+} from "../telemetry/index.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
@@ -89,6 +95,12 @@ export interface FleetNodeOptions {
    * `cellb migrate backfill` calls).
    */
   migrateFrom?: CloudflareImportOptions;
+  /**
+   * Traces and logs, as workerd exports them (`telemetryFromEnvironment`: OTEL_EXPORTER_OTLP_*
+   * to a collector, or WORKERD_OTEL=1 into the bucket's `services/telemetry/`, as a workerd
+   * cluster's bundled telemetry Worker writes them). Off by default.
+   */
+  telemetry?: TelemetrySettings;
 }
 
 export interface FleetNode {
@@ -105,6 +117,24 @@ export interface FleetNode {
 
 /** How long a leaving node keeps its open connections for requests already sent on them. */
 const LINGER_MS = 500;
+
+/**
+ * The node's telemetry: with WORKERD_OTEL=1 its rows go into the bucket under
+ * `services/telemetry/` (workerd's `ClusterBucket` puts the telemetry Worker's files there,
+ * after the bucket's prefix, which the store applies).
+ */
+function nodeTelemetry(o: FleetNodeOptions, node: string, store: ObjectStore) {
+  if (!o.telemetry || o.telemetry.kind === "off") return undefined;
+  return createTelemetry(o.telemetry, {
+    instanceId: node,
+    store: {
+      async put(key, bytes) {
+        await store.put(`services/telemetry/${key}`, bytes);
+      },
+    },
+    onError: (e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`),
+  });
+}
 
 const hostPort = (s: string, what: string): [string, number] => {
   const i = s.lastIndexOf(":");
@@ -146,7 +176,9 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     recoverDead: (dead) => recoverer.recover(dead),
     onLogLost: () => leader?.lost(),
   });
+  const otel = nodeTelemetry(o, node, store);
   const project = await loadNodeProject(o.dir, {
+    telemetry: otel?.telemetry,
     // "normal": the bucket replaces a cell's file whenever this node takes the cell, and a local
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
@@ -304,10 +336,13 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
         // releases every owned cell (own.json → released) and deletes the node record
         // no more shipping; the session sealed once the bucket holds what it shipped
         await leader?.close();
+        // telemetry writes into the bucket: flush it while the store is still open
+        await flushTelemetry(otel);
         await runtime.close();
         recoverer.close();
         await peer.close();
         clearInterval(followerGc);
+        await closeTelemetry(otel);
       })()),
   };
 }
@@ -344,7 +379,9 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     localCopies: o.data ? sqliteObjectStore(join(o.data, "__cellb-copies.sqlite")) : undefined,
   });
   const peers = workerdPeers(bucket, { key: o.clusterKey, scriptName });
+  const otel = nodeTelemetry(o, node, store);
   const project = await loadNodeProject(o.dir, {
+    telemetry: otel?.telemetry,
     // "normal": the bucket replaces a cell's file whenever this node takes the cell, and a local
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
@@ -375,13 +412,21 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     close: () =>
       (closing ??= (async () => {
         await served.close();
+        await flushTelemetry(otel);
         // releases every owned object while the cluster port still answers (moved)
         await runtime.close();
         await cluster.close();
         peers.close();
+        await closeTelemetry(otel);
       })()),
   };
 }
+
+const flushTelemetry = (t: CreatedTelemetry | undefined) =>
+  t?.flush().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));
+
+const closeTelemetry = (t: CreatedTelemetry | undefined) =>
+  t?.close().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));
 
 /** The node's requests: the migration's wake route when migrating, then the Worker. */
 function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
@@ -490,6 +535,7 @@ export interface ServeArgs {
   clusterKey?: string;
   /** `--migrate-from URL` (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN. */
   migrateFrom?: { workerUrl: string; token: string };
+  telemetry?: TelemetrySettings;
 }
 
 /**
@@ -578,6 +624,9 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
       );
     out.migrateFrom = { workerUrl: migrateFrom, token };
   }
+  // cellb serve has no --experimental: WORKERD_OTEL=1 is always allowed
+  const telemetry = telemetryFromEnvironment(env);
+  if (telemetry.kind !== "off") out.telemetry = telemetry;
   if (out.endpoint === undefined) delete out.endpoint;
   return out;
 }

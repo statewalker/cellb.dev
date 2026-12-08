@@ -211,8 +211,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   scenario is judged against celld.
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
   does not, and what celld does there is not recorded.
-- **Some celld examples are not run.** These are `python` (Pyodide Python Workers, and CellB runs
-  no Python), `wasm` (it needs the Rust toolchain to build), and `container` and `sandbox` (they
+- **Some celld examples are not run.** These are `python` (Pyodide Python Workers, which CellB refuses:
+  see below), `wasm` (it needs the Rust toolchain to build), and `container` and `sandbox` (they
   need Docker or Podman; `packages/containers` runs a WASIX version of the container example
   through `ctx.container` instead: [Containers](services/containers.md); `@cloudflare/sandbox`
   needs its Docker image). As celld ships them,
@@ -255,4 +255,12 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
 - **A browser node on a celld fleet bucket holds celld's readiness.** It has no peer server, so its
   node record reports memory pressure (celld must not place cells on a node it cannot reach), and
   celld's first-readiness gate keeps a celld node that starts meanwhile unready.
-- **Python Workers.**
+- **Python Workers.** workerd runs them (experimental) only from config.capnp, behind the
+  `python_workers` flag and its Pyodide bundle; `workerd serve` with a wrangler config refuses a
+  `.py` main. CellB has no Pyodide: it refuses a `.py` main with a message that says so (P94;
+  the flag alone on a JavaScript Worker changes nothing), and runs Python in a container class instead
+  ([Containers](services/containers.md)). Tracked in statewalker/cellb.dev#400.
+- **Telemetry is partial.** Invocations, `fetch` subrequests, Durable Object calls and `console.*`
+  are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and
+  binding spans (#397), a trace continued on another node (#398), hibernatable WebSocket events,
+  dynamic Worker consoles, `cpu_time_ms` and any export from a browser (#399).

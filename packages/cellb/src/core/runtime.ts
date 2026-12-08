@@ -1,4 +1,5 @@
 // workerd's own globals (IdentityTransformStream, FixedLengthStream, crypto.DigestStream, Cloudflare)
+import type { InvocationEvent, Telemetry } from "../telemetry/tracer.js";
 import "./workerd-extensions.js";
 import {
   type Container,
@@ -104,6 +105,11 @@ export interface CellRuntimeOptions {
   ctxIdOf?: (cellKey: string) => DurableObjectId | undefined;
   /** The Worker script's name (wrangler `name`): object ids derive from it, as on celld. */
   scriptName?: string;
+  /**
+   * Traces and logs of the Worker's and its objects' invocations, exported as workerd exports
+   * them over OTLP (`telemetry/`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `WORKERD_OTEL`). Off when unset.
+   */
+  telemetry?: Telemetry;
   /** Namespace keys overriding the script-scoped default, per class (celld's fleet-wide ones). */
   namespaceKeys?: Record<string, string>;
   /**
@@ -173,6 +179,11 @@ export interface CellRuntime {
    * event: a promise it leaves rejected goes to `onUnhandledRejection`, not to the process.
    */
   runEvent<R>(fn: () => R): R;
+  /**
+   * Runs a Worker event the host dispatches itself (a cron's `scheduled()`, a queue batch) as a
+   * traced invocation when the runtime has telemetry; else as `runEvent`.
+   */
+  runTracedEvent<R>(event: InvocationEvent, fn: () => Promise<R>): Promise<R>;
   /** Drops live instances (simulates eviction / hibernation); storage survives if openSql persists it. */
   evictAll(): void;
   /** Settles all waitUntil() promises. */
@@ -339,11 +350,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         let ok = true;
         try {
           if (typeof obj.alarm === "function")
-            await obj.alarm({
-              retryCount: row.retry,
-              isRetry: row.retry > 0,
-              scheduledTime: row.at, // alarmInfo.scheduledTime, as in workerd
-            });
+            await host.traced({ type: "alarm", scheduledTime: row.at }, undefined, () =>
+              obj.alarm({
+                retryCount: row.retry,
+                isRetry: row.retry > 0,
+                scheduledTime: row.at, // alarmInfo.scheduledTime, as in workerd
+              }),
+            );
         } catch {
           ok = false;
         }
@@ -436,6 +449,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           exports: exportsObj,
           facet: opts.facets,
           asyncRoot: eventsRoot,
+          telemetry: opts.telemetry && {
+            telemetry: opts.telemetry,
+            service: opts.scriptName ?? "worker",
+            entrypoint: className,
+          },
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
@@ -774,9 +792,18 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if ((req as { cf?: unknown }).cf === undefined)
         Object.defineProperty(req, "cf", { value: {}, enumerable: true });
       try {
-        const r = await rejections(() => handler(req, env, ctx));
-        // A non-Response is sent as text (celld), not a failure.
-        return r instanceof Response ? r : new Response(String(r));
+        const call = async () => {
+          const r = await rejections(() => handler(req, env, ctx));
+          // A non-Response is sent as text (celld), not a failure.
+          return r instanceof Response ? r : new Response(String(r));
+        };
+        return opts.telemetry
+          ? await opts.telemetry.invocation(
+              { service: opts.scriptName ?? "worker", event: { type: "fetch", request: req } },
+              call,
+              (r, root) => root.push("http.response.status_code", r.status),
+            )
+          : await call();
       } catch (e) {
         const err = e as Error;
         return new Response(
@@ -789,6 +816,12 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       }
     },
     runEvent: (fn) => rejections(fn),
+    runTracedEvent: (event, fn) =>
+      opts.telemetry
+        ? opts.telemetry.invocation({ service: opts.scriptName ?? "worker", event }, () =>
+            rejections(fn),
+          )
+        : rejections(fn),
     evictAll() {
       for (const key of [...hosts.keys()]) retire(key);
     },

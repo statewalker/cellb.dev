@@ -1,6 +1,6 @@
 {
   "title": "CellB",
-  "description": "An isomorphic Durable Objects runtime: the same Workers code in a browser tab, in Node, and next to workerd and celld.",
+  "description": "An isomorphic Durable Objects runtime: the same Workers code in a browser tab, in Node, and next to workerd.",
   "url": "https://cellb.dev",
   "repo": "statewalker/cellb.dev",
   "image": "card.png",
@@ -136,6 +136,10 @@
         {
           "page": "compatibility/workerd-format",
           "label": "Storage formats"
+        },
+        {
+          "page": "compatibility/telemetry",
+          "label": "Telemetry"
         },
         {
           "page": "compatibility/conformance",
@@ -312,6 +316,7 @@
     "packages/cellb/docs/workerd-format.md": "compatibility/workerd-format",
     "packages/cellb/docs/conformance.md": "compatibility/conformance",
     "packages/cellb/docs/gaps.md": "compatibility/gaps",
+    "packages/cellb/docs/telemetry.md": "compatibility/telemetry",
     "packages/cellb/docs/adr/2026-12-04-workerd-is-the-reference.md": "compatibility/workerd-is-the-reference",
     "packages/platform/README.md": "platform/package",
     "packages/esm-cdn/README.md": "platform/esm-cdn",

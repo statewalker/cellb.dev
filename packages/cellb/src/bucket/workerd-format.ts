@@ -5,7 +5,7 @@
  * Under a bucket's `v1/` prefix:
  *
  *   nodes/<node>.json                                   a running instance's lease
- *   do/<namespace>/<actor>/own.json                     {"node","epoch","from"}: the owner record
+ *   do/<namespace>/<actor>/leader.json                  {"node","epoch","from"}: the leader record
  *   do/<namespace>/<actor>/snapshot/<session>/<frame>   gzip: a SnapshotHeader, then each lane's file
  *   do/<namespace>/<actor>/log/<session>/<end>          gzip: Frames, a run of commits up to `end`
  *
@@ -122,8 +122,21 @@ export async function workerdObjectPrefix(uniqueKey: string, actorHex: string): 
   return `do/${await workerdNamespaceHash(uniqueKey)}/${actorHex}/`;
 }
 
-/** own.json. `node` is empty when released; `from` is the last opened epoch (0: none). */
-export interface WorkerdOwnerRecord {
+/**
+ * The leader record's name under an object's prefix. workerd 1.20261207 renamed it from
+ * `own.json` (its "ownership" became "leadership"), with the same fields.
+ */
+export const WORKERD_LEADER_RECORD = "leader.json";
+
+/**
+ * The record's name before workerd 1.20261207 (and in CellB 0.17 to 0.22). workerd reads
+ * it no more; CellB takes an object over from it when no leader.json exists, so buckets
+ * written by older CellB keep their data, and advances it so an old node is fenced.
+ */
+export const WORKERD_LEGACY_LEADER_RECORD = "own.json";
+
+/** leader.json. `node` is empty when released; `from` is the last opened epoch (0: none). */
+export interface WorkerdLeaderRecord {
   node: string;
   epoch: number;
   from: number;
