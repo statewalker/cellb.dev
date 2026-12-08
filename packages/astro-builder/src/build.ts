@@ -30,6 +30,11 @@ import {
   compileAstro,
 } from "./astro-plugin.js";
 import { type ClientDirective, clientDirectiveSources } from "./client-directives.js";
+import {
+  bundleClientEntries,
+  type ClientBundleOptions,
+  WORKERS_ASSET_LIMIT,
+} from "./client-split.js";
 import type { IntegrationResult } from "./integrations.js";
 import { type ClientAssets, pathsPlugin } from "./paths-plugin.js";
 import { projectRoutes, type RouteData, routeFromPattern, sortRoutes } from "./routes.js";
@@ -488,75 +493,82 @@ async function buildClient(
       .map((x) => x.toString(16).padStart(2, "0"))
       .join("");
   const enc = new TextEncoder();
+  // What every client bundle shares: the islands' (split, bundleClientEntries) and each
+  // component script's (one inlined bundle).
+  const clientOptions = (): ClientBundleOptions => ({
+    packages: o.trace ? tracedPackages(o.packages, o.trace) : o.packages,
+    conditions: ["browser", "module", "import"],
+    // Astro's client-side virtual modules (its Vite plugins define them): the view-transitions
+    // router ClientRouter's script imports, and the adapter's fetch headers prefetch reads.
+    modules: (spec) => CLIENT_MODULES[spec],
+    define: {
+      ...prefetchDefines(o.integration?.config),
+      "process.env.NODE_ENV": '"production"',
+      "import.meta.env": JSON.stringify({
+        MODE: "production",
+        DEV: false,
+        PROD: true,
+        SSR: false,
+        BASE_URL: "/",
+      }),
+    },
+    esbuildOptions: {
+      jsx: "automatic",
+      jsxImportSource: jsxImportSource(o.renderers as { name?: string }[]),
+      minify: true,
+      plugins: [
+        pathsPlugin({
+          root: o.root,
+          packages: o.packages,
+          nodeMounts: o.nodeMounts ?? new Map(),
+          mounts: o.mounts,
+          components: new Map(),
+          clientAssets: o.clientAssets,
+          builtin: () => undefined,
+          trace: o.trace,
+        }),
+        vitePluginsAdapter(o.integration?.plugins ?? [], o.trace),
+        astroPlugin({
+          transform: o.transform,
+          mounts: o.mounts,
+          components: o.components,
+          trace: o.trace,
+        }),
+      ],
+    },
+  });
   const clientBundle = async (entrySource: string, name: string) => {
     const entry = `/.astro-in-browser-${name}.js`;
     await o.files.write(`${o.root}${entry}`, [enc.encode(entrySource)]);
     return bundle({
+      ...clientOptions(),
       esbuild: o.esbuild,
       sourcemap: false,
       files: o.files,
       root: o.root,
       entry,
-      packages: o.trace ? tracedPackages(o.packages, o.trace) : o.packages,
-      conditions: ["browser", "module", "import"],
-      // Astro's client-side virtual modules (its Vite plugins define them): the view-transitions
-      // router ClientRouter's script imports, and the adapter's fetch headers prefetch reads.
-      modules: (spec) => CLIENT_MODULES[spec],
-      define: {
-        ...prefetchDefines(o.integration?.config),
-        "process.env.NODE_ENV": '"production"',
-        "import.meta.env": JSON.stringify({
-          MODE: "production",
-          DEV: false,
-          PROD: true,
-          SSR: false,
-          BASE_URL: "/",
-        }),
-      },
-      esbuildOptions: {
-        jsx: "automatic",
-        jsxImportSource: jsxImportSource(o.renderers as { name?: string }[]),
-        minify: true,
-        plugins: [
-          pathsPlugin({
-            root: o.root,
-            packages: o.packages,
-            nodeMounts: o.nodeMounts ?? new Map(),
-            mounts: o.mounts,
-            components: new Map(),
-            clientAssets: o.clientAssets,
-            builtin: () => undefined,
-            trace: o.trace,
-          }),
-          vitePluginsAdapter(o.integration?.plugins ?? [], o.trace),
-          astroPlugin({
-            transform: o.transform,
-            mounts: o.mounts,
-            components: o.components,
-            trace: o.trace,
-          }),
-        ],
-      },
     });
   };
-  if (islands.length || rendererEntries.length) {
-    const src = [
-      ...islands.map((s, i) => `export { default as i${i} } from ${JSON.stringify(s)};`),
-      ...rendererEntries.map((s, i) => `export { default as r${i} } from ${JSON.stringify(s)};`),
-    ].join("\n");
-    const r = await bundleTimed(o, "client islands + renderers", () => clientBundle(src, "client"));
+  // Each island and renderer is an entry of its own; what they share (one React for all) and
+  // what they import lazily go into chunks, as Vite splits `astro build`'s client (#404).
+  const named: [string, string][] = [
+    ...islands.map((s, i): [string, string] => [`i${i}`, s]),
+    ...rendererEntries.map((s, i): [string, string] => [`r${i}`, s]),
+  ];
+  if (named.length) {
+    const split = await bundleTimed(o, "client islands + renderers", () =>
+      bundleClientEntries({
+        esbuild: o.esbuild,
+        files: o.files,
+        root: o.root,
+        entries: named.map(([n, s]) => [n, `export { default } from ${JSON.stringify(s)};\n`]),
+        bundleOptions: clientOptions(),
+        maxAssetBytes: WORKERS_ASSET_LIMIT,
+      }),
+    );
     await o.release?.(); // the largest client bundle (the admin's React app): its memory back
-    const bytes = enc.encode(r.code);
-    const shared = `/_astro/client.${await hash(bytes)}.js`;
-    o.clientAssets.set(shared, bytes);
-    const reexport = async (spec: string, name: string) => {
-      const code = enc.encode(`export { ${name} as default } from ${JSON.stringify(shared)};\n`);
-      const url = `/_astro/${name}.${await hash(code)}.js`;
-      o.clientAssets.set(url, code);
-      out.entryModules[spec] = url;
-    };
-    for (const [i, s] of islands.entries()) await reexport(s, `i${i}`);
-    for (const [i, s] of rendererEntries.entries()) await reexport(s, `r${i}`);
+    for (const [url, bytes] of split.assets) o.clientAssets.set(url, bytes);
+    for (const [n, s] of named) out.entryModules[s] = split.entryUrls.get(n) as string;
   }
   // Scripts Astro's build always emits: the before-hydration hook and the page script, which
   // no integration here adds to (injectScript is not supported), so both are empty modules.
