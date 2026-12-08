@@ -31,7 +31,7 @@ export const footer: { title: string; text?: string; links?: { label: string; li
         { label: "GitHub", link: "https://github.com/statewalker/cellb.dev" },
         { label: "Known gaps", link: "/compatibility/gaps/" },
         { label: "Glossary", link: "/glossary/" },
-        { label: "celld.dev", link: "https://celld.dev" },
+        { label: "workerd", link: "https://github.com/cloudflare/workerd" },
       ],
     },
     { title: "Licence", text: "MIT; vendored code keeps its own" },

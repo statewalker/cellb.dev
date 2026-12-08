@@ -11,13 +11,15 @@ fragment, …) are defined only in the statewalker glossary: see
 ### Other runtimes and tools
 
 **celld**:
-denoland/celld, a server that runs Cloudflare Workers projects on a fleet of machines sharing one
-bucket. CellB answers its recorded requests the same way and stores cells in its format, so a cell
-can move between celld and CellB. The pinned version is 0.6.3.
+denoland/celld, a server that ran Cloudflare Workers projects on a fleet of machines sharing one
+bucket. It has been folded into workerd (celld.dev leads there). CellB still stores cells in its
+format and speaks its peer protocol, so a cell can move between an existing celld fleet and CellB.
+The pinned version is 0.6.3, its last.
 
 **workerd**:
-Cloudflare's open-source Workers runtime, a native binary. Where celld and workerd disagree on
-something CellB supports, such as stubs passed by reference, CellB follows workerd.
+Cloudflare's open-source Workers runtime, a native binary, and CellB's reference. `workerd serve`
+runs a wrangler project, alone or as a cluster sharing one bucket, as celld did. Where celld and
+workerd disagree, CellB follows workerd, or pins the difference until it is aligned.
 
 **Storage format**:
 Whose layout an object's state follows: celld's (the default) or workerd's. It decides the

@@ -1,7 +1,7 @@
 # Benchmarks
 
 CellB's numbers for durability, speed and density, measured the way
-[celld.dev](https://celld.dev) reports celld's. Each scenario runs in a child process of its own
+celld's site (celld.dev, which now leads to workerd) reported celld's. Each scenario runs in a child process of its own
 and imports the built
 package (`dist/`), as a user of the published package would. The browser half runs the same
 Worker in a Dedicated Worker in Chromium.
@@ -18,7 +18,7 @@ those files.
 
 ## What each scenario measures
 
-| Scenario | How | celld.dev row |
+| Scenario | How | celld's row |
 |---|---|---|
 | `stateless` | A Worker that answers `ok`: 50,000 sequential `runtime.fetch` calls in the process, then over loopback HTTP (`node:http`) from a second process, sequential and with 64 connections | Stateless request p50 / p99, throughput |
 | `wake` | 1,000 cells with a row each, hibernated with `hibernateIdle(0)`, then one read each: with the database left open, and closed (`closeDatabaseAfterMs`). Then 200 inactive cells restored from an in-memory bucket by a new runtime | Wake a hibernated cell |

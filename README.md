@@ -1,21 +1,27 @@
 # cellb.dev
 
 The monorepo of **cellb** (`@statewalker/cellb`): an isomorphic Durable Objects runtime with a
-celld/Cloudflare-compatible surface. The same cells run in a browser (OPFS, ServiceWorker ingress),
-in Node, and alongside celld on one shared bucket.
+workerd/Cloudflare-compatible surface. The same cells run in a browser (OPFS, ServiceWorker ingress),
+in Node, and alongside `workerd serve` on one shared bucket.
 
 Live demos, each app running in your browser tab: [EmDash served from a
 tab](https://emdash.cellb.dev) and [Astro (EmDash included) built in the
 tab](https://astro.cellb.dev).
 
-## What cellb does, next to workerd and celld
+## What cellb does, next to workerd
 
 [workerd](https://github.com/cloudflare/workerd) is Cloudflare's open-source Workers runtime, and
 cellb's reference: cellb's behaviour is aligned with the real `workerd serve`
 ([ADR](packages/cellb/docs/adr/2026-12-04-workerd-is-the-reference.md)). cellb runs Workers
-projects unchanged, in Node and in browsers, stores cells in workerd's format or in
-[celld](https://github.com/denoland/celld)'s, and joins clusters of either on one shared bucket, so
-one cell can be served by workerd or celld, then by cellb, then by either again.
+projects unchanged, in Node and in browsers, stores cells in workerd's format, and joins
+`workerd serve --cluster-addr` clusters on one shared bucket, so one cell can be served by workerd,
+then by cellb, then by workerd again. It exports traces and logs as workerd does (OTLP, or
+`WORKERD_OTEL=1` rows: [Telemetry](packages/cellb/docs/telemetry.md)).
+
+workerd has absorbed what [celld](https://github.com/denoland/celld) did: `workerd serve
+./wrangler.json` runs a wrangler project, and its clusters share Durable Objects through one bucket.
+celld.dev now leads to workerd. cellb keeps celld 0.6.3's bucket format and peer protocol, so an
+existing celld fleet keeps working with cellb nodes.
 
 Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
 celld's examples, cellb's own probe projects and workerd's Durable Object tests. P73 compares cellb
@@ -27,27 +33,30 @@ celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario h
 answers next to the recorded ones; [cellb.dev](https://cellb.dev/#supported-services-measured-against-workerd) shows, per feature, how
 many answer as workerd does.
 
-| Feature | celld 0.6.3 | cellb, Node | cellb, browsers | How cellb is checked |
+| Feature | workerd serve | cellb, Node | cellb, browsers | How cellb is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
 | Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ cellb |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes (celld's code) | yes | `kv`, `kv-details` |
-| Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
-| R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
-| Workflows | supported | yes (celld's engine) | yes | `workflow`, `workflow-api` |
-| Cron triggers | supported | yes | yes | `cron` |
-| Static assets | supported | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
-| Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each | `dynamic-worker-tails`, the Worker Loader scenarios |
+| KV | experimental | yes (celld's code) | yes | `kv`, `kv-details` |
+| Queues | experimental | yes (celld's code) | yes | `queues`, `queues-api` |
+| D1 | experimental | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
+| R2 | experimental | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
+| Workflows | experimental | yes (celld's engine) | yes | `workflow`, `workflow-api` |
+| Cron triggers | experimental | yes | yes | `cron` |
+| Static assets | experimental | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
+| Dynamic Workers (Worker Loader) | experimental, config.capnp only | yes, a worker thread each | yes, a Dedicated Worker each | `dynamic-worker-tails`, the Worker Loader scenarios |
 | WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, cellb passes it) |
-| Vectorize-style search | example | yes | yes | `vectordb` |
-| Workers AI (`ai` binding) | no binding | yes, on an OpenAI-compatible endpoint the host names | yes | `p14-workers-ai`, Flue's `cloud` agent |
-| Python Workers (Pyodide) | supported | no, out of scope | no | not run |
-| Containers | experimental (Docker or Podman) | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
-| Agent frameworks: Flue, pi, opencode | examples (`pi`, `opencode` need the network) | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
+| Vectorize-style search | not supported | yes | yes | `vectordb` |
+| Workers AI (`ai` binding) | not supported | yes, on an OpenAI-compatible endpoint the host names | yes | `p14-workers-ai`, Flue's `cloud` agent |
+| Python Workers (Pyodide) | experimental, config.capnp only | no: refused with a clear message ([#400](https://github.com/statewalker/cellb.dev/issues/400)); Python runs in a container | no | `p94-python-workers` |
+| Containers | not in `wrangler.json` | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
+| Telemetry (OTLP traces and logs) | supported (`WORKERD_OTEL=1`: experimental) | yes, workerd's requests and rows | no export | `p93-telemetry-otlp` (a recording of workerd 1.20261207.1) |
+| Agent frameworks: Flue, pi, opencode | not run on it | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
 
-Where cellb and celld differ, and where cellb still follows celld rather than workerd, is in
+The workerd column is its README's status (1.20261207.1); "experimental" needs `workerd serve
+--experimental`. Where cellb and celld differ, and where cellb still follows celld rather than
+workerd, is in
 [`packages/cellb/docs/celld-compatibility.md`](packages/cellb/docs/celld-compatibility.md).
 
 ## Layout

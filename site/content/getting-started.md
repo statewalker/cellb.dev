@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: Install CellB, load a Workers project in Node or in a browser, and join a celld or workerd fleet.
+description: Install CellB, load a Workers project in Node or in a browser, and join a workerd cluster or a celld fleet.
 tags: [guide, node, browser]
 ---
 
@@ -9,9 +9,10 @@ Workers code in a browser and in Node. A Worker module and its Durable Object cl
 synchronous SQLite storage, input and output gates, stubs with `fetch` and RPC, alarms, WebSockets,
 Worker Loaders and facets, all without modification.
 
-Two words come up on every page. **celld** is Deno's server that runs Workers projects on a fleet
-of machines sharing one bucket; CellB answers its recorded requests the same way and stores data in
-its format. A **cell** is one Durable Object instance: its name, its SQLite database, and exactly
+Two words come up on every page. **workerd** is Cloudflare's open-source Workers runtime:
+`workerd serve` runs a wrangler project, alone or as a cluster of machines sharing one bucket, and
+CellB answers as it does and stores data in its format. (It has absorbed celld, Deno's fleet server,
+whose bucket format CellB still supports for existing fleets.) A **cell** is one Durable Object instance: its name, its SQLite database, and exactly
 one owner at a time. The [glossary](/glossary/) defines the rest.
 
 ## Install
@@ -198,45 +199,11 @@ the browser's `loadProject`):
 | `{ s3, node }` | A celld fleet bucket on S3 (or an S3-compatible store), shared with celld and Node nodes. The bucket must allow CORS for the page's origin, or be reached through a same-origin proxy |
 | `{ store, node }` | Any `ObjectStore` you construct yourself |
 
-## Join a celld fleet
-
-Give the runtime instance a `celldBucket` and it becomes a node of a celld fleet. It uses the same
-bucket layout, ownership records and LTX log, so a cell can move between celld and CellB with no
-conversion. This example uses the bucket `celld dev` keeps on disk (`.celld/dev/objects.sqlite3`,
-there once `celld dev` has run). For a real fleet, pass `s3ObjectStore(…)`;
-`loadProject(dir, { bucket })` takes the same `celldBucket(…)`.
-
-```ts title="fleet.ts"
-import { celldBucket } from "@statewalker/cellb";
-import { loadNodeProject, nodeSqliteOpener, sqliteObjectStore } from "@statewalker/cellb/node";
-import { MemFilesApi } from "@statewalker/webrun-files-mem";
-
-const dir = "./counter"; // wrangler.jsonc and its `main`
-const { runtime, unsupported } = await loadNodeProject(dir, {
-  openSql: nodeSqliteOpener(), // in memory: every cell is restored from the bucket on first use
-  files: new MemFilesApi(), // blob store for large KV values
-  storage: celldBucket(sqliteObjectStore(`${dir}/.celld/dev/objects.sqlite3`), { node: "cellb-1" }),
-});
-console.log(unsupported); // configuration CellB does not support, e.g. []
-await runtime.fetch(new Request("http://localhost/increment?name=a"));
-await runtime.close(); // releases the cells, so celld can take them at once
-```
-
-From the command line, a project runs as a node of a celld fleet, next to celld nodes, on one
-S3-compatible bucket; requests for any cell, at any node, reach the cell's owner:
-
-```sh
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
-  --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
-```
-
-How cells move between nodes is in [Ownership and durability](/architecture/ownership-and-durability/).
-
 ## Join a workerd cluster
 
 `workerd serve --cluster-addr` runs a project's Durable Objects on several machines that share one
 bucket (`WORKERD_CLUSTER_BUCKET`) and a cluster key. Give the runtime instance a `workerdBucket` and
-it keeps objects in workerd's format instead of celld's: its ids, its tables and its bucket layout.
+it keeps objects in workerd's format: its ids, its tables and its bucket layout.
 With `workerdPeers` and `startWorkerdClusterPort` it is a node of the cluster: objects and their
 alarms move between workerd and CellB when a node stops or its lease runs out, and live nodes call
 each other's objects over workerd's cluster protocol (a `CONNECT` signed with the key, then Cap'n
@@ -272,6 +239,44 @@ A browser joins too: it cannot open TCP, so it reaches the cluster through a rel
 `loadProject` takes `bucket: { s3, node, format: "workerd", cluster: { key, bridge: "/cluster" } }`.
 The relay holds no key. [Storage formats](/compatibility/workerd-format/) has the details, and
 what still differs from workerd.
+
+With workerd's telemetry variables set (`OTEL_EXPORTER_OTLP_ENDPOINT`, or `WORKERD_OTEL=1`), a
+`cellb serve` node sends the traces and logs `workerd serve` sends: see
+[Telemetry](/compatibility/telemetry/).
+
+## Join an existing celld fleet
+
+Give the runtime instance a `celldBucket` and it becomes a node of a celld fleet. It uses the same
+bucket layout, ownership records and LTX log, so a cell can move between celld and CellB with no
+conversion. This example uses the bucket `celld dev` keeps on disk (`.celld/dev/objects.sqlite3`,
+there once `celld dev` has run). For a real fleet, pass `s3ObjectStore(…)`;
+`loadProject(dir, { bucket })` takes the same `celldBucket(…)`.
+
+```ts title="fleet.ts"
+import { celldBucket } from "@statewalker/cellb";
+import { loadNodeProject, nodeSqliteOpener, sqliteObjectStore } from "@statewalker/cellb/node";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+
+const dir = "./counter"; // wrangler.jsonc and its `main`
+const { runtime, unsupported } = await loadNodeProject(dir, {
+  openSql: nodeSqliteOpener(), // in memory: every cell is restored from the bucket on first use
+  files: new MemFilesApi(), // blob store for large KV values
+  storage: celldBucket(sqliteObjectStore(`${dir}/.celld/dev/objects.sqlite3`), { node: "cellb-1" }),
+});
+console.log(unsupported); // configuration CellB does not support, e.g. []
+await runtime.fetch(new Request("http://localhost/increment?name=a"));
+await runtime.close(); // releases the cells, so celld can take them at once
+```
+
+From the command line, a project runs as a node of a celld fleet, next to celld nodes, on one
+S3-compatible bucket; requests for any cell, at any node, reach the cell's owner:
+
+```sh
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
+  --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
+```
+
+How cells move between nodes is in [Ownership and durability](/architecture/ownership-and-durability/).
 
 ## Containers (experimental)
 
