@@ -148,7 +148,14 @@ export async function withSpan<T>(
   if (!current) return fn();
   const span = current.invocation.openSpan(name, current.spanId);
   if (!span) return fn();
-  const result = await current.invocation.runIn(span, fn);
+  let result: T;
+  try {
+    result = await current.invocation.runIn(span, fn);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    current.invocation.closeSpan(span, attributes, { message, code: StatusCode.Error });
+    throw e;
+  }
   finish?.(result, attributes);
   current.invocation.closeSpan(span, attributes);
   return result;

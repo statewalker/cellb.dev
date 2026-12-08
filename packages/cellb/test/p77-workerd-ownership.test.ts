@@ -220,6 +220,55 @@ describe("P77 workerd's ownership and log rules", () => {
     await b.stop();
   });
 
+  it("an object a cellb <= 0.22 bucket recorded in own.json keeps its data and fences the old node", async () => {
+    const store = memoryObjectStore();
+    const a = node(store, "aaaa");
+    await a.stub("ola").add("one");
+    await a.stub("ola").add("two");
+    await a.stop();
+    const prefix = await prefixOf("ola");
+    // What workerd 1.20261129 and cellb 0.17-0.22 left: the same record under own.json.
+    const old = await json(store, `${prefix}leader.json`);
+    await store.put(`${prefix}own.json`, new TextEncoder().encode(JSON.stringify(old)));
+    await store.delete(`${prefix}leader.json`);
+    const b = node(store, "bbbb");
+    expect(await b.stub("ola").notes()).toEqual(["one", "two"]);
+    await b.bucket.flush();
+    const leader = await json(store, `${prefix}leader.json`);
+    expect(leader.node).toBe("bbbb");
+    expect(leader.epoch).toBeGreaterThan(old.epoch);
+    // An old node reading own.json sees it has been taken over.
+    expect((await json(store, `${prefix}own.json`)).epoch).toBeGreaterThan(old.epoch);
+    await b.stop();
+  });
+
+  it("an object a live node holds through own.json is not taken", async () => {
+    const store = memoryObjectStore();
+    const t = Date.now();
+    const prefix = await prefixOf("pia");
+    await store.put(
+      `${prefix}own.json`,
+      new TextEncoder().encode(JSON.stringify({ node: "cccc", epoch: 3, from: 2 })),
+    );
+    await store.put(
+      "v1/nodes/cccc.json",
+      new TextEncoder().encode(
+        JSON.stringify({
+          node: "cccc",
+          address: "x:1",
+          expires_ms: t + 600_000,
+          instance: 1,
+          draining: false,
+          write: 1,
+        }),
+      ),
+    );
+    const b = node(store, "bbbb", { now: () => t });
+    await expect(b.stub("pia").add("x")).rejects.toThrow();
+    expect(await store.get(`${prefix}leader.json`)).toBeUndefined();
+    await b.stop();
+  });
+
   it("a superseded owner's commit is not acknowledged", async () => {
     const store = memoryObjectStore();
     const a = node(store, "aaaa");

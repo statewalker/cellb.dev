@@ -12,6 +12,7 @@ import {
   percentDecode,
   replayObject,
   WORKERD_LEADER_RECORD,
+  WORKERD_LEGACY_LEADER_RECORD,
   type WorkerdFrame,
   type WorkerdLeaderRecord,
   type WorkerdNodeRecord,
@@ -370,15 +371,29 @@ export function workerdBucket(
       let claim: WorkerdLeaderRecord;
       let etag: string;
       try {
+        const liveHolder = async (holder: string) => {
+          if (!holder || holder === node) return false;
+          const lease = await readJson<WorkerdNodeRecord>(`${V1}nodes/${holder}.json`);
+          return !!lease && lease.value.expires_ms > now();
+        };
         if (!cur) {
-          claim = { node, epoch: 1, from: 0 };
+          // A bucket written before the rename: carry its object over, never start it empty
+          // (its sessions would be lost, then pruned). The old record is advanced first, so
+          // a node still reading own.json sees it was taken over.
+          const legacyKey = `${prefix}${WORKERD_LEGACY_LEADER_RECORD}`;
+          const legacy = await readJson<WorkerdLeaderRecord>(legacyKey);
+          if (legacy) {
+            if (await liveHolder(legacy.value.node)) return undefined; // a live owner
+            claim = { node, epoch: legacy.value.epoch + 1, from: legacy.value.from };
+            await store.put(legacyKey, enc.encode(JSON.stringify(claim)), {
+              ifMatch: legacy.etag,
+            });
+          } else {
+            claim = { node, epoch: 1, from: 0 };
+          }
           etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifNoneMatch: "*" });
         } else {
-          const holder = cur.value.node;
-          if (holder && holder !== node) {
-            const lease = await readJson<WorkerdNodeRecord>(`${V1}nodes/${holder}.json`);
-            if (lease && lease.value.expires_ms > now()) return undefined; // a live owner
-          }
+          if (await liveHolder(cur.value.node)) return undefined; // a live owner
           // workerd's successor(): the next epoch, recovering the last one that opened.
           claim = { node, epoch: cur.value.epoch + 1, from: cur.value.from };
           etag = await store.put(key, enc.encode(JSON.stringify(claim)), { ifMatch: cur.etag });

@@ -257,8 +257,8 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   celld's first-readiness gate keeps a celld node that starts meanwhile unready.
 - **Python Workers.** workerd runs them (experimental) only from config.capnp, behind the
   `python_workers` flag and its Pyodide bundle; `workerd serve` with a wrangler config refuses a
-  `.py` main. CellB has no Pyodide: it refuses a `.py` main or the `python_workers` flag with a
-  message that says so (P94), and runs Python in a container class instead
+  `.py` main. CellB has no Pyodide: it refuses a `.py` main with a message that says so (P94;
+  the flag alone on a JavaScript Worker changes nothing), and runs Python in a container class instead
   ([Containers](services/containers.md)). Tracked in statewalker/cellb.dev#400.
 - **Telemetry is partial.** Invocations, `fetch` subrequests, Durable Object calls and `console.*`
   are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and

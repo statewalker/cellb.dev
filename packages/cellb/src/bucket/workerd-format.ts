@@ -124,10 +124,16 @@ export async function workerdObjectPrefix(uniqueKey: string, actorHex: string): 
 
 /**
  * The leader record's name under an object's prefix. workerd 1.20261207 renamed it from
- * `own.json` (its "ownership" became "leadership"), with the same fields, and reads no
- * `own.json`: neither does CellB, so a mixed cluster agrees on every object's leader.
+ * `own.json` (its "ownership" became "leadership"), with the same fields.
  */
 export const WORKERD_LEADER_RECORD = "leader.json";
+
+/**
+ * The record's name before workerd 1.20261207 (and in CellB 0.17 to 0.22). workerd reads
+ * it no more; CellB takes an object over from it when no leader.json exists, so buckets
+ * written by older CellB keep their data, and advances it so an old node is fenced.
+ */
+export const WORKERD_LEGACY_LEADER_RECORD = "own.json";
 
 /** leader.json. `node` is empty when released; `from` is the last opened epoch (0: none). */
 export interface WorkerdLeaderRecord {

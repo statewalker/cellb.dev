@@ -254,6 +254,43 @@ describe("P93 telemetry: OTLP traces and logs as workerd exports them", () => {
     expect(requests).toEqual([]);
   });
 
+  it("a subrequest that rejects still closes its span", async () => {
+    const requests: ExportRequest[] = [];
+    const t = createTelemetry(
+      { kind: "store", sampleRatio: 1 },
+      { store: { put: async () => {} }, sink: { export: (r) => requests.push(r) } },
+    );
+    closers.push(async () => t?.close());
+    class Thrower extends DurableObject {
+      fail(): never {
+        throw new Error("rpc failed");
+      }
+    }
+    const rt = createCellRuntime({
+      worker: {
+        Thrower,
+        default: {
+          async fetch(_req: Request, env: Json) {
+            try {
+              await env.T.getByName("a").fail();
+            } catch {}
+            return new Response("ok");
+          },
+        },
+      } as Json,
+      durableObjects: { T: { className: "Thrower" } },
+      openSql: nodeSqliteOpener(),
+      telemetry: t?.telemetry,
+    });
+    closers.push(() => rt.close());
+    await (await rt.fetch(new Request("http://x/"))).text();
+    await t?.flush();
+    const spans = requests.flatMap((r) => (r.signal === "traces" ? r.spans : []));
+    const failed = spans.filter((s) => s.name === "jsRpcCall" && !!s.parentSpanId);
+    expect(spans.map((s) => s.name)).toContain("durable_object_subrequest");
+    expect(failed.map((s) => s.status?.code)).toContain(2); // STATUS_CODE_ERROR
+  });
+
   it("sends OTLP/HTTP batches to <endpoint>/v1/<signal> with the configured headers", async () => {
     const posts: { url: string; headers: Headers; body: Uint8Array }[] = [];
     const exporter = new OtlpHttpExporter({

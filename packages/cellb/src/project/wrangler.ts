@@ -792,11 +792,9 @@ export function withResourceIds(config: WranglerConfig): WranglerConfig {
 export function checkRunnableConfig(config: WranglerConfig): void {
   if (!config.main && !config.assets)
     throw new Error("wrangler config has neither `main` nor `assets`");
-  const python = config.main?.endsWith(".py")
-    ? `${config.main} is a Python Worker`
-    : (config.compatibility_flags ?? []).includes("python_workers")
-      ? "the python_workers flag asks for a Python Worker"
-      : undefined;
+  // Only a Python main module: the flag alone changes nothing for a JavaScript Worker, which
+  // ran before and still runs.
+  const python = config.main?.endsWith(".py") ? `${config.main} is a Python Worker` : undefined;
   if (python)
     throw new Error(
       `${python}: CellB does not run Python Workers (workerd runs them from config.capnp only). ` +

@@ -491,7 +491,7 @@ docs/               topic pages
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
   still judged by their celld 0.6.3 recordings ([docs/conformance.md](docs/conformance.md)).
 - **No Python Workers.** workerd runs them only from config.capnp; cellb has no Pyodide and refuses
-  a `.py` main or the `python_workers` flag with a clear message (statewalker/cellb.dev#400).
+  a `.py` main with a clear message (statewalker/cellb.dev#400).
   Python runs in a container class instead (`@statewalker/cellb-containers`).
 - **The gates use no `AsyncLocalStorage`**, which browsers lack.
 - **A browser origin has a fixed number of shards**, because an OPFS pool is exclusive per worker

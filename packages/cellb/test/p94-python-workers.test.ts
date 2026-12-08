@@ -2,7 +2,7 @@
  * P94: Python Workers. workerd runs them only from config.capnp (the `python_workers` flag and
  * Pyodide); `workerd serve` with a wrangler config bundles with esbuild and refuses a `.py` main
  * ("No loader is configured for \".py\" files"). CellB has no Pyodide runtime: it refuses such a
- * project up front with a message that says so, rather than with a bundler error.
+ * Python main module up front with a message that says so, rather than with a bundler error.
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,9 +42,9 @@ describe("P94 Python Workers", () => {
     await expect(load(project("main.py", []))).rejects.toThrow(/Python Worker/);
   });
 
-  it("refuses the python_workers flag on a JavaScript Worker too", async () => {
-    await expect(load(project("index.js", ["python_workers"]))).rejects.toThrow(
-      /python_workers.*CellB does not run Python Workers/,
-    );
+  it("runs a JavaScript Worker whatever its python_workers flag says", async () => {
+    const p = await load(project("index.js", ["python_workers"]));
+    expect(await (await p.runtime.fetch(new Request("http://x/"))).text()).toBe("hi");
+    await p.runtime.close();
   });
 });

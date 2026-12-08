@@ -336,6 +336,8 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
         // releases every owned cell (own.json → released) and deletes the node record
         // no more shipping; the session sealed once the bucket holds what it shipped
         await leader?.close();
+        // telemetry writes into the bucket: flush it while the store is still open
+        await flushTelemetry(otel);
         await runtime.close();
         recoverer.close();
         await peer.close();
@@ -410,6 +412,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     close: () =>
       (closing ??= (async () => {
         await served.close();
+        await flushTelemetry(otel);
         // releases every owned object while the cluster port still answers (moved)
         await runtime.close();
         await cluster.close();
@@ -418,6 +421,9 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       })()),
   };
 }
+
+const flushTelemetry = (t: CreatedTelemetry | undefined) =>
+  t?.flush().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));
 
 const closeTelemetry = (t: CreatedTelemetry | undefined) =>
   t?.close().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));

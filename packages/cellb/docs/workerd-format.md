@@ -14,8 +14,12 @@ key differs. KV values are V8-serialized in both.
 
 The workerd layout is workerd 1.20261207.1's. That release renamed an object's ownership record
 from `own.json` to `leader.json` (same fields: `node`, `epoch`, `from`) and reads no `own.json`, so
-objects a 1.20261129 cluster left in a bucket start empty on it; CellB does the same, so a mixed
-cluster agrees on every object's leader (statewalker/cellb.dev#410).
+objects a 1.20261129 cluster left in a bucket start empty on it (statewalker/cellb.dev#410).
+CellB keeps such objects: when an object has no `leader.json` but an `own.json` (CellB 0.17 to
+0.22 wrote one too), a node takes it over from that record, at its next epoch and recovering its
+last session, unless a live node holds it. It advances `own.json` to the same claim before it
+writes `leader.json`, so a node still on an older CellB sees the object was taken over. Upgrade a
+cluster's nodes together: an older node reads only `own.json`.
 
 ## Choosing one
 
