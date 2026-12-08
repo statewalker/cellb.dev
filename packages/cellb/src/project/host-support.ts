@@ -31,8 +31,9 @@ export const BINDING_KINDS = [
   "dispatch_namespaces",
   "mtls_certificates",
   "pipelines",
-  "images",
   "secrets_store_secrets",
+  // Provided: info() everywhere; transforms with OffscreenCanvas in a browser, sharp in Node.
+  "images",
 ] as const;
 export type BindingKind = (typeof BINDING_KINDS)[number];
 
@@ -46,7 +47,6 @@ const NEVER = new Set<BindingKind>([
   "dispatch_namespaces",
   "mtls_certificates",
   "pipelines",
-  "images",
   "secrets_store_secrets",
 ]);
 

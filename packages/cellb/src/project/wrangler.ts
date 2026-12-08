@@ -1,6 +1,7 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
 import type { QueueConsumerConfig } from "../bindings/celld-queues.js";
+import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
@@ -62,6 +63,8 @@ export interface WranglerConfig {
   worker_loaders?: { binding: string }[];
   /** Workers AI: served by the host's OpenAI-compatible endpoint (`ProjectHost.ai`), if any. */
   ai?: { binding: string };
+  /** Cloudflare Images (`env.IMAGES`): Astro's Cloudflare adapter declares it by default. */
+  images?: { binding: string };
   /** Module rules: how imports of non-JS files load (`CompiledWasm`, `Data`, `Text`). */
   rules?: ModuleRule[];
   /**
@@ -190,6 +193,11 @@ export interface ProjectHost
   files: FilesApi;
   /** The OpenAI-compatible endpoint behind the `ai` binding; without it the binding is unsupported. */
   ai?: WorkersAiOptions;
+  /**
+   * Transforms of the `images` binding; by default `OffscreenCanvas` where there is one, else
+   * sharp (Node, an optional peer dependency).
+   */
+  images?: ImageCodec;
   /** The binding implementations the config needs: `await loadProjectBindings(config)`. */
   bindings?: ProjectBindings;
   /** Runs the project's `containers` (images from its `cellb.containers` key); without it they are reported. */
@@ -506,6 +514,7 @@ export function createProjectRuntime(
   const env = runtime.env as Record<string, unknown>;
   registerProjectEntrypoints(runtime, module, env);
   if (config.ai && host.ai) env[config.ai.binding] = workersAi(host.ai);
+  if (config.images?.binding) env[config.images.binding] = imagesBinding(host.images);
   // KV: celld's own client against celld's own namespace cell (cell name "<id>/<shard>").
   for (const ns of config.kv_namespaces ?? [])
     env[ns.binding] = new kv!.KvNamespace(() => env[KV_OBJECTS], `${ns.id}/0`);

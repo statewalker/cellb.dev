@@ -240,3 +240,22 @@ test("the hello-hono fixture, bundled with its npm packages", async ({ page }) =
   expect(r.out[0][0].body).toBe("Try /hello/your-name");
   expect(r.out[0].slice(1).map((x) => JSON.parse(x.body).visits)).toEqual([1, 2]);
 });
+
+// statewalker/cellb.dev#396: Astro's Cloudflare adapter declares `images` by default, and its
+// /_image endpoint resizes through env.IMAGES. In a tab, the transforms run on OffscreenCanvas.
+test("env.IMAGES: info() and transforms (OffscreenCanvas) in the project's worker", async ({
+  page,
+}) => {
+  const url = await build(page, "images-binding", "e2e-browser/projects/images-binding");
+  const r = await load(page, url, [["/info", "/webp", "/rotate-png", "/not-image"]]);
+  expect(r.unsupported).toEqual([]);
+  const [info, webp, rotated, notImage] = r.out[0].map((x) => JSON.parse(x.body));
+  expect(info).toMatchObject({ format: "image/png", width: 40, height: 20 });
+  expect(webp).toMatchObject({
+    type: "image/webp",
+    info: { format: "image/webp", width: 10, height: 5 },
+  });
+  expect(rotated).toMatchObject({ format: "image/png", width: 20, height: 40 });
+  expect(notImage).toMatchObject({ code: 9412 });
+  expect(notImage.message).toMatch(/^IMAGES_TRANSFORM_ERROR 9412: /);
+});
