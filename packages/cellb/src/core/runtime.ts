@@ -23,7 +23,7 @@ import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
 import type { ExecutionContext } from "./durable-object.js";
-import { ctxExports, type DurableObjectClass, defaultHandler, storedExports } from "./handles.js";
+import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
@@ -34,6 +34,7 @@ import {
   ObjectHost,
 } from "./object-host.js";
 import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
+import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
@@ -434,6 +435,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           onAlarmChange: (at) =>
             alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
           exports: exportsObj,
+          exportName: className,
           facet: opts.facets,
           asyncRoot: eventsRoot,
           acquire: acquireAfterRelease,

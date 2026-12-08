@@ -16,12 +16,14 @@ import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from ".
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
+  cross,
   type DurableObjectClass,
   type IsolatedClass,
   isClassHandle,
 } from "./handles.js";
 import { type DurableObjectId, DurableObjectId as DurableObjectIdClass } from "./id.js";
 import { type ObjectTables, objectTables, type StorageFormat } from "./object-tables.js";
+import { persistentStub, RESTORE, restoreVia, runRestore } from "./persistent-stub.js";
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
@@ -151,6 +153,11 @@ export class ObjectHost {
     onAlarmChange?: (at: number | null) => void;
     /** `ctx.exports` (loopback handles of the Worker's exports). */
     exports?: Record<string, unknown>;
+    /**
+     * The object's class name in `ctx.exports`, where it is a Durable Object namespace: its
+     * persistent stubs (`ctx.restore()`) are stored by it. Not for facets.
+     */
+    exportName?: string;
     /** `ctx.props` of a facet started from a class handle with `{ props }`. */
     props?: unknown;
     /** SQLite extensions to load into every cell database (e.g. "sqlite_vec"). */
@@ -246,6 +253,24 @@ export class ObjectHost {
       throw reason ?? new Error("Durable Object reset because its code calls abort()");
     };
     state.exports = opts.exports ?? {};
+    // ctx.restore(params): a persistent stub of the target [restore](params) returns. An object
+    // reachable through ctx.exports by class and id gets a storable one, which runs [restore]
+    // through its namespace; a facet's runs it on this host and cannot be stored.
+    state.restore = async (params: unknown) => {
+      const instance = this.#instance as Record<symbol, unknown> | undefined;
+      if (instance && typeof instance[RESTORE] !== "function") runRestore(instance, params);
+      const exportsObj = opts.exports ?? {};
+      const name = opts.facet ? undefined : opts.exportName;
+      const ns = name ? (exportsObj[name] as { get?: unknown } | undefined) : undefined;
+      if (name && typeof ns?.get === "function") {
+        const ref = { name, id: opts.id.toString(), params };
+        return persistentStub(() => restoreVia(exportsObj, ref), ref);
+      }
+      return persistentStub(
+        () => this.deliver((obj) => runRestore(obj, params)).then((t) => cross(t)),
+        undefined,
+      );
+    };
     state.props = opts.props;
     if (opts.container && !opts.facet) state.container = opts.container();
     state.facets = createFacets(
@@ -265,6 +290,7 @@ export class ObjectHost {
           acquire: undefined,
           epoch: this.#epoch,
           facet: true,
+          exportName: undefined,
         });
         this.#facets.add(facet); // closed with its root
         return facet;

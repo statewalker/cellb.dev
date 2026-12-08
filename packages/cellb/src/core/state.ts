@@ -45,6 +45,13 @@ export class DurableObjectState {
 
   /** `ctx.exports`: loopback handles of the Worker's exports (set by the host). */
   exports: Record<string, unknown> = {};
+  /**
+   * `ctx.restore(params)`: a persistent stub of what the class's `[restore](params)` returns
+   * (set by the host; core/persistent-stub.ts).
+   */
+  restore: (params: unknown) => Promise<unknown> = async () => {
+    throw new TypeError("ctx.restore() is not available here");
+  };
   /** `ctx.props`: what a facet's class handle was given as `{ props }` (set by the host). */
   props: unknown;
   /** `ctx.container`: the cell's container, for objects of a `containers` class (set by the host). */

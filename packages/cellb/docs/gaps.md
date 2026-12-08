@@ -127,9 +127,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **`tracing` of `cloudflare:workers` records nothing.** `tracing.enterSpan()`,
   `startActiveSpan()` and `withActiveSpan()` run their callback with its arguments and return its
   result, as on workerd, but a span is not kept anywhere: CellB has no tracing backend.
-- **Persistent stubs (`ctx.restore()`, `[restore]` methods) are not provided.** `restore` of
-  `cloudflare:workers` exists so code that imports it loads, and `allow_irrevocable_stub_storage` is
-  accepted: `ctx.exports` stubs are stored by name and props with or without it (above).
+- **Persistent stubs of facets cannot be stored.** `ctx.restore(params)` works in any Durable
+  Object with a `[restore](params)` method, and the stub can be stored when its object is reached
+  by class and id through `ctx.exports` (a top-level object). A facet's persistent stub works
+  while it is live, but storing it fails with `DataCloneError`, since nothing reopens a facet by
+  name. A persistent stub does not cross to another node or into a loaded Worker's isolate.
+  A Durable Object stub's call with the internal method name `"\u0000cellb.restore"` also runs
+  the object's `[restore]`, where workerd allows it only through `ctx.restore()`.
 - **`global_fetch_strictly_public` is accepted, not enforced.** `fetch` from Worker code still
   reaches private and loopback addresses, as in local development, where the services a project
   calls often run on the same machine.
