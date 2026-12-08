@@ -51,3 +51,28 @@ describe("build-time node:crypto createHash", () => {
     expect(() => shim.createHash("md5")).toThrow(/only sha256/);
   });
 });
+
+// statewalker/cellb.dev#396: EmDash 1.7.1's seed resolves `$media.file` with realpathSync; the
+// build failed with `No matching export in "webrun-virtual:node:fs" for import "realpathSync"`.
+describe("build-time node:fs realpathSync", () => {
+  it("gives a file's or folder's own path (no symlinks in the VFS), ENOENT otherwise", async () => {
+    const fs = (await import(
+      `data:text/javascript,${encodeURIComponent(buildTimeNodeModule("node:fs") as string)}`
+    )) as {
+      realpathSync: ((p: string) => string) & { native: (p: string) => string };
+      promises: { realpath(p: string): Promise<string> };
+      default: { realpathSync(p: string): string };
+    };
+    (globalThis as Record<string, unknown>).__astroVfs = new Map([
+      ["/app/seed/images/a.png", new Uint8Array([1])],
+    ]);
+    expect(fs.realpathSync("/app/seed/images/a.png")).toBe("/app/seed/images/a.png");
+    expect(fs.realpathSync("/app/seed/")).toBe("/app/seed");
+    expect(fs.realpathSync.native("/app/seed")).toBe("/app/seed");
+    expect(fs.default.realpathSync("/app/seed")).toBe("/app/seed");
+    expect(await fs.promises.realpath("/app/seed/images/a.png")).toBe("/app/seed/images/a.png");
+    expect(() => fs.realpathSync("/app/missing")).toThrow(
+      expect.objectContaining({ code: "ENOENT" }),
+    );
+  });
+});
