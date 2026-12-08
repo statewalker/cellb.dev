@@ -10,7 +10,9 @@ Node:
 
 - `wrangler.json`, with `main` → `server/entry.mjs` and `assets` → `client`;
 - `server/entry.mjs`: one Worker module with Astro's `App`, the routes and every page;
-- `client/`: `public/` and the client bundles.
+- `client/`: `public/` and the client bundles: an entry per island and renderer, with shared and
+  lazily imported code in chunks (`src/client-split.ts`). A file over Workers' 25 MiB asset
+  limit fails the build.
 
 It runs wherever esbuild runs: in a Durable Object, in a Worker Loader isolate, in a browser
 worker, on Node.

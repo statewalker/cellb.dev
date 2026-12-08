@@ -92,7 +92,7 @@ and its hydration in Chromium.
 | User code as ESM: a React page renders | yes | yes | yes | yes |
 | Bundler: a Hono app with a Durable Object, built and run | yes | yes | yes | built in the tab |
 | Astro app built from its sources, run, island hydrated | yes | yes | yes | built in the tab |
-| EmDash 1.7.1 built from its sources (240 routes): setup seeds D1, pages render | no: one client asset is over 25 MiB ([#404](https://github.com/statewalker/cellb.dev/issues/404)) | not run since 1.7.1 | yes | not tried |
+| EmDash 1.7.1 built from its sources (240 routes): setup seeds D1, pages render | yes | not run since 1.7.1 | yes | not tried |
 | Notebooks compiled in the object, cells run | yes | yes | yes | yes |
 
 The full table is in [the platform's results on each host](../../../packages/platform/README.md#results-on-each-host).
