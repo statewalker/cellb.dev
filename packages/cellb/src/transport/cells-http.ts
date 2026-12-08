@@ -70,7 +70,9 @@ export function cellsHttpHandler(
           keys: Object.fromEntries(
             Object.keys(runtime.durableObjectBindings).map((b) => [
               b,
-              (runtime.env[b] as { namespaceKey?: string }).namespaceKey,
+              // A class reached only through ctx.exports has no namespace in env.
+              ((runtime.env[b] ?? runtime.localNamespace?.(b)) as { namespaceKey?: string })
+                ?.namespaceKey,
             ]),
           ),
         });
@@ -126,7 +128,9 @@ export function cellsHttpHandler(
 }
 
 function stubOf(runtime: CellRuntime, binding: string, target: string): DurableObjectStub {
-  const ns = runtime.env[binding];
+  // A class reached only through ctx.exports has no namespace in env: the call was routed here,
+  // its owner, so it is served by the local namespace.
+  const ns = runtime.env[binding] ?? runtime.localNamespace?.(binding);
   if (!(ns instanceof DurableObjectNamespace))
     throw new Error(`Unknown Durable Object binding "${binding}"`);
   if (target.startsWith("name:")) return ns.getByName(target.slice(5));

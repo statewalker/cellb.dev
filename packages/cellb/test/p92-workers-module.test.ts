@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { cellsHttpHandler, remoteRuntime } from "../src/transport/cells-http.js";
 
 // statewalker/cellb.dev#385: cloudflare:workers exports workerd's stub classes, `restore` and
 // `tracing`; capnweb (workers build) reads them and passes a Durable Object stub through a
@@ -72,6 +73,21 @@ describe("P92 cloudflare:workers names and ctx.exports of migrated classes", () 
       const res = await runtime.fetch(new Request("http://w/"));
       expect(await res.json()).toEqual({ put: "put one", got: "one" });
       expect(await (await runtime.fetch(new Request("http://w/env"))).json()).toEqual([]);
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+
+  it("a class with no binding is described to and called from another shard", async () => {
+    // Shards connect with a "describe" request and call each other's cells by binding name.
+    const runtime = await load();
+    try {
+      await runtime.fetch(new Request("http://w/")); // ada's note: "one"
+      const remote = await remoteRuntime(cellsHttpHandler(runtime));
+      const ns = remote.env.__CELLS_EXPORTS_Notes as unknown as {
+        getByName(n: string): { get(): Promise<unknown> };
+      };
+      expect(await ns.getByName("ada").get()).toBe("one");
     } finally {
       await runtime.close();
     }
