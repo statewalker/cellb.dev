@@ -45,7 +45,7 @@ test("cells and facets continue across browser nodes through an OPFS bucket in w
     await walk(await root.getDirectoryHandle(dir), "");
     return out.sort();
   }, fleet);
-  expect(keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/own\.json$/.test(k))).toBe(true);
+  expect(keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/leader\.json$/.test(k))).toBe(true);
   expect(
     keys.some((k) => /^v1\/do\/[\w-]{22}\/[0-9a-f]{64}\/snapshot\/z[0-9a-f]+\/z[0-9a-f]+$/.test(k)),
   ).toBe(true);
