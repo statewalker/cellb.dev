@@ -1,5 +1,18 @@
 # @statewalker/cellb
 
+## 0.23.0
+
+### Minor Changes
+
+- b5a7e32: The Images binding (`env.IMAGES`, wrangler `images: { binding }`), as workerd's: `info()` reads the image's header on every host; `input().transform().output()` resizes, rotates, flips and re-encodes with `OffscreenCanvas` in a browser tab and with sharp (a new optional peer dependency) in Node, as `wrangler dev` does. Errors are workerd's `ImagesError`s (`IMAGES_TRANSFORM_ERROR 9412: …` for bytes that are not an image). Astro's Cloudflare adapter declares this binding by default for its `/_image` endpoint, so EmDash 1.7.1 and other Astro sites load with nothing unsupported (statewalker/cellb.dev#396).
+- 0eb0158: OTLP traces and logs, as workerd exports them: `createTelemetry` (or `CellRuntimeOptions.telemetry`) traces every invocation (fetch, RPC, alarm, cron, queue) and its `fetch` subrequests and Durable Object calls, and puts `console.*` calls in its logs. The requests match workerd 1.20261207's byte for byte (OTLP/HTTP protobuf or JSON). `cellb serve` reads workerd's variables: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_TRACES_SAMPLER_ARG` send them to a collector. `WORKERD_OTEL=1` writes gzipped NDJSON rows under the bucket's `services/telemetry/`, as a workerd cluster's telemetry Worker writes them.
+- 0eb0158: The workerd-format bucket follows workerd 1.20261207: an object's leader record is `v1/do/<namespace>/<actor>/leader.json` (it was `own.json`, same fields), so CellB and workerd 1.20261207 nodes share a cluster. Buckets written by CellB 0.17 to 0.22 keep their data: with no `leader.json`, a node takes the object over from its `own.json` (refused while a live node holds it) and advances that record too, so a node still on an older CellB sees the object was taken over. Upgrade every node of a cluster together: an older node reads only `own.json`, and workerd 1.20261207 reads none of it (objects only a 1.20261129 workerd wrote start empty there).
+
+### Patch Changes
+
+- 788a16e: Documentation only: one-line doc comments on the main exports (`createCellRuntime`, `loadNodeProject`, `startFleetNode`, the object stores and others), and the internal plan ids taken out of doc comments. The README's "How to use it" section is shorter, and its links point to public pages.
+- 0eb0158: A Python Worker (a `.py` main) is refused with a message that says CellB does not run Python Workers and that Python runs in a container class, instead of a bundler error. workerd runs them from config.capnp only.
+
 ## 0.22.0
 
 ### Minor Changes
