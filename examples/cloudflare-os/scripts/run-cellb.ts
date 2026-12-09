@@ -8,6 +8,11 @@
 //   --access   Cloudflare Access: users come through the Access proxy (the printed URL)
 //   --gateway  AI Gateway: CF_AI_GATEWAY set, so the "cloudflare" provider runs through the gateway
 //   --smoke    run the smoke check (one chat turn), print the result and stop
+//   --export   with --browser: export a Docs gadget to PDF and HTML (src/export-check.ts) into
+//              .work/cellb/exports/, then stop
+//   --browser <ws-url>  Browser Run (gadget exports to PDF and PNG) on a CDP browser endpoint, e.g.
+//              Kitesurf's: docker run --rm -p 127.0.0.1:9222:8787 ghcr.io/cloudflare/kitesurf, then
+//              --browser ws://127.0.0.1:9222/devtools/browser (or KITESURF_ENDPOINT=…)
 import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadProject } from "@statewalker/cellb/node";
@@ -23,6 +28,7 @@ import { cloudflareApisStub } from "../src/cloudflare-apis-stub.ts";
 import { fakeModel } from "../src/fake-model.ts";
 import { installOutbound } from "../src/outbound.ts";
 import { serveNode } from "../src/serve-node.ts";
+import { runExportCheck } from "../src/export-check.ts";
 import { runSmoke } from "../src/smoke.ts";
 
 const args = process.argv.slice(2);
@@ -30,6 +36,9 @@ const flag = (name: string) => args.includes(`--${name}`);
 const port = Number(args[args.indexOf("--port") + 1] || 0) || (flag("smoke") ? 0 : 8787);
 const access = flag("access");
 const gateway = flag("gateway");
+const browserEndpoint = flag("browser")
+  ? args[args.indexOf("--browser") + 1]
+  : process.env.KITESURF_ENDPOINT;
 
 const dir = cfosDir();
 const work = join(EXAMPLE_DIR, ".work", "cellb");
@@ -97,11 +106,13 @@ writeFileSync(
 );
 
 const data = join(work, "data");
-if (flag("fresh") || flag("smoke")) rmSync(data, { recursive: true, force: true });
+if (flag("fresh") || flag("smoke") || flag("export")) rmSync(data, { recursive: true, force: true });
 mkdirSync(data, { recursive: true });
 const loaded = await loadProject(project, {
   data,
   ai: { baseUrl: model.url, models: { "*": "scripted" } },
+  // Without an engine, CellB reports the binding and Cloudflare OS turns gadget exports off.
+  browser: browserEndpoint ? { endpoint: browserEndpoint } : undefined,
 });
 handler = (request) => loaded.fetch(request);
 console.log(`CellB: unsupported configuration: ${loaded.unsupported.join("; ") || "none"}`);
@@ -143,6 +154,26 @@ if (flag("smoke")) {
     `hosts without a stand-in: ${JSON.stringify(Object.fromEntries(outbound.unhandled))}`,
   );
   console.log(ok ? "SMOKE OK" : "SMOKE FAILED");
+  await stop();
+  process.exit(ok ? 0 : 1);
+}
+if (flag("export")) {
+  let ok = false;
+  try {
+    if (!browserEndpoint) throw new Error("--export needs --browser <ws-url> (or KITESURF_ENDPOINT)");
+    const formats = flag("formats") ? args[args.indexOf("--formats") + 1].split(",") : undefined;
+    const { files } = await runExportCheck({ baseUrl: publicUrl, modelUrl: model.url, formats });
+    const out = join(work, "exports");
+    mkdirSync(out, { recursive: true });
+    for (const [id, bytes] of Object.entries(files)) {
+      writeFileSync(join(out, `launch-plan.${id}`), bytes);
+      console.log(`wrote ${join(out, `launch-plan.${id}`)}`);
+    }
+    ok = !files.pdf || new TextDecoder().decode(files.pdf.slice(0, 5)) === "%PDF-";
+  } catch (error) {
+    console.error(error);
+  }
+  console.log(ok ? "EXPORT OK" : "EXPORT FAILED");
   await stop();
   process.exit(ok ? 0 : 1);
 }
