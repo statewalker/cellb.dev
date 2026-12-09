@@ -1,5 +1,18 @@
 # @statewalker/cellb
 
+## 0.24.0
+
+### Minor Changes
+
+- 88774e7: Browser Run: the `browser` binding (`env.BROWSER`) on a CDP browser endpoint the host names, such as Kitesurf's `/devtools/browser`. `@cloudflare/puppeteer` runs unchanged (`launch`, `acquire`/`connect`, `sessions`, `history`, `limits`, screenshots and PDFs), and the binding's RPC methods are provided. Without the host's `browser` option the binding is still reported unsupported.
+- 28e95f3: **Persistent stubs** (#393), as workerd's `allow_irrevocable_stub_storage` provides them. `ctx.restore(params)`, in a Durable Object with a `[restore](params)` method (`import { restore } from "cloudflare:workers"`), returns a stub that can be passed over RPC and kept in Durable Object storage.
+  
+  - A call on the stub reaches the target `[restore](params)` returns. `[restore]` runs once per stub, on its first call.
+  - A stub read back from storage restores again, after a restart too, waking the object if it is not running.
+  - `params` may hold other persistent stubs.
+  
+  Cloudflare OS builds its gadget hooks this way. A facet's persistent stub works while it is live, but cannot be stored.
+
 ## 0.23.0
 
 ### Minor Changes
