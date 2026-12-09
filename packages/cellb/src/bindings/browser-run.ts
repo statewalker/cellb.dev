@@ -69,9 +69,13 @@ function ownSession(s: Session, frame: unknown): string | undefined {
   if (!frame.includes('"Browser.close"') && !frame.includes('"Target.create')) return undefined;
   const msg = parsed(frame) as { id?: number; method?: string; sessionId?: string } | undefined;
   if (!msg || msg.id === undefined) return undefined;
-  // Browser.close on a page's own session is not puppeteer's browser.close(): passed on.
-  if (msg.method === "Browser.close" && !msg.sessionId)
-    return JSON.stringify({ id: msg.id, result: {} });
+  // On any CDP session: Chrome quits for every client whichever session carries it.
+  if (msg.method === "Browser.close")
+    return JSON.stringify({
+      id: msg.id,
+      result: {},
+      ...(msg.sessionId ? { sessionId: msg.sessionId } : {}),
+    });
   // A target made through a page's session is the session's too.
   if (msg.method === "Target.createTarget" || msg.method === "Target.createBrowserContext")
     s.asked.set(`${msg.sessionId ?? ""}|${msg.id}`, msg.method);

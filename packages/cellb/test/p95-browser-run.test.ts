@@ -483,4 +483,32 @@ describe("P95 Browser Run binding: browser.close() on a shared engine (#421)", (
       await engine.close();
     }
   });
+
+  it("ends the session for a Browser.close sent on a page's own session too", async () => {
+    const engine = await sharedEngine();
+    const b = browserRun({ endpoint: engine.endpoint });
+    try {
+      const { sessionId } = await (
+        await b.fetch("https://fake.host/v1/devtools/browser", { method: "POST" })
+      ).json();
+      const res = await b.fetch(`https://fake.host/v1/devtools/browser/${sessionId}`, {
+        headers: { Upgrade: "websocket" },
+      });
+      const ws = (res as Response & { webSocket: WebSocket & { accept(): void } }).webSocket;
+      ws.accept();
+      const reply = new Promise<unknown>((r) =>
+        ws.addEventListener("message", (e) => r(JSON.parse(String((e as MessageEvent).data)))),
+      );
+      const closed = new Promise<void>((r) => ws.addEventListener("close", () => r()));
+      ws.send(JSON.stringify({ id: 5, method: "Browser.close", sessionId: "page-sid" }));
+      expect(await reply).toEqual({ id: 5, result: {}, sessionId: "page-sid" });
+      await closed;
+      await sleep(50);
+      expect(engine.quit()).toBe(false);
+      expect(engine.got).not.toContain("Browser.close");
+    } finally {
+      b.close();
+      await engine.close();
+    }
+  });
 });
