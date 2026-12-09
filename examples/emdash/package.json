@@ -38,7 +38,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "^4.161.0",
+    "wrangler": "^4.172.1",
     "tsx": "^4.23.15"
   }
 }

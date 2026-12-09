@@ -8,8 +8,8 @@ any static file server. The package is private, since it is a test of CellB and 
 tab. The same app built from its sources in the tab: <https://astro.cellb.dev>
 ([astro-in-browser](../astro-in-browser/README.md)).
 
-**Versions:** EmDash 1.7.1 (`emdash`, `@emdash-cms/cloudflare`), Astro 7.4 with
-`@astrojs/cloudflare` 14.4, on CellB 0.22 (`~0.22.0`, from npm). EmDash 1.7.1's build declares the
+**Versions:** EmDash 1.7.1 (`emdash`, `@emdash-cms/cloudflare`), Astro 7.4.14 with
+`@astrojs/cloudflare` 14.4.10 (whose Vite plugin needs wrangler 4.171 or later), on CellB 0.22 (`~0.22.0`, from npm). EmDash 1.7.1's build declares the
 Images binding (below); CellB provides it from the release after 0.22.0, so until that release
 this example runs on CellB as this checkout would publish it (`examples.yml` with
 `cellb: packed`).
