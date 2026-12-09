@@ -106,7 +106,11 @@ export async function runExportCheck(options: {
   const r = await env.${BINDING}.rpc.setMarkdown({ markdown: ${JSON.stringify(EXPORT_MARKDOWN)} });
   return r.status + " " + r.ids.length + " blocks";
 }`;
-    await workspace.sendChatMessage(chatId, `CALL executeCode ${JSON.stringify({ code })}`, MODEL_ID);
+    await workspace.sendChatMessage(
+      chatId,
+      `CALL executeCode ${JSON.stringify({ code })}`,
+      MODEL_ID,
+    );
     await workspace.waitForAgent(chatId);
     const written = JSON.stringify((await workspace.getChatHistory(chatId)).messages);
     const blocks = /applied \d+ blocks/.exec(written)?.[0];

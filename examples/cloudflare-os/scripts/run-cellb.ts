@@ -10,9 +10,9 @@
 //   --smoke    run the smoke check (one chat turn), print the result and stop
 //   --export   with --browser: export a Docs gadget to PDF and HTML (src/export-check.ts) into
 //              .work/cellb/exports/, then stop
-//   --browser <ws-url>  Browser Run (gadget exports to PDF and PNG) on a CDP browser endpoint, e.g.
-//              Kitesurf's: docker run --rm -p 127.0.0.1:9222:8787 ghcr.io/cloudflare/kitesurf, then
-//              --browser ws://127.0.0.1:9222/devtools/browser (or KITESURF_ENDPOINT=…)
+//   --browser <ws-url>  Browser Run on a CDP browser endpoint (or KITESURF_ENDPOINT=…), e.g.
+//              headless Chrome's webSocketDebuggerUrl; see the README for Chrome and Kitesurf
+//   --formats <ids>  with --export: comma-separated format ids (default pdf,html)
 import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadProject } from "@statewalker/cellb/node";
@@ -25,10 +25,10 @@ import {
   prepareCheckout,
 } from "../src/cfos.ts";
 import { cloudflareApisStub } from "../src/cloudflare-apis-stub.ts";
+import { runExportCheck } from "../src/export-check.ts";
 import { fakeModel } from "../src/fake-model.ts";
 import { installOutbound } from "../src/outbound.ts";
 import { serveNode } from "../src/serve-node.ts";
-import { runExportCheck } from "../src/export-check.ts";
 import { runSmoke } from "../src/smoke.ts";
 
 const args = process.argv.slice(2);
@@ -106,7 +106,8 @@ writeFileSync(
 );
 
 const data = join(work, "data");
-if (flag("fresh") || flag("smoke") || flag("export")) rmSync(data, { recursive: true, force: true });
+if (flag("fresh") || flag("smoke") || flag("export"))
+  rmSync(data, { recursive: true, force: true });
 mkdirSync(data, { recursive: true });
 const loaded = await loadProject(project, {
   data,
@@ -160,8 +161,12 @@ if (flag("smoke")) {
 if (flag("export")) {
   let ok = false;
   try {
-    if (!browserEndpoint) throw new Error("--export needs --browser <ws-url> (or KITESURF_ENDPOINT)");
-    const formats = flag("formats") ? args[args.indexOf("--formats") + 1].split(",") : undefined;
+    if (!browserEndpoint)
+      throw new Error("--export needs --browser <ws-url> (or KITESURF_ENDPOINT)");
+    const list = flag("formats") ? args[args.indexOf("--formats") + 1] : undefined;
+    if (flag("formats") && (!list || list.startsWith("--")))
+      throw new Error("--formats needs a list, e.g. pdf,html");
+    const formats = list?.split(",").filter(Boolean);
     const { files } = await runExportCheck({ baseUrl: publicUrl, modelUrl: model.url, formats });
     const out = join(work, "exports");
     mkdirSync(out, { recursive: true });
@@ -169,7 +174,8 @@ if (flag("export")) {
       writeFileSync(join(out, `launch-plan.${id}`), bytes);
       console.log(`wrote ${join(out, `launch-plan.${id}`)}`);
     }
-    ok = !files.pdf || new TextDecoder().decode(files.pdf.slice(0, 5)) === "%PDF-";
+    const isPdf = (b: Uint8Array) => new TextDecoder().decode(b.slice(0, 5)) === "%PDF-";
+    ok = Object.entries(files).every(([id, b]) => b.length > 0 && (id !== "pdf" || isPdf(b)));
   } catch (error) {
     console.error(error);
   }
