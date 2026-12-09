@@ -570,6 +570,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           get local() {
             return l().local; // not copied: reading it opens the cell
           },
+          get ready() {
+            return l().ready;
+          },
           fetch: (req: Request) => {
             const spare = req.body ? req.clone() : req;
             let used = false;
