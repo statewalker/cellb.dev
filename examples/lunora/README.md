@@ -29,7 +29,7 @@ Pinned exactly in `package.json`, and transitively by the examples' lockfile: `l
 `1.0.0-alpha.483` (with `@lunora/cli` `1.0.0-alpha.523`, `@lunora/runtime` and `@lunora/client`
 `1.0.0-alpha.308`), `@lunora/platform-celld` `1.0.0-alpha.44`, and the conformance packages
 listed there. The copied Lunora sources are from commit `3742718` (2026-12-02); `NOTICE` lists
-them. CellB: `~0.16.0` from npm.
+them. CellB: `~0.23.0` from npm.
 
 ## What it shows
 
@@ -57,7 +57,7 @@ tokens), so the entry and `wrangler.jsonc` drop `AdminRevocationDO`.
 D1, KV, R2, Queues, Workflows, cron, Worker Loader, sqlite-vec, the shard registry, hibernatable
 sockets over a real transport, and SSE live streams through Lunora's adapters.
 
-Result on CellB 0.16.0 (`unsupported: []`): **71 passed, 9 skipped, 1 known gap** of 80.
+Result on CellB 0.23.0 (`unsupported: []`): **71 passed, 9 skipped, 1 known gap** of 80.
 
 - **The known gap**, pinned in `KNOWN_GAPS` (the leg must still fail, so a fix shows):
   `host contract > ShardHost > serializes mutations so no two closures interleave`. Two sibling
