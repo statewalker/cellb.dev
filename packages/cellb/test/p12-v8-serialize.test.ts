@@ -84,6 +84,24 @@ describe("P12 V8 value serialization in TypeScript", () => {
     }
   });
 
+  // statewalker/cellb.dev#419: a subclass of a typed array (Node's Buffer under nodejs_compat)
+  // is cloned by its intrinsic kind, as V8 does: it comes back a plain Uint8Array.
+  it("clones a typed array subclass (Buffer) as its base kind, as V8 does", () => {
+    class Bytes extends Uint8Array {}
+    const buf = Buffer.from("héllo");
+    for (const v of [buf, new Bytes([1, 2, 3]), { files: { "a.txt": buf } }]) {
+      const back = deserialize(serialize(v)) as Record<string, unknown>;
+      const view = (
+        ArrayBuffer.isView(back) ? back : (back.files as Record<string, unknown>)["a.txt"]
+      ) as Uint8Array;
+      expect(view.constructor).toBe(Uint8Array);
+      const want = ArrayBuffer.isView(v) ? v : buf;
+      expect([...view]).toEqual([...(want as Uint8Array)]);
+    }
+    // The same bytes as V8's own: Node's structuredClone gives a Uint8Array too.
+    expect(structuredClone(buf).constructor).toBe(Uint8Array);
+  });
+
   it("refuses functions and symbols like structured clone", () => {
     expect(() => serialize(() => 1)).toThrow(/could not be cloned/);
     expect(() => serialize({ f: Symbol("x") })).toThrow(/could not be cloned/);
