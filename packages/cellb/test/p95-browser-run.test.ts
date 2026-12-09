@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
+import { browserRun } from "../src/bindings/browser-run.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 
 // statewalker/cellb.dev#416: Browser Run (`env.BROWSER`) served on a CDP browser endpoint the host
@@ -20,7 +21,12 @@ async function fakeEngine() {
     open.add(n);
     ws.on("close", () => open.delete(n));
     ws.on("message", (raw) => {
-      const msg = JSON.parse(String(raw));
+      let msg: { id: number; method: string; sessionId?: string };
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return; // not CDP: a real engine ignores it too
+      }
       // As Kitesurf does: the PDF inline, whatever transferMode asked for.
       if (msg.method === "Page.printToPDF")
         return ws.send(
@@ -275,5 +281,70 @@ describe("P95 Browser Run on a host's CDP engine", () => {
     } finally {
       await p.runtime.close();
     }
+  });
+});
+
+// Review of statewalker/cellb.dev#418: the binding on its own, in this realm.
+describe("P95 Browser Run binding: bad frames, the session limit, close", () => {
+  let engine: Awaited<ReturnType<typeof fakeEngine>>;
+  beforeAll(async () => {
+    engine = await fakeEngine();
+  });
+  afterAll(() => engine.close());
+
+  const acquire = (b: ReturnType<typeof browserRun>) =>
+    b.fetch("https://fake.host/v1/devtools/browser", { method: "POST" });
+
+  it("passes binary and non-JSON frames on without throwing", async () => {
+    const errors: unknown[] = [];
+    const onError = (e: unknown) => errors.push(e);
+    process.on("uncaughtException", onError);
+    const b = browserRun({ endpoint: engine.endpoint });
+    try {
+      const { sessionId } = await (await acquire(b)).json();
+      const res = await b.fetch(`https://fake.host/v1/devtools/browser/${sessionId}`, {
+        headers: { Upgrade: "websocket" },
+      });
+      const ws = (res as Response & { webSocket: WebSocket & { accept(): void } }).webSocket;
+      ws.accept();
+      const reply = new Promise<string>((r) =>
+        ws.addEventListener("message", (e) => r(String((e as MessageEvent).data))),
+      );
+      ws.send(new Uint8Array([1, 2, 3]));
+      ws.send('not json "IO.read" "Page.printToPDF"');
+      ws.send(JSON.stringify({ id: 7, method: "Browser.getVersion" }));
+      expect(JSON.parse(await reply)).toMatchObject({ id: 7 });
+      await sleep(20);
+      expect(errors).toEqual([]);
+    } finally {
+      process.off("uncaughtException", onError);
+      b.close();
+    }
+  });
+
+  it("holds maxConcurrentSessions when acquires run at once", async () => {
+    const b = browserRun({ endpoint: engine.endpoint, maxConcurrentSessions: 2 });
+    try {
+      const statuses = (await Promise.all([1, 2, 3, 4, 5].map(() => acquire(b)))).map(
+        (r) => r.status,
+      );
+      expect(statuses.filter((s) => s === 200)).toHaveLength(2);
+      expect(statuses.filter((s) => s === 429)).toHaveLength(3);
+      expect((await b.limits()).activeSessions).toHaveLength(2);
+    } finally {
+      b.close();
+    }
+  });
+
+  it("leaves no browser open for an acquire still pending at close, and refuses acquires after it", async () => {
+    await sleep(50); // earlier tests' sockets finish closing
+    const before = engine.open.size;
+    const b = browserRun({ endpoint: engine.endpoint });
+    const pending = acquire(b);
+    b.close();
+    expect((await pending).status).toBe(503);
+    expect((await acquire(b)).status).toBe(503);
+    await sleep(50);
+    expect(engine.open.size).toBe(before);
   });
 });

@@ -59,14 +59,16 @@ interface Session {
  * keeps the data, answers with a stream handle of its own, and serves `IO.read` / `IO.close` on
  * it, as Chrome does.
  */
-function ownStream(s: Session, frame: string): string | undefined {
+function ownStream(s: Session, frame: unknown): string | undefined {
+  if (typeof frame !== "string") return undefined; // binary: not CDP, passed on as it is
   if (!frame.includes('"Page.printToPDF"') && !frame.includes('"IO.')) return undefined;
-  const msg = JSON.parse(frame) as {
+  const msg = parsed(frame) as {
     id: number;
     method: string;
     sessionId?: string;
     params?: { transferMode?: string; handle?: string; size?: number };
   };
+  if (!msg) return undefined;
   if (msg.method === "Page.printToPDF" && msg.params?.transferMode === "ReturnAsStream") {
     s.printing.add(`${msg.sessionId ?? ""}|${msg.id}`);
     return undefined;
@@ -86,14 +88,26 @@ function ownStream(s: Session, frame: string): string | undefined {
   return answer({ base64Encoded: true, data: btoa(chunk), eof: stream.at >= stream.bytes.length });
 }
 
+/** A frame's JSON, or undefined for one that is not (passed on unchanged: never a throw). */
+function parsed(frame: string): unknown {
+  try {
+    return JSON.parse(frame);
+  } catch {
+    return undefined;
+  }
+}
+
 /** An engine's answer to a printToPDF that asked for a stream: the data kept, a handle sent. */
-function streamed(s: Session, frame: string): string {
-  if (!s.printing.size || !frame.includes('"id"')) return frame;
-  const msg = JSON.parse(frame) as {
-    id?: number;
-    sessionId?: string;
-    result?: { data?: string; stream?: string };
-  };
+function streamed(s: Session, frame: unknown): unknown {
+  if (typeof frame !== "string" || !s.printing.size || !frame.includes('"id"')) return frame;
+  const msg = parsed(frame) as
+    | {
+        id?: number;
+        sessionId?: string;
+        result?: { data?: string; stream?: string };
+      }
+    | undefined;
+  if (!msg) return frame;
   const key = `${msg.sessionId ?? ""}|${msg.id}`;
   if (msg.id === undefined || !s.printing.delete(key)) return frame;
   if (!msg.result || msg.result.stream || typeof msg.result.data !== "string") return frame;
@@ -110,6 +124,10 @@ export function browserRun(opts: BrowserRunOptions) {
   const sessions = new Map<string, Session>();
   const history: SessionInfo[] = [];
   const max = opts.maxConcurrentSessions ?? 10;
+  /** Acquires waiting for their engine socket to open. */
+  let connecting = 0;
+  /** Set by close(): no acquire succeeds after it, and one still connecting is closed. */
+  let closed = false;
 
   const end = (s: Session, reason: string) => {
     if (s.info.endTime !== undefined) return;
@@ -129,10 +147,14 @@ export function browserRun(opts: BrowserRunOptions) {
   };
 
   async function acquire(keepAlive?: number, direct = false): Promise<Session> {
-    if (sessions.size >= max)
+    if (closed)
+      throw Object.assign(new Error("Browser Run: the runtime is closed"), { status: 503 });
+    // Acquires still connecting count too: they run at once, and each awaits its engine socket.
+    if (sessions.size + connecting >= max)
       throw Object.assign(new Error(`Browser Run: ${max} sessions are open already`), {
         status: 429,
       });
+    connecting++;
     const engine = new WebSocket(opts.endpoint);
     await new Promise<void>((resolve, reject) => {
       engine.addEventListener("open", () => resolve(), { once: true });
@@ -146,7 +168,11 @@ export function browserRun(opts: BrowserRunOptions) {
           ),
         { once: true },
       );
-    });
+    }).finally(() => connecting--);
+    if (closed) {
+      engine.close();
+      throw Object.assign(new Error("Browser Run: the runtime is closed"), { status: 503 });
+    }
     const ms = keepAlive !== undefined && keepAlive > 0 ? keepAlive : DEFAULT_KEEP_ALIVE;
     const s: Session = {
       info: { sessionId: crypto.randomUUID(), startTime: Date.now() },
@@ -159,8 +185,8 @@ export function browserRun(opts: BrowserRunOptions) {
     sessions.set(s.info.sessionId, s);
     engine.addEventListener("message", (e) => {
       // Events while no client is connected are dropped, as when Cloudflare's client is away.
-      const data = streamed(s, e.data as string);
-      if (s.client?.readyState === 1) s.client.send(data);
+      const data = streamed(s, e.data);
+      if (s.client?.readyState === 1) s.client.send(data as string);
     });
     engine.addEventListener("close", () => end(s, "BrowserClosed"));
     if (!direct) idle(s);
@@ -180,7 +206,7 @@ export function browserRun(opts: BrowserRunOptions) {
     s.info.connectionEndTime = undefined;
     server.addEventListener("message", (e) => {
       // CDP is text: frames are passed on as they are, but for the streams this binding serves.
-      const data = (e as MessageEvent).data as string;
+      const data = (e as MessageEvent).data;
       const reply = ownStream(s, data);
       if (reply) server.send(reply);
       else if (s.engine.readyState === 1) s.engine.send(data);
@@ -292,6 +318,7 @@ export function browserRun(opts: BrowserRunOptions) {
     },
     /** Closes every session (the runtime's close). */
     close() {
+      closed = true;
       for (const s of [...sessions.values()]) end(s, "NormalClosure");
     },
   };
