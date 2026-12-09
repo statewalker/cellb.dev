@@ -208,8 +208,17 @@ try {
     await phone.goto(APP);
     const title = phone.locator("h1:visible").first();
     await title.waitFor();
-    const header = await phone.locator("header:visible").first().boundingBox();
-    const top = (await title.boundingBox()).y;
+    // boundingBox() is null while an element is not laid out (as React renders the start
+    // screen): read each box once it is there.
+    const box = async (locator) => {
+      for (let t0 = Date.now(); Date.now() - t0 < 10_000; await phone.waitForTimeout(100)) {
+        const b = await locator.boundingBox();
+        if (b) return b;
+      }
+      throw new Error("no box for the start screen's header or title");
+    };
+    const header = await box(phone.locator("header:visible").first());
+    const top = (await box(title)).y;
     if (top < header.y + header.height)
       throw new Error(
         `the title starts at ${top}, under the header ending at ${header.y + header.height}`,
