@@ -556,6 +556,8 @@
     "/examples/wd-rpc-stub-gc-warning": "/compatibility/conformance/wd-rpc-stub-gc-warning/",
     "/examples/wd-rpc-stub-gc-warning/": "/compatibility/conformance/wd-rpc-stub-gc-warning/",
     "/examples/wd-sql": "/compatibility/conformance/wd-sql/",
+    "/examples/workers-module": "/compatibility/conformance/examples/",
+    "/examples/workers-module/": "/compatibility/conformance/examples/",
     "/examples/wd-sql/": "/compatibility/conformance/wd-sql/",
     "/examples/wd-sql-resizable-arraybuffer": "/compatibility/conformance/wd-sql-resizable-arraybuffer/",
     "/examples/wd-sql-resizable-arraybuffer/": "/compatibility/conformance/wd-sql-resizable-arraybuffer/",
