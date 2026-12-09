@@ -2,7 +2,7 @@ import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { closingWith, type ObjectHost } from "./object-host.js";
-import { RESTORE_CALL, runRestore } from "./persistent-stub.js";
+import { setRunInObject } from "./persistent-stub.js";
 import type { DurableObjectState } from "./state.js";
 
 /** What a stub talks to: a local ObjectHost or a remote cell host behind a port. */
@@ -74,8 +74,6 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
 
 async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
   const r = await h.deliver((obj) => {
-    // A persistent stub's first call: the object's own [restore](params) (persistent-stub.ts).
-    if (method === RESTORE_CALL) return runRestore(obj, copied[0]);
     const m = obj[method];
     if (typeof m !== "function") throw new TypeError(`${method} is not a function`); // celld's wording
     return Reflect.apply(m, obj, copied);
@@ -172,3 +170,6 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
   Object.defineProperty(target, "dup", { value: () => stub });
   return stub;
 }
+
+// A persistent stub's first call runs [restore] in its object this way (persistent-stub.ts).
+setRunInObject((stub, fn) => runInDurableObject(stub as DurableObjectStub, fn));

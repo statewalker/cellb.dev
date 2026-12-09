@@ -158,6 +158,8 @@ export class ObjectHost {
      * persistent stubs (`ctx.restore()`) are stored by it. Not for facets.
      */
     exportName?: string;
+    /** Maps a storage name to its class's current name in `ctx.exports` (renamed classes). */
+    classOf?: (storage: string) => string;
     /** `ctx.props` of a facet started from a class handle with `{ props }`. */
     props?: unknown;
     /** SQLite extensions to load into every cell database (e.g. "sqlite_vec"). */
@@ -263,8 +265,10 @@ export class ObjectHost {
       const name = opts.facet ? undefined : opts.exportName;
       const ns = name ? (exportsObj[name] as { get?: unknown } | undefined) : undefined;
       if (name && typeof ns?.get === "function") {
-        const ref = { name, id: opts.id.toString(), params };
-        return persistentStub(() => restoreVia(exportsObj, ref), ref);
+        // Stored under the class's storage name (the cell key's first segment), which a rename
+        // keeps; the runtime maps it back to the class's current name.
+        const ref = { name: opts.cellKey.split("/")[0], id: opts.id.toString(), params };
+        return persistentStub(() => restoreVia(exportsObj, ref, opts.classOf), ref);
       }
       return persistentStub(
         () => this.deliver((obj) => runRestore(obj, params)).then((t) => cross(t)),

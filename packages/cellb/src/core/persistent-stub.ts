@@ -7,22 +7,32 @@
  */
 import { deserialize, type HostObjects, serialize } from "../v8/serialize.js";
 import { isRpcTarget } from "./durable-object.js";
-import { EXPORT, getStubPrototype, rpcCall, STUB } from "./handles.js";
+import { cross, EXPORT, getStubPrototype, rpcCall, STUB } from "./handles.js";
 
 /** The `restore` symbol of `cloudflare:workers`: the key of a class's `[restore](params)`. */
 export const RESTORE: unique symbol = Symbol.for("cloudflare:workers.restore") as never;
 
 /**
- * The method name a Durable Object stub's call carries to run the object's `[restore](params)`
- * (a symbol cannot cross the transports, which name methods by string).
+ * Runs `fn` on a Durable Object stub's in-process object, through its gates (namespace.ts's
+ * `runInDurableObject`, installed by namespace.ts: importing it here is a cycle). `[restore]`
+ * is reached only this way, never by a method name a stub's caller could send, as on workerd.
  */
-export const RESTORE_CALL = "\u0000cellb.restore";
+let runInObject: (
+  stub: unknown,
+  fn: (obj: Record<symbol, unknown>) => unknown,
+) => Promise<unknown> = () => Promise.reject(new Error("cellb: namespace.ts is not loaded"));
+export function setRunInObject(run: typeof runInObject): void {
+  runInObject = run;
+}
 
 /** Where a persistent stub can be stored: the object's `ctx.exports` class and id, and its params. */
 export const PERSISTENT = Symbol.for("cellb.persistent-stub");
 
 export interface PersistentRef {
-  /** The class's name in `ctx.exports`, a Durable Object namespace there. */
+  /**
+   * The class's storage name: the name its objects were created under, which a class rename
+   * keeps (statewalker/cellb.dev#182). Read back, it is mapped to the class's current name.
+   */
   name: string;
   /** The object's id, as `id.toString()`. */
   id: string;
@@ -68,20 +78,28 @@ export function persistentStub(
 
 /**
  * Runs `[restore](params)` on the object `ref` names, through its class's namespace in
- * `ctx.exports` (the object wakes if it is not running).
+ * `ctx.exports` (the object wakes if it is not running). `classOf` maps the stored storage name
+ * to the class's current name.
  */
-export function restoreVia(exports: Record<string, unknown>, ref: PersistentRef): Promise<unknown> {
-  const ns = exports[ref.name] as
+export function restoreVia(
+  exports: Record<string, unknown>,
+  ref: PersistentRef,
+  classOf: (storage: string) => string = (s) => s,
+): Promise<unknown> {
+  const name = classOf(ref.name);
+  const ns = exports[name] as
     | { get?(id: unknown): unknown; idFromString?(s: string): unknown }
     | undefined;
   if (typeof ns?.get !== "function" || typeof ns.idFromString !== "function")
     return Promise.reject(
       new TypeError(
-        `ctx.exports.${ref.name} is not a Durable Object namespace: a stored persistent stub cannot reach it`,
+        `ctx.exports.${name} is not a Durable Object namespace: a stored persistent stub cannot reach it`,
       ),
     );
-  const stub = ns.get(ns.idFromString(ref.id)) as Record<string, (p: unknown) => unknown>;
-  return Promise.resolve(stub[RESTORE_CALL](ref.params));
+  const stub = ns.get(ns.idFromString(ref.id));
+  return Promise.resolve()
+    .then(() => runInObject(stub, (obj) => runRestore(obj, ref.params)))
+    .then((t) => cross(t));
 }
 
 /** The storable reference of a persistent stub, if `v` is one. */
@@ -110,7 +128,10 @@ export function runRestore(obj: Record<symbol, unknown>, params: unknown): unkno
 /** The first element of a stored persistent stub (a class name cannot start with NUL). */
 const PERSISTENT_TAG = "\u0000restore";
 
-export function storedExports(exports: Record<string, unknown>): HostObjects {
+export function storedExports(
+  exports: Record<string, unknown>,
+  classOf?: (storage: string) => string,
+): HostObjects {
   const host: HostObjects = {
     encode(v) {
       const ref = persistentRef(v);
@@ -128,7 +149,7 @@ export function storedExports(exports: Record<string, unknown>): HostObjects {
       const v = deserialize(bytes, host) as unknown[];
       if (v[0] === PERSISTENT_TAG) {
         const ref = { name: v[1] as string, id: v[2] as string, params: v[3] };
-        return persistentStub(() => restoreVia(exports, ref), ref);
+        return persistentStub(() => restoreVia(exports, ref, classOf), ref);
       }
       const [name, props] = v as [string, unknown];
       return (exports[name] as (o: { props: unknown }) => unknown)({ props });

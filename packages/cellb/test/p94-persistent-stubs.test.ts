@@ -126,3 +126,71 @@ describe("P94 persistent stubs: ctx.restore() and [restore]", () => {
     }
   }, 30_000);
 });
+
+// Gate review of statewalker/cellb.dev#411: a stored persistent stub keeps reaching its object
+// after the class is renamed, and no stub caller can run [restore] with params of its choosing.
+const RENAMED = (cls: string) => `
+import { DurableObject, RpcTarget, restore } from "cloudflare:workers";
+class Target extends RpcTarget {
+  constructor(p) { super(); this.p = p; }
+  hi() { return "hi " + this.p.who; }
+}
+export class ${cls} extends DurableObject {
+  [restore](p) { return new Target(p); }
+  hook() { return this.ctx.restore({ who: "ada" }); }
+}
+export class Hub extends DurableObject {
+  async keep(h) { await this.ctx.storage.put("k", h); }
+  async fire() { return (await this.ctx.storage.get("k")).hi(); }
+}
+export default {
+  async fetch(req, env, ctx) {
+    const path = new URL(req.url).pathname;
+    const hub = ctx.exports.Hub.getByName("h");
+    const settle = (p) => Promise.resolve(p).then((v) => v, (e) => e.name + ": " + e.message);
+    if (path === "/setup") await hub.keep(await ctx.exports.${cls}.getByName("g").hook());
+    if (path === "/forge")
+      return Response.json(await settle(ctx.exports.${cls}.getByName("g")["\\u0000cellb.restore"]({ who: "eve" })));
+    return Response.json(await settle(hub.fire()));
+  },
+};`;
+
+describe("P94 persistent stubs: renamed classes, and [restore] stays private", () => {
+  it("a stored stub reaches its object after a class rename; [restore] is not a method", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p94r-"));
+    const data = mkdtempSync(join(tmpdir(), "p94r-data-"));
+    const write = (cls: string, migrations: unknown[]) => {
+      writeFileSync(join(dir, "worker.js"), RENAMED(cls));
+      writeFileSync(
+        join(dir, "wrangler.jsonc"),
+        JSON.stringify({
+          name: "p94r",
+          main: "worker.js",
+          compatibility_date: "2026-01-01",
+          compatibility_flags: ["allow_irrevocable_stub_storage"],
+          migrations,
+        }),
+      );
+    };
+    const load = () =>
+      loadNodeProject(dir, { openSql: nodeSqliteOpener(data), files: new MemFilesApi() });
+    const v1 = { tag: "v1", new_sqlite_classes: ["Gadget", "Hub"] };
+    write("Gadget", [v1]);
+    let { runtime } = await load();
+    try {
+      expect(await (await runtime.fetch(new Request("http://w/setup"))).json()).toBe("hi ada");
+      expect(await (await runtime.fetch(new Request("http://w/forge"))).json()).toMatch(
+        /^TypeError: .*is not a function/,
+      );
+    } finally {
+      await runtime.close();
+    }
+    write("Gizmo", [v1, { tag: "v2", renamed_classes: [{ from: "Gadget", to: "Gizmo" }] }]);
+    ({ runtime } = await load());
+    try {
+      expect(await (await runtime.fetch(new Request("http://w/fire"))).json()).toBe("hi ada");
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+});

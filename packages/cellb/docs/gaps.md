@@ -132,8 +132,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   by class and id through `ctx.exports` (a top-level object). A facet's persistent stub works
   while it is live, but storing it fails with `DataCloneError`, since nothing reopens a facet by
   name. A persistent stub does not cross to another node or into a loaded Worker's isolate.
-  A Durable Object stub's call with the internal method name `"\u0000cellb.restore"` also runs
-  the object's `[restore]`, where workerd allows it only through `ctx.restore()`.
 - **`global_fetch_strictly_public` is accepted, not enforced.** `fetch` from Worker code still
   reaches private and loopback addresses, as in local development, where the services a project
   calls often run on the same machine.
