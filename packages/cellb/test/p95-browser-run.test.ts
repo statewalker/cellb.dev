@@ -36,6 +36,7 @@ async function fakeEngine() {
             result: { data: btoa("%PDF-1.7 0123456789") },
           }),
         );
+      if (msg.method === "Test.binary") return ws.send(new Uint8Array([9, 8, 7]));
       if (msg.method.startsWith("IO."))
         return ws.send(JSON.stringify({ id: msg.id, error: { code: -32601, message: "no IO" } }));
       ws.send(
@@ -314,6 +315,12 @@ describe("P95 Browser Run binding: bad frames, the session limit, close", () => 
       ws.send('not json "IO.read" "Page.printToPDF"');
       ws.send(JSON.stringify({ id: 7, method: "Browser.getVersion" }));
       expect(JSON.parse(await reply)).toMatchObject({ id: 7 });
+      // The engine's binary frames reach the client as the same bytes.
+      const bytes = new Promise<unknown>((r) =>
+        ws.addEventListener("message", (e) => r((e as MessageEvent).data)),
+      );
+      ws.send(JSON.stringify({ id: 8, method: "Test.binary" }));
+      expect([...new Uint8Array((await bytes) as ArrayBuffer)]).toEqual([9, 8, 7]);
       await sleep(20);
       expect(errors).toEqual([]);
     } finally {

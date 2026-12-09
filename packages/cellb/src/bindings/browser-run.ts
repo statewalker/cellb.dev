@@ -154,8 +154,9 @@ export function browserRun(opts: BrowserRunOptions) {
       throw Object.assign(new Error(`Browser Run: ${max} sessions are open already`), {
         status: 429,
       });
+    const engine = new WebSocket(opts.endpoint); // throws on a malformed endpoint, before counting
+    engine.binaryType = "arraybuffer"; // binary frames reach the client as bytes, not a Blob
     connecting++;
-    const engine = new WebSocket(opts.endpoint);
     await new Promise<void>((resolve, reject) => {
       engine.addEventListener("open", () => resolve(), { once: true });
       engine.addEventListener(
@@ -186,7 +187,7 @@ export function browserRun(opts: BrowserRunOptions) {
     engine.addEventListener("message", (e) => {
       // Events while no client is connected are dropped, as when Cloudflare's client is away.
       const data = streamed(s, e.data);
-      if (s.client?.readyState === 1) s.client.send(data as string);
+      if (s.client?.readyState === 1) s.client.send(data as string | ArrayBuffer);
     });
     engine.addEventListener("close", () => end(s, "BrowserClosed"));
     if (!direct) idle(s);
@@ -228,7 +229,7 @@ export function browserRun(opts: BrowserRunOptions) {
   const limits = () => ({
     activeSessions: [...sessions.keys()].map((id) => ({ id })),
     maxConcurrentSessions: max,
-    allowedBrowserAcquisitions: Math.max(0, max - sessions.size),
+    allowedBrowserAcquisitions: Math.max(0, max - sessions.size - connecting),
     timeUntilNextAllowedBrowserAcquisition: 0,
   });
   const listed = () => [...sessions.values()].map((s) => ({ ...s.info }));
