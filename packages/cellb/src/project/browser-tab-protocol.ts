@@ -27,6 +27,8 @@ export interface TabShardInit {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
+  browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
   pool: string;
   filesDir: string;
@@ -105,6 +107,8 @@ export interface FragmentShardAdd {
   code: BrowserProjectOptions["code"];
   assetFiles?: BrowserProjectOptions["assetFiles"];
   ai?: BrowserProjectOptions["ai"];
+  /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
+  browser?: BrowserProjectOptions["browser"];
   /** The Durable Object binding of its fragment DO (default: FRAGMENT, or the only one). */
   entry?: string;
 }

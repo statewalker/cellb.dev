@@ -49,6 +49,7 @@ many answer as workerd does.
 | WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, cellb passes it) |
 | Vectorize-style search | not supported | yes | yes | `vectordb` |
 | Workers AI (`ai` binding) | not supported | yes, on an OpenAI-compatible endpoint the host names | yes | `p14-workers-ai`, Flue's `cloud` agent |
+| Browser Run (`browser` binding) | not in workerd serve | yes, on a CDP browser endpoint the host names (Kitesurf), [Browser Run](packages/cellb/docs/services/browser-run.md) | yes | `p95-browser-run`, `p95-browser-run-kitesurf` |
 | Python Workers (Pyodide) | experimental, config.capnp only | no: refused with a clear message ([#400](https://github.com/statewalker/cellb.dev/issues/400)); Python runs in a container | no | `p94-python-workers` |
 | Containers | not in `wrangler.json` | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
 | Telemetry (OTLP traces and logs) | supported (`WORKERD_OTEL=1`: experimental) | yes, workerd's requests and rows | no export | `p93-telemetry-otlp` (a recording of workerd 1.20261207.1) |

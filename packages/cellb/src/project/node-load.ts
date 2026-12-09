@@ -137,6 +137,7 @@ function nodeHost(
     storage: options.bucket,
     format: options.format,
     ai: options.ai,
+    browser: options.browser,
     containers: options.containers,
     services: options.services,
     processEnv: options.processEnv,

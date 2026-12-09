@@ -1,5 +1,6 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
+import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
 import type { QueueConsumerConfig } from "../bindings/celld-queues.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
@@ -63,6 +64,8 @@ export interface WranglerConfig {
   worker_loaders?: { binding: string }[];
   /** Workers AI: served by the host's OpenAI-compatible endpoint (`ProjectHost.ai`), if any. */
   ai?: { binding: string };
+  /** Browser Run: served on the host's CDP browser endpoint (`ProjectHost.browser`), if any. */
+  browser?: { binding: string };
   /** Cloudflare Images (`env.IMAGES`): Astro's Cloudflare adapter declares it by default. */
   images?: { binding: string };
   /** Module rules: how imports of non-JS files load (`CompiledWasm`, `Data`, `Text`). */
@@ -201,6 +204,8 @@ export interface ProjectHost
   files: FilesApi;
   /** The OpenAI-compatible endpoint behind the `ai` binding; without it the binding is unsupported. */
   ai?: WorkersAiOptions;
+  /** The CDP browser endpoint behind the `browser` binding (Kitesurf); without it the binding is unsupported. */
+  browser?: BrowserRunOptions;
   /**
    * Transforms of the `images` binding; by default `OffscreenCanvas` where there is one, else
    * sharp (Node, an optional peer dependency).
@@ -338,6 +343,7 @@ export function createProjectRuntime(
       // Kinds that depend on the host report per binding, below.
       if (
         kind === "ai" ||
+        kind === "browser" ||
         kind === "containers" ||
         kind === "services" ||
         kind === "worker_loaders"
@@ -455,6 +461,8 @@ export function createProjectRuntime(
   }
   if (config.ai && !support.ai.supported)
     unsupported.push(`ai[${config.ai.binding}] (Workers AI: ${reasonOf("ai")})`);
+  if (config.browser && !support.browser.supported)
+    unsupported.push(`browser[${config.browser.binding}] (Browser Run: ${reasonOf("browser")})`);
   for (const s of config.services ?? [])
     if (s.service !== config.name && !support.services.supported)
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
@@ -524,6 +532,15 @@ export function createProjectRuntime(
   const env = runtime.env as Record<string, unknown>;
   registerProjectEntrypoints(runtime, module, env);
   if (config.ai && host.ai) env[config.ai.binding] = workersAi(host.ai);
+  if (config.browser && host.browser) {
+    const browser = browserRun(host.browser);
+    env[config.browser.binding] = browser;
+    const close = runtime.close.bind(runtime);
+    runtime.close = async () => {
+      browser.close();
+      await close();
+    };
+  }
   if (config.images?.binding) env[config.images.binding] = imagesBinding(host.images);
   // KV: celld's own client against celld's own namespace cell (cell name "<id>/<shard>").
   for (const ns of config.kv_namespaces ?? [])
