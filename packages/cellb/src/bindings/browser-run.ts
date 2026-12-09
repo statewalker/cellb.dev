@@ -51,6 +51,43 @@ interface Session {
   /** printToPDF requests that asked for a stream ("<sessionId>|<id>"), and the streams made. */
   printing: Set<string>;
   streams: Map<string, { bytes: string; at: number }>;
+  /** Browser-level creates the client asked for (CDP id → method), and what they made. */
+  asked: Map<number, string>;
+  targets: Set<string>;
+  contexts: Set<string>;
+}
+
+/**
+ * `Browser.close` from a client ends its session, not the browser (statewalker/cellb.dev#421): on
+ * Cloudflare, `browser.close()` closes one session. A plain Chrome endpoint is one browser for
+ * every connection, and would quit for all of them. The binding answers it and ends the session,
+ * which closes the targets and browser contexts the session created. Also notes the session's
+ * creates, to know what it made. Returns the answer to send, if the binding answers the frame.
+ */
+function ownSession(s: Session, frame: unknown): string | undefined {
+  if (typeof frame !== "string") return undefined;
+  if (!frame.includes('"Browser.close"') && !frame.includes('"Target.create')) return undefined;
+  const msg = parsed(frame) as { id?: number; method?: string; sessionId?: string } | undefined;
+  if (!msg || msg.id === undefined || msg.sessionId) return undefined; // page-level: not ours
+  if (msg.method === "Browser.close") return JSON.stringify({ id: msg.id, result: {} });
+  if (msg.method === "Target.createTarget" || msg.method === "Target.createBrowserContext")
+    s.asked.set(msg.id, msg.method);
+  return undefined;
+}
+
+/** Notes what an engine's answer to one of the session's creates made. */
+function noteCreated(s: Session, frame: unknown) {
+  if (typeof frame !== "string" || !s.asked.size || !frame.includes('"id"')) return;
+  const msg = parsed(frame) as
+    | { id?: number; sessionId?: string; result?: { targetId?: string; browserContextId?: string } }
+    | undefined;
+  if (!msg || msg.id === undefined || msg.sessionId) return;
+  const method = s.asked.get(msg.id);
+  if (!method) return;
+  s.asked.delete(msg.id);
+  if (method === "Target.createTarget" && msg.result?.targetId) s.targets.add(msg.result.targetId);
+  if (method === "Target.createBrowserContext" && msg.result?.browserContextId)
+    s.contexts.add(msg.result.browserContextId);
 }
 
 /**
@@ -137,6 +174,22 @@ export function browserRun(opts: BrowserRunOptions) {
     sessions.delete(s.info.sessionId);
     history.unshift({ ...s.info });
     history.length = Math.min(history.length, HISTORY);
+    if (s.engine.readyState === 1) {
+      // What the session made goes with it; ids far above a client's own.
+      let id = 2_000_000_000;
+      for (const targetId of s.targets)
+        s.engine.send(
+          JSON.stringify({ id: id++, method: "Target.closeTarget", params: { targetId } }),
+        );
+      for (const browserContextId of s.contexts)
+        s.engine.send(
+          JSON.stringify({
+            id: id++,
+            method: "Target.disposeBrowserContext",
+            params: { browserContextId },
+          }),
+        );
+    }
     if (s.engine.readyState < 2) s.engine.close();
     if (s.client && s.client.readyState < 2) s.client.close(1000, reason);
   };
@@ -182,10 +235,14 @@ export function browserRun(opts: BrowserRunOptions) {
       direct,
       printing: new Set(),
       streams: new Map(),
+      asked: new Map(),
+      targets: new Set(),
+      contexts: new Set(),
     };
     sessions.set(s.info.sessionId, s);
     engine.addEventListener("message", (e) => {
       // Events while no client is connected are dropped, as when Cloudflare's client is away.
+      noteCreated(s, e.data);
       const data = streamed(s, e.data);
       if (s.client?.readyState === 1) s.client.send(data as string | ArrayBuffer);
     });
@@ -208,6 +265,12 @@ export function browserRun(opts: BrowserRunOptions) {
     server.addEventListener("message", (e) => {
       // CDP is text: frames are passed on as they are, but for the streams this binding serves.
       const data = (e as MessageEvent).data;
+      const closing = ownSession(s, data);
+      if (closing) {
+        server.send(closing);
+        end(s, "NormalClosure");
+        return;
+      }
       const reply = ownStream(s, data);
       if (reply) server.send(reply);
       else if (s.engine.readyState === 1) s.engine.send(data);
