@@ -1,5 +1,11 @@
 # @statewalker/cellb
 
+## 0.24.1
+
+### Patch Changes
+
+- 6ab8d55: Structured clone and RPC now accept typed array subclasses such as Node's `Buffer`, cloning them as their base typed array as V8 does, instead of failing with "Buffer could not be cloned".
+
 ## 0.24.0
 
 ### Minor Changes
