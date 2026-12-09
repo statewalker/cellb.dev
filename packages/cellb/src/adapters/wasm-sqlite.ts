@@ -283,7 +283,12 @@ export async function sahpoolOpener(
       unpauseVfs?(): Promise<unknown>;
     }>;
   },
-  opts: { name?: string; initialCapacity?: number } = {},
+  opts: {
+    name?: string;
+    initialCapacity?: number;
+    /** After this long (ms) a pending slot request no longer counts toward the pool's growth. */
+    stallMs?: number;
+  } = {},
 ): Promise<
   OpenCellSql & {
     reserve(n: number): Promise<number>;
@@ -316,27 +321,72 @@ export async function sahpoolOpener(
   const SLOTS_PER_CELL = 3; // the database, its journal, and one spare
   const STEP = 16; // slots per growth step, made in parallel
   const AHEAD = 3; // the pool's size, in multiples of what it needs, kept by the background growth
+  const STALL_MS = opts.stallMs ?? 30_000; // a slot request still pending then no longer counts
   const reserved = new Set<string>();
   const opened = new Map<string, { path: string }>(); // the open cells' databases
-  let growing: Promise<void> | undefined;
-  /**
-   * One growth step toward `target` (one at a time: a second caller joins it). SQLite makes a
-   * pool's new slots one after another, two awaited OPFS calls each, and in a busy worker each
-   * await waits seconds for the event loop: the step asks for its slots in parallel instead,
-   * one `addCapacity(1)` each, so it costs about one slot's wait.
-   */
-  const step = (target: number): Promise<void> => {
-    const n = Math.min(target, pool.getCapacity() + STEP) - pool.getCapacity();
-    growing ??= (
-      pool.addCapacity && n > 0
-        ? Promise.all(Array.from({ length: n }, () => pool.addCapacity?.(1)))
-        : pool.reserveMinimumCapacity(pool.getCapacity() + Math.max(n, 0))
-    )
-      .then(() => {})
+  // Slot requests under way, each tracked on its own: at most STEP slots are asked for at once,
+  // and slots already asked for count toward what a waiter still needs. A waiter checks again
+  // whenever a request settles, so it goes on as soon as the slots it needs are there. A request
+  // whose OPFS handle never comes (seen in Chromium, with 32 Flue conversations in one worker)
+  // stops counting after `stallMs` and costs its own slot only, not every cell waiting for room
+  // (statewalker/cellb.dev#396). When requests fail or add nothing, the pool cannot grow: waiters
+  // stop, and the open says why ("SAH pool is full").
+  let inflight = 0; // slots asked for, not settled, not stalled
+  let failures = 0; // requests that failed, added nothing, or stalled
+  let waiters: (() => void)[] = [];
+  const wake = () => {
+    const w = waiters;
+    waiters = [];
+    for (const f of w) f();
+  };
+  const nextSettled = () => new Promise<void>((r) => waiters.push(r));
+  /** Tracks a request for `n` slots: counted until it settles, or until it stalls. */
+  const track = (n: number, request: Promise<unknown>) => {
+    const before = pool.getCapacity();
+    let counted = true;
+    inflight += n;
+    const uncount = () => {
+      if (!counted) return false;
+      counted = false;
+      inflight -= n;
+      return true;
+    };
+    // A request still pending after STALL_MS counts as a failed one (it may still bring its slot).
+    const stalled = setTimeout(() => {
+      if (!uncount()) return;
+      failures++;
+      wake();
+    }, STALL_MS);
+    request
+      .then(
+        () => {
+          if (pool.getCapacity() <= before) failures++;
+        },
+        () => {
+          failures++;
+        },
+      )
       .finally(() => {
-        growing = undefined;
+        clearTimeout(stalled);
+        uncount();
+        wake();
       });
-    return growing;
+  };
+  /**
+   * Asks for the slots `target` still needs beyond the capacity and the slots asked for, at most
+   * STEP under way. SQLite makes a pool's new slots one after another, two awaited OPFS calls
+   * each, and in a busy worker each await waits seconds for the event loop: the slots are asked
+   * for in parallel instead, one `addCapacity(1)` each, so a step costs about one slot's wait.
+   * Older builds have only `reserveMinimumCapacity`: one request at a time.
+   */
+  const step = (target: number): void => {
+    const n = Math.min(target - pool.getCapacity() - inflight, STEP - inflight);
+    if (n <= 0) return;
+    if (!pool.addCapacity) {
+      if (inflight === 0) track(n, pool.reserveMinimumCapacity(pool.getCapacity() + n));
+      return;
+    }
+    for (let i = 0; i < n; i++) track(1, pool.addCapacity(1));
   };
   const needed = () => {
     // Journals not made yet. Without the pool's file names (older SQLite WASM builds) none
@@ -348,15 +398,26 @@ export async function sahpoolOpener(
     }
     return pool.getFileCount() + journals + SLOTS_PER_CELL * reserved.size;
   };
-  /** Grows until `target()` fits; stops when a step of its own adds nothing (the open says why). */
+  /**
+   * Grows until `target()` fits. After a request fails, adds nothing or stalls, it asks for more
+   * only once a slot has come since: one failure among requests that bring slots is not a pool
+   * that cannot grow. When the requests under way settle and none brought a slot, it stops (the
+   * open then says why, "SAH pool is full").
+   */
   const growTo = async (target: () => number): Promise<void> => {
+    let seen = failures;
+    let capacityAtFailure: number | undefined;
     while (target() > pool.getCapacity()) {
-      // A step already under way may have added its slots and not ended yet: joining it says
-      // nothing about whether the pool can grow.
-      const joined = growing !== undefined;
-      const before = pool.getCapacity();
-      await step(target());
-      if (!joined && pool.getCapacity() <= before) return;
+      if (failures !== seen) {
+        seen = failures;
+        capacityAtFailure = pool.getCapacity();
+      }
+      if (capacityAtFailure === undefined || pool.getCapacity() > capacityAtFailure) {
+        capacityAtFailure = undefined;
+        step(target());
+      }
+      if (inflight === 0) return; // nothing under way: no request can help
+      await nextSettled();
     }
   };
   const room = (cellKey: string): Promise<void> | undefined => {

@@ -16,15 +16,24 @@ const mentions = (flag: string, execArgv: readonly string[], nodeOptions?: strin
 interface Process {
   version?: string;
   versions?: { node?: string };
+  release?: { name?: string };
   execArgv?: string[];
   env?: Record<string, string | undefined>;
 }
 const host = () => (globalThis as { process?: Process }).process;
+/**
+ * This process's Node version, when it is Node. Browser `process` polyfills (CellB's own
+ * node:process, unenv's) answer `versions.node` too; only real Node says `release.name` "node".
+ */
+const nodeVersion = () => {
+  const p = host();
+  return p?.versions?.node && p.release?.name === "node" ? p.version : undefined;
+};
 
 /** The mode of this Node process, or of the one `at` describes; "none" outside Node. */
 export function asyncLocalStorageMode(
   at: { version?: string; execArgv?: readonly string[]; nodeOptions?: string } = {
-    version: host()?.versions?.node ? host()?.version : undefined,
+    version: nodeVersion(),
     execArgv: host()?.execArgv ?? [],
     nodeOptions: host()?.env?.NODE_OPTIONS,
   },
@@ -54,7 +63,7 @@ export function warnIfAsyncHooks(
   } = {},
 ): void {
   const p = host();
-  const version = "version" in at ? at.version : p?.versions?.node ? p?.version : undefined;
+  const version = "version" in at ? at.version : nodeVersion();
   const env = at.env ?? p?.env ?? {};
   const once = at.once ?? warned;
   if (once.has("async_hooks") || env.CELLB_ASYNC_HOOKS_OK === "1") return;

@@ -148,4 +148,29 @@ describe("P80 performance settings", () => {
     warnIfAsyncHooks({ ...at, env: { CELLB_ASYNC_HOOKS_OK: "1" }, warn: quiet, once: new Set() });
     expect(quiet).not.toHaveBeenCalled();
   });
+
+  // A browser tab is not Node, whatever its `process` says: CellB's own node:process for browsers
+  // (and unenv's, which bundlers give Workers code) answers `versions.node` "22…". From 0.17.0
+  // every tab then warned about Node's async_hooks, and Flue's browser spec (which fails on any
+  // warning) failed. Real Node says `release.name === "node"`; the polyfills do not.
+  it("does not take a browser's polyfilled process for Node", async () => {
+    const { process: browserProcess } = await import("../src/node-compat/process.js");
+    const unenvLike = { version: "v22.14.0", versions: { node: "22.14.0" }, release: {}, env: {} };
+    for (const polyfill of [browserProcess, unenvLike]) {
+      const real = globalThis.process;
+      const warn = vi.fn();
+      let mode: string;
+      try {
+        Object.defineProperty(globalThis, "process", { value: polyfill, configurable: true });
+        mode = asyncLocalStorageMode();
+        warnIfAsyncHooks({ warn, once: new Set() });
+      } finally {
+        Object.defineProperty(globalThis, "process", { value: real, configurable: true });
+      }
+      expect(mode, JSON.stringify(polyfill.versions)).toBe("none");
+      expect(warn).not.toHaveBeenCalled();
+    }
+    // This test runs in real Node, which is still recognised.
+    expect(asyncLocalStorageMode()).not.toBe("none");
+  });
 });

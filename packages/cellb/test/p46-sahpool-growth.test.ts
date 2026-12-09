@@ -9,7 +9,20 @@ import { sahpoolOpener } from "../src/adapters/wasm-sqlite.js";
 const sqlite = async () =>
   ((await import("@sqlite.org/sqlite-wasm")).default as any)({ print() {}, printErr() {} });
 
-async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } = {}) {
+async function fakePool(
+  initialCapacity: number,
+  opts: {
+    slowSteps?: boolean;
+    stall?: (call: number) => boolean;
+    /** These `addCapacity` calls reject (a transient OPFS error). */
+    reject?: (call: number) => boolean;
+    /** `addCapacity` and `reserveMinimumCapacity` reject (no OPFS quota left), or add nothing. */
+    cannotGrow?: "reject" | "nothing";
+    /** An older SQLite WASM build: no `addCapacity`, only `reserveMinimumCapacity`. */
+    older?: boolean;
+    stallMs?: number;
+  } = {},
+) {
   const s = await sqlite();
   const files = new Set<string>();
   const growths: { from: number; to: number }[] = [];
@@ -17,6 +30,8 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
   let db = 0;
   let release: (() => void) | undefined;
   let pending: Promise<void> | undefined;
+  let calls = 0;
+  let requests = 0;
   const later = () => {
     if (!opts.slowSteps) return new Promise((r) => setTimeout(r, 1));
     pending ??= new Promise<void>((r) => {
@@ -40,7 +55,10 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
     getFileNames: () => [...files],
     // Slots arrive later, as OPFS handles do (or when the test lets them, with `slowSteps`).
     reserveMinimumCapacity: async (min: number) => {
+      requests++;
       await later();
+      if (opts.cannotGrow === "reject") throw new Error("QuotaExceededError");
+      if (opts.cannotGrow === "nothing") return capacity;
       if (min > capacity) {
         growths.push({ from: capacity, to: min });
         capacity = min;
@@ -48,14 +66,25 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
       return capacity;
     },
     addCapacity: async (n: number) => {
+      // A slot whose OPFS handle never comes (seen in Chromium with 32 Flue conversations).
+      requests++;
+      const call = calls++;
+      if (opts.stall?.(call)) return new Promise<number>(() => {});
       await later();
+      if (opts.reject?.(call)) throw new Error("transient");
+      if (opts.cannotGrow === "reject") throw new Error("QuotaExceededError");
+      if (opts.cannotGrow === "nothing") return capacity;
       growths.push({ from: capacity, to: capacity + n });
       capacity += n;
       return capacity;
     },
   };
+  if (opts.older) delete (pool as { addCapacity?: unknown }).addCapacity;
   const sqlite3 = { ...s, installOpfsSAHPoolVfs: async () => pool };
-  const openSql = await sahpoolOpener(sqlite3 as never, { initialCapacity });
+  const openSql = await sahpoolOpener(sqlite3 as never, {
+    initialCapacity,
+    ...(opts.stallMs !== undefined && { stallMs: opts.stallMs }),
+  });
   /** Lets the pool's background growth finish. */
   const settle = async () => {
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 2));
@@ -75,6 +104,8 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
     growths,
     files,
     capacity: () => capacity,
+    /** Requests made to grow the pool. */
+    requests: () => requests,
     /** Completes the growth step waiting with `slowSteps`. */
     step: async () => {
       release?.();
@@ -125,6 +156,98 @@ describe("P46 the cells' OPFS pool grows ahead of need", () => {
     expect(p.capacity()).toBeGreaterThanOrEqual(3);
     expect(first).toBe(true);
     await a;
+  });
+
+  // statewalker/cellb.dev#396: one `addCapacity(1)` of a growth step never settled in Chromium
+  // (its createSyncAccessHandle never resolved). The step waited for all 16, every cell waiting
+  // for room waited on the step, and 32 Flue conversations hung, though the 15 slots that came
+  // were more than they needed. A stalled slot now costs that slot, not the pool.
+  it("a slot that never comes does not hold back cells the other slots have room for", async () => {
+    const p = await fakePool(64, { stall: (call) => call === 0, stallMs: 50 });
+    for (let i = 0; i < 31; i++) {
+      p.openSql(`c${i}`);
+      p.write(`c${i}`);
+    }
+    const within = <T>(what: Promise<T>, ms = 2000) =>
+      Promise.race([
+        what,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms),
+        ),
+      ]);
+    // Each of these needs the pool to grow, past the slot that never comes.
+    for (let i = 0; i < 20; i++) {
+      await within(p.openCell(`late-${i}`));
+      p.write(`late-${i}`);
+    }
+    expect(p.files.size).toBe(2 * 51);
+    expect(p.capacity()).toBeGreaterThanOrEqual(p.files.size);
+  });
+
+  const within = <T>(what: Promise<T> | undefined, ms = 2000) =>
+    Promise.race([
+      Promise.resolve(what).then(
+        () => "settled",
+        () => "settled",
+      ),
+      new Promise<string>((r) => setTimeout(() => r("still waiting"), ms)),
+    ]);
+
+  // A pool that cannot grow (no OPFS quota left) must not keep asking: the open then fails with
+  // "SAH pool is full", as before.
+  for (const cannotGrow of ["reject", "nothing"] as const)
+    for (const older of [false, true])
+      it(`a pool that cannot grow (${cannotGrow}${older ? ", older build" : ""}) stops asking`, async () => {
+        // Two files of two slots: the next cell needs three more.
+        const p = await fakePool(2, { cannotGrow, older });
+        p.openSql("a");
+        p.write("a");
+        expect(await within(p.openSql.room?.("b"))).toBe("settled");
+        await p.settle();
+        const asked = p.requests();
+        expect(asked).toBeLessThanOrEqual(older ? 2 : 32);
+        await p.settle();
+        expect(p.requests()).toBe(asked);
+      });
+
+  // Slots already asked for count toward what is needed: ten cells at once do not each ask.
+  for (const older of [false, true])
+    it(`cells asking at once get what they need, not more${older ? " (older build)" : ""}`, async () => {
+      const p = await fakePool(2, { older });
+      await Promise.all(Array.from({ length: 10 }, (_, i) => p.openSql.room?.(`c${i}`)));
+      // 10 cells × 3 slots = 30, with no slot asked for twice.
+      await p.settle();
+      expect(p.capacity()).toBeGreaterThanOrEqual(30);
+      expect(p.capacity()).toBeLessThanOrEqual(32);
+    });
+
+  // A pool whose every slot request stalls cannot grow either: waiters stop, instead of asking
+  // for a new batch of slots each time the last one stalled.
+  it("a pool whose slot requests all stall stops asking", async () => {
+    const p = await fakePool(2, { stall: () => true, stallMs: 50 });
+    p.openSql("a");
+    p.write("a");
+    expect(await within(p.openSql.room?.("b"))).toBe("settled");
+    expect(p.requests()).toBeLessThanOrEqual(16);
+  });
+
+  // One request that fails among others that bring slots is not a pool that cannot grow: the
+  // cells waiting for room still get it, and open.
+  it("one transient failure among parallel requests does not stop the growth", async () => {
+    const p = await fakePool(2, { reject: (call) => call === 0 });
+    p.openSql("a");
+    p.write("a");
+    const keys = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    await Promise.all(keys.map((k) => p.openSql.room?.(k)));
+    const failed: string[] = [];
+    for (const k of keys)
+      try {
+        p.openSql(k);
+        p.write(k);
+      } catch {
+        failed.push(k);
+      }
+    expect(failed).toEqual([]);
   });
 
   it("a cell that reopens without room still makes the pool grow", async () => {
