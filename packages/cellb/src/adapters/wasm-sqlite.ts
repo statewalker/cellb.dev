@@ -332,7 +332,7 @@ export async function sahpoolOpener(
   // (statewalker/cellb.dev#396). When requests fail or add nothing, the pool cannot grow: waiters
   // stop, and the open says why ("SAH pool is full").
   let inflight = 0; // slots asked for, not settled, not stalled
-  let failures = 0; // requests that failed or added nothing
+  let failures = 0; // requests that failed, added nothing, or stalled
   let waiters: (() => void)[] = [];
   const wake = () => {
     const w = waiters;
@@ -351,8 +351,11 @@ export async function sahpoolOpener(
       inflight -= n;
       return true;
     };
+    // A request still pending after STALL_MS counts as a failed one (it may still bring its slot).
     const stalled = setTimeout(() => {
-      if (uncount()) wake();
+      if (!uncount()) return;
+      failures++;
+      wake();
     }, STALL_MS);
     request
       .then(
@@ -396,13 +399,23 @@ export async function sahpoolOpener(
     return pool.getFileCount() + journals + SLOTS_PER_CELL * reserved.size;
   };
   /**
-   * Grows until `target()` fits. Once a request fails or adds nothing, the pool cannot grow: it
-   * asks for no more, and stops when the requests under way have settled (the open says why).
+   * Grows until `target()` fits. After a request fails, adds nothing or stalls, it asks for more
+   * only once a slot has come since: one failure among requests that bring slots is not a pool
+   * that cannot grow. When the requests under way settle and none brought a slot, it stops (the
+   * open then says why, "SAH pool is full").
    */
   const growTo = async (target: () => number): Promise<void> => {
-    const start = failures;
+    let seen = failures;
+    let capacityAtFailure: number | undefined;
     while (target() > pool.getCapacity()) {
-      if (failures === start) step(target());
+      if (failures !== seen) {
+        seen = failures;
+        capacityAtFailure = pool.getCapacity();
+      }
+      if (capacityAtFailure === undefined || pool.getCapacity() > capacityAtFailure) {
+        capacityAtFailure = undefined;
+        step(target());
+      }
       if (inflight === 0) return; // nothing under way: no request can help
       await nextSettled();
     }

@@ -14,6 +14,8 @@ async function fakePool(
   opts: {
     slowSteps?: boolean;
     stall?: (call: number) => boolean;
+    /** These `addCapacity` calls reject (a transient OPFS error). */
+    reject?: (call: number) => boolean;
     /** `addCapacity` and `reserveMinimumCapacity` reject (no OPFS quota left), or add nothing. */
     cannotGrow?: "reject" | "nothing";
     /** An older SQLite WASM build: no `addCapacity`, only `reserveMinimumCapacity`. */
@@ -66,8 +68,10 @@ async function fakePool(
     addCapacity: async (n: number) => {
       // A slot whose OPFS handle never comes (seen in Chromium with 32 Flue conversations).
       requests++;
-      if (opts.stall?.(calls++)) return new Promise<number>(() => {});
+      const call = calls++;
+      if (opts.stall?.(call)) return new Promise<number>(() => {});
       await later();
+      if (opts.reject?.(call)) throw new Error("transient");
       if (opts.cannotGrow === "reject") throw new Error("QuotaExceededError");
       if (opts.cannotGrow === "nothing") return capacity;
       growths.push({ from: capacity, to: capacity + n });
@@ -216,6 +220,35 @@ describe("P46 the cells' OPFS pool grows ahead of need", () => {
       expect(p.capacity()).toBeGreaterThanOrEqual(30);
       expect(p.capacity()).toBeLessThanOrEqual(32);
     });
+
+  // A pool whose every slot request stalls cannot grow either: waiters stop, instead of asking
+  // for a new batch of slots each time the last one stalled.
+  it("a pool whose slot requests all stall stops asking", async () => {
+    const p = await fakePool(2, { stall: () => true, stallMs: 50 });
+    p.openSql("a");
+    p.write("a");
+    expect(await within(p.openSql.room?.("b"))).toBe("settled");
+    expect(p.requests()).toBeLessThanOrEqual(16);
+  });
+
+  // One request that fails among others that bring slots is not a pool that cannot grow: the
+  // cells waiting for room still get it, and open.
+  it("one transient failure among parallel requests does not stop the growth", async () => {
+    const p = await fakePool(2, { reject: (call) => call === 0 });
+    p.openSql("a");
+    p.write("a");
+    const keys = Array.from({ length: 20 }, (_, i) => `c${i}`);
+    await Promise.all(keys.map((k) => p.openSql.room?.(k)));
+    const failed: string[] = [];
+    for (const k of keys)
+      try {
+        p.openSql(k);
+        p.write(k);
+      } catch {
+        failed.push(k);
+      }
+    expect(failed).toEqual([]);
+  });
 
   it("a cell that reopens without room still makes the pool grow", async () => {
     const p = await fakePool(2);
