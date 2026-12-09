@@ -106,6 +106,11 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
   An object that avoids `_cf_` names sees no difference.
 - **`ctx.exports.X({ props })` stubs and class handles can be stored**, as on workerd. celld refuses
   to store them and cannot read them back.
+- **Persistent stubs, as on workerd** (`allow_irrevocable_stub_storage`): `ctx.restore(params)`
+  in an object with a `[restore](params)` method (`import { restore } from "cloudflare:workers"`)
+  gives a stub that can be passed over RPC and stored. A call on it reaches what
+  `[restore](params)` returns; a stub read back from storage restores again, waking the object.
+  It is stored as the object's class, id and params, so celld cannot read it.
 - **`ctx.exports.<Class>` is a namespace for every class a migration creates**, as on workerd:
   `ctx.exports.Notes.getByName("a")` works with no `durable_objects` binding, and a binding to the
   class reaches the same objects. Such a class gets no name in `env`. The `workers-module`

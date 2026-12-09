@@ -34,18 +34,16 @@ export function abortIsolate(reason?: unknown): never {
 }
 
 /**
+ * The key of a class's `[restore](params)` method, which `ctx.restore(params)` calls to make a
+ * persistent stub (workerd's `allow_irrevocable_stub_storage`; core/persistent-stub.ts).
+ */
+export { RESTORE as restore } from "../core/persistent-stub.js";
+/**
  * workerd's stub classes: `instanceof` answers for cellb's stubs as workerd's do for its own.
  * capnweb reads them from this module to recognise the runtime's stubs and pass them through a
  * session (statewalker/cellb.dev#385).
  */
 export { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "../core/rpc-stub.js";
-
-/**
- * The key of a class's `[restore](params)` method, which persistent stubs call to rebuild an
- * object (workerd's `allow_irrevocable_stub_storage`). cellb keeps `ctx.exports` stubs in
- * storage by name and props instead, so it never calls this method.
- */
-export const restore: unique symbol = Symbol.for("cloudflare:workers.restore");
 
 /**
  * workerd's tracing `Span`, as one that records nothing: cellb has no tracing backend. Its

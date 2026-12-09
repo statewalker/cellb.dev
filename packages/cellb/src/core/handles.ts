@@ -1,4 +1,3 @@
-import { deserialize, type HostObjects, serialize } from "../v8/serialize.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
 import type { DurableObjectState } from "./state.js";
@@ -395,30 +394,4 @@ export function ctxExports(worker: Record<string, unknown>, env: unknown): Recor
     }
   }
   return exports;
-}
-
-/**
- * Stubs in Durable Object storage (workerd's `allow_irrevocable_stub_storage`), as V8 host
- * objects: a `ctx.exports.X({ props })` stub or class handle is stored as `[name, props]` and
- * read back as `ctx.exports[name]({ props })`. Other stubs and `RpcTarget`s are refused rather
- * than stored as `{}`.
- */
-export function storedExports(exports: Record<string, unknown>): HostObjects {
-  const host: HostObjects = {
-    encode(v) {
-      const e = (v as Record<symbol, { name: string; props: unknown } | undefined>)[EXPORT];
-      if (e) return serialize([e.name, e.props], host);
-      if ((v as Record<symbol, unknown>)[STUB] === true || isRpcTarget(v))
-        throw new DOMException(
-          "Only ctx.exports.<name>({ props }) stubs and class handles can be stored.",
-          "DataCloneError",
-        );
-      return undefined;
-    },
-    decode(bytes) {
-      const [name, props] = deserialize(bytes, host) as [string, unknown];
-      return (exports[name] as (o: { props: unknown }) => unknown)({ props });
-    },
-  };
-  return host;
 }

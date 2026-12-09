@@ -24,7 +24,7 @@ import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
 import type { ExecutionContext } from "./durable-object.js";
-import { ctxExports, type DurableObjectClass, defaultHandler, storedExports } from "./handles.js";
+import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
@@ -35,6 +35,7 @@ import {
   ObjectHost,
 } from "./object-host.js";
 import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
+import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
@@ -302,7 +303,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const bindingClasses: Record<string, string> = {};
   const exportsObj = ctxExports(opts.worker, env);
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
-  const storageCodec = opts.codec ?? v8CodecWith(storedExports(exportsObj));
+  // Storage name → class name, for persistent stubs stored before a class was renamed.
+  const classOfStorage = new Map<string, string>();
+  const classOf = (storage: string) => classOfStorage.get(storage) ?? storage;
+  const storageCodec = opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf));
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
@@ -424,6 +428,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
     const storage = storageName ?? className;
+    classOfStorage.set(storage, className);
     const cls = opts.worker[className] as DurableObjectClass | undefined;
     if (typeof cls !== "function")
       throw new Error(`Durable Object class "${className}" is not exported by the worker`);
@@ -448,6 +453,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           onAlarmChange: (at) =>
             alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
           exports: exportsObj,
+          exportName: className,
+          classOf,
           facet: opts.facets,
           asyncRoot: eventsRoot,
           telemetry: opts.telemetry && {
@@ -581,6 +588,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         return {
           get local() {
             return l().local; // not copied: reading it opens the cell
+          },
+          get ready() {
+            return l().ready;
           },
           fetch: (req: Request) => {
             const spare = req.body ? req.clone() : req;

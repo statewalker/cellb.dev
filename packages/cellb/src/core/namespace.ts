@@ -9,6 +9,7 @@ import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { closingWith, type ObjectHost } from "./object-host.js";
+import { setRunInObject } from "./persistent-stub.js";
 import type { DurableObjectState } from "./state.js";
 
 /** What a stub talks to: a local ObjectHost or a remote cell host behind a port. */
@@ -17,6 +18,8 @@ export interface ObjectEndpoint {
   call(method: string, args: unknown[]): Promise<unknown>;
   /** Present only for in-process objects (enables runInDurableObject). */
   local?: ObjectHost;
+  /** For a cell not open yet: settles once its store has room; read `local` only after it. */
+  ready?: Promise<void>;
 }
 
 /**
@@ -31,6 +34,7 @@ export function localEndpoint(
     const wait = ready?.();
     if (!wait) return endpointOf(host());
     return {
+      ready: wait,
       get local() {
         return host();
       },
@@ -177,10 +181,15 @@ export function runInDurableObject<T>(
   stub: DurableObjectStub,
   fn: (instance: any, state: DurableObjectState) => T | Promise<T>,
 ): Promise<T> {
-  const ep = (stub as any)[kEndpoint] as (() => ObjectEndpoint) | undefined;
-  const local = ep?.().local;
-  if (!local) throw new TypeError("runInDurableObject needs a stub of an in-process cellb object");
-  return local.deliver(fn);
+  const ep = ((stub as any)[kEndpoint] as (() => ObjectEndpoint) | undefined)?.();
+  const run = () => {
+    const local = ep?.local; // reading it opens the cell
+    if (!local)
+      throw new TypeError("runInDurableObject needs a stub of an in-process cellb object");
+    return local.deliver(fn);
+  };
+  // A cell not open yet waits for room in its store first, as its calls and fetches do.
+  return ep?.ready ? ep.ready.then(run) : run();
 }
 
 /** Stub = Proxy: `fetch` → fetch handler, any other property → JS-RPC call (an RpcPromise). */
@@ -221,3 +230,6 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
   Object.defineProperty(target, "dup", { value: () => stub });
   return stub;
 }
+
+// A persistent stub's first call runs [restore] in its object this way (persistent-stub.ts).
+setRunInObject((stub, fn) => runInDurableObject(stub as DurableObjectStub, fn));
