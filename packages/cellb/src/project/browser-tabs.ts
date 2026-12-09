@@ -68,6 +68,8 @@ export interface ProjectTabsOptions {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The CDP browser endpoint behind the project's `browser` binding (Browser Run). */
+  browser?: BrowserProjectOptions["browser"];
   /** Each shard is its own fleet node, `<node>-s<shard>`. */
   bucket?: BrowserBucket;
   /**
@@ -149,6 +151,7 @@ export function joinProjectShards(opts: ProjectTabsOptions): Promise<ProjectTabs
         code: opts.code,
         assetFiles: opts.assetFiles,
         ai: opts.ai,
+        browser: opts.browser,
         bucket: opts.bucket && { ...opts.bucket, node: `${opts.bucket.node}-s${shard}` },
         pool: `${opts.name}-shard-${shard}`,
         filesDir: `${opts.name}-files-${shard}`,

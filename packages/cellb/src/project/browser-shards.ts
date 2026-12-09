@@ -43,6 +43,8 @@ interface ShardInit {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
+  browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
   pool: string;
   filesDir: string;
@@ -98,6 +100,7 @@ export function serveProjectShard(opts: {
           code: init.code,
           assetFiles: init.assetFiles,
           ai: init.ai,
+          browser: init.browser,
           bucket: init.bucket,
           sqlite3: await sqlite3(),
           pool: init.pool,
@@ -131,6 +134,7 @@ export function serveProjectShard(opts: {
         code: init.code,
         assetFiles: init.assetFiles,
         ai: init.ai,
+        browser: init.browser,
         bucket: init.bucket,
         sqlite3: await sqlite3(),
         pool: init.pool,
@@ -241,6 +245,8 @@ export async function startProjectShards(opts: {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
+  browser?: BrowserProjectOptions["browser"];
   /**
    * Each shard is its own fleet node, named `<node>-s<shard>`. Or a function that gives each
    * shard its bucket, node name included, for buckets that hold a MessagePort: one port serves
@@ -294,6 +300,7 @@ export async function startProjectShards(opts: {
             code: opts.code,
             assetFiles: opts.assetFiles,
             ai: opts.ai,
+            browser: opts.browser,
             bucket: buckets[i],
             pool: `${opts.name}-${i}`,
             filesDir: `${opts.name}-files-${i}`,

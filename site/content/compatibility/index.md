@@ -44,6 +44,7 @@ to the recorded ones.
 | WebSockets, hibernation | yes | yes (over MessagePorts in Chromium) | 3 of 5 alike, others as celld | [wsecho](/compatibility/conformance/wsecho/), [wsclient](/compatibility/conformance/wsclient/), [ws-details](/compatibility/conformance/ws-details/), [wd-websocket-constructor](/compatibility/conformance/wd-websocket-constructor/), [wd-websocket-hibernation](/compatibility/conformance/wd-websocket-hibernation/) |
 | Vectorize-style search | not: no `sqlite_vec` flag | yes | not recorded | [vectordb](/compatibility/conformance/vectordb/) |
 | Workers AI (`ai` binding) | no binding | partial: text generation and embeddings, on an OpenAI-compatible endpoint | not recorded | [p14-workers-ai](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p14-workers-ai.test.ts), [Flue's cloud agent](/examples/flue/) |
+| Browser Run (`browser` binding) | no binding | yes, on a CDP browser endpoint the host names (Kitesurf): `@cloudflare/puppeteer` sessions, screenshots and PDFs; no Live View, quick actions or recordings | not recorded | [p95-browser-run](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p95-browser-run.test.ts), [p95-browser-run-kitesurf](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p95-browser-run-kitesurf.test.ts), [Browser Run](/services/browser-run/) |
 | Images (`images` binding) | not in workerd serve; `wrangler dev` has it (Miniflare, on sharp) | partial: `info()`, resize, rotate, flip and re-encode, on sharp in Node and on `OffscreenCanvas` in Chromium (no AVIF or GIF output there) | not recorded | [p93-images-binding](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p93-images-binding.test.ts), [EmDash's `/_image`](/examples/emdash/) |
 | Agent frameworks: Flue, pi, opencode | not run on it | yes, offline against a fake model (only Flue in Chromium) | not recorded | [Flue agent app](/examples/flue/), [pi and opencode](/examples/agents/) |
 | Python Workers (Pyodide) | experimental, from config.capnp only (`python_workers` flag); `workerd serve` refuses a `.py` main in a wrangler config | no: refused with a clear message ([#400](https://github.com/statewalker/cellb.dev/issues/400)); run Python in a container instead | not recorded | [p94](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p94-python-workers.test.ts) |
@@ -60,7 +61,7 @@ Cloudflare, is in [Compatibility with celld](/compatibility/celld/).
 workerd itself does not support Workers AI, AI Search, Vectorize, Hyperdrive, Browser Rendering,
 Images, Stream, Email Workers, Containers in `wrangler.json`, Pipelines, Workers for Platforms or
 VPC Services ([its README](https://github.com/cloudflare/workerd#supported-services)). Where CellB
-offers one of these (Workers AI, containers, a vector search example), it is CellB's own, with no
+offers one of these (Workers AI, Browser Run, containers, a vector search example), it is CellB's own, with no
 workerd answer to compare.
 
 ## Read more

@@ -23,7 +23,7 @@
     "ws": "8.23.0"
   },
   "devDependencies": {
-    "@statewalker/cellb": "~0.24.0",
+    "@statewalker/cellb": "~0.24.1",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",
     "esbuild": "0.28.2",

@@ -22,11 +22,12 @@ export const BINDING_KINDS = [
   "ai",
   "containers",
   "version_metadata",
+  // Served on the host's CDP browser endpoint (Kitesurf), when it names one.
+  "browser",
   // Cloudflare's, which CellB does not provide
   "hyperdrive",
   "vectorize",
   "analytics_engine_datasets",
-  "browser",
   "send_email",
   "dispatch_namespaces",
   "mtls_certificates",
@@ -42,7 +43,6 @@ const NEVER = new Set<BindingKind>([
   "hyperdrive",
   "vectorize",
   "analytics_engine_datasets",
-  "browser",
   "send_email",
   "dispatch_namespaces",
   "mtls_certificates",
@@ -60,7 +60,7 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "websocket_standard_binary_type",
   "nodejs_compat_populate_process_env",
   "nodejs_compat_do_not_populate_process_env",
-  // Stubs of ctx.exports are stored with or without it; ctx.restore() is not provided (#388).
+  // Stubs of ctx.exports and persistent stubs (ctx.restore()) are stored with or without it.
   "allow_irrevocable_stub_storage",
   // Accepted, not enforced: fetch reaches private addresses, as in local development (#388).
   "global_fetch_strictly_public",
@@ -76,6 +76,7 @@ export type BindingSupport =
  */
 export interface HostCapabilities {
   ai?: unknown;
+  browser?: unknown;
   containers?: unknown;
   services?: unknown;
   loadModules?: unknown;
@@ -90,6 +91,8 @@ export function bindingSupport(host: HostCapabilities): Record<BindingKind, Bind
       : { supported: true };
   // The reasons are the words `unsupported` has always used.
   if (!host.ai) out.ai = { supported: false, requires: "give the host an OpenAI-compatible `ai`" };
+  if (!host.browser)
+    out.browser = { supported: false, requires: "give the host a CDP `browser` endpoint" };
   if (!host.containers)
     out.containers = { supported: false, requires: "the host has no container engine" };
   if (!host.services)

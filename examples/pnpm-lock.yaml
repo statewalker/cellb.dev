@@ -36,8 +36,8 @@ importers:
         version: 0.0.0-dev-18697(@aws-sdk/credential-provider-node@3.972.97)(@cfworker/json-schema@4.1.7)(@cloudflare/workers-types@5.20261207.1)(@opentelemetry/api-logs@0.214.0)(@opentelemetry/api@1.9.0)(@opentelemetry/resources@2.6.1(@opentelemetry/api@1.9.0))(@opentelemetry/sdk-logs@0.214.0(@opentelemetry/api@1.9.0))(@opentelemetry/sdk-metrics@2.6.1(@opentelemetry/api@1.9.0))(@opentelemetry/semantic-conventions@1.44.0)(@opentui/core@0.5.9(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.5)(ai@7.0.184(zod@4.1.8))(graphql@16.14.2)(pg@8.23.1)(redis@6.3.1(@opentelemetry/api@1.9.0))(solid-js@2.0.4)(typebox@1.4.7)(typescript@7.0.2)(valibot@1.5.0(typescript@7.0.2))(web-tree-sitter@0.25.10)(ws@8.23.1)(zod@4.1.8)
     devDependencies:
       '@statewalker/cellb':
-        specifier: ~0.16.0
-        version: 0.16.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)
+        specifier: ~0.23.0
+        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@statewalker/fake-openai':
         specifier: workspace:*
         version: link:../fake-openai
@@ -104,7 +104,7 @@ importers:
         version: 3.54.1-build1
       '@statewalker/cellb':
         specifier: ~0.23.0
-        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
+        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@statewalker/db-sqlite-node':
         specifier: 0.3.4
         version: 0.3.4
@@ -146,8 +146,8 @@ importers:
         version: 8.23.0
     devDependencies:
       '@statewalker/cellb':
-        specifier: ~0.24.0
-        version: 0.24.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
+        specifier: ~0.24.1
+        version: 0.24.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -199,7 +199,7 @@ importers:
         version: 3.54.1-build1
       '@statewalker/cellb':
         specifier: ~0.23.0
-        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
+        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@statewalker/webrun-files-mem':
         specifier: ^0.12.0
         version: 0.12.0
@@ -359,8 +359,8 @@ importers:
         specifier: ^3.54.1-build1
         version: 3.54.1-build1
       '@statewalker/cellb':
-        specifier: ~0.16.0
-        version: 0.16.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)
+        specifier: ~0.23.0
+        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -451,8 +451,8 @@ importers:
         specifier: ^158.0.0
         version: 158.0.0
       '@statewalker/cellb':
-        specifier: ~0.16.0
-        version: 0.16.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)
+        specifier: ~0.23.0
+        version: 0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -3893,8 +3893,8 @@ packages:
       sharp:
         optional: true
 
-  '@statewalker/cellb@0.24.0':
-    resolution: {integrity: sha512-wUtwUVv9ZwQ46jEpwI53qe8a/VWLXaABl3mlOHkkFJOieC94WpLTaSm+YoEF3poQGXgYdmzRE2ySfDKDQRLxcw==}
+  '@statewalker/cellb@0.24.1':
+    resolution: {integrity: sha512-ZMlPRTEaO9C63FffDMTujYiagKx+WpmePYNrDUtD+C+AQEQhJkCyrRjLZLVj/yz/O4lDm4Y8i2cQDWnOqwQ13w==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
@@ -14346,9 +14346,11 @@ snapshots:
     dependencies:
       '@remix-run/headers': 1.1.1
 
-  '@rivet-dev/durable-object-migrator@1.0.3':
+  '@rivet-dev/durable-object-migrator@1.0.3(effect@4.0.0-rc.112)':
     dependencies:
       devalue: 5.9.4
+    optionalDependencies:
+      effect: 4.0.0-rc.112
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
@@ -14743,10 +14745,10 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@statewalker/cellb@0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)':
+  '@statewalker/cellb@0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
-      '@rivet-dev/durable-object-migrator': 1.0.3
+      '@rivet-dev/durable-object-migrator': 1.0.3(effect@4.0.0-rc.112)
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
       '@statewalker/webrun-files': 0.12.0
       '@statewalker/webrun-files-browser': 0.12.0
@@ -14782,10 +14784,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@statewalker/cellb@0.24.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)':
+  '@statewalker/cellb@0.24.1(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
-      '@rivet-dev/durable-object-migrator': 1.0.3
+      '@rivet-dev/durable-object-migrator': 1.0.3(effect@4.0.0-rc.112)
       '@sqlite.org/sqlite-wasm': 3.54.1-build1
       '@statewalker/webrun-files': 0.12.0
       '@statewalker/webrun-files-browser': 0.12.0
