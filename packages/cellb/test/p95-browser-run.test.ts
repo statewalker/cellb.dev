@@ -210,13 +210,17 @@ describe("P95 Browser Run on a host's CDP engine", () => {
 
       // A connection is free again once its close reached the binding.
       await sleep(20);
-      // Browser.close ends the session: the engine closes the browser, the client sees the close.
+      // Browser.close ends the session: the binding answers it, and the client sees the close.
       const closing = await get(`/connect?id=${sessionId}&m=Browser.close`);
-      expect(closing.body.replies[0].method).toBe("Browser.close");
+      expect(closing.body.replies[0]).toEqual({});
       await sleep(50);
       expect((await get("/v1/sessions")).body.sessions).toEqual([]);
       expect((await get("/v1/history")).body.history).toEqual([
-        expect.objectContaining({ sessionId, endTime: expect.any(Number) }),
+        expect.objectContaining({
+          sessionId,
+          endTime: expect.any(Number),
+          closeReasonText: "NormalClosure",
+        }),
       ]);
       const gone = await get(`/connect?id=${sessionId}`);
       expect(gone.body.status).toBe(404);
@@ -353,5 +357,158 @@ describe("P95 Browser Run binding: bad frames, the session limit, close", () => 
     expect((await acquire(b)).status).toBe(503);
     await sleep(50);
     expect(engine.open.size).toBe(before);
+  });
+});
+
+// statewalker/cellb.dev#421: on a plain Chrome endpoint, every connection drives one shared
+// browser, and `Browser.close` quits it for all of them. A fake of that: one browser for every
+// connection, which records the commands it gets and closes every socket on `Browser.close`.
+async function sharedEngine() {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((r) => wss.once("listening", r));
+  const got: string[] = [];
+  const targets = new Set<string>();
+  const contexts = new Set<string>();
+  let quit = false;
+  let n = 0;
+  wss.on("connection", (ws) => {
+    ws.on("message", (raw) => {
+      const msg = JSON.parse(String(raw)) as {
+        id: number;
+        method: string;
+        sessionId?: string;
+        params?: { targetId?: string; browserContextId?: string };
+      };
+      got.push(msg.method);
+      let result: unknown = {};
+      if (msg.method === "Target.createTarget") {
+        result = { targetId: `t${++n}` };
+        targets.add(`t${n}`);
+      } else if (msg.method === "Target.createBrowserContext") {
+        result = { browserContextId: `c${++n}` };
+        contexts.add(`c${n}`);
+      } else if (msg.method === "Target.closeTarget") {
+        targets.delete(msg.params?.targetId ?? "");
+        result = { success: true };
+      } else if (msg.method === "Target.disposeBrowserContext") {
+        contexts.delete(msg.params?.browserContextId ?? "");
+      }
+      if (msg.method === "Test.popup") {
+        // A page opening another (window.open): Chrome tells every discovering client.
+        targets.add(`t${++n}`);
+        const targetInfo = { targetId: `t${n}`, type: "page", openerId: msg.params?.targetId };
+        for (const c of wss.clients)
+          c.send(JSON.stringify({ method: "Target.targetCreated", params: { targetInfo } }));
+      }
+      ws.send(JSON.stringify({ id: msg.id, result, sessionId: msg.sessionId }));
+      if (msg.method === "Browser.close") {
+        quit = true;
+        for (const c of wss.clients) c.close();
+      }
+    });
+  });
+  const { port } = wss.address() as { port: number };
+  return {
+    endpoint: `ws://127.0.0.1:${port}/devtools/browser/shared`,
+    got,
+    targets,
+    contexts,
+    quit: () => quit,
+    close: () => new Promise<void>((r) => wss.close(() => r())),
+  };
+}
+
+describe("P95 Browser Run binding: browser.close() on a shared engine (#421)", () => {
+  it("ends only the caller's session, closing what it opened, and leaves the browser running", async () => {
+    const engine = await sharedEngine();
+    const b = browserRun({ endpoint: engine.endpoint });
+    const open = async () => {
+      const { sessionId } = await (
+        await b.fetch("https://fake.host/v1/devtools/browser", { method: "POST" })
+      ).json();
+      const res = await b.fetch(`https://fake.host/v1/devtools/browser/${sessionId}`, {
+        headers: { Upgrade: "websocket" },
+      });
+      const ws = (res as Response & { webSocket: WebSocket & { accept(): void } }).webSocket;
+      ws.accept();
+      const waiting = new Map<number, (m: { result?: Record<string, string> }) => void>();
+      ws.addEventListener("message", (e) => {
+        const m = JSON.parse(String((e as MessageEvent).data));
+        waiting.get(m.id)?.(m);
+      });
+      const closed = new Promise<void>((r) => ws.addEventListener("close", () => r()));
+      let id = 0;
+      const send = (method: string, params?: unknown, sessionId?: string) =>
+        new Promise<{ result?: Record<string, string> }>((resolve) => {
+          waiting.set(++id, resolve);
+          ws.send(JSON.stringify({ id, method, params, sessionId }));
+        });
+      return { sessionId, send, closed };
+    };
+    try {
+      const a = await open();
+      const other = await open();
+      const context = (await a.send("Target.createBrowserContext")).result?.browserContextId;
+      const page = (
+        await a.send("Target.createTarget", { url: "about:blank", browserContextId: context })
+      ).result?.targetId;
+      const kept = (await other.send("Target.createTarget", { url: "about:blank" })).result
+        ?.targetId;
+      // Created through a page's own CDP session, and opened by a page (a popup).
+      const fromPage = (await a.send("Target.createTarget", { url: "about:blank" }, "page-sid"))
+        .result?.targetId;
+      await a.send("Test.popup", { targetId: page });
+      const popup = [...engine.targets].at(-1);
+
+      // puppeteer's browser.close(): answered, and the caller's socket closes.
+      expect(await a.send("Browser.close")).toMatchObject({ result: {} });
+      await a.closed;
+      await sleep(50);
+
+      expect(engine.quit()).toBe(false);
+      expect(engine.got).not.toContain("Browser.close");
+      expect(engine.targets.has(page ?? "")).toBe(false);
+      expect(engine.targets.has(fromPage ?? "")).toBe(false);
+      expect(engine.targets.has(popup ?? "")).toBe(false);
+      expect(engine.contexts.has(context ?? "")).toBe(false);
+      expect(engine.targets.has(kept ?? "")).toBe(true);
+      // The other session still drives the browser.
+      expect(await other.send("Browser.getVersion")).toMatchObject({ result: {} });
+      const ended = (await b.history()).find(
+        (h: { sessionId: string }) => h.sessionId === a.sessionId,
+      );
+      expect(ended).toMatchObject({ closeReasonText: "NormalClosure" });
+    } finally {
+      b.close();
+      await engine.close();
+    }
+  });
+
+  it("ends the session for a Browser.close sent on a page's own session too", async () => {
+    const engine = await sharedEngine();
+    const b = browserRun({ endpoint: engine.endpoint });
+    try {
+      const { sessionId } = await (
+        await b.fetch("https://fake.host/v1/devtools/browser", { method: "POST" })
+      ).json();
+      const res = await b.fetch(`https://fake.host/v1/devtools/browser/${sessionId}`, {
+        headers: { Upgrade: "websocket" },
+      });
+      const ws = (res as Response & { webSocket: WebSocket & { accept(): void } }).webSocket;
+      ws.accept();
+      const reply = new Promise<unknown>((r) =>
+        ws.addEventListener("message", (e) => r(JSON.parse(String((e as MessageEvent).data)))),
+      );
+      const closed = new Promise<void>((r) => ws.addEventListener("close", () => r()));
+      ws.send(JSON.stringify({ id: 5, method: "Browser.close", sessionId: "page-sid" }));
+      expect(await reply).toEqual({ id: 5, result: {}, sessionId: "page-sid" });
+      await closed;
+      await sleep(50);
+      expect(engine.quit()).toBe(false);
+      expect(engine.got).not.toContain("Browser.close");
+    } finally {
+      b.close();
+      await engine.close();
+    }
   });
 });
