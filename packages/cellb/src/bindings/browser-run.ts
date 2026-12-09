@@ -51,8 +51,8 @@ interface Session {
   /** printToPDF requests that asked for a stream ("<sessionId>|<id>"), and the streams made. */
   printing: Set<string>;
   streams: Map<string, { bytes: string; at: number }>;
-  /** Browser-level creates the client asked for (CDP id → method), and what they made. */
-  asked: Map<number, string>;
+  /** Creates the client asked for ("<sessionId>|<id>" → method), and what they made. */
+  asked: Map<string, string>;
   targets: Set<string>;
   contexts: Set<string>;
 }
@@ -68,23 +68,45 @@ function ownSession(s: Session, frame: unknown): string | undefined {
   if (typeof frame !== "string") return undefined;
   if (!frame.includes('"Browser.close"') && !frame.includes('"Target.create')) return undefined;
   const msg = parsed(frame) as { id?: number; method?: string; sessionId?: string } | undefined;
-  if (!msg || msg.id === undefined || msg.sessionId) return undefined; // page-level: not ours
-  if (msg.method === "Browser.close") return JSON.stringify({ id: msg.id, result: {} });
+  if (!msg || msg.id === undefined) return undefined;
+  // Browser.close on a page's own session is not puppeteer's browser.close(): passed on.
+  if (msg.method === "Browser.close" && !msg.sessionId)
+    return JSON.stringify({ id: msg.id, result: {} });
+  // A target made through a page's session is the session's too.
   if (msg.method === "Target.createTarget" || msg.method === "Target.createBrowserContext")
-    s.asked.set(msg.id, msg.method);
+    s.asked.set(`${msg.sessionId ?? ""}|${msg.id}`, msg.method);
   return undefined;
 }
 
-/** Notes what an engine's answer to one of the session's creates made. */
+/**
+ * Notes what an engine's answer to one of the session's creates made, and the pages its pages
+ * open (`window.open`, a link to a new tab): Chrome reports those as `Target.targetCreated` with
+ * the opener's id, to a client that discovers targets, as puppeteer does.
+ */
 function noteCreated(s: Session, frame: unknown) {
-  if (typeof frame !== "string" || !s.asked.size || !frame.includes('"id"')) return;
+  if (typeof frame !== "string") return;
+  const opened = s.targets.size > 0 && frame.includes('"Target.targetCreated"');
+  if (!opened && (!s.asked.size || !frame.includes('"id"'))) return;
   const msg = parsed(frame) as
-    | { id?: number; sessionId?: string; result?: { targetId?: string; browserContextId?: string } }
+    | {
+        id?: number;
+        method?: string;
+        sessionId?: string;
+        params?: { targetInfo?: { targetId?: string; openerId?: string } };
+        result?: { targetId?: string; browserContextId?: string };
+      }
     | undefined;
-  if (!msg || msg.id === undefined || msg.sessionId) return;
-  const method = s.asked.get(msg.id);
+  if (!msg) return;
+  const info = msg.params?.targetInfo;
+  if (msg.method === "Target.targetCreated" && info?.targetId && info.openerId) {
+    if (s.targets.has(info.openerId)) s.targets.add(info.targetId);
+    return;
+  }
+  if (msg.id === undefined) return;
+  const key = `${msg.sessionId ?? ""}|${msg.id}`;
+  const method = s.asked.get(key);
   if (!method) return;
-  s.asked.delete(msg.id);
+  s.asked.delete(key);
   if (method === "Target.createTarget" && msg.result?.targetId) s.targets.add(msg.result.targetId);
   if (method === "Target.createBrowserContext" && msg.result?.browserContextId)
     s.contexts.add(msg.result.browserContextId);

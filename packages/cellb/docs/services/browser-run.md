@@ -47,7 +47,9 @@ docker run --rm -p 127.0.0.1:8787:8787 ghcr.io/cloudflare/kitesurf
 - **`browser.close()` ends one session:** the binding answers `Browser.close` itself and ends the
   session (`closeReasonText: "NormalClosure"`), as Cloudflare does, rather than passing it on: on
   a Chrome shared by every session, it would quit the browser for all of them. Ending a session
-  closes the targets and browser contexts it created.
+  closes the targets and browser contexts it created, through the browser or a page's session,
+  and the pages those pages opened (popups, links to a new tab) when the client discovers targets,
+  as puppeteer does. A page it only attached to is left open.
 - **Concurrent sessions:** 10 by default (`browser.maxConcurrentSessions`). An acquire beyond the
   limit gets 429.
 - **PDFs through a stream:** `page.pdf()` and `page.createPDFStream()` ask for

@@ -376,6 +376,7 @@ async function sharedEngine() {
       const msg = JSON.parse(String(raw)) as {
         id: number;
         method: string;
+        sessionId?: string;
         params?: { targetId?: string; browserContextId?: string };
       };
       got.push(msg.method);
@@ -392,7 +393,14 @@ async function sharedEngine() {
       } else if (msg.method === "Target.disposeBrowserContext") {
         contexts.delete(msg.params?.browserContextId ?? "");
       }
-      ws.send(JSON.stringify({ id: msg.id, result }));
+      if (msg.method === "Test.popup") {
+        // A page opening another (window.open): Chrome tells every discovering client.
+        targets.add(`t${++n}`);
+        const targetInfo = { targetId: `t${n}`, type: "page", openerId: msg.params?.targetId };
+        for (const c of wss.clients)
+          c.send(JSON.stringify({ method: "Target.targetCreated", params: { targetInfo } }));
+      }
+      ws.send(JSON.stringify({ id: msg.id, result, sessionId: msg.sessionId }));
       if (msg.method === "Browser.close") {
         quit = true;
         for (const c of wss.clients) c.close();
@@ -430,10 +438,10 @@ describe("P95 Browser Run binding: browser.close() on a shared engine (#421)", (
       });
       const closed = new Promise<void>((r) => ws.addEventListener("close", () => r()));
       let id = 0;
-      const send = (method: string, params?: unknown) =>
+      const send = (method: string, params?: unknown, sessionId?: string) =>
         new Promise<{ result?: Record<string, string> }>((resolve) => {
           waiting.set(++id, resolve);
-          ws.send(JSON.stringify({ id, method, params }));
+          ws.send(JSON.stringify({ id, method, params, sessionId }));
         });
       return { sessionId, send, closed };
     };
@@ -446,6 +454,11 @@ describe("P95 Browser Run binding: browser.close() on a shared engine (#421)", (
       ).result?.targetId;
       const kept = (await other.send("Target.createTarget", { url: "about:blank" })).result
         ?.targetId;
+      // Created through a page's own CDP session, and opened by a page (a popup).
+      const fromPage = (await a.send("Target.createTarget", { url: "about:blank" }, "page-sid"))
+        .result?.targetId;
+      await a.send("Test.popup", { targetId: page });
+      const popup = [...engine.targets].at(-1);
 
       // puppeteer's browser.close(): answered, and the caller's socket closes.
       expect(await a.send("Browser.close")).toMatchObject({ result: {} });
@@ -455,6 +468,8 @@ describe("P95 Browser Run binding: browser.close() on a shared engine (#421)", (
       expect(engine.quit()).toBe(false);
       expect(engine.got).not.toContain("Browser.close");
       expect(engine.targets.has(page ?? "")).toBe(false);
+      expect(engine.targets.has(fromPage ?? "")).toBe(false);
+      expect(engine.targets.has(popup ?? "")).toBe(false);
       expect(engine.contexts.has(context ?? "")).toBe(false);
       expect(engine.targets.has(kept ?? "")).toBe(true);
       // The other session still drives the browser.
