@@ -1,9 +1,11 @@
-# Conformance: moving from celld to workerd as the judge
+# Conformance: how CellB's answers are recorded and judged
 
 CellB's tests do not rely only on expectations written in this repository. Each Workers or
-Durable Objects behaviour that celld also has is run on the real celld, recorded, and replayed
-against CellB in Node and in Chromium, and the two must give the same answers. This page explains the corpus, the judges, and how a
-difference is either fixed or pinned.
+Durable Objects behaviour is run on a real runtime (celld or `workerd serve`), recorded, and
+replayed against CellB in Node and in Chromium, and the two must give the same answers. This page
+explains the corpus, the judges, and how a difference is either fixed or pinned. Every scenario
+also has a page of its own, runnable in your browser:
+[the conformance examples](https://cellb.dev/compatibility/conformance/examples/).
 
 ## Three sources of expectations
 
@@ -16,12 +18,14 @@ difference is either fixed or pinned.
 celld publishes no tests of its own, so its examples, its documentation and workerd's tests are the
 executable specification.
 
+## Moving the judge from celld to workerd
+
 **workerd is now the reference** ([ADR workerd-is-the-reference](adr/2026-12-04-workerd-is-the-reference.md)):
 CellB's behaviour is being aligned with the real `workerd serve` in every area, whatever the
 storage format. Until a scenario is aligned it is still judged by celld 0.6.3, as below. P73
 (`test/p73-workerd-serve-conformance.test.ts`) replays `workerd serve`'s answers, and
 `conformance/workerd-serve-differs.ts` lists what is left to align
-(statewalker/cellb.dev#274).
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 
 ## Where CellB follows workerd instead
 
@@ -44,7 +48,7 @@ celld transcript is recorded too, so the difference stays on file, and it carrie
 Every other scenario is still judged by celld. A scenario moves to workerd's judgement once CellB
 answers as workerd serve does: the ADR above is the reason. For scenarios that only
 `workerd serve` records (KV, D1, R2, Queues, Workflows, static assets), the judge must first read
-`conformance/golden-workerd-serve/` (statewalker/cellb.dev#274).
+`conformance/golden-workerd-serve/` ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 
 ## How a project is compared
 

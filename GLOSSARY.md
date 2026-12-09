@@ -3,7 +3,7 @@
 CellB runs Workers and their Durable Objects, as Cloudflare and celld define them, in a browser and
 in Node. This glossary pins down what each term means in CellB, because several of them mean
 something different elsewhere. Terms shared with the rest of statewalker (host, runtime, platform,
-fragment, …) are defined only in the statewalker glossary: see
+fragment, …) are defined in one line each under
 [Terms from the statewalker glossary](#terms-from-the-statewalker-glossary).
 
 ## Language
@@ -147,12 +147,11 @@ A runtime instance that is a member of a fleet, under a name recorded in the fle
 _Avoid_: node for Node.js (write "Node.js") or for the Node SQLite driver (write "node:sqlite")
 
 **Fleet**:
-The nodes, celld and CellB alike, that share one fleet bucket.
-_Avoid_: cluster
+The nodes (celld, workerd and CellB) that share one fleet bucket; workerd calls it a cluster.
 
 **Fleet bucket**:
 The object store a fleet keeps its cells, ownership records, node leases, wake index and R2 objects
-in, in celld's layout.
+in, in celld's or workerd's layout.
 _Avoid_: bucket (alone, when an R2 bucket could be meant), store
 
 **R2 object**:
@@ -181,7 +180,7 @@ The single component of a browser origin that forwards requests to the shard wor
 The node that may serve and write a cell: the node its ownership record names, at the record's
 epoch. Ownership is per cell; a shard lock never makes a worker an owner, and when the two disagree
 the ownership record wins.
-_Avoid_: holder (alone), master, leader
+_Avoid_: holder (alone), master, leader (except when naming workerd's `leader.json`)
 
 **Ownership record**:
 The record in the fleet bucket that names a cell's owner and epoch.
@@ -319,18 +318,27 @@ _Avoid_: crashed, dead
 
 ## Terms from the statewalker glossary
 
-CellB uses these terms as the
-[statewalker glossary](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-defines them, and does not redefine them here. CellB is a runtime in that sense, and Node and a
-browser are hosts it runs on.
+CellB uses these terms as the statewalker glossary defines them. CellB is a runtime in that sense,
+and Node and a browser are hosts it runs on.
 
-- [Host](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Runtime](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Platform](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Fragment](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Server half](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Fragment host](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Fragment DO](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Home](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Route table](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
-- [Sandbox](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md)
+- **Host**: a place where server halves run: the browser (CellB), a server (celld or workerd), or
+  the cloud (Cloudflare Workers).
+- **Runtime**: the software that runs Workers and Durable Objects: CellB, celld, workerd or
+  wrangler, Cloudflare. The platform runs on a runtime; a host is where one runs.
+- **Platform**: the core and the shell that load, run and manage fragments.
+- **Fragment**: the unit of extension and of distribution of the platform: a manifest plus a server
+  half, a client half or an agent half, installed and removed as a whole.
+- **Server half**: the part of a fragment that runs as Workers and Durable Objects, declared as a
+  `wrangler.jsonc` project.
+- **Fragment host**: the multi-project runtime on a CellB host that loads the server halves of all
+  enabled fragments side by side and wires them together.
+- **Fragment DO**: the one Durable Object that anchors a fragment's server half, named after the
+  fragment.
+- **Home**: the one host that serves a fragment's server half and keeps its data for a user.
+- **Route table**: the user's mapping from fragments to their homes; fragments not listed are at
+  home on the local host.
+- **Sandbox**: an execution environment isolated from system code and fragments, reaching the
+  system only through a broker.
+
+See also the
+[statewalker glossary](https://github.com/statewalker/statewalker-root/blob/main/GLOSSARY.md).

@@ -160,6 +160,7 @@ export class DurableObjectNamespace {
   }
 }
 
+/** A stub of one Durable Object: `fetch` and its RPC methods, as `namespace.get(id)` returns it. */
 export type DurableObjectStub = {
   readonly id: DurableObjectId;
   readonly name?: string;

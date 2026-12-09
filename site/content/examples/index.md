@@ -29,11 +29,11 @@ Objects, D1, KV and R2; keep it open while you use the app.
 it for Cloudflare, unchanged. Run the setup wizard at `/_emdash/admin`, sign in with a passkey, and
 write and publish posts; they stay in this browser. [How it is wired](/examples/emdash/).
 
-![The host tab's build log: EmDash's 225 routes built in the browser](../media/emdash-built-in-tab.png)
+![The host tab's build log: EmDash's 240 routes built in the browser](../media/emdash-built-in-tab.png)
 
 **[Astro, built in the tab](https://astro.cellb.dev/).** An Astro app's sources built in the tab
 (esbuild and Astro's compiler as WebAssembly, packages from the npm registry), then run there on
-CellB: a small app in a few seconds, or EmDash 1.7.1 in about 80 s the first time and 55 s after
+CellB: a small app in a few seconds, or EmDash 1.7.1 in about 79 s the first time and 54 s after
 (Chrome on a 4-CPU machine). [How it is wired](/examples/astro-in-browser/).
 
 **[CellB sandbox: an app from your folder](https://sandbox.cellb.dev/).** Open a folder with a
@@ -124,5 +124,5 @@ compares the two engines, Wasmer and Lifo.
 The scenarios CellB is tested with: a project and the requests sent to it. Each one ran on celld
 (or workerd) and its answers were recorded. On each scenario's page you can run the same project on
 CellB in this tab and compare the answers line by line. They are all listed in
-[Conformance examples](/examples/conformance/), grouped as celld's examples, CellB's probe projects
+[Conformance examples](/compatibility/conformance/examples/), grouped as celld's examples, CellB's probe projects
 and workerd's tests.

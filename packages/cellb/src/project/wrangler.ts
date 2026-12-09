@@ -319,6 +319,7 @@ const configured = (v: unknown) =>
   !(Array.isArray(v) && v.length === 0) &&
   !(typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0);
 
+/** Builds a project's runtime from its wrangler config and Worker module on the given host. */
 export function createProjectRuntime(
   config: WranglerConfig,
   module: WorkerModule,

@@ -92,6 +92,18 @@ header.header {
 .sl-markdown-content th {
   background: var(--cb-muted);
 }
+/* A name in a table cell stays whole (`@statewalker/cellb`, `worker_loaders`): the table scrolls
+   sideways instead of breaking it mid-token. */
+.sl-markdown-content td code {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+}
+/* The API reference's signature boxes are one long line each: wrap them, keeping the indent. */
+.sl-markdown-content pre.api-signature {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .sl-markdown-content img {
   border: 1px solid var(--cb-border);
   border-radius: 0.75rem;
@@ -111,7 +123,7 @@ header.header {
   font-size: 0.875rem;
 }
 .sw-cell:not(.sw-cell--inline):not(:empty)::before {
-  content: "live · ran in this tab";
+  content: "live · runs in this tab";
   display: block;
   font-family: var(--sl-font-mono);
   font-size: 0.6875rem;

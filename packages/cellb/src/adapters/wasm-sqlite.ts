@@ -263,7 +263,7 @@ export function wasmMemoryOpener(sqlite3: {
 /**
  * Browser persistence: one OPFS "SyncAccessHandle pool" database per cell.
  * Must run in a Dedicated Worker; needs neither COOP/COEP nor SharedArrayBuffer.
- * Not runnable in Node (installOpfsSAHPoolVfs is browser-only) — covered by P04's Playwright spec.
+ * Not runnable in Node (installOpfsSAHPoolVfs is browser-only) — covered by the Playwright spec.
  */
 export async function sahpoolOpener(
   sqlite3: {

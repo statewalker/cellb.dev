@@ -1,6 +1,7 @@
 ---
 // The old home's hero: a grid background fading out, a pill above the headline, the headline's
-// second line in the violet → magenta gradient, then the lead and the buttons.
+// second line in the violet → magenta gradient, then the lead and the buttons. The hero's text
+// starts where the page's text does; the secondary links are outlined buttons, not plain text.
 import { LinkButton } from "@astrojs/starlight/components";
 import { hero as words } from "../config.ts";
 
@@ -19,18 +20,18 @@ const d = home ? words : { eyebrow: undefined, subtitle: undefined };
     {hero.actions.length > 0 && (
       <div class="actions">
         {hero.actions.map(({ text, link, variant, icon }) => (
-          <LinkButton href={link} variant={variant} icon={icon?.name}>{text}</LinkButton>
+          <LinkButton href={link} variant={variant === "minimal" ? "secondary" : variant} icon={icon?.name}>{text}</LinkButton>
         ))}
       </div>
     )}
   </div>
 </section>
 <style>
-  .cb-hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--cb-border); margin: -1rem calc(-1 * var(--sl-content-pad-x, 1.5rem)) 2rem; padding: 5rem 1.5rem 4rem; }
+  .cb-hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--cb-border); margin: -1rem calc(-1 * var(--sl-content-pad-x, 1.5rem)) 2rem; padding: 5rem var(--sl-content-pad-x, 1.5rem) 4rem; }
   .grid { position: absolute; inset: 0; pointer-events: none;
     background-image: linear-gradient(to right, var(--cb-grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--cb-grid-line) 1px, transparent 1px);
     background-size: 32px 32px; mask-image: radial-gradient(ellipse at top, black 30%, transparent 75%); }
-  .inner { position: relative; max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: 1.5rem; align-items: flex-start; }
+  .inner { position: relative; max-width: 46rem; margin: 0; display: flex; flex-direction: column; gap: 1.5rem; align-items: flex-start; }
   .pill { display: inline-flex; align-items: center; gap: 0.5rem; border: 1px solid color-mix(in oklch, var(--cb-primary) 30%, transparent); background: color-mix(in oklch, var(--cb-primary) 8%, transparent); color: var(--cb-primary); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.75rem; font-weight: 500; }
   .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--cb-primary); }
   h1 { font-size: clamp(2.25rem, 5vw, 3.75rem); line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; color: var(--cb-foreground); margin: 0; text-wrap: balance; }

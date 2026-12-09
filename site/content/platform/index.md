@@ -62,7 +62,7 @@ Each picture is recorded from the tool running on CellB.
   `IN_OBJECT_BUILD_MAX_BYTES` is queued, and a Node runner
   (`packages/bundler/bin/webrun-build.ts --runner <origin>`) claims it, builds it with the same code
   and native esbuild, and uploads the output. Cloudflare's isolates have 128 MB, and EmDash's build
-  needs far more. On hosts without that limit, EmDash builds inside the object too: about 35 s on
+  needs far more. On hosts without that limit, EmDash builds inside the object too: about 26 s on
   the Node runner, against 87 to 146 s inside the object (87 s on CellB in Node, 102 s on celld,
   146 s on Wrangler). The details are in
   [the platform's placement of builds](../../../packages/platform/README.md#placement-of-builds).

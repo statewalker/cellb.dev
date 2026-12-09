@@ -23,6 +23,7 @@ Cloudflare documents, in Node and in a browser. Configuration CellB does not run
 | Dynamic Workers (Worker Loader) | yes, a worker thread each | yes, a Dedicated Worker each | [Dynamic Workers](/services/dynamic-workers/) |
 | WebSockets, hibernation | yes | yes, over MessagePorts | [WebSockets](/services/websockets/) |
 | Workers AI (`ai` binding) | partial: text generation and embeddings, on an OpenAI-compatible endpoint | partial: text generation and embeddings | [Workers AI](/services/workers-ai/) |
+| Images (`images` binding) | partial: `info()`, resize, rotate, flip, re-encode on sharp | partial: the same on `OffscreenCanvas` | [Compatibility](/compatibility/) |
 | Containers | experimental: Wasmer or Lifo | experimental, in workers | [Containers](/services/containers/) |
 
 Python Workers (Pyodide) are out of scope. How each answer compares with workerd and celld is on

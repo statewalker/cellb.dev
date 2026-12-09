@@ -14,7 +14,7 @@ export interface SqlResult {
 
 /**
  * SYNCHRONOUS SQLite driver, one per cell.
- * Browser: SQLite WASM + opfs-sahpool VFS inside a dedicated Worker (P04).
+ * Browser: SQLite WASM + opfs-sahpool VFS inside a dedicated Worker.
  * Server: node:sqlite DatabaseSync / better-sqlite3 / bun:sqlite.
  */
 export interface SyncSqlDriver {
@@ -109,8 +109,8 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
 
 /**
  * Durability port: called after every local commit. The output gate holds
- * outgoing responses until the returned promise resolves. P06 plugs
- * replication to a FilesApi (OPFS / S3) here; the default resolves at once.
+ * outgoing responses until the returned promise resolves. The
+ * durability adapters plug replication to a FilesApi (OPFS / S3) here; the default resolves at once.
  */
 export interface CellDurability {
   committed(

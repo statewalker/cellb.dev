@@ -61,6 +61,7 @@ const checkConditions = (key: string, cur: StoredObject | undefined, cond?: PutC
     throw new PreconditionFailedError(key);
 };
 
+/** An object store in memory, for tests and single-process runs. */
 export function memoryObjectStore(): ObjectStore {
   const objects = new Map<string, StoredObject>();
   let n = 0;

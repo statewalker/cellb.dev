@@ -1,6 +1,7 @@
-// Generates one page per conformance scenario (examples/<name>) and an index
-// (examples/conformance) from the data scripts/build-examples.ts writes into .cache/examples/
-// (examples.json, built/ and vendor/; run when examples.json is missing).
+// Generates one page per conformance scenario (compatibility/conformance/<name>) and an index
+// (compatibility/conformance/examples) from the data scripts/build-examples.ts writes into
+// .cache/examples/ (examples.json, built/ and vendor/; run when examples.json is missing). The
+// pages were under /examples/ until December 2026: site.json `redirects` sends the old URLs here.
 // Each page's "Run it in this tab" is a cell: it runs the project on CellB in a Dedicated
 // Worker and compares the answers with the ones celld (or workerd) recorded; lib/check.ts
 // presses Run on every page in `sw-site check`.
@@ -30,9 +31,13 @@ interface Example {
 
 const ORIGIN = {
   celld: "celld's example",
-  cellb: "CellB's probe project",
+  cellb: "CellB's probe project (a small project written to test one feature)",
   workerd: "workerd's test",
 };
+/** Where the scenario pages live: `/<BASE>/<name>/`, the index at `/<BASE>/examples/`. */
+const BASE = "compatibility/conformance";
+/** A vendored file longer than this goes in a collapsed block. */
+const LONG_FILE = 80;
 const GROUP = {
   celld: "celld's examples",
   cellb: "CellB's probe projects",
@@ -69,7 +74,8 @@ export default function generate(ctx: GenerateContext): GenerateResult {
   for (const d of ["built", "vendor"])
     cpSync(join(cache, d), join(ctx.publicDir, d), { recursive: true });
 
-  mkdirSync(join(ctx.contentDir, "examples"), { recursive: true });
+  const out = join(ctx.contentDir, ...BASE.split("/"));
+  mkdirSync(out, { recursive: true });
   mkdirSync(ctx.dataDir, { recursive: true });
   for (const e of examples) {
     writeFileSync(
@@ -91,22 +97,56 @@ export default function generate(ctx: GenerateContext): GenerateResult {
         a.path.localeCompare(b.path),
     );
     const others = examples.filter((x) => x.project === e.project && x.name !== e.name);
+    // The first HTTP step as a Request: "POST /x {...}" keeps its method and body.
     const first = e.steps.find((s) => /^[A-Z]+ \//.test(s));
-    const req = `new Request("http://localhost${first ? first.split(" ")[1].replace(/\{[^}]+\}/g, "") : "/"}")`;
+    const [method = "GET", path = "/", ...rest] = first?.split(" ") ?? [];
+    const url = `"http://localhost${path.replace(/\{[^}]+\}/g, "")}"`;
+    const body = rest.join(" ");
+    const init =
+      method === "GET"
+        ? ""
+        : `, { method: ${JSON.stringify(method)}${body && method !== "HEAD" ? `, body: ${JSON.stringify(body)}` : ""} }`;
+    const req = `new Request(${url}${init})`;
+    const fileLink = (f: { path: string }) =>
+      `${e.source.replace("/tree/", "/blob/")}/${f.path.split("/").map(encodeURIComponent).join("/")}`;
+    const lines = (f: { text: string }) => f.text.replace(/\n$/, "").split("\n").length;
+    // A long file (workerd's vendored tests run to 2,000 lines) is collapsed under its name.
+    const showFile = (f: { path: string; text: string }) => {
+      const code = fence(f.text, `${lang(f.path)} title=${yaml(`${e.project}/${f.path}`)}`);
+      if (lines(f) <= LONG_FILE && !/-test\.js$/.test(f.path)) return `${code}\n`;
+      return [
+        "<details>",
+        `<summary><code>${e.project}/${f.path}</code> (${lines(f).toLocaleString("en")} lines)</summary>`,
+        "",
+        `[The file on GitHub](${fileLink(f)})`,
+        "",
+        code,
+        "",
+        "</details>",
+        "",
+      ].join("\n");
+    };
+    const serve = e.workerdServe
+      ? e.workerdServe.agrees
+        ? "`workerd serve` gives the same answers."
+        : `\`workerd serve\` answers differently${e.workerdServe.why ? `: ${e.workerdServe.why}` : ""}.`
+      : "This scenario is not run on `workerd serve`.";
     const source =
       e.origin === "celld"
         ? `denoland/celld · examples/${e.project}`
         : `statewalker/cellb.dev · packages/cellb/conformance/${e.origin === "cellb" ? "projects" : "workerd-tests"}/${e.project}`;
     const md = [
       "---",
-      `title: ${yaml(e.name)}`,
+      `title: ${yaml(`Conformance: ${e.name}`)}`,
       `description: ${yaml(e.about || `The ${e.project} conformance scenario.`)}`,
       `tags: [conformance, ${e.origin}${e.knownGap ? ", known-difference" : ""}${e.judge === "workerd" ? ", judged-by-workerd" : ""}]`,
       "---",
       "",
       `**${ORIGIN[e.origin]}**${e.knownGap ? " · known difference" : ""}${e.judge === "workerd" ? " · judged by workerd" : ""}. ${e.about}`,
       "",
-      `[${source}](${e.source})${e.upstream ? ` · [the test in cloudflare/workerd](${e.upstream})` : ""} · [all conformance examples](/examples/conformance/)`,
+      `[${source}](${e.source})${e.upstream ? ` · [the test in cloudflare/workerd](${e.upstream})` : ""} · [all conformance examples](/${BASE}/examples/)`,
+      "",
+      serve,
       "",
       e.knownGap
         ? `:::caution[A known difference]\nThe answers below are expected to differ: ${e.knownGap}.\n:::\n`
@@ -115,7 +155,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
         ? `:::note[Judged by workerd]\nCellB follows workerd here on purpose, so the answers are compared with workerd's run of the same project, not celld's.${e.workerdDiffers ? ` The difference: ${e.workerdDiffers}.` : ""}\n:::\n`
         : "",
       others.length
-        ? `The same project, other requests: ${others.map((x) => `[${x.name}](/examples/${x.name}/)`).join(", ")}.\n`
+        ? `The same project, other requests: ${others.map((x) => `[${x.name}](/${BASE}/${x.name}/)`).join(", ")}.\n`
         : "",
       "## Run it in this tab",
       "",
@@ -126,17 +166,12 @@ export default function generate(ctx: GenerateContext): GenerateResult {
         "js cell",
       ),
       "",
-      "## The project",
-      "",
-      ...files.map(
-        (f) => fence(f.text, `${lang(f.path)} title=${yaml(`${e.project}/${f.path}`)}`) + "\n",
-      ),
       "## Run it in your app",
       "",
       "The same project folder runs in Node and in a browser, through one function, `loadProject`. Node reads the folder and bundles the Worker as it loads it. A browser loads the folder that `cellb build` wrote ahead of time: this page does exactly that when you press Run.",
       "",
       fence(
-        `import { loadProject } from "@statewalker/cellb/node";\n\n// The folder celld deploys: wrangler.jsonc and the Worker's sources\nconst project = await loadProject("./${e.project}", { data: "./data" });\n\nconst res = await project.fetch(${req});\nconsole.log(res.status, await res.text());\nawait project.close();`,
+        `import { loadProject } from "@statewalker/cellb/node";\n\n// The project folder: wrangler.jsonc and the Worker's sources\nconst project = await loadProject("./${e.project}", { data: "./data" });\n\nconst res = await project.fetch(${req});\nconsole.log(res.status, await res.text());\nawait project.close();`,
         'ts title="node.ts"',
       ),
       "",
@@ -150,8 +185,11 @@ export default function generate(ctx: GenerateContext): GenerateResult {
         'ts title="worker.ts"',
       ),
       "",
+      "## The project",
+      "",
+      ...files.map(showFile),
     ].join("\n");
-    writeFileSync(join(ctx.contentDir, "examples", `${e.name}.md`), md);
+    writeFileSync(join(out, `${e.name}.md`), md);
   }
 
   // The index: every scenario, grouped by where its project comes from.
@@ -161,7 +199,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
     `description: ${yaml(`The ${examples.length} conformance scenarios, each runnable in this tab and compared with the answers celld or workerd recorded.`)}`,
     "---",
     "",
-    `Each page below shows one conformance scenario: the project's sources, the requests it sends, and a button that runs it on CellB in this tab and puts each answer next to the one celld (or workerd) recorded for the same request. The pages are generated from \`packages/cellb/conformance\` when the site is built.`,
+    `Each page below shows one conformance scenario: the project's sources, the requests it sends, and a button that runs it on CellB in this tab and puts each answer next to the one celld (or workerd) recorded for the same request. The pages are generated from \`packages/cellb/conformance\` when the site is built; how the answers are recorded and judged is in [Conformance](/compatibility/conformance/).`,
     "",
   ];
   for (const origin of ["celld", "cellb", "workerd"] as const) {
@@ -173,7 +211,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
       "|---|---|",
       ...list.map(
         (e) =>
-          `| [${e.name}](/examples/${e.name}/)${e.knownGap ? " ⚠" : ""} | ${(e.about || "").replace(/\|/g, "\\|")} |`,
+          `| [${e.name}](/${BASE}/${e.name}/)${e.knownGap ? " ⚠" : ""} | ${(e.about || "").replace(/\|/g, "\\|")} |`,
       ),
       "",
     );
@@ -182,7 +220,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
     "⚠ marks a known difference: its answers are expected to differ from the recorded ones.",
     "",
   );
-  writeFileSync(join(ctx.contentDir, "examples", "conformance.md"), index.join("\n"));
+  writeFileSync(join(out, "examples.md"), index.join("\n"));
   // The sidebar: every scenario, grouped as in the index; a known difference carries a badge.
   const nav = (["celld", "cellb", "workerd"] as const).map((origin) => ({
     label: GROUP[origin],
@@ -191,7 +229,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
       .filter((e) => e.origin === origin)
       .map((e) => ({
         label: e.name,
-        page: `examples/${e.name}`,
+        page: `${BASE}/${e.name}`,
         ...(e.knownGap ? { badge: { text: "differs", variant: "caution" } } : {}),
       })),
   }));

@@ -235,6 +235,7 @@ export interface CellRuntime {
   close(): Promise<void>;
 }
 
+/** Creates the runtime that holds Durable Object cells: their SQLite databases, gates, alarms and backups. */
 export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   warnIfAsyncHooks(); // once per process, on Node 22 without AsyncContextFrame
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
