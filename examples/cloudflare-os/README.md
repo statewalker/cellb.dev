@@ -57,15 +57,15 @@ endpoint and name it. Headless Chrome or Chromium exports Cloudflare OS's gadget
 
 ```sh
 chromium --headless --remote-debugging-port=9333 --remote-allow-origins='*'
-node --experimental-async-context-frame scripts/run-cellb.ts --export --formats pdf \
+node --experimental-async-context-frame scripts/run-cellb.ts --export \
   --browser "$(curl -s http://127.0.0.1:9333/json/version | jq -r .webSocketDebuggerUrl)"
 ```
 
-`--export` creates a Docs gadget through the scripted model, fills it, exports it, and writes the
-files to `.work/cellb/exports/`. Chrome needs `--remote-allow-origins`: it refuses DevTools
-connections that send an `Origin`, as CellB's binding does. Export one format per Chrome run:
-`browser.close()` after an export quits a plain Chrome, so a second export finds no engine
-(statewalker/cellb.dev#421).
+`--export` creates a Docs gadget through the scripted model, fills it, exports it to PDF and HTML
+(`--formats` picks others), and writes the files to `.work/cellb/exports/`. Chrome needs
+`--remote-allow-origins`: it refuses DevTools connections that send an `Origin`, as CellB's binding
+does. One Chrome serves every export: `browser.close()` ends only that export's session and closes
+its pages (statewalker/cellb.dev#421, 0.24.2).
 
 [Kitesurf](https://github.com/cloudflare/kitesurf), Cloudflare's browser engine Worker, also serves
 the binding (`docker run --rm -p 127.0.0.1:9222:8787 ghcr.io/cloudflare/kitesurf`, then
@@ -147,7 +147,7 @@ neither Access nor the gateway.
 ## CellB: what it took
 
 `run-cellb.ts` bundles the backend with Wrangler (`wrangler deploy --dry-run`) and loads the bundle
-with `loadProject`. CellB 0.24.1 runs it with no workaround; these are the gaps the run found, in
+with `loadProject`. CellB 0.24.2 runs it with no workaround; these are the gaps the run found, in
 the order it met them:
 
 1. **`cloudflare:workers` exports** (#385, 0.22.0). Cloudflare OS imports `RpcStub`, `restore` and
@@ -171,6 +171,8 @@ the order it met them:
    for).
 7. **Typed array subclasses** (#419, 0.24.1): `createGadget` passes a Node `Buffer` through a
    Durable Object call, which CellB's structured clone refused ("Buffer could not be cloned").
+8. **`browser.close()` on a shared Chrome** (#421, 0.24.2): Cloudflare OS closes its browser after
+   each export. On Chrome, one browser for every session, that quit Chrome; it now ends one session.
 
 Found for statewalker/statewalker-root#608.
 
