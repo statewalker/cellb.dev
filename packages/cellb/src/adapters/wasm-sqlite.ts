@@ -318,25 +318,47 @@ export async function sahpoolOpener(
   const AHEAD = 3; // the pool's size, in multiples of what it needs, kept by the background growth
   const reserved = new Set<string>();
   const opened = new Map<string, { path: string }>(); // the open cells' databases
-  let growing: Promise<void> | undefined;
+  // Slot requests under way: each `addCapacity(1)` is tracked on its own, and at most STEP are
+  // out at once. A waiter checks again whenever one settles, so it goes on as soon as the slots
+  // it needs are there. One request whose OPFS handle never comes (seen in Chromium, with 32
+  // Flue conversations in one worker) then costs its own slot, not every cell waiting for room
+  // (statewalker/cellb.dev#396): waiting for a whole step of 16 hung them all.
+  let inflight = 0;
+  let waiters: (() => void)[] = [];
+  const settled = () => {
+    inflight--;
+    const w = waiters;
+    waiters = [];
+    for (const f of w) f();
+  };
+  const nextSettled = () => new Promise<void>((r) => waiters.push(r));
   /**
-   * One growth step toward `target` (one at a time: a second caller joins it). SQLite makes a
-   * pool's new slots one after another, two awaited OPFS calls each, and in a busy worker each
-   * await waits seconds for the event loop: the step asks for its slots in parallel instead,
-   * one `addCapacity(1)` each, so it costs about one slot's wait.
+   * Asks for up to `target` slots beyond the pool's capacity, as many as fit in STEP requests
+   * under way. SQLite makes a pool's new slots one after another, two awaited OPFS calls each,
+   * and in a busy worker each await waits seconds for the event loop: the slots are asked for
+   * in parallel instead, one `addCapacity(1)` each, so a step costs about one slot's wait.
+   * Returns how many were asked for.
    */
-  const step = (target: number): Promise<void> => {
-    const n = Math.min(target, pool.getCapacity() + STEP) - pool.getCapacity();
-    growing ??= (
-      pool.addCapacity && n > 0
-        ? Promise.all(Array.from({ length: n }, () => pool.addCapacity?.(1)))
-        : pool.reserveMinimumCapacity(pool.getCapacity() + Math.max(n, 0))
-    )
-      .then(() => {})
-      .finally(() => {
-        growing = undefined;
-      });
-    return growing;
+  const step = (target: number): number => {
+    const n = Math.min(target - pool.getCapacity(), STEP - inflight);
+    if (n <= 0) return 0;
+    if (!pool.addCapacity) {
+      // Older SQLite WASM builds: one request for all of them.
+      inflight++;
+      pool
+        .reserveMinimumCapacity(pool.getCapacity() + n)
+        .catch(() => {})
+        .finally(settled);
+      return n;
+    }
+    for (let i = 0; i < n; i++) {
+      inflight++;
+      pool
+        .addCapacity(1)
+        .catch(() => {})
+        .finally(settled);
+    }
+    return n;
   };
   const needed = () => {
     // Journals not made yet. Without the pool's file names (older SQLite WASM builds) none
@@ -348,15 +370,17 @@ export async function sahpoolOpener(
     }
     return pool.getFileCount() + journals + SLOTS_PER_CELL * reserved.size;
   };
-  /** Grows until `target()` fits; stops when a step of its own adds nothing (the open says why). */
+  /**
+   * Grows until `target()` fits. Stops when every request it made settled and none added a slot:
+   * the pool cannot grow, and the open says why.
+   */
   const growTo = async (target: () => number): Promise<void> => {
     while (target() > pool.getCapacity()) {
-      // A step already under way may have added its slots and not ended yet: joining it says
-      // nothing about whether the pool can grow.
-      const joined = growing !== undefined;
       const before = pool.getCapacity();
-      await step(target());
-      if (!joined && pool.getCapacity() <= before) return;
+      const asked = step(target());
+      if (inflight === 0) return;
+      await nextSettled();
+      if (asked > 0 && inflight === 0 && pool.getCapacity() <= before) return;
     }
   };
   const room = (cellKey: string): Promise<void> | undefined => {

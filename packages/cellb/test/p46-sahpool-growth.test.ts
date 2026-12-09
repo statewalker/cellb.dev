@@ -9,7 +9,10 @@ import { sahpoolOpener } from "../src/adapters/wasm-sqlite.js";
 const sqlite = async () =>
   ((await import("@sqlite.org/sqlite-wasm")).default as any)({ print() {}, printErr() {} });
 
-async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } = {}) {
+async function fakePool(
+  initialCapacity: number,
+  opts: { slowSteps?: boolean; stall?: (call: number) => boolean } = {},
+) {
   const s = await sqlite();
   const files = new Set<string>();
   const growths: { from: number; to: number }[] = [];
@@ -17,6 +20,7 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
   let db = 0;
   let release: (() => void) | undefined;
   let pending: Promise<void> | undefined;
+  let calls = 0;
   const later = () => {
     if (!opts.slowSteps) return new Promise((r) => setTimeout(r, 1));
     pending ??= new Promise<void>((r) => {
@@ -48,6 +52,8 @@ async function fakePool(initialCapacity: number, opts: { slowSteps?: boolean } =
       return capacity;
     },
     addCapacity: async (n: number) => {
+      // A slot whose OPFS handle never comes (seen in Chromium with 32 Flue conversations).
+      if (opts.stall?.(calls++)) return new Promise<number>(() => {});
       await later();
       growths.push({ from: capacity, to: capacity + n });
       capacity += n;
@@ -125,6 +131,32 @@ describe("P46 the cells' OPFS pool grows ahead of need", () => {
     expect(p.capacity()).toBeGreaterThanOrEqual(3);
     expect(first).toBe(true);
     await a;
+  });
+
+  // statewalker/cellb.dev#396: one `addCapacity(1)` of a growth step never settled in Chromium
+  // (its createSyncAccessHandle never resolved). The step waited for all 16, every cell waiting
+  // for room waited on the step, and 32 Flue conversations hung, though the 15 slots that came
+  // were more than they needed. A stalled slot now costs that slot, not the pool.
+  it("a slot that never comes does not hold back cells the other slots have room for", async () => {
+    const p = await fakePool(64, { stall: (call) => call === 0 });
+    for (let i = 0; i < 31; i++) {
+      p.openSql(`c${i}`);
+      p.write(`c${i}`);
+    }
+    const within = <T>(what: Promise<T>, ms = 2000) =>
+      Promise.race([
+        what,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms),
+        ),
+      ]);
+    // Each of these needs the pool to grow, past the slot that never comes.
+    for (let i = 0; i < 20; i++) {
+      await within(p.openCell(`late-${i}`));
+      p.write(`late-${i}`);
+    }
+    expect(p.files.size).toBe(2 * 51);
+    expect(p.capacity()).toBeGreaterThanOrEqual(p.files.size);
   });
 
   it("a cell that reopens without room still makes the pool grow", async () => {
