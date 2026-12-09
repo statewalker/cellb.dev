@@ -80,10 +80,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `durable_objects.bindings[].script_name`, `containers` without an engine or a `cellb.containers`
   image ([Containers](services/containers.md)), service bindings to other scripts outside a
   fragment host (a fragment host binds them, README "Service bindings between fragments"), the
-  Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, queue
+  Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, the
+  Browser Run binding (`browser`) when it names no CDP browser endpoint
+  ([Browser Run](services/browser-run.md)), queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, and
   compatibility flags it does not know, and the bindings of Cloudflare's services CellB does not
-  provide (`browser` for Browser Run, `hyperdrive`, `vectorize`, `send_email` and others in
+  provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
 - **On Node, the project's text `vars` do not overwrite `process.env`.** Under nodejs_compat from
   compatibility date 2025-04-01, both hosts fill `process.env` with them, as workerd does

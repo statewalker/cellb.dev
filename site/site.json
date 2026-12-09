@@ -117,6 +117,10 @@
           "label": "Workers AI"
         },
         {
+          "page": "services/browser-run",
+          "label": "Browser Run"
+        },
+        {
           "page": "services/containers",
           "label": "Containers"
         }
@@ -311,6 +315,7 @@
     "packages/cellb/docs/services/dynamic-workers.md": "services/dynamic-workers",
     "packages/cellb/docs/services/websockets.md": "services/websockets",
     "packages/cellb/docs/services/workers-ai.md": "services/workers-ai",
+    "packages/cellb/docs/services/browser-run.md": "services/browser-run",
     "packages/cellb/docs/services/containers.md": "services/containers",
     "packages/cellb/docs/celld-compatibility.md": "compatibility/celld",
     "packages/cellb/docs/workerd-format.md": "compatibility/workerd-format",

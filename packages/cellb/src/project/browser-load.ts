@@ -130,6 +130,7 @@ async function run(
     bucket: options.bucket,
     format: options.format,
     ai: options.ai,
+    browser: options.browser,
     containers: options.containers,
     isolateScript,
   });

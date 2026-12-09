@@ -7,6 +7,7 @@ import {
   wasmMemoryOpener,
 } from "../adapters/wasm-sqlite.js";
 import type { AssetFiles } from "../bindings/assets.js";
+import type { BrowserRunOptions } from "../bindings/browser-run.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
@@ -186,6 +187,8 @@ export interface BrowserProjectOptions {
   ownDatabasesScope?: string;
   /** The OpenAI-compatible endpoint behind the project's `ai` binding (Workers AI). */
   ai?: WorkersAiOptions;
+  /** The CDP browser endpoint behind the project's `browser` binding (Browser Run). */
+  browser?: BrowserRunOptions;
   /** The container engine for the project's `containers` (e.g. Wasmer, from @statewalker/cellb-containers). */
   containers?: ContainerEngine;
 }
@@ -462,6 +465,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
+    browser: opts.browser,
     containers: opts.containers,
   });
   scope.bind(runtime);
