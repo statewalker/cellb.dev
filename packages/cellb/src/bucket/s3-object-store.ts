@@ -131,6 +131,7 @@ const noStore: RequestInit =
     ? {}
     : { cache: "no-store" };
 
+/** An object store on an S3-compatible bucket (see the module comment above). */
 export function s3ObjectStore(o: S3Options): ObjectStore {
   const f = o.fetch ?? fetch;
   const base = `${o.endpoint.replace(/\/$/, "")}/${o.bucket}`;

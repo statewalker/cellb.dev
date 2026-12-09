@@ -5,7 +5,7 @@ tags: [concepts]
 ---
 
 CellB has one runtime core that does not know where it runs, plus a host adapter for each host.
-The same core runs a cell in a tab, in a Node process, or as one node of a celld or workerd fleet.
+The same core runs a cell in a tab, in a Node process, or as one node of a workerd cluster or a celld fleet.
 
 ## One core, ports for what differs
 
@@ -16,7 +16,7 @@ implementation:
 |---|---|---|
 | `OpenCellSql` | A synchronous SQLite database per cell | `node:sqlite`, SQLite WASM on OPFS, SQLite WASM in memory |
 | `CellStorage` | Durability, backup, ownership and R2 objects | `celldBucket`, `workerdBucket`, `filesApiLtxLog`, `filesApiChangeLog` |
-| `Lease` | Per-cell ownership with an epoch and a "lost" signal | `celldBucket(…).ownership` |
+| `Lease` | Per-cell ownership with an epoch and a "lost" signal | `celldBucket(…).ownership`, `workerdBucket(…).ownership` |
 | `ObjectStore` | A bucket with conditional writes | S3 (`s3ObjectStore`), celld dev's SQLite store, memory, OPFS, IndexedDB |
 
 The SQL port is synchronous on purpose: `ctx.storage.sql.exec()` returns rows at once, as on
@@ -75,12 +75,13 @@ display(html`<p>${counts.length} concurrent requests → ${new Set(counts).size}
 |---|---|---|
 | One process | nothing to share | none needed |
 | A browser origin, sharded | a shard | one Web Lock per shard, held by one shard worker |
-| A fleet bucket (celld, CellB, browsers) | a cell | celld's `own.json` per cell, a node lease per node, epochs and self-fencing |
+| A workerd cluster bucket (workerd, CellB, browsers) | an object | workerd's `leader.json` per object, a node lease per node, epochs and self-fencing |
+| A celld fleet bucket (celld, CellB, browsers) | a cell | celld's `own.json` per cell, a node lease per node, epochs and self-fencing |
 
 ## Durability
 
-With an LTX log (`celldBucket` or `filesApiLtxLog`) every acknowledged write is restorable: the
-RPO is 0. The first commit of a generation is a snapshot, and later commits carry only the changed
+With a log (`celldBucket`'s LTX files, `workerdBucket`'s per-commit page batches, or
+`filesApiLtxLog`) every acknowledged write is restorable: no acknowledged write is ever lost (RPO 0). The first commit of a generation is a snapshot, and later commits carry only the changed
 pages. In a browser, SQLite WASM reports those pages through a hook on its database file. A
 periodic backup alone is cheaper, but it can lose up to one interval of writes.
 

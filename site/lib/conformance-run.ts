@@ -54,17 +54,19 @@ function describe(x: Exchange | undefined): string {
   return [head, headers, body].filter(Boolean).join("\n");
 }
 
-function row(title: string, judge: string, theirs: string, ours: string, same: boolean) {
+/** One request's answers; `same` is undefined before a run (CellB's column then says so). */
+function row(title: string, judge: string, theirs: string, ours: string, same?: boolean) {
   const r = el("div", "cr-row");
   const head = el("div", "cr-row-head");
-  head.append(
-    el("code", "cr-row-title", title),
-    el(
-      "span",
-      `cr-badge ${same ? "cr-same" : "cr-differs"}`,
-      same ? `same as ${judge}` : `differs from ${judge}`,
-    ),
-  );
+  head.append(el("code", "cr-row-title", title));
+  if (same !== undefined)
+    head.append(
+      el(
+        "span",
+        `cr-badge ${same ? "cr-same" : "cr-differs"}`,
+        same ? `same as ${judge}` : `differs from ${judge}`,
+      ),
+    );
   const grid = el("div", "cr-grid");
   for (const [label, text] of [
     [`${judge}, recorded`, theirs],
@@ -100,6 +102,15 @@ export function runPanel(e: ExampleData): HTMLElement {
   const status = el("p", "cr-status");
   status.dataset.runStatus = "";
   const results = el("div", "cr-results");
+  // Before a run, the recorded answers, which the page is about, are shown already.
+  const pending = "press Run";
+  const recordedRows = () => [
+    ...e.recorded.transcript.map((x) => row(x.request, e.judge, describe(x), pending)),
+    ...(e.recorded.logs
+      ? [row("console output (sorted)", e.judge, e.recorded.logs.join("\n"), pending)]
+      : []),
+  ];
+  results.append(...recordedRows());
   root.append(bar, steps, status, results);
 
   let worker: Worker | undefined;

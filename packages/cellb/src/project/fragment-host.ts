@@ -187,6 +187,7 @@ function fragmentPath(pathname: string): { id: string; path: string } | undefine
   }
 }
 
+/** Creates a fragment host: one runtime serving many projects at `/fragments/{id}/`. */
 export function createFragmentHost(options: FragmentHostOptions = {}): FragmentHost {
   const { data, routes, remote, peerId, ...loadOptions } = options;
 

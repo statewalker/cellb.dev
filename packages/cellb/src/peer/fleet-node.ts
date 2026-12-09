@@ -144,6 +144,7 @@ const hostPort = (s: string, what: string): [string, number] => {
   return [s.slice(0, i).replace(/^\[|\]$/g, ""), port];
 };
 
+/** Starts a node of a fleet: it listens, records itself in the fleet bucket and serves the cells it owns. */
 export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   if (o.format === "workerd") return startWorkerdFleetNode(o);
   const node = o.node ?? `cellb-${randomBytes(6).toString("hex")}`;

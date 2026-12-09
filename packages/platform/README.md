@@ -1,17 +1,18 @@
 # @statewalker/cellb-platform
 
-> Private, not published. Five apps (a package store, an ESM CDN, user code as ESM, a bundler and
-> notebooks) written as Durable Objects and composed into one Worker that runs unchanged on
-> Wrangler, celld, CellB in Node and CellB in a browser tab. This package holds that Worker, its
-> per-host builds and its end-to-end checks; the apps themselves are the packages next to this one:
->
-> | Package | What it holds |
-> |---|---|
-> | [`platform-core`](../platform-core) | FilesApi on Durable Object SQLite, the package store, ZIP/JSONC, the WebAssembly the entry provides, peer resolution |
-> | [`esm-cdn`](../esm-cdn) | the ESM CDN and user code as ESM |
-> | [`bundler`](../bundler) | the bundler, its job object and the Node runner (`bin/webrun-build.ts`) |
-> | [`astro-builder`](../astro-builder) | Astro projects built from their sources (the port of examples/astro-in-browser's builder) |
-> | [`notebooks`](../notebooks) | notebooks compiled to pages |
+The platform Worker composes five apps (a package store, an ESM CDN, user code as ESM, a bundler
+and notebooks), written as Durable Objects, into one Worker that runs unchanged on Wrangler, celld,
+CellB in Node and CellB in a browser tab. This package holds that Worker, its per-host builds and
+its end-to-end checks; it is not published to npm. The apps themselves are the packages next to
+this one:
+
+| Package | What it holds |
+|---|---|
+| [`platform-core`](../platform-core) | FilesApi on Durable Object SQLite, the package store, ZIP/JSONC, the WebAssembly the entry provides, peer resolution |
+| [`esm-cdn`](../esm-cdn) | the ESM CDN and user code as ESM |
+| [`bundler`](../bundler) | the bundler, its job object and the Node runner (`bin/webrun-build.ts`) |
+| [`astro-builder`](../astro-builder) | Astro projects built from their sources (the port of examples/astro-in-browser's builder) |
+| [`notebooks`](../notebooks) | notebooks compiled to pages |
 
 ## What it is
 

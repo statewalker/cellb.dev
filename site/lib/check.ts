@@ -32,7 +32,7 @@ const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
 
 export default async function check({ page, path, expect }: CheckContext) {
   if (path === "/") return checkCounterDemo(page);
-  const example = examples.get(/^\/examples\/([^/]+)\/$/.exec(path)?.[1] ?? "");
+  const example = examples.get(/^\/compatibility\/conformance\/([^/]+)\/$/.exec(path)?.[1] ?? "");
   if (!example) return;
   for (const message of EXPECTED[example.name]?.console ?? []) expect("console", message);
   for (const message of EXPECTED[example.name]?.pageError ?? []) expect("page-error", message);

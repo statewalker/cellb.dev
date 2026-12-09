@@ -11,9 +11,10 @@ Worker Loaders and facets, all without modification.
 
 Two words come up on every page. **workerd** is Cloudflare's open-source Workers runtime:
 `workerd serve` runs a wrangler project, alone or as a cluster of machines sharing one bucket, and
-CellB answers as it does and stores data in its format. (It has absorbed celld, Deno's fleet server,
-whose bucket format CellB still supports for existing fleets.) A **cell** is one Durable Object instance: its name, its SQLite database, and exactly
-one owner at a time. The [glossary](/glossary/) defines the rest.
+CellB answers as it does and stores data in its format. A **cell** is one Durable Object instance:
+its name, its SQLite database, and exactly one owner at a time. The [glossary](/glossary/) defines
+the rest. workerd has absorbed celld, Deno's fleet server, whose bucket format CellB still supports
+for existing fleets.
 
 ## Install
 
@@ -75,23 +76,22 @@ package reference.
 
 ## Entry points
 
-The package has three entry points, one per host, and more for pages, bundling, hosting and
-containers:
+The package has one entry point for what every host shares and one per host:
 
-| Import | What it gives |
-|---|---|
-| `@statewalker/cellb` | the runtime (`createCellRuntime`, `createProjectRuntime` with `loadProjectBindings`), `DurableObject` and `WorkerEntrypoint`, the ports and `CellStorage`, `celldBucket` and `workerdBucket`, `browserClusterNode` and `relayTransport` (a browser in a workerd cluster), the object stores (`s3ObjectStore`, `memoryObjectStore`, `filesApiObjectStore`), `filesApiLtxLog`, `filesApiChangeLog`, `filesApiBackup`, `wasmMemoryOpener` (in-memory SQLite WASM), `workersAi`, links over ports, `CellRouter`, `createShardWorker`, the WebSocket classes, and the errors embedders catch |
-| `@statewalker/cellb/node` | `loadProject` and `buildProject` (the `cellb build` command), `createFragmentHost`, `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `loadNodeProject`, `startProjectShards` (a project over worker threads), `applyNodeD1Migrations`, celld's peer protocol (`startCelldPeerServer`, `celldPeers`), workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for browsers: `attachClusterBridge`, `serveClusterRelay`), and `startFleetNode` (the `cellb serve` command) |
-| `@statewalker/cellb/browser` | `loadProject` (a `cellb build` folder by URL, or sources with a compiler), `browserProjectRuntime`, `startProjectShards`, `joinProjectShards` and `serveProjectShard` (shards in workers and tabs), `installProjectRouter` (the ServiceWorker side), `sahpoolOpener`, `idbObjectStore`, `serviceWorkerConnector` |
-| `@statewalker/cellb/tabs` | the tab side and the ServiceWorker side of a project shared by the tabs (`joinProjectShards`, `installProjectRouter`, `shardOwner`) without the shard runtime: what a page and its ServiceWorker import |
-| `@statewalker/cellb/site` | `createProjectSite`: a project's sources compiled in the browser and served by an in-browser HTTP server (`browserProjectRuntime({ site })`); `siteCompiler` for `loadProject`, and `siteHostOverPort` / `hostSitesForWorker` to host a worker's site from its page. Needs the optional peers `@statewalker/webrun-modules`, `@statewalker/webrun-site-builder` and `@statewalker/webrun-site-host` |
-| `@statewalker/cellb/bundle` | `bundleCompiler`: a project's sources bundled in the browser for `loadProject`, with webrun-bundler on esbuild-wasm. Needs the optional peer `@statewalker/webrun-bundler`; the caller passes esbuild-wasm, initialized |
-| `@statewalker/cellb/host-modules` | for bundlers other than CellB's own (webrun-bundler in a browser, say): the sources of `cloudflare:workers`, `node:*` and the Workers globals as CellB's realms provide them (`cellbHostModule`, `CELLS_GLOBALS_MODULE`) |
-| `@statewalker/cellb/isolate-worker` | the Dedicated Worker that runs a Worker Loader's Worker in a realm of its own (`isolateScript`) |
-| `@statewalker/cellb/container` | Cloudflare's container API over an engine: `createContainer` (`ctx.container`) and the `ContainerEngine` an engine implements; the engines are in `@statewalker/cellb-containers` |
+- **`@statewalker/cellb`**: the runtime and what any host uses. Main exports: `createCellRuntime`,
+  `DurableObject`, `WorkerEntrypoint`, `workerdBucket`, `celldBucket`, the object stores
+  (`s3ObjectStore`, `memoryObjectStore`), `wasmMemoryOpener` and `workersAi`.
+- **`@statewalker/cellb/node`**: running projects in Node. Main exports: `loadProject`,
+  `buildProject` (the `cellb build` command), `loadNodeProject`, `nodeSqliteOpener`,
+  `startWorkerdClusterPort`, `workerdPeers` and `startFleetNode` (the `cellb serve` command).
+- **`@statewalker/cellb/browser`**: running projects in a browser worker. Main exports:
+  `loadProject` (a `cellb build` folder by URL), `browserProjectRuntime`, `startProjectShards`,
+  `sahpoolOpener` and `idbObjectStore`.
 
-The [package reference](/reference/package/) has more, and the [API reference](/api/cellb/)
-every export.
+Seven more entry points serve pages and ServiceWorkers (`/tabs`), compiling and bundling in a browser
+(`/site`, `/bundle`), other bundlers (`/host-modules`), Worker Loader isolates (`/isolate-worker`),
+containers (`/container`) and telemetry (`/telemetry`): the [package guide](/reference/package/)
+says what each holds, and the [API reference](/api/cellb/) lists every export.
 
 ## Lower-level calls
 
@@ -281,8 +281,9 @@ How cells move between nodes is in [Ownership and durability](/architecture/owne
 ## Containers (experimental)
 
 A Durable Object can run a Python, PHP, shell or Node-compatible program beside it, through
-Cloudflare's container API. celld runs containers with Docker; with `@statewalker/cellb-containers`,
-CellB runs WASIX builds of them in [Wasmer](https://docs.wasmer.io/runtime/js/) sandboxes, or
+Cloudflare's container API. celld runs containers with Docker; with `@statewalker/cellb-containers`
+(not on npm yet: it lives in the repository's
+[`packages/containers`](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/containers)), CellB runs WASIX builds of them in [Wasmer](https://docs.wasmer.io/runtime/js/) sandboxes, or
 Node-compatible tooling in [Lifo](https://lifo.sh), in Node and in browser workers, by default with
 no network out and only the host files a FilesApi allows. Objects of a `containers` class get
 `ctx.container` when `loadProject` gets an engine and the class an image under `cellb.containers`.
@@ -313,8 +314,8 @@ The [Containers](/services/containers/) page has the API and the differences fro
   by tabs.
 - [Services](/services/): what each Cloudflare binding does on CellB.
 - [Migrating from Cloudflare](/guides/migrate-from-cloudflare/).
-- [Gaps](/compatibility/gaps/): what CellB does not do yet.
-- [Glossary](/glossary/): what cell, runtime instance, host adapter and the other terms mean here.
+- [Known gaps](/compatibility/gaps/): what CellB does not do yet.
+- [Glossary](/glossary/): what cell, runtime, host adapter and the other terms mean here.
 - [Examples](/examples/): every project CellB is tested with, ready to run in this browser.
 - [Sources in a browser](../../packages/cellb/README.md#sources-in-a-browser-compile): TypeScript
   and npm imports compiled in the browser, with no build step.

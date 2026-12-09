@@ -1,6 +1,8 @@
 # @statewalker/cellb-containers
 
-Containers for cellb in browsers and in Node: Cloudflare's `ctx.container` API, as celld runs it
+> Private, not published: use it from the cellb.dev repository (`packages/containers`).
+
+Containers for CellB in browsers and in Node: Cloudflare's `ctx.container` API, as celld runs it
 with Docker, backed here by two engines, [Wasmer](https://docs.wasmer.io/runtime/js/) WASIX
 sandboxes and [Lifo](https://lifo.sh). A Durable Object of a `containers` class gets a container
 that runs Python, PHP, bash or Node-compatible JavaScript next to it, in a tab or in a Node
@@ -31,9 +33,9 @@ work the same on either; each runs in a worker of its own.
 Use Wasmer for code you do not trust and for WASIX software (Python, PHP); use Lifo for your own
 JavaScript tooling (`npm install`, build steps, a dev server such as Observable Framework's).
 
-Status: experimental. `ctx.container` is built into cellb: give `loadProject` an engine from this
+Status: experimental. `ctx.container` is built into CellB: give `loadProject` an engine from this
 package and objects of a `containers` class with an image under `cellb.containers` get their
-container ([cellb in practice](#cellb-in-practice)). It runs on `@wasmer/sdk` 0.19.1 (alpha) with a
+container ([CellB in practice](#cellb-in-practice)). It runs on `@wasmer/sdk` 0.19.1 (alpha) with a
 small patch, and on [Lifo](https://lifo.sh).
 
 It is an engine beside celld's Docker, not a replacement: only software compiled to WASI/WASIX
@@ -73,8 +75,8 @@ const res = await c.getTcpPort(8080).fetch("http://container/hello");
 
 ## Examples
 
-The python, php and node examples are cellb projects with the Dockerfile celld would build from
-the same source; pool is a cellb project without one, and files is a host script.
+The python, php and node examples are CellB projects with the Dockerfile celld would build from
+the same source; pool is a CellB project without one, and files is a host script.
 
 | Example | Container | Runs on |
 | --- | --- | --- |
@@ -96,7 +98,7 @@ export class PyRunner extends DurableObject {
 }
 ```
 
-its `wrangler.jsonc` adds cellb's image next to celld's `containers` entry:
+its `wrangler.jsonc` adds CellB's image next to celld's `containers` entry:
 
 ```jsonc
 "containers": [{ "class_name": "PyRunner", "image": "./Dockerfile" }],
@@ -321,15 +323,15 @@ times are reported from `lastModified` and `setTimes` is accepted but not stored
   client per trust domain (per extension or tenant), and recreate the engine after `WORKER_FAILED`.
 - **Not enforced:** CPU and memory limits per container (`instance_type`), disk size.
 
-## cellb in practice
+## CellB in practice
 
-`ctx.container` is part of cellb's runtime (`@statewalker/cellb/container`):
+`ctx.container` is part of CellB's runtime (`@statewalker/cellb/container`):
 
 - **The port.** `loadProject(…, { containers: engine })`, `ProjectHost.containers` or
   `createCellRuntime({ containers: { engine, images } })`. The engine can be in-process
   (`wasmerContainerEngine`) or in a worker (`connectEngine(port)`), which keeps Wasmer's core off
   the cells' thread.
-- **The manifest.** `containers` keeps celld's keys; cellb's image comes from
+- **The manifest.** `containers` keeps celld's keys; CellB's image comes from
   `cellb.containers.<class>` (`packages`, `files`, `entrypoint`, `env`), which celld and wrangler
   do not read. File references (`"./server.py"`) are read when the project is loaded from its
   sources, and `cellb build` writes their content into the built `wrangler.json`. A class without
@@ -343,7 +345,7 @@ times are reported from `lastModified` and `setTimes` is accepted but not stored
   the pools), images stored as WEBC with a build (packages come from the registry and its cache),
   `max_instances`.
 
-### On a fleet of cellb nodes
+### On a fleet of CellB nodes
 
 `cellb serve --containers MODULE` gives a fleet node an engine (the module's default export
 makes it); this package has two such modules:

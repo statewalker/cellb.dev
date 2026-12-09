@@ -431,6 +431,7 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   return module;
 };
 
+/** Loads the wrangler project in `dir` on Node, from its sources or a `cellb build` folder. */
 export async function loadNodeProject(
   dir: string,
   hostOptions: Omit<ProjectHost, "loadModules"> &

@@ -30,6 +30,7 @@ const req = <T>(r: IDBRequest<T>) =>
     r.onerror = () => reject(r.error);
   });
 
+/** An object store in the browser's IndexedDB database `name`. */
 export function idbObjectStore(name: string): ObjectStore {
   let db: Promise<IDBDatabase> | undefined;
   const conn = () => (db ??= open(name));

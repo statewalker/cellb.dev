@@ -1,7 +1,7 @@
 # Gaps
 
-This is the list of what CellB does not do yet, or does differently from celld. Each entry says
-what you see.
+What CellB does not do yet, or does differently from workerd (and, for existing fleets, from
+celld). Each entry starts with what you will see and what to do about it; the details follow.
 
 ## Recorded celld behaviours CellB does not reproduce
 
@@ -14,39 +14,34 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 | `wd-actor-fetch-rejection` | No global `addEventListener('unhandledrejection')` in Node; celld's own `assert` rethrows its `rejected: … [at …]` error. |
 | `wd-websocket-hibernation` | The other way round: celld fails this workerd test with an error that reads "got" followed by an empty value; CellB passes it, as workerd does. |
 | `wd-websocket-constructor-gaps` | The host's own classes: Node's `WebSocket` takes `'BLOB'` as `'blob'`, and Chromium's `CloseEvent` keeps lone surrogates in a close reason. |
-| `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`; `getDurableObjectClass(name, { props })` ignores its props; `facetUafRegression` needs `gc()`. celld: it refuses `allowExperimental` and stubs in `env`, so most of these exports fail on celld as well; `facets` fails there (`FacetStartupOptions.class must be a DurableObjectClass`); and in `nullGlobalOutbound` celld blocks the fetch, but its own `assert` rethrows the rejection as `rejected: … [at …]`. CellB's `globalOutbound: null` itself works (see `inheritGlobalOutbound` below). |
+| `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`, the props of `getDurableObjectClass(name, { props })`, and `facetUafRegression` (it needs `gc()`). celld fails most of them too (it refuses `allowExperimental` and stubs in `env`). |
 | `miniflare2-details-relative-url` | A stub's `fetch()` of a relative URL: celld passes it to the object, which fails on `new URL()`; CellB rejects at the stub, as workerd does. |
 
 ## Stubs pass by reference, as on workerd, except between nodes
 
-- Functions, `RpcTarget`s and stubs pass by reference through a stub (`cross` in
-  `src/core/handles.ts`) and into or out of a loaded Worker's isolate, in its `env`, `props`,
-  arguments and results (`src/isolate/protocol.ts`). celld refuses them; these cases are judged
-  against workerd ([Conformance](conformance.md#where-cellb-follows-workerd-instead)).
-- **The callee gets a stub, as on workerd.** Within one realm, a function or an `RpcTarget` in
-  a call's arguments or result reaches the other side as a stub over it: callable, with `dup()`
-  and `[Symbol.dispose]`, its calls returning RpcPromises, so code that keeps a callback past the
-  call (`cb.dup()`) works. A stub of an object (a callable `RpcTarget` included) reports workerd's
-  `RpcStub.prototype`, by which capnweb passes it on as a stub. A stub over another RPC system's
-  stub (capnweb's: a callable `RpcTarget` with its own `dup()` and `[Symbol.dispose]`) takes a
-  dup of it when the callee calls `dup()`, and disposes that dup with its last handle, as workerd
-  does since `rpc_params_dup_stubs`: the caller may dispose its copy when the call returns.
-  Unlike workerd, a parameter's stub the callee keeps without `dup()` is not disposed when the
-  call returns.
-- **A call on a stub returns an RpcPromise**, as on workerd: `stub.a().b()` and
-  `await stub.a().x.y` work before `a()` settles. Across an isolate's port `b` is sent at once,
-  naming `a`'s pending answer; in one realm, and to an object on another node, `b` runs once `a()`
-  settles. It is `instanceof Promise` but not a native promise, and it cannot be called itself
-  (`stub.getFn()()` fails: await the function first). Only the first call on a loaded Worker's
-  entrypoint result is pipelined across the isolate; a call on that call's result waits for it.
+- Functions, `RpcTarget`s and stubs pass by reference through a stub and into or out of a loaded
+  Worker's isolate, in its `env`, `props`, arguments and results. celld refuses them; these cases
+  are judged against workerd ([Conformance](conformance.md#where-cellb-follows-workerd-instead)).
+- **A parameter's stub the callee keeps without `dup()` stays usable after the call returns**;
+  on workerd it is disposed. Call `dup()` on a callback you keep, as workerd requires. Details:
+  within one realm, a function or an `RpcTarget` in a call's arguments or result reaches the other
+  side as a stub over it, as on workerd: callable, with `dup()` and `[Symbol.dispose]`, its calls
+  returning RpcPromises. A stub of an object reports workerd's `RpcStub.prototype`, so capnweb
+  passes it on as a stub, and a stub over capnweb's own stub dups and disposes it as workerd does
+  since `rpc_params_dup_stubs`.
+- **An RpcPromise cannot be called itself.** `stub.getFn()()` fails: await the function first.
+  Details: a call on a stub returns an RpcPromise, as on workerd, so `stub.a().b()` and
+  `await stub.a().x.y` work before `a()` settles. Across an isolate's port `b` is sent at once; in
+  one realm, and to an object on another node, `b` runs once `a()` settles. Only the first call on
+  a loaded Worker's entrypoint result is pipelined across the isolate.
 - **A stub into an isolate holds its value until released.** `stub[Symbol.dispose]()` or garbage
   collection of the stub releases it; then the value's own `Symbol.dispose` runs. A stub used after
   `Symbol.dispose` rejects with `A stub was used after it was disposed.`
-- **Stubs do not cross to another node.** An object owned by another tab, worker or peer is called
-  over cells-http or celld's tunnel with V8-serialized arguments and results: a function, `RpcTarget`
-  or stub in either is refused with `DataCloneError: Functions, RpcTargets and stubs cannot be sent
-  to another node: they pass by reference only within one runtime.` (`toAnotherNode` in
-  `src/core/handles.ts`).
+- **Stubs do not cross to another node.** Passing a function, `RpcTarget` or stub to an object
+  another tab, worker or peer owns fails with `DataCloneError: Functions, RpcTargets and stubs
+  cannot be sent to another node: they pass by reference only within one runtime.` Pass plain
+  values instead. Details: such calls go over cells-http or celld's tunnel with V8-serialized
+  arguments and results.
 - **Only `ctx.exports.X({ props })` stubs and class handles can be stored** in Durable Object
   storage (as V8 host objects, `[name, props]`, restored against the Worker's `ctx.exports`). celld
   cannot read such a value; other stubs and `RpcTarget`s are refused with `DataCloneError`.
@@ -95,7 +90,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date). A Node host shares its real `process` with the Worker, so a variable the host process
   already set keeps its value there.
-- **`waitUntil` of `cloudflare:workers` runs in the runtime instance's background** until `drain()`. It is
+- **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.
 - **`node:crypto` in a browser has no signature checks.** `createPublicKey` returns a `KeyObject`
@@ -155,51 +150,41 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   into one. On Node, every other path is the host's real file system.
   Other Node.js modules without a browser polyfill (`node:child_process`, `node:readline`, …) load
   as stubs whose exports throw when called, as wrangler's nodejs_compat stubs do on Cloudflare.
-- **`AsyncLocalStorage` in a browser carries its stores only through code it can see.** The
-  `node:async_hooks` polyfill limits each `run()` to its synchronous part and makes continuations
-  carry their stores (`Promise.prototype.then`, timers, `queueMicrotask`). A native `await`
-  bypasses `then`, so with nodejs_compat `await` is lowered to generators. In a bundle,
-  `bundleWorkerForBrowser` does this with esbuild; in a site's modules, `createProjectSite` does it
-  with `lowerAwait`, after webrun-modules. Both then behave as on Node
-  (`test/async-context-worker.ts` checks 16 objects at once). Some code is not lowered: the awaits
-  of async generators, async functions that use `super` or `new.target` (on a site only; esbuild
-  lowers those too), and top-level await. Such code resumes in no store after an `await`, rather
-  than in another event's store. In a browser with TC39 AsyncContext (Stage 2, not shipped by any
-  browser yet), the polyfill is a layer over `AsyncContext.Variable` and `Snapshot` instead. Sites
-  then lower nothing (`bundleWorkerForBrowser` takes `lowerAwait: false`), and the engine carries
-  the stores through native awaits as workerd and celld do. `enterWith()` throws there
-  (`test/p18-native-async-context.test.ts` runs this on an AsyncContext built from Node's own).
-  Event listeners (`addEventListener`, MessagePort `onmessage`) do not carry stores, on Node
-  either. Nor does a custom thenable (an object with its own `then`): its callbacks run without the
-  store, so workerd's `als-test.js` (`wd-als`) fails in a browser and passes on Node.
-- **An object's events start in the async context the runtime instance was made in.** A call to an object
-  is a new event, as on Cloudflare: the callee (and its constructor) does not see the caller's
-  `AsyncLocalStorage` stores. Where Cloudflare has none, CellB has the stores that were current
-  when `createCellRuntime` ran, so a host adapter can scope a whole runtime instance
-  (`test/p09-celld-conformance.test.ts` attributes each scenario's logs this way). On Node this needs `process.getBuiltinModule` (Node 22.3 and later);
-  in a browser it goes through CellB's `node:async_hooks` polyfill.
-- **A browser runtime instance is one thread, and OPFS writes take most of its time.** Its cells
-  interleave, and each commit's SQLite I/O is synchronous on that thread. A Flue conversation turn (a prompt, a tool
-  call, two model turns) makes 21 commits. In a CI-like container an OPFS write costs about
-  0.75 ms whatever its size, and those writes are about 80% of the worker's time. To use more threads, spread the project over
-  several workers (`startProjectShards`). There, 32 Flue conversations take 16 s on one worker and
-  11 s on four, because four workers writing OPFS at once slow each other down. With
-  `joinProjectShards`, the tabs of an origin share the shards, split evenly and moved as tabs come
-  and go, while cells are still placed in shards by hash. Opening a cell reserves room in the OPFS
-  pool first, and the pool grows on demand. A database or journal that SQLite creates mid-event
-  can still fail with `SAH pool is full` if a burst outruns the background growth.
-- **The `WebSocket` global of Worker code is workerd's, built over the host's.** Its prototype is
-  the server-side socket's (`serializeAttachment`, `deserializeAttachment`: partyserver and the
-  Agents SDK reach attachments through it), it has the `READY_STATE_*` statics, and `instanceof`
-  covers both ends of a `WebSocketPair` and client sockets. `new WebSocket(url)` returns the host's
-  own client socket, so a class that extends the global gets a host socket, not an instance of
-  itself. Its `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
-  which a browser's `new Request()` drops; the host's own requests count as instances of it.
-- **workerd's Worker Loader test `inheritGlobalOutbound` is not run.**
-  `WorkerCode.globalOutbound` itself is implemented: `null` blocks `fetch`, and a Fetcher
-  redirects it, both in the project's realm and in an isolate, where the request crosses back to the parent
-  runtime instance. It matches celld in the `runtime-api` project and passes `overrideGlobalOutbound` in
-  `wd-worker-loader`. `inheritGlobalOutbound` cannot be run here: it needs the test Worker's own
+- **`AsyncLocalStorage` in a browser loses its store in a few places.** After an `await` in an
+  async generator, in a site's async function that uses `super` or `new.target`, or at top level,
+  code runs with no store; so do event listeners (`addEventListener`, MessagePort `onmessage`, on
+  Node too) and the callbacks of a custom thenable (an object with its own `then`, which is why
+  workerd's `wd-als` test fails in a browser). Read the store before such points and pass it on.
+  Details: the `node:async_hooks` polyfill carries stores through `Promise.prototype.then`, timers
+  and `queueMicrotask`, and with nodejs_compat `await` is lowered to generators
+  (`bundleWorkerForBrowser` with esbuild, `createProjectSite` with `lowerAwait`), so most code
+  behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
+  polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
+  throws.
+- **An object's events start in the async context the runtime was made in.** The callee (and its
+  constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
+  see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host
+  adapter can use this to scope a whole runtime. Details: on Node this needs
+  `process.getBuiltinModule` (Node 22.3 and later); in a browser it goes through CellB's
+  `node:async_hooks` polyfill.
+- **A browser runtime is one thread, and OPFS writes take most of its time.** Busy cells slow each
+  other down, and a burst of new cells can fail with `SAH pool is full`. Spread the project over
+  several workers with `startProjectShards` (or over the tabs, with `joinProjectShards`). Details:
+  each commit's SQLite I/O is synchronous on the worker's thread; an OPFS write costs about 0.75 ms
+  whatever its size, about 80% of the worker's time, and a Flue conversation turn makes 21 commits.
+  32 Flue conversations take 16 s on one worker and 11 s on four, since workers writing OPFS at
+  once slow each other down. Opening a cell reserves room in the OPFS pool first and the pool grows
+  in the background, but a database or journal SQLite creates mid-event can outrun it.
+- **A class that extends the `WebSocket` global gets a host socket, not an instance of itself.**
+  `new WebSocket(url)` returns the host's own client socket. Wrap the socket instead of extending
+  the class. Details: the global is workerd's, built over the host's: its prototype is the
+  server-side socket's (`serializeAttachment`, `deserializeAttachment`), it has the
+  `READY_STATE_*` statics, and `instanceof` covers both ends of a `WebSocketPair` and client
+  sockets. The `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
+  which a browser's `new Request()` drops.
+- **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
+  `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
+  project's realm and in an isolate). Details: the test needs the test Worker's own
   `globalOutbound`, a `.wd-test` setting with no wrangler equivalent, so on celld and CellB it
   would fetch `https://example.com` for real.
 - **An OPFS fleet bucket has one writer at a time.** Its conditional writes are checked first and
@@ -230,7 +215,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `sql.exec` reads it back whole. Node 22's `node:sqlite` returns the text cut at the NUL (`"a"`),
   and its API has no way to read the rest. This includes Durable Object KV keys (`kv.list()`
   returns them cut). On Node 22, keep NULs out of TEXT, or store such values as BLOBs
-  (statewalker/cellb.dev#280; `test/p83-text-with-nul.test.ts` pins both).
+  ([cellb.dev#280](https://github.com/statewalker/cellb.dev/issues/280); `test/p83-text-with-nul.test.ts` pins both).
 - **The workspace runs CellB from its TypeScript sources**, while the published package runs from
   `dist/` (`publishConfig.exports`). `scripts/pack-check.mjs` checks the built package in CI, so a
   change that only breaks the build shows up there and not in the workspace's tests.
@@ -259,8 +244,8 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   `python_workers` flag and its Pyodide bundle; `workerd serve` with a wrangler config refuses a
   `.py` main. CellB has no Pyodide: it refuses a `.py` main with a message that says so (P94;
   the flag alone on a JavaScript Worker changes nothing), and runs Python in a container class instead
-  ([Containers](services/containers.md)). Tracked in statewalker/cellb.dev#400.
+  ([Containers](services/containers.md)). Tracked in [cellb.dev#400](https://github.com/statewalker/cellb.dev/issues/400).
 - **Telemetry is partial.** Invocations, `fetch` subrequests, Durable Object calls and `console.*`
   are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and
-  binding spans (#397), a trace continued on another node (#398), hibernatable WebSocket events,
-  dynamic Worker consoles, `cpu_time_ms` and any export from a browser (#399).
+  binding spans ([cellb.dev#397](https://github.com/statewalker/cellb.dev/issues/397)), a trace continued on another node ([cellb.dev#398](https://github.com/statewalker/cellb.dev/issues/398)), hibernatable WebSocket events,
+  dynamic Worker consoles, `cpu_time_ms` and any export from a browser ([cellb.dev#399](https://github.com/statewalker/cellb.dev/issues/399)).

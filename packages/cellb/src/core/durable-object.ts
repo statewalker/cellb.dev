@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "./state.js";
 
-/** Stand-in for `import { DurableObject } from "cloudflare:workers"` (mapped via webrun-modules ~deps/ in P08). */
+/** Stand-in for `import { DurableObject } from "cloudflare:workers"` (mapped via webrun-modules ~deps/). */
 export class DurableObject<Env = unknown> {
   protected ctx: DurableObjectState;
   protected env: Env;

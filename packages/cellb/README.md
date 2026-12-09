@@ -1,26 +1,26 @@
 # @statewalker/cellb
 
-cellb is a Durable Objects runtime written in TypeScript that runs the same Workers code in a
+CellB is a Durable Objects runtime written in TypeScript that runs the same Workers code in a
 browser and in Node. A Worker module and its Durable Object classes, unmodified, get synchronous
 SQLite storage, input and output gates, stubs with `fetch` and RPC, alarms, WebSockets, Worker
 Loaders and facets. In a browser the cells live in SQLite on OPFS inside Dedicated Workers and are
 reached through a ServiceWorker; in Node they live in `node:sqlite`. Cells are stored exactly as
-`workerd serve` stores them (or as celld 0.6.3 did), so one cell can move between cellb in a
-browser, cellb in Node and workerd nodes through one bucket.
+`workerd serve` stores them (or as celld 0.6.3 did), so one cell can move between CellB in a
+browser, CellB in Node and workerd nodes through one bucket.
 
 ## Why it exists
 
 Workers and Durable Objects normally need a server: Cloudflare or workerd (which Miniflare wraps,
 and which now also does what celld did), all native binaries. That leaves out a browser tab, which can hold durable state in OPFS
-but cannot run a binary, accept a socket, or start a server. cellb is the runtime written for that
+but cannot run a binary, accept a socket, or start a server. CellB is the runtime written for that
 constraint: pure TypeScript, synchronous SQLite through WebAssembly, HTTP through a ServiceWorker,
 WebSockets over MessagePorts. The same core runs in Node, so a project behaves the same on both.
 
 workerd is the reference, not an afterthought
-([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)). cellb replays the answers of the real
+([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)). CellB replays the answers of the real
 `workerd serve`, stores cells in its format, speaks its cluster protocol and exports traces and logs
-as it does ([docs/telemetry.md](docs/telemetry.md)), so a cluster can mix workerd nodes, cellb nodes
-and browsers. celld has been folded into workerd (celld.dev leads there); cellb still reads and
+as it does ([docs/telemetry.md](docs/telemetry.md)), so a cluster can mix workerd nodes, CellB nodes
+and browsers. celld has been folded into workerd (celld.dev leads there); CellB still reads and
 writes celld 0.6.3's format and speaks its peer protocol, so existing celld fleets keep working.
 
 ## How to use it
@@ -30,25 +30,58 @@ npm install @statewalker/cellb
 npm install esbuild   # for loadProject and cellb build on Node (an optional peer dependency)
 ```
 
-The package has nine entry points: the root for every host, one each for Node and browsers, and
-six more for pages, bundling, hosting and containers. Published, it is
-JavaScript with type declarations (`dist/`, built by `scripts/build.mjs`); in this repository the
-entry points are the TypeScript sources, which cellb's tests and browser pages import directly
-(the examples, in a workspace of their own, use the published package).
-In a browser app, a bundler must handle `new Worker(new URL("…", import.meta.url))`: the LTX store
-worker is started that way (checked with a Vite build, see `scripts/pack-check.mjs`).
+The package has ten entry points: the root for every host, one each for Node and browsers, and
+seven more for pages, bundling, hosting, containers and telemetry. Published, it is JavaScript with
+type declarations. In a browser app, a bundler must handle
+`new Worker(new URL("…", import.meta.url))`, which Vite does: the LTX store worker is started that
+way.
 
-| Import | What it gives |
-|---|---|
-| `@statewalker/cellb` | the runtime (`createCellRuntime`, `createProjectRuntime` with `loadProjectBindings`), `DurableObject` and `WorkerEntrypoint`, the ports and `CellStorage`, `celldBucket` and `workerdBucket`, the object stores (`s3ObjectStore`, `memoryObjectStore`, `filesApiObjectStore`), `filesApiLtxLog`, `filesApiChangeLog`, `filesApiBackup`, `wasmMemoryOpener` (in-memory SQLite WASM), links over ports, `CellRouter`, `createShardWorker`, the WebSocket classes (and `withUpgrade`, for an upgrade request a browser can make), and the errors embedders catch |
-| `@statewalker/cellb/node` | `loadProject` and `buildProject` (the `cellb build` command), `createFragmentHost` (many projects side by side, at `/fragments/{id}/`), `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `loadNodeProject`, `startProjectShards` (a project over worker threads), `applyNodeD1Migrations`, celld's peer protocol (`startCelldPeerServer`, `celldPeers`), workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for browsers: `attachClusterBridge`, `serveClusterRelay`), and `startFleetNode` (the `cellb serve` command: a node of a celld fleet or a workerd cluster) |
-| `@statewalker/cellb/browser` | `loadProject` (a `cellb build` folder by URL, or sources with a compiler), `browserProjectRuntime`, `startProjectShards`, `joinProjectShards` and `serveProjectShard` (shards in workers and tabs), `joinFragmentShards` and `serveFragmentShard` (the fragment host's pool), `installProjectRouter` (the ServiceWorker side), `sahpoolOpener`, `idbObjectStore`, `serviceWorkerConnector` |
-| `@statewalker/cellb/tabs` | the tab side and the ServiceWorker side of a project shared by the tabs (`joinProjectShards`, `installProjectRouter`, `shardOwner`), and of the fragment host's pool (`joinFragmentShards`), without the shard runtime: what a page and its ServiceWorker import |
-| `@statewalker/cellb/site` | `createProjectSite`: a project's sources compiled in the browser and served by an in-browser HTTP server (`browserProjectRuntime({ site })`); `siteCompiler` for `loadProject`, and `siteHostOverPort` / `hostSitesForWorker` to host a worker's site from its page. Needs the optional peer dependencies `@statewalker/webrun-modules`, `@statewalker/webrun-site-builder` and `@statewalker/webrun-site-host` (the ServiceWorker host) |
-| `@statewalker/cellb/bundle` | `bundleCompiler`: a project's sources bundled in the browser for `loadProject`, with webrun-bundler on esbuild-wasm. Needs the optional peer dependency `@statewalker/webrun-bundler`; the caller passes esbuild-wasm, initialized |
-| `@statewalker/cellb/host-modules` | for bundlers other than cellb's own (webrun-bundler in a browser, say): the sources of `cloudflare:workers`, `node:*` and the Workers globals as cellb's realms provide them (`cellbHostModule`, `CELLS_GLOBALS_MODULE`) |
-| `@statewalker/cellb/isolate-worker` | the Dedicated Worker that runs a Worker-Loader Worker in a realm of its own (`isolateScript`) |
-| `@statewalker/cellb/container` | Cloudflare's container API over an engine: `createContainer` (`ctx.container`), the `ContainerEngine`, `ContainerHandle` and `ContainerSpec` types an engine implements, and `DEFAULT_INACTIVITY_MS`; the engines (Wasmer, Lifo) are in `@statewalker/cellb-containers` |
+- **`@statewalker/cellb`**: the runtime and what every host uses.
+  - The runtime: `createCellRuntime`, `createProjectRuntime` with `loadProjectBindings`,
+    `DurableObject` and `WorkerEntrypoint`, the ports and `CellStorage`.
+  - Storage: `celldBucket` and `workerdBucket`, the object stores (`s3ObjectStore`,
+    `memoryObjectStore`, `filesApiObjectStore`), `filesApiLtxLog`, `filesApiChangeLog`,
+    `filesApiBackup`, `wasmMemoryOpener` (in-memory SQLite WASM).
+  - The rest: links over ports, `CellRouter`, `createShardWorker`, the WebSocket classes (and
+    `withUpgrade`, for an upgrade request a browser can make), and the errors embedders catch.
+- **`@statewalker/cellb/node`**: running projects in Node.
+  - `loadProject` and `buildProject` (the `cellb build` command), `loadNodeProject`,
+    `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `applyNodeD1Migrations`.
+  - `createFragmentHost` (many projects side by side, at `/fragments/{id}/`) and
+    `startProjectShards` (a project over worker threads).
+  - workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for
+    browsers: `attachClusterBridge`, `serveClusterRelay`), celld's peer protocol
+    (`startCelldPeerServer`, `celldPeers`), and `startFleetNode` (the `cellb serve` command: a node
+    of a celld fleet or a workerd cluster).
+- **`@statewalker/cellb/browser`**: running projects in a browser worker.
+  - `loadProject` (a `cellb build` folder by URL, or sources with a compiler),
+    `browserProjectRuntime`, `sahpoolOpener`, `idbObjectStore`, `serviceWorkerConnector`.
+  - Shards in workers and tabs: `startProjectShards`, `joinProjectShards`, `serveProjectShard`,
+    `joinFragmentShards` and `serveFragmentShard` (the fragment host's pool), and
+    `installProjectRouter` (the ServiceWorker side).
+- **`@statewalker/cellb/tabs`**: what a page and its ServiceWorker import for a project shared by
+  the tabs, without the shard runtime: `joinProjectShards`, `installProjectRouter`, `shardOwner`
+  and `joinFragmentShards`.
+- **`@statewalker/cellb/site`**: `createProjectSite`, a project's sources compiled in the browser
+  and served by an in-browser HTTP server (`browserProjectRuntime({ site })`); `siteCompiler` for
+  `loadProject`; `siteHostOverPort` and `hostSitesForWorker` to host a worker's site from its page.
+  Needs the optional peer dependencies `@statewalker/webrun-modules`,
+  `@statewalker/webrun-site-builder` and `@statewalker/webrun-site-host`.
+- **`@statewalker/cellb/bundle`**: `bundleCompiler`, a project's sources bundled in the browser for
+  `loadProject` with webrun-bundler on esbuild-wasm. Needs the optional peer dependency
+  `@statewalker/webrun-bundler`; the caller passes esbuild-wasm, initialized.
+- **`@statewalker/cellb/host-modules`**: for bundlers other than CellB's own (webrun-bundler in a
+  browser, say), the sources of `cloudflare:workers`, `node:*` and the Workers globals as CellB's
+  realms provide them (`cellbHostModule`, `CELLS_GLOBALS_MODULE`).
+- **`@statewalker/cellb/isolate-worker`**: the Dedicated Worker that runs a Worker Loader's Worker
+  in a realm of its own (`isolateScript`).
+- **`@statewalker/cellb/container`**: Cloudflare's container API over an engine: `createContainer`
+  (`ctx.container`), the `ContainerEngine`, `ContainerHandle` and `ContainerSpec` types an engine
+  implements, and `DEFAULT_INACTIVITY_MS`. The engines (Wasmer, Lifo) are in
+  `@statewalker/cellb-containers`, which is not on npm yet (it lives in the repository's
+  `packages/containers`).
+- **`@statewalker/cellb/telemetry`**: workerd's telemetry, OTLP traces and logs
+  ([docs/telemetry.md](docs/telemetry.md)): `createTelemetry`, `telemetryFromEnvironment`.
 
 Node 22.13 or later is needed for `node:sqlite`. `loadNodeProject` bundles a project with
 `esbuild`, which the embedder must install.
@@ -179,8 +212,7 @@ await runtime.close();
 
 ### Many projects side by side: the fragment host
 
-`createFragmentHost` (Node) holds the server halves of a fragment platform's fragments (#191;
-statewalker-root ADR 2026-11-21-fragment-host-and-routing). Each one is a wrangler project loaded
+`createFragmentHost` (Node) holds the server halves of a fragment platform's fragments. Each one is a wrangler project loaded
 from its sources into a namespace of its own, so two projects may use the same Worker name, class
 and binding names without sharing a cell or any binding's data. Projects come and go while the
 host runs. A request to `/fragments/{id}/{path}` reaches the project's **fragment DO**, the object
@@ -203,7 +235,7 @@ folders (`cellb build`) are refused: their bundle reads the process's globals, s
 process. Add a fragment's source folder instead. Fragment ids are lowercase path segments
 (`org.example.notes`).
 
-**Moving a fragment's data to another host** (#199; statewalker-root#263): a disabled fragment's
+**Moving a fragment's data to another host**: a disabled fragment's
 data comes out as files (`[path, bytes]`, every file of `<data>/fragments/<id>/`), and goes into
 another host before the fragment is added there. A hand-over marks the source, so it cannot run
 (and write) again until it is reactivated (the Move rolled back) or removed with its data:
@@ -246,7 +278,7 @@ await fetch("/fragments/org.example.notes/list");
 await pool.remove("org.example.notes"); // its data is kept ({ withData: true } deletes its pools in every tab's shards)
 ```
 
-**Disabled and unknown fragments, and the host's own peer path** (statewalker-root#259).
+**Disabled and unknown fragments, and the host's own peer path**.
 `host.disable(id)` stops a fragment and keeps it known: its requests answer 503 and bindings to it
 are unavailable, without waking its DO, until `host.enable(id)` loads it again from the source it
 was added with (its data is kept; `state(id)` tells which). A fragment the host does not have
@@ -255,12 +287,12 @@ answers 404. With `createFragmentHost({ peerId })`, `/peers/{peerId}/fragments/{
 (`joinFragmentShards`' `add`, `remove`, `disable`, `enable`, and its `peerId`), and the router
 answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/<peerId>/…` as
 `<basePath>…`. Once `disable(id)` resolves, every request to the fragment answers 503
-(statewalker/cellb.dev#362): the shards let it go only after the router acknowledged the table
+([cellb.dev#362](https://github.com/statewalker/cellb.dev/issues/362)): the shards let it go only after the router acknowledged the table
 (`disable` fails after 15 s without one, and the fragment keeps running), a shard answers 503 for a
 fragment it let go on a disable, and a restarted router with no table yet waits for the tabs'
 tables (503 after 10 s) instead of dispatching.
 
-**Service bindings between fragments** (#192). A project's `services: [{ binding, service,
+**Service bindings between fragments**. A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,
 `fetch` and JS RPC, on Node and in a browser. Where a call runs follows the target's fragment DO:
 on the caller's shard it is JS RPC in the runtime instance, on another shard a request through the router
@@ -331,7 +363,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318   # optional, or WORKER
 npx cellb serve ./counter --format workerd --internal-listen 10.0.0.2:7000
 ```
 
-Objects move between `workerd serve` and cellb nodes, and calls reach whichever node owns the
+Objects move between `workerd serve` and CellB nodes, and calls reach whichever node owns the
 object ([docs/workerd-format.md](docs/workerd-format.md)).
 
 ### A wrangler project on the bucket of a celld fleet
@@ -481,27 +513,27 @@ docs/               topic pages
 ### Decisions a reader would otherwise undo
 
 - **Storage is a runtime's own format**, workerd's (`workerdBucket`) or celld 0.6.3's
-  (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between cellb and
+  (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
 - **KV, Queues and Workflows run celld's own JavaScript**, vendored unchanged, so a queue, workflow
-  instance or KV namespace written by celld continues on cellb, and back.
+  instance or KV namespace written by celld continues on CellB, and back.
 - **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
-  P73 replays the real `workerd serve`, and each scenario where cellb still answers as celld did is
+  P73 replays the real `workerd serve`, and each scenario where CellB still answers as celld did is
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
   still judged by their celld 0.6.3 recordings ([docs/conformance.md](docs/conformance.md)).
-- **No Python Workers.** workerd runs them only from config.capnp; cellb has no Pyodide and refuses
-  a `.py` main with a clear message (statewalker/cellb.dev#400).
+- **No Python Workers.** workerd runs them only from config.capnp; CellB has no Pyodide and refuses
+  a `.py` main with a clear message ([cellb.dev#400](https://github.com/statewalker/cellb.dev/issues/400)).
   Python runs in a container class instead (`@statewalker/cellb-containers`).
 - **The gates use no `AsyncLocalStorage`**, which browsers lack.
 - **A browser origin has a fixed number of shards**, because an OPFS pool is exclusive per worker
   ([docs/browser-host.md](docs/browser-host.md)).
 - **WebSockets travel over MessagePorts**, because a ServiceWorker cannot accept them. The client
   (`createWebSocketClass`) and the frames on the port are `webrun-http-browser`'s; the ends of a
-  `WebSocketPair` are cellb's, with workerd's semantics. A port has no send buffer to measure, so
+  `WebSocketPair` are CellB's, with workerd's semantics. A port has no send buffer to measure, so
   the server end acknowledges the bytes of each message it dispatched and a client's
   `bufferedAmount` counts the bytes not acknowledged yet: the WHATWG signal a sender throttles on.
-  workerd's server-side WebSocket has no `bufferedAmount`, and cellb's has none.
+  workerd's server-side WebSocket has no `bufferedAmount`, and CellB's has none.
 - **Each loaded Worker gets a realm of its own**, a worker thread in Node, or in a browser a
   Dedicated Worker when `isolateScript` is set (the browser `loadProject` sets it;
   `browserProjectRuntime` and the shard functions do not): as in celld's isolates, loaded code must
@@ -520,7 +552,7 @@ docs/               topic pages
 
 Objects are kept in workerd's format in a bucket that `workerd serve` instances share
 ([docs/workerd-format.md](docs/workerd-format.md)), or in celld's for an existing celld fleet.
-What cellb does not do yet is in [docs/gaps.md](docs/gaps.md); how it matches celld is in
+What CellB does not do yet is in [docs/gaps.md](docs/gaps.md); how it matches celld is in
 [docs/celld-compatibility.md](docs/celld-compatibility.md), and service by service (KV, D1, R2,
 Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, and what is not, is in
 [docs/security.md](docs/security.md). The vocabulary is in [GLOSSARY.md](../../GLOSSARY.md).
@@ -596,7 +628,7 @@ Run from `packages/cellb` after `pnpm install` at the repository root.
 | `pnpm interop:browser` | the same for Chromium |
 | `pnpm probes:browser` | the exploratory probes in Chromium (`e2e-browser/probes`), measurements printed, not part of `pnpm e2e`; among them the storage labs: `ltx-lab` (SQLite over a cell's LTX files; `LTX_STORE=worker`, `LTX_SYNC=1`) and `sqlite-lab` (SQLite in N workers, six storage modes). Add a spec name to run one |
 | `pnpm bench:cluster` | celld nodes and `cellb serve` nodes on one RustFS bucket (needs `scripts/interop-env.sh`): throughput and latency of celld-only, CellB-only and mixed clusters, failover after a `SIGKILL`, a graceful leave. See [bench/README.md](bench/README.md#hybrid-clusters) |
-| `pnpm bench`, `pnpm bench:browser` | the numbers celld's site reported, measured for cellb: durability (one writer, acknowledged writes after a `SIGKILL`, durable write latency, failover), speed (stateless requests, waking a hibernated cell) and density (memory per resident cell), on Node and in Chromium. See [bench/README.md](bench/README.md); `bench/results/` holds the last recorded runs |
+| `pnpm bench`, `pnpm bench:browser` | the numbers celld's site reported, measured for CellB: durability (one writer, acknowledged writes after a `SIGKILL`, durable write latency, failover), speed (stateless requests, waking a hibernated cell) and density (memory per resident cell), on Node and in Chromium. See [bench/README.md](bench/README.md); `bench/results/` holds the last recorded runs |
 | `pnpm mutate`, `pnpm mutate:browser` | mutation harnesses in a throw-away copy, after a baseline run; `MUTANTS=0,3` runs a subset |
 | `pnpm browser:dev` | the demo pages in `e2e-browser/pages`: `/` (one cell worker), `/sharded/`, `/backup/`, and `/host/`, the host app that runs a project folder |
 

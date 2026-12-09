@@ -12,15 +12,15 @@ fails, and what differs in Firefox and WebKit.
   `sahpoolOpener` (the opfs-sahpool VFS) needs no COOP/COEP headers, so any static host works.
 - **An opfs-sahpool pool is exclusive.** A second worker opening the same pool name fails with
   `NoModificationAllowedError`, so each worker gets its own pool.
-- **An opfs-sahpool pool has a fixed number of files until it grows**, and growing is asynchronous
-  while opening a database is not. `sahpoolOpener` gives the runtime instance `room(cellKey)`, and a cell's
-  first event waits until the pool has room for it. It reserves three files per cell, the
-  database, its journal and a spare, and an open cell keeps counting its journal until it has one
-  (SQLite makes it at the cell's first write). At each open the pool grows in the background
-  until two thirds of it are free, in steps of 16 files asked for in parallel, and a waiting cell
-  waits for what was needed when it asked. Each new file is an OPFS sync access handle,
-  made one at a time, and in a busy worker each one takes seconds (about 5 s with 32 Flue
-  conversations in one worker), so the pool has to grow before it is needed.
+- **The pool must grow before a cell needs it.** Opening a database is synchronous, but adding
+  files to the pool is not, and each new file can take seconds in a busy worker (about 5 s with 32
+  Flue conversations). `sahpoolOpener` reserves three files per open cell and grows the pool in the
+  background until two thirds of it is free.
+  - It gives the runtime `room(cellKey)`, and a cell's first event waits until the pool has room
+    for it: the database, its journal (counted until SQLite makes it at the cell's first write) and
+    a spare.
+  - The pool grows at each open, in steps of 16 files asked for in parallel; a waiting cell waits
+    for what was needed when it asked.
 - **One worker's cells share one SQLite heap of at most 2 GiB, which never shrinks.** Each open
   cell takes about 101 KB of it in Chromium, with lookaside turned off and 4 KiB pages for a new
   database (about 120 KB in Node with the same build).
@@ -174,18 +174,19 @@ more cores.
 - **A tab closes or crashes:** it runs no more code. Its locks are released, and the router sees
   each shard worker's own lock go and fails the requests in flight there with
   `ShardOwnerLostError`. The other tabs take the shards over within `checkMs` (1 s).
-- **The ServiceWorker restarts:** it asks the tabs for their shards' links again. The browser stops
-  an idle ServiceWorker, and its ports die without telling anyone. A request to it starts it
-  again, but a call that begins in a shard (an alarm, a timer, a WebSocket message) to an object
-  in another shard does not. webrun-http-browser handles both: the router holds a Web Lock while
-  it lives, which each shard watches; a shard whose router is gone wakes the ServiceWorker through
-  its tab, and its next call goes through once the links are back. A call already in flight when
-  the ServiceWorker stopped has lost its answer: it fails ("The router was lost while this call
-  was in flight"), and may or may not have been applied. To make that rare, a shard with calls
-  into other shards in flight keeps the ServiceWorker up. Those calls travel over MessagePorts, so
-  the ServiceWorker sees no events from them, and Chromium stops a ServiceWorker after about 30 s
-  without events. The ServiceWorker can still stop for other reasons (an update, a crash, memory
-  pressure), so this failure remains possible.
+- **The ServiceWorker restarts:** it asks the tabs for their shards' links again. A call between
+  shards that was in flight when it stopped fails ("The router was lost while this call was in
+  flight") and may or may not have been applied, so make such calls safe to retry.
+  - The browser stops an idle ServiceWorker, and its ports die without telling anyone. A request
+    to it starts it again, but a call that begins in a shard (an alarm, a timer, a WebSocket
+    message) to an object in another shard does not.
+  - webrun-http-browser handles both: the router holds a Web Lock while it lives, which each shard
+    watches; a shard whose router is gone wakes the ServiceWorker through its tab, and its next
+    call goes through once the links are back.
+  - A shard with calls into other shards in flight keeps the ServiceWorker up, since those calls
+    travel over MessagePorts, which the ServiceWorker sees no events from (Chromium stops one after
+    about 30 s without events). It can still stop for other reasons (an update, a crash, memory
+    pressure).
 - **Tests of the idle timeout need a Chromium without Playwright's DevTools sessions.** Playwright
   attaches one to every ServiceWorker, which keeps it running. `e2e-browser/raw-chromium.ts` drives
   a separate Chromium over CDP, attached to its pages only.
@@ -228,14 +229,15 @@ shard worker                                          LTX store worker (one per 
 - **Commits.** The journal is in memory (`journal_mode=MEMORY`). At `xSync` the transaction's
   pages become one LTX file, written under a temporary name and moved into place, so no reader
   sees a partial file.
-- **Compaction.** Once a cell has `compactAfter` files (default 64), or once the files after the
-  snapshot hold more than half of it (and at least 1 MiB), the store writes a new snapshot beside
-  the old files. It streams the snapshot, so only a run of pages and the index are in memory, and
-  swaps the files between two requests. The swap moves the snapshot into place first and then
-  removes the files it replaces, so a swap cut short (a closed tab, a lost connection) leaves a
-  cell that opens from the snapshot, and the next open removes the leftovers. It checks the free
-  space first (on OPFS, the origin's estimate) and skips the compaction if there is no room for
-  the new snapshot.
+- **Compaction.** The store writes a new snapshot once a cell has `compactAfter` files (default
+  64), or once the files after the snapshot hold more than half of it (and at least 1 MiB).
+  - It streams the snapshot, so only a run of pages and the index are in memory, and swaps the
+    files between two requests.
+  - The swap moves the snapshot into place first and then removes the files it replaces, so a swap
+    cut short (a closed tab, a lost connection) leaves a cell that opens from the snapshot; the
+    next open removes the leftovers.
+  - It checks the free space first (on OPFS, the origin's estimate) and skips the compaction if
+    there is no room for the new snapshot.
 - **One writer per cell.** The store holds a Web Lock per cell, named after the directory and
   the cell, while the cell is open. A store that wants a cell held by another tab or worker waits
   up to 20 s, since on a reload the previous page lets go a moment later. Then it fails the
@@ -374,7 +376,7 @@ would be read half done.
 
 #### Importing cells: `importCells`
 
-The other way (#199), `loadProject(url, { data, importCells: { files, overwrite } })` writes
+The other way ([cellb.dev#199](https://github.com/statewalker/cellb.dev/issues/199)), `loadProject(url, { data, importCells: { files, overwrite } })` writes
 cells into the OPFS pool before the runtime instance opens any: `exportCells()`' files from another
 browser, or the `*.sqlite` files of a Node data directory (`exportCellFiles(dir)`). The objects
 keep their ids (a name's `idFromName` is the same everywhere) and their data. The load fails when
@@ -387,7 +389,7 @@ hand-over guard, which keeps a source from writing after a move, is Node's (`exp
 #### Moving a fragment out of the browser fragment host
 
 `joinFragmentShards(…)` takes part in the hand-over of a fragment's data, as Node's fragment host
-does (statewalker/cellb.dev#261):
+does ([cellb.dev#261](https://github.com/statewalker/cellb.dev/issues/261)):
 
 ```ts
 await tabs.disable("notes"); // in every open tab that has it enabled
@@ -559,13 +561,14 @@ skips (the `knownGap` scenarios) and the two specs described below.
 Firefox 157 runs module ServiceWorkers, module Dedicated Workers, OPFS synchronous access handles
 (sahpool) and Web Locks. What differs:
 
-- **A forwarded request body arrives as the text `[object ReadableStream]`.** Firefox has no
-  `Request.body` and does not take a `ReadableStream` as a request body; it stores the stream's
-  string form instead. `createCellRuntime` gives Firefox a `request.body`, a stream read from
-  `arrayBuffer()` on its first read, so the whole body is in memory first. Worker code that reads
-  it works (browser tests: `celld-projects` and `site-projects` `kv` and `r2`, `miniflare`). Code that
-  passes it on, as in `new Request(url, { body: request.body })`, sends that text. Pass
-  `await request.arrayBuffer()` or the request itself instead. The getter sits on a prototype
+- **A forwarded request body arrives as the text `[object ReadableStream]`.** Code that passes
+  `request.body` on, as in `new Request(url, { body: request.body })`, sends that text in Firefox.
+  Pass `await request.arrayBuffer()` or the request itself instead.
+  - Firefox has no `Request.body` and does not take a `ReadableStream` as a request body; it stores
+    the stream's string form instead. `createCellRuntime` gives Firefox a `request.body`, a stream
+    read from `arrayBuffer()` on its first read, so the whole body is in memory first; Worker code
+    that reads it works.
+  - The getter sits on a prototype
   below `Request.prototype` rather than on it, because `@statewalker/webrun-http-streams` checks
   whether `Request.prototype` owns `body` to decide whether it may build requests with stream
   bodies, and that check must keep returning false. Where CellB rebuilds a request itself (a

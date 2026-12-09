@@ -34,9 +34,7 @@
 }
 .cr-steps li {
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .cr-status {
   margin: 0.6rem 0 0 !important;

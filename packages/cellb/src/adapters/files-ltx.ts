@@ -17,6 +17,7 @@ export interface FilesApiLtxLogOptions {
   onError?: (cellKey: string, error: unknown) => void;
 }
 
+/** The LTX log on a FilesApi, as described in the module comment above. */
 export function filesApiLtxLog(files: FilesApi, opts: FilesApiLtxLogOptions = {}) {
   const dir = (opts.dir ?? "/cells").replace(/\/$/, "");
   const root = dir.endsWith("/cells") ? dir.slice(0, -"/cells".length) : dir;

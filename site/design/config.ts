@@ -20,9 +20,13 @@ export const footer: { title: string; text?: string; links?: { label: string; li
       links: [
         { label: "Getting started", link: "/getting-started/" },
         { label: "How it works", link: "/concepts/" },
+        { label: "Guides", link: "/guides/browser/" },
         { label: "Services", link: "/services/" },
+        { label: "Compatibility", link: "/compatibility/" },
         { label: "Platform", link: "/platform/" },
         { label: "Examples & demos", link: "/examples/" },
+        { label: "Reference", link: "/reference/package/" },
+        { label: "API reference", link: "/api/cellb/" },
       ],
     },
     {

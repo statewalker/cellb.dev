@@ -102,6 +102,7 @@ function shardEntry(): Promise<string> {
   return entry;
 }
 
+/** Runs one project over several worker threads, routing each request to the thread that owns its cell. */
 export async function startProjectShards(
   opts: NodeProjectShardsOptions,
 ): Promise<NodeProjectShards> {

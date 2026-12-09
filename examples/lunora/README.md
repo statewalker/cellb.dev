@@ -8,8 +8,7 @@ is private: it is a test of CellB, not a library, and Lunora is alpha.
 Lunora's `@lunora/platform-celld` targets [denoland/celld](https://github.com/denoland/celld), the
 celld CellB follows, so a Lunora app built for celld is a third-party workload for CellB: a
 generated `ShardDO` with SQLite, hibernatable WebSockets with tags, alarms, and Lunora's
-reactive engine on top. Research: statewalker/statewalker-root#281
-(`subjects/platform/research/lunora.md`); this example: statewalker/statewalker-root#532.
+reactive engine on top.
 
 ## How to use it
 
@@ -63,7 +62,7 @@ Result on CellB 0.16.0 (`unsupported: []`): **71 passed, 9 skipped, 1 known gap*
 - **The known gap**, pinned in `KNOWN_GAPS` (the leg must still fail, so a fix shows):
   `host contract > ShardHost > serializes mutations so no two closures interleave`. Two sibling
   `blockConcurrencyWhile()` sections run at once on CellB; workerd and celld run them one after
-  the other. statewalker/cellb.dev#346.
+  the other. [cellb.dev#346](https://github.com/statewalker/cellb.dev/issues/346).
 - **The 9 skips** are the suites' own, for test hooks the celld TCK worker does not supply, the
   same on celld: dispatch-level isolation (`never lets a task outside a mutation observe its
   uncommitted writes`), recycle simulation (2 socket legs), mutable socket tags, the dead-letter

@@ -1,7 +1,7 @@
 # Benchmarks
 
-CellB's numbers for durability, speed and density, measured the way
-celld's site (celld.dev, which now leads to workerd) reported celld's. Each scenario runs in a child process of its own
+CellB's own costs for durability, speed and density, measured on Node and in Chromium (the rows
+are the ones celld's site used to report for celld). Each scenario runs in a child process of its own
 and imports the built
 package (`dist/`), as a user of the published package would. The browser half runs the same
 Worker in a Dedicated Worker in Chromium.
@@ -83,7 +83,7 @@ Compare like with like:
 
 ### Results (`results/runtimes.json`: one 4-vCPU VM, load generator on the same machine)
 
-Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in cores busy, and memory in MB as average RSS / average PSS. CellB on Node runs with AsyncLocalStorage on AsyncContextFrame, as `cellb serve` runs, and with #290's fixes: WAL with one sync per commit, prepared statements reused, and exclusive locking in Chromium.
+Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in cores busy, and memory in MB as average RSS / average PSS. CellB on Node runs with AsyncLocalStorage on AsyncContextFrame, as `cellb serve` runs, and with [cellb.dev#290](https://github.com/statewalker/cellb.dev/issues/290)'s fixes: WAL with one sync per commit, prepared statements reused, and exclusive locking in Chromium.
 
 | Workload | Runtime | 1 client: rps, p50 / p99 | 32 clients: rps, p50 / p99 | CPU | RSS / PSS |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@ Requests/s and latency p50 / p99 (ms) at 1 and 32 clients. At 32 clients: CPU in
 Read with care:
 - **Stateless over HTTP is close.** Both runtimes use about 0.5 cores, and the client on the same machine uses more than either.
 - **Reads over HTTP are at parity:** 6,565/s for CellB against 6,862/s for workerd.
-- **Writes:** CellB does 1,179/s against workerd's 1,719/s, and grows with clients. Before #290 it stayed at about 420/s.
+- **Writes:** CellB does 1,179/s against workerd's 1,719/s, and grows with clients. Before [cellb.dev#290](https://github.com/statewalker/cellb.dev/issues/290) it stayed at about 420/s.
   - Cells run in WAL with one sync per commit, workerd's guarantee.
   - `nodeSqliteOpener(dir, { durability: "normal" })` syncs at checkpoints only; an experiment with those settings reached about 2,700 writes/s over HTTP.
 - **In process is not "HTTP subtracted".** Calls issued in the same tick can share one commit, so `hot` and `write` scale further there.
@@ -119,9 +119,9 @@ Read with care:
   - With exclusive locking, SQLite keeps its page cache across transactions: reads reach 9,002/s, about 20× what they were.
   - Writes stay bound by OPFS `write` calls, at 110/s. A WAL journal in Chromium (2–3× in an experiment) is the next step.
 - **Chromium memory.** It is the whole browser: browser, GPU, renderer and the worker. RSS counts the pages they share once per process; compare PSS, about 478 MB at 32 stateless clients.
-- **Before #290's fixes,** CellB did 423 writes/s and 3,268 reads/s over HTTP, and 428 reads/s in Chromium. Between runs on this machine, workerd itself varied by up to 1.35×, so compare runtimes within one run.
+- **Before [cellb.dev#290](https://github.com/statewalker/cellb.dev/issues/290)'s fixes,** CellB did 423 writes/s and 3,268 reads/s over HTTP, and 428 reads/s in Chromium. Between runs on this machine, workerd itself varied by up to 1.35×, so compare runtimes within one run.
 
-Findings and the improvements they point to: statewalker-root `subjects/runtimes/research/cellb-performance-and-logs.md`. Each row of the JSON also has p90, max, errors, the load generator's CPU, and idle and peak RSS and PSS.
+Each row of the JSON also has p90, max, errors, the load generator's CPU, and idle and peak RSS and PSS.
 
 ## WebSockets into a loaded Worker
 
@@ -185,25 +185,25 @@ it):
 | celld × 1 | 700 | 44 ms | 82 ms | 1.24 |
 | celld × 2 | 1,555 | 17 ms | 91 ms | 1.25 |
 | celld × 4 | 1,439 | 20 ms | 82 ms | 1.66 |
-| cellb × 1 | 668 | 43 ms | 139 ms | 1.28 |
-| cellb × 2 | 594 | 48 ms | 154 ms | 2.21 |
-| cellb × 4 | 447 | 61 ms | 228 ms | 3.83 |
-| celld × 1 + cellb × 1 | 662 | 57 ms | 146 ms | 0.79 + 1.28 |
-| celld × 2 + cellb × 2 | 748 | 35 ms | 167 ms | 1.05 + 1.42 |
+| CellB × 1 | 668 | 43 ms | 139 ms | 1.28 |
+| CellB × 2 | 594 | 48 ms | 154 ms | 2.21 |
+| CellB × 4 | 447 | 61 ms | 228 ms | 3.83 |
+| celld × 1 + CellB × 1 | 662 | 57 ms | 146 ms | 0.79 + 1.28 |
+| celld × 2 + CellB × 2 | 748 | 35 ms | 167 ms | 1.05 + 1.42 |
 
-| 2 celld + 2 cellb, one node stops | Cells answering again | Longest gap | Failed requests | Lost or repeated values |
+| 2 celld + 2 CellB, one node stops | Cells answering again | Longest gap | Failed requests | Lost or repeated values |
 |---|---|---|---|---|
-| a cellb node, `SIGKILL` | 40 / 40 | 9.8 s | 2,536 | 0 |
+| a CellB node, `SIGKILL` | 40 / 40 | 9.8 s | 2,536 | 0 |
 | a celld node, `SIGKILL` | 40 / 40 | 9.8 s | 1,435 | 0 |
-| a cellb node, `SIGTERM` | 40 / 40 | 0.3 s | 0 | 0 |
+| a CellB node, `SIGTERM` | 40 / 40 | 0.3 s | 0 | 0 |
 | a celld node, `SIGTERM` | 40 / 40 | 0.6 s | 1 | 0 |
 
 - **One node: the same.** A single node of either runtime answers about 680 requests/s, each
   write acknowledged after its LTX file is in the bucket (a lone node has no follower).
-- **From two nodes, both lead log tier sessions.** celld and cellb nodes alike acknowledge a write
+- **From two nodes, both lead log tier sessions.** celld and CellB nodes alike acknowledge a write
   once a follower holds it (`cellb serve` leads by default, `--durability fleet`), and each follows
   the others. For celld that is the jump from one node to two: its request path is fast, so the
-  bucket's round trip was its latency. For cellb the latency is the same with `--durability bucket`
+  bucket's round trip was its latency. For CellB the latency is the same with `--durability bucket`
   (measured: p50 56 ms either way with two nodes): its request path in JavaScript, about 1.3 ms of
   CPU per request, is what bounds it on these 4 shared vCPUs, not the durability.
 - **A routed call costs CellB about 0.9 ms of CPU** (30 s steady state with `DURABILITY=bucket`,

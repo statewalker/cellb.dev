@@ -29,7 +29,7 @@ with `workerd serve`; what still differs is listed in
 [`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)
 and is being aligned (statewalker/cellb.dev#274). Scenarios not yet aligned are still judged by
 celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario has a page on
-[cellb.dev](https://cellb.dev/examples/conformance/) that runs it in your browser and shows cellb's
+[cellb.dev](https://cellb.dev/compatibility/conformance/examples/) that runs it in your browser and shows cellb's
 answers next to the recorded ones; [cellb.dev](https://cellb.dev/#supported-services-measured-against-workerd) shows, per feature, how
 many answer as workerd does.
 

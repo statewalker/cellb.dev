@@ -3,7 +3,8 @@
 A container runs a program that is not JavaScript beside the Durable Object that needs it: a
 Python or PHP server, a shell, Node-compatible JavaScript. celld runs containers with Docker or
 Podman. CellB runs them in browsers and in Node with
-[`@statewalker/cellb-containers`](../../../containers/README.md), which backs Cloudflare's
+[`@statewalker/cellb-containers`](../../../containers/README.md) (not on npm yet: it lives in the
+repository's `packages/containers`), which backs Cloudflare's
 `ctx.container` API with two engines: [Wasmer](https://docs.wasmer.io/runtime/js/) WASIX sandboxes
 (Python, PHP, bash, your own WASI builds; the isolation boundary, for code you do not trust) and
 [Lifo](https://lifo.sh), a Linux-like OS in TypeScript (shell, `node`, `npm`; for code you trust).
@@ -63,7 +64,8 @@ export class PyRunner extends DurableObject {
 }
 ```
 
-The host adapter gives the runtime instance an engine, once per node:
+The host adapter gives the runtime an engine, once per node (`@statewalker/cellb-containers` is
+not on npm yet):
 
 ```js
 import { loadProject } from "@statewalker/cellb/node"; // or /browser, in a worker

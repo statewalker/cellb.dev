@@ -14,7 +14,7 @@ key differs. KV values are V8-serialized in both.
 
 The workerd layout is workerd 1.20261207.1's. That release renamed an object's ownership record
 from `own.json` to `leader.json` (same fields: `node`, `epoch`, `from`) and reads no `own.json`, so
-objects a 1.20261129 cluster left in a bucket start empty on it (statewalker/cellb.dev#410).
+objects a 1.20261129 cluster left in a bucket start empty on it ([cellb.dev#410](https://github.com/statewalker/cellb.dev/issues/410)).
 CellB keeps such objects: when an object has no `leader.json` but an `own.json` (CellB 0.17 to
 0.22 wrote one too), a node takes it over from that record, at its next epoch and recovering its
 last session, unless a live node holds it. It advances `own.json` to the same claim before it
@@ -23,7 +23,7 @@ cluster's nodes together: an older node reads only `own.json`.
 
 ## Choosing one
 
-A runtime instance's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
+A runtime's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
 `workerdBucket` is workerd), the environment variable `CELLB_STORAGE_FORMAT=workerd` (Node), else
 celld.
 
@@ -57,9 +57,9 @@ few batches after it.
 The cells' SQLite files live on the node's persistent storage, never only in memory: an OPFS pool
 in a browser (with any bucket, `idb` included; in memory only where OPFS has no synchronous
 access), a directory on Node (`nodeSqliteOpener(dir)`). The bucket keeps no copy of them either:
-commits ship the pages they changed, compaction snapshots the root's database from the runtime instance's
+commits ship the pages they changed, compaction snapshots the root's database from the runtime's
 image (or, for an object with facets, rebuilds from the bucket's files, as workerd rebuilds from
-its log), and a clean stop folds the session from the runtime instance's final image.
+its log), and a clean stop folds the session from the runtime's final image.
 
 A node keeps its own copy of an object when it can vouch for it, as workerd skips the restore of
 an object it held: after a clean release with every commit in the bucket, `workerdBucket` records
@@ -158,12 +158,12 @@ Tests:
   workerd disagree (error wording, KV, D1, Queues, Workflows, static assets, R2).
   `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
   against its recording (`conformance/record-workerd-serve.ts`): 33 of 60 agree, and the rest are
-  pinned there with their reasons (statewalker/cellb.dev#274).
+  pinned there with their reasons ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 - **A new node is unknown to workerd until its next listing** of node records (once a lease round):
   until then, a workerd node fails a request for an object the new node owns.
 - **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
   functions and streams inside them are refused, as between CellB nodes.
-- **The `ltx` browser storage** (the LTX VFS) is celld's LTX only (statewalker/cellb.dev#271); the
+- **The `ltx` browser storage** (the LTX VFS) is celld's LTX only ([cellb.dev#271](https://github.com/statewalker/cellb.dev/issues/271)); the
   other browser buckets (`opfs`, `idb`, `s3`, `store`) take `format: "workerd"`.
 - **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.
 - Not served on CellB's cluster port: workerd's deployments (`getEntrypoint`, `v1/deploy/`),

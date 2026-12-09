@@ -1,17 +1,17 @@
 # Containers per node
 
-How many containers one cellb node runs and keeps using, in Node and in Chromium, and what limits
-it. A node here is one cellb project with one container engine (one Wasmer client): a Node
+How many containers one CellB node runs and keeps using, in Node and in Chromium, and what limits
+it. A node here is one CellB project with one container engine (one Wasmer client): a Node
 process, or a browser worker.
 
 ## How it was measured
 
-One cellb project (the [Python](../examples/python) or [PHP](../examples/php) example) and one
+One CellB project (the [Python](../examples/python) or [PHP](../examples/php) example) and one
 engine. Each step sends the first request to a new cell, which starts that cell's container (a
 Python or PHP HTTP server). Then every earlier cell is asked again and must answer from its own
 container, still running (`startedMs: 0`: not restarted). The run stops at `CAPACITY_MAX` (default
 200 in Node, 64 in Chromium: set it to 200 to reproduce the Chromium numbers), at the
-first failure, or before the machine has less than 2 GB left, as cellb's
+first failure, or before the machine has less than 2 GB left, as CellB's
 [browser capacity](../../cellb/docs/browser-capacity.md) probes do. Memory is PSS from `/proc`
 (shared pages divided among the processes sharing them): the Node process, or Chromium's renderer.
 

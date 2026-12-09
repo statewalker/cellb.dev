@@ -1,9 +1,9 @@
 # KV
 
-Each `kv_namespaces` entry gives the Worker an `env.<BINDING>` with `get`, `put`, `delete` and the
-rest of the Workers KV API. CellB runs celld's own KV code (celld's `services/kv.js`, vendored as
-`vendor/celld/kv.js` with only an export added), so values, limits and error messages are celld's,
-and a namespace's data moves between celld and CellB with its cell.
+Each `kv_namespaces` entry gives the Worker an `env.<BINDING>` with the Workers KV API. CellB runs
+celld's own KV code, so values, limits and error messages match celld's, and a namespace's data
+moves with its cell. (The code is celld's `services/kv.js`, vendored as `vendor/celld/kv.js` with
+only an export added.)
 
 ```jsonc
 {
