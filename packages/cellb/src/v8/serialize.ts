@@ -75,6 +75,18 @@ const WORKERD_ERRORS: Record<number, string> = {
   13: "SuppressedError",
 };
 
+/**
+ * A view's intrinsic kind, as V8 reads it: "Uint8Array" for a subclass too (Node's Buffer), from
+ * any realm; "DataView" for a DataView. Not its constructor's name, which a subclass changes.
+ */
+const typedArrayKind = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get as (this: unknown) => string | undefined;
+function viewKind(v: ArrayBufferView): string {
+  return typedArrayKind.call(v) ?? "DataView";
+}
+
 const VIEW_TAGS: [string, number][] = [
   ["Int8Array", 0x62],
   ["Uint8Array", 0x42],
@@ -225,7 +237,8 @@ export function serialize(value: unknown, host?: HostObjects): Uint8Array {
       w.varint(v.byteLength);
       w.bytes(bytes);
       remember(v);
-      const tag = VIEW_TAGS.find(([name]) => v.constructor.name === name)?.[1];
+      const kind = viewKind(v);
+      const tag = VIEW_TAGS.find(([name]) => kind === name)?.[1];
       if (tag === undefined) throw new TypeError(`${v.constructor.name} could not be cloned.`);
       w.byte(T.view);
       w.byte(tag);
