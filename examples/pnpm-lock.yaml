@@ -268,8 +268,8 @@ importers:
         specifier: ^3.54.1-build1
         version: 3.54.1-build1
       '@statewalker/cellb':
-        specifier: ~0.16.0
-        version: 0.16.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)
+        specifier: ~0.24.2
+        version: 0.24.2(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)
       '@statewalker/fake-openai':
         specifier: workspace:*
         version: link:../fake-openai
@@ -3846,28 +3846,6 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@statewalker/cellb@0.16.0':
-    resolution: {integrity: sha512-zGzgvoaWEWRCwvdrR0v18qI+KUdsOXYW4S7FHOWRbKbtQcZ7hBXBBb8srLkTeag12IM826gzHYuJZ1cgEDjuGg==}
-    engines: {node: '>=22.13'}
-    hasBin: true
-    peerDependencies:
-      '@statewalker/webrun-bundler': ^0.2.0
-      '@statewalker/webrun-modules': ^0.4.0
-      '@statewalker/webrun-site-builder': ^0.3.0
-      '@statewalker/webrun-site-host': ^0.6.0
-      esbuild: '>=0.25'
-    peerDependenciesMeta:
-      '@statewalker/webrun-bundler':
-        optional: true
-      '@statewalker/webrun-modules':
-        optional: true
-      '@statewalker/webrun-site-builder':
-        optional: true
-      '@statewalker/webrun-site-host':
-        optional: true
-      esbuild:
-        optional: true
-
   '@statewalker/cellb@0.23.0':
     resolution: {integrity: sha512-BFYAzcFHheUIdSeOEySQX0LsXSzObZiu+0IouNew1JGuMSy0yf5IuPWFxgFLZtDm9th/bn81Fi/OL5jkwWeFmg==}
     engines: {node: '>=22.13'}
@@ -3955,9 +3933,6 @@ packages:
   '@statewalker/webrun-files@0.12.0':
     resolution: {integrity: sha512-8Ygw0JjouDAJ2nNXx8plZkZQ/Pesfdmdtrsyi97sArvjAmzyZ4xZ2e3eyqXEt4MUlc6oG4Q7bVnOvzzQpVWMaA==}
 
-  '@statewalker/webrun-http-browser@0.17.2':
-    resolution: {integrity: sha512-3KMqiP2RtOhQsJJntzw+8de+ANJBXONzu6JbMYtSVRv4cND5GltjbOVU9G0LIf+B5j6eoFGwq+c5WcZevBYeyg==}
-
   '@statewalker/webrun-http-browser@0.19.0':
     resolution: {integrity: sha512-WS86jZ9pc5B/E56FCJoFf92bV0BvW8rwETTCWnS8T8WMRUvr0rLlkPcURhvclaJDV/okne8FpquLobbpIw4kZQ==}
 
@@ -3969,9 +3944,6 @@ packages:
 
   '@statewalker/webrun-msgpack@0.16.0':
     resolution: {integrity: sha512-DmEfFHwfI4bwjNlGd1FiQNUL2nus6Ja0QG9FYbMsH7/rXa9PUTjFnClgIHf6DH0Qc/5DUjvJDtDB9Atf2TXu3g==}
-
-  '@statewalker/webrun-rpc@0.15.2':
-    resolution: {integrity: sha512-BfgZKmF5bdGpulZ1BSizM3R52m7Zq2iQR3/Iehc2wk37nqyGoeUmu76gbRaF9fBniADDnjqGSKekVISgKy/d4A==}
 
   '@statewalker/webrun-rpc@0.17.0':
     resolution: {integrity: sha512-78gX3LIJ9v8ukd5aM8w3hBIPOjJrRCfUwluDUg6EH+WXbZsdaCpFNuMTFwW4wgv12Ju4h30M2EnzF07BjcoDlA==}
@@ -14716,35 +14688,6 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@statewalker/cellb@0.16.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(esbuild@0.28.2)':
-    dependencies:
-      '@noble/hashes': 2.4.0
-      '@sqlite.org/sqlite-wasm': 3.54.1-build1
-      '@statewalker/webrun-files': 0.12.0
-      '@statewalker/webrun-files-browser': 0.12.0
-      '@statewalker/webrun-files-mem': 0.12.0
-      '@statewalker/webrun-files-node': 0.12.0
-      '@statewalker/webrun-http-browser': 0.17.2
-      '@statewalker/webrun-http-streams': 0.8.2
-      '@statewalker/webrun-rpc': 0.15.2
-      '@statewalker/webrun-streams': 0.6.2
-      acorn: 8.19.0
-      assert: 2.1.0
-      buffer: 6.0.3
-      events: 3.3.0
-      path-browserify: 1.0.1
-      sqlite-vec: 0.1.9
-      util: 0.12.5
-      worker-timers: 8.0.36
-      ws: 8.23.0
-    optionalDependencies:
-      '@statewalker/webrun-bundler': 0.2.0(esbuild-wasm@0.28.2)
-      '@statewalker/webrun-modules': 0.4.0
-      esbuild: 0.28.2
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
   '@statewalker/cellb@0.23.0(@statewalker/webrun-bundler@0.2.0(esbuild-wasm@0.28.2))(@statewalker/webrun-modules@0.4.0)(effect@4.0.0-rc.112)(esbuild@0.28.2)(sharp@0.35.5(@types/node@26.6.6))(typescript@7.0.2)':
     dependencies:
       '@noble/hashes': 2.4.0
@@ -14871,13 +14814,6 @@ snapshots:
 
   '@statewalker/webrun-files@0.12.0': {}
 
-  '@statewalker/webrun-http-browser@0.17.2':
-    dependencies:
-      '@statewalker/webrun-http-streams': 0.8.2
-      '@statewalker/webrun-rpc': 0.15.2
-      '@statewalker/webrun-streams': 0.6.2
-      idb-keyval: 6.3.0
-
   '@statewalker/webrun-http-browser@0.19.0':
     dependencies:
       '@statewalker/webrun-http-streams': 0.8.2
@@ -14907,10 +14843,6 @@ snapshots:
   '@statewalker/webrun-msgpack@0.16.0':
     dependencies:
       '@statewalker/webrun-rpc': 0.17.0
-
-  '@statewalker/webrun-rpc@0.15.2':
-    dependencies:
-      '@statewalker/webrun-streams': 0.6.2
 
   '@statewalker/webrun-rpc@0.17.0':
     dependencies:
