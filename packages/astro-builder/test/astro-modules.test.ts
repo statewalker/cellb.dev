@@ -40,7 +40,10 @@ describe("Astro 7.5 content modules", () => {
 
   it("writes astro:collections-metadata, disabled, with no collections", async () => {
     const mod = await load("astro:collections-metadata");
-    expect({ enabled: mod.enabled, collections: mod.collections }).toEqual({ enabled: false, collections: [] });
+    expect({ enabled: mod.enabled, collections: mod.collections }).toEqual({
+      enabled: false,
+      collections: [],
+    });
   });
 
   it("writes astro:collection-storage with no drivers and the content option off", async () => {
