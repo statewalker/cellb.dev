@@ -98,7 +98,10 @@ export default defineConfig(({ command }) => ({
   // `vite build` only: the dev server evaluates each define in its client (`/@vite/env`), loaded
   // by the host page and by every module worker before their code runs, where
   // `globalThis.process` is undefined: they would fail before they start.
-  define: command === "build" ? { "globalThis.process.env": "globalThis.process.env" } : {},
+  // The replacement keeps `?.`: Vite 8.4 (rolldown 1.3) also applies the define to an optional
+  // chain, so `globalThis.process?.env` (cellb's defaultStorageFormat) would lose its guard and
+  // throw in a worker that has no `process` yet.
+  define: command === "build" ? { "globalThis.process.env": "globalThis.process?.env" } : {},
   // `vite build`: the two host pages, their workers and the apps' sources under
   // dist/static/__cellb/ (the base); scripts/build-static.mjs adds the ServiceWorker.
   build: {
