@@ -28,10 +28,10 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^158.0.0",
-    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
-    "@statewalker/cellb": "~0.23.0",
+    "@playwright/test": "^1.65.2",
+    "@sparticuz/chromium": "^158.0.1",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "@statewalker/cellb": "~0.24.2",
     "@statewalker/webrun-files-mem": "^0.12.0",
     "@types/node": "catalog:",
     "esbuild": "0.28.2",

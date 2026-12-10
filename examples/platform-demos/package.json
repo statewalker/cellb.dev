@@ -12,7 +12,7 @@
     "@statewalker/emdash-example": "workspace:*",
     "@statewalker/platform-astro-example": "workspace:*",
     "@types/node": "catalog:",
-    "playwright": "^1.65.0",
+    "playwright": "^1.65.2",
     "tsx": "^4.23.15",
     "typescript": "catalog:"
   }
