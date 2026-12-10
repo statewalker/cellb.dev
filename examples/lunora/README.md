@@ -57,7 +57,7 @@ tokens), so the entry and `wrangler.jsonc` drop `AdminRevocationDO`.
 D1, KV, R2, Queues, Workflows, cron, Worker Loader, sqlite-vec, the shard registry, hibernatable
 sockets over a real transport, and SSE live streams through Lunora's adapters.
 
-Result on CellB 0.23.0 (`unsupported: []`): **71 passed, 9 skipped, 1 known gap** of 80.
+Result on CellB 0.24.2 (`unsupported: []`): **71 passed, 9 skipped, 1 known gap** of 80.
 
 - **The known gap**, pinned in `KNOWN_GAPS` (the leg must still fail, so a fix shows):
   `host contract > ShardHost > serializes mutations so no two closures interleave`. Two sibling
