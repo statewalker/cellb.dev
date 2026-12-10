@@ -31,6 +31,12 @@ export { defineCollection, defineLiveCollection } from "astro/content/config";`;
     case "astro:data-layer-content":
     case "astro:asset-imports":
       return `export default new Map();`;
+    // Astro 7.5's content runtime, as its content plugin writes them for a project without
+    // experimental.collectionMetadata or collection storage drivers.
+    case "astro:collections-metadata":
+      return `export const enabled = false;\nexport const collections = [];`;
+    case "astro:collection-storage":
+      return `export const contentOptionEnabled = false;\nexport default [];`;
     case "astro:react:opts":
       return `export default { experimentalReactChildren: false, experimentalDisableStreaming: false };`;
     case "virtual:astro:get-image":

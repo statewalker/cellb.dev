@@ -26,3 +26,28 @@ describe("astro:assets imageConfig", () => {
     expect(imageConfigOf({ endpoint: { route: "/img" } }).endpoint?.route).toBe("/img");
   });
 });
+
+// Astro 7.5's content runtime imports two more virtual modules (`getCollectionsMetadata`, the
+// `content` option, stored collections). The in-browser builder failed with "Could not resolve
+// astro:collection-storage" until it wrote them as Astro does for a project without the
+// experimental flags or storage drivers.
+describe("Astro 7.5 content modules", () => {
+  const load = (spec: string) => {
+    const code = astroModule(spec, { root: "/", hasLiveConfig: false, image: {} });
+    expect(code, spec).toBeTypeOf("string");
+    return import(`data:text/javascript,${encodeURIComponent(code ?? "")}`);
+  };
+
+  it("writes astro:collections-metadata, disabled, with no collections", async () => {
+    const mod = await load("astro:collections-metadata");
+    expect({ enabled: mod.enabled, collections: mod.collections }).toEqual({ enabled: false, collections: [] });
+  });
+
+  it("writes astro:collection-storage with no drivers and the content option off", async () => {
+    const mod = await load("astro:collection-storage");
+    expect({ contentOptionEnabled: mod.contentOptionEnabled, drivers: mod.default }).toEqual({
+      contentOptionEnabled: false,
+      drivers: [],
+    });
+  });
+});
