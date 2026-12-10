@@ -25,7 +25,13 @@
   // SchedulerDO refuses a schedule without an origin to dispatch to. The TCK
   // records deliveries instead of sending them (TckScheduler), so it is never called.
   // `ShardRegistryDO` refuses any request not signed with LUNORA_RELAY_SECRET (the registry check).
-  "vars": { "LUNORA_ORIGIN_URL": "http://127.0.0.1:1", "LUNORA_RELAY_SECRET": "tck-relay-secret" },
+  // SchedulerDO (from @lunora/scheduler 1.0.0-alpha.178) refuses to schedule without
+  // LUNORA_SCHEDULER_SECRET, which signs its dispatches.
+  "vars": {
+    "LUNORA_ORIGIN_URL": "http://127.0.0.1:1",
+    "LUNORA_RELAY_SECRET": "tck-relay-secret",
+    "LUNORA_SCHEDULER_SECRET": "tck-scheduler-secret"
+  },
   // The binding-backed checks (tck-bindings.ts). The queue's consumer is this
   // same worker, which also exports `fetch` — the topology a Lunora app has.
   "d1_databases": [{ "binding": "DB", "database_name": "tck", "database_id": "tck" }],

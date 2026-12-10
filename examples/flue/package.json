@@ -12,26 +12,26 @@
     "test:browser": "vite build && playwright test"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-ai": "1.9.0",
     "@flue/runtime": "2.3.1",
-    "hono": "^4.13.18"
+    "hono": "^4.13.24"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.69.1",
+    "@cloudflare/vite-plugin": "^1.72.1",
     "@flue/sdk": "2.3.1",
     "@flue/vite": "2.3.1",
-    "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^158.0.0",
-    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
+    "@playwright/test": "^1.65.2",
+    "@sparticuz/chromium": "^158.0.1",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@statewalker/cellb": "~0.24.2",
     "@statewalker/fake-openai": "workspace:*",
     "@statewalker/webrun-files-mem": "^0.12.0",
     "@types/node": "catalog:",
-    "agents": "0.34.1",
+    "agents": "0.35.1",
     "esbuild": "0.28.2",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "^4.161.0"
+    "wrangler": "^4.172.1"
   }
 }

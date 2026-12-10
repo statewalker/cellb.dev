@@ -9,8 +9,8 @@ tab. The same app built from its sources in the tab: <https://astro.cellb.dev>
 ([astro-in-browser](../astro-in-browser/README.md)).
 
 **Versions:** EmDash 1.7.1 (`emdash`, `@emdash-cms/cloudflare`), Astro 7.4.14 with
-`@astrojs/cloudflare` 14.4.10 (whose Vite plugin needs wrangler 4.171 or later), on CellB 0.23 (`~0.23.0`, from npm), the first release with the Images binding EmDash 1.7.1's
-build declares (below).
+`@astrojs/cloudflare` 14.4.10 (whose Vite plugin needs wrangler 4.171 or later), on CellB 0.24 (`~0.24.2`, from npm). CellB 0.23 was the first release with the Images binding
+EmDash 1.7.1's build declares (below).
 
 ## Why it exists
 

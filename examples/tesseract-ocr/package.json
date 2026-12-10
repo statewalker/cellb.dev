@@ -21,10 +21,10 @@
     "tesseract-wasm": "^0.11.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261120.1",
-    "@playwright/test": "^1.65.0",
-    "@sparticuz/chromium": "^158.0.0",
-    "@statewalker/cellb": "~0.23.0",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@playwright/test": "^1.65.2",
+    "@sparticuz/chromium": "^158.0.1",
+    "@statewalker/cellb": "~0.24.2",
     "@types/node": "catalog:",
     "esbuild": "0.28.2",
     "pdf-lib": "^1.17.1",
