@@ -26,8 +26,8 @@ wrangler project.
 ## Versions
 
 Pinned exactly in `package.json`, and transitively by the examples' lockfile: `lunorash`
-`1.0.0-alpha.483` (with `@lunora/cli` `1.0.0-alpha.523`, `@lunora/runtime` `1.0.0-alpha.311` and
-`@lunora/client` `1.0.0-alpha.308`), `@lunora/platform-celld` `1.0.0-alpha.45`, and the conformance packages
+`1.0.0-alpha.484` (with `@lunora/cli` `1.0.0-alpha.529`, `@lunora/runtime` `1.0.0-alpha.312` and
+`@lunora/client` `1.0.0-alpha.311`), `@lunora/platform-celld` `1.0.0-alpha.45`, and the conformance packages
 listed there. The copied Lunora sources are from commit `3742718` (2026-12-02); `NOTICE` lists
 them. CellB: `~0.24.2` from npm.
 

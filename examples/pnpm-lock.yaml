@@ -301,15 +301,15 @@ importers:
   lunora:
     dependencies:
       lunorash:
-        specifier: 1.0.0-alpha.483
-        version: 1.0.0-alpha.483(595c957913e943118d1b80e2477f0d80)
+        specifier: 1.0.0-alpha.484
+        version: 1.0.0-alpha.484(f1b463b3b6a1db98f602dc1a58314bc8)
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261208.1
         version: 5.20261208.1
       '@lunora/agent':
         specifier: 1.0.0-alpha.292
-        version: 1.0.0-alpha.292(e9e8afef5c898816c526f4b118a4d704)
+        version: 1.0.0-alpha.292(0aa631c23735e2ce522e7b409703a05a)
       '@lunora/ai':
         specifier: 1.0.0-alpha.167
         version: 1.0.0-alpha.167(agents@0.34.1(@ai-sdk/provider@4.0.39)(@babel/core@8.0.10)(@babel/runtime@8.1.3)(@earendil-works/pi-ai@1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.2)(zod@4.6.7))(@earendil-works/pi-schema@1.6.1)(@modelcontextprotocol/client@2.0.0)(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7))(ai@7.0.184(zod@4.6.7))(react@19.3.1)(rolldown@1.4.0)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(zod@4.6.7)
@@ -320,8 +320,8 @@ importers:
         specifier: 1.0.0-alpha.246
         version: 1.0.0-alpha.246(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/do':
-        specifier: 1.0.0-alpha.309
-        version: 1.0.0-alpha.309(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+        specifier: 1.0.0-alpha.310
+        version: 1.0.0-alpha.310(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/platform':
         specifier: 1.0.0-alpha.87
         version: 1.0.0-alpha.87
@@ -335,17 +335,17 @@ importers:
         specifier: 1.0.0-alpha.150
         version: 1.0.0-alpha.150
       '@lunora/runtime':
-        specifier: 1.0.0-alpha.311
-        version: 1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+        specifier: 1.0.0-alpha.312
+        version: 1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/scheduler':
         specifier: 1.0.0-alpha.178
-        version: 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
+        version: 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
       '@lunora/server':
-        specifier: 1.0.0-alpha.298
-        version: 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+        specifier: 1.0.0-alpha.299
+        version: 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/shard-engine':
-        specifier: 1.0.0-alpha.222
-        version: 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+        specifier: 1.0.0-alpha.223
+        version: 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/storage':
         specifier: 1.0.0-alpha.178
         version: 1.0.0-alpha.178(@aws-sdk/credential-providers@3.1057.0)(@aws-sdk/types@3.975.1)(@opentelemetry/api@1.10.0)(ai@7.0.184(zod@4.6.7))(gaxios@7.3.1)(google-auth-library@10.9.1)(hono@4.13.24)(openai@7.59.0(@aws-sdk/credential-provider-node@3.972.97)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.2)(zod@4.6.7))(sharp@0.35.5(@types/node@26.6.11))(zod@4.6.7)
@@ -2250,6 +2250,10 @@ packages:
     resolution: {integrity: sha512-MEG5chdccExCmojGOZpRn+WrxdHqj2HGgaSGbbi6l+Z/4+QCV7R6L08iTXPJj3peReHZqrzjKxVBaMXGuW5PfQ==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
+  '@lunora/advisor@1.0.0-alpha.302':
+    resolution: {integrity: sha512-wB61xniSv6PzASxMMJKQXrod7bSE10KmQs5EKzmF3yhu+5g5AIqq52l5mXrZUB3I4WjfpAwU4JspCiPv0h311A==}
+    engines: {node: ^22.15.0 || >=24.11.0}
+
   '@lunora/agent@1.0.0-alpha.292':
     resolution: {integrity: sha512-asJKQUe1ihyYDnITgJrIYcHe+xsFjKDoqVVpqrO/Lx4gWV2+oBOd9hssEL5eN86z3V62Y+BZQUDzKNEveceCSw==}
     engines: {node: ^22.15.0 || >=24.11.0}
@@ -2272,8 +2276,8 @@ packages:
     resolution: {integrity: sha512-gs6w/rUKLYCX2OXyAo8q5an0BZwJ+PW84OXxolfiqTiHLG4YWlTbqE1gRZ+NPrtH7Kj0jw0G/vBFz2fD0n0Qdg==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
-  '@lunora/cli@1.0.0-alpha.523':
-    resolution: {integrity: sha512-QQqaMTsVxXSxWNmE4N8EQRs7jZxOuBGXN3qeG9U1zQOtB81k/DiZ5kDvjqzteq0ovNQq0HgZdRVeawIFoyn5oA==}
+  '@lunora/cli@1.0.0-alpha.529':
+    resolution: {integrity: sha512-dFZzb6N+xKEbE62cUAQWMMdmqR2ShlBGPFR8dw+YUn1Sq5X1hjskOm2qOtrkFYhKSkBGbv5NRKa9vcO3MeEz4A==}
     engines: {node: ^22.15.0 || >=24.11.0}
     hasBin: true
     peerDependencies:
@@ -2291,18 +2295,18 @@ packages:
       pg:
         optional: true
 
-  '@lunora/client@1.0.0-alpha.308':
-    resolution: {integrity: sha512-ZDfdKOZgBFeCEmrx80xoA8l1KakRAS7lu87Aej2MIUpB7Dv6aoU27rbp1XYfFbEc6Flkc+ivt0xAu1rZnMLi5A==}
+  '@lunora/client@1.0.0-alpha.311':
+    resolution: {integrity: sha512-SSRjfC2xI79HkPYNRNuxZCJFCI5qGkF/uiLV6syLxNAq6YlkscFcI+21BNf3a7yyNa/23oS7ey6Dfe2A7AbLVg==}
     engines: {node: ^22.15.0 || >=24.11.0}
     peerDependencies:
       '@lunora/runtime': '>=1.0.0-alpha.76 <2.0.0-0'
 
-  '@lunora/codegen@1.0.0-alpha.458':
-    resolution: {integrity: sha512-Qf4HYrP1svUJx5kl2WlseW4XF5vymp2InhtVLRv+2jXm/qIq0W/PRP+sp6taF0mGp8DyOO/d2C2UTgFWU8MYmw==}
+  '@lunora/codegen@1.0.0-alpha.467':
+    resolution: {integrity: sha512-+82/G7fAQ6CtGZht2pNh3s2P5acGRYiY7i5uvPmbKQX1p7K+341OW2691g0eiAMKMu1ZRhrk/fhldNaFYXU+3A==}
     engines: {node: ^22.15.0 || >=24.11.0}
     peerDependencies:
-      '@lunora/auth': '>=1.0.0-alpha.272 <2.0.0-0'
-      '@lunora/d1': '>=1.0.0-alpha.236 <2.0.0-0'
+      '@lunora/auth': '>=1.0.0-alpha.288 <2.0.0-0'
+      '@lunora/d1': '>=1.0.0-alpha.246 <2.0.0-0'
       '@lunora/server': '>=1.0.0-alpha.91 <2.0.0-0'
       '@lunora/shard-engine': '>=1.0.0-alpha.45 <2.0.0-0'
     peerDependenciesMeta:
@@ -2311,8 +2315,8 @@ packages:
       '@lunora/d1':
         optional: true
 
-  '@lunora/config@1.0.0-alpha.478':
-    resolution: {integrity: sha512-7mgUFD4dLf7dbEeOjxm2NE73y/HWAHoAYihs8rFhRbu7d2LEwtQ9oCjYsxEx1tztSKev49vfYJjLE/nI2T/HnA==}
+  '@lunora/config@1.0.0-alpha.485':
+    resolution: {integrity: sha512-wiEm1h+wBT3FPH+qbfn327m6WSn+b30Ab+4lTPKIZFUDZf+Pba/s4ujc99y+8zumA2waSJO+HxkBK2DYBzQ8zw==}
     engines: {node: ^22.15.0 || >=24.11.0}
     peerDependencies:
       '@electric-sql/pglite': ^0.6.1
@@ -2333,16 +2337,24 @@ packages:
     resolution: {integrity: sha512-RGESzEZjI7se2O/JGhJ3jc6TcfcumC2LGsFOo3uky8D0W7KEEymrMtocHt0O2bOh39jvCti4XMH4f27sHH4kWA==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
+  '@lunora/container@1.0.0-alpha.112':
+    resolution: {integrity: sha512-f6PmQXMWWnI5KlwHsH0Z4v/h4CZe8QqiLZjAZtev0Jw/u5P2DyviEFrDqphVMN+CY7ZbOZerY0x+W5hQVXxcNA==}
+    engines: {node: ^22.15.0 || >=24.11.0}
+
   '@lunora/d1@1.0.0-alpha.246':
     resolution: {integrity: sha512-OW0tEze2TsRJ9b6HaznZ5XtGC9sV2xTbF4Jm2zAiZ3djCb1KGjmpnbwjWqW7BIe6XG/G25b/6y6/qlkS51Bl6A==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
-  '@lunora/do@1.0.0-alpha.309':
-    resolution: {integrity: sha512-vSgxFKklJjXNA57BBmrikIqYgHkKx3XBpEN87V4ZE5VAMbG2B3+1DVW1jFDtthPHXsz1aBKQfE4Uczy4/kQACg==}
+  '@lunora/do@1.0.0-alpha.310':
+    resolution: {integrity: sha512-qUsqeBrr4YSHle+O3AxHTYMM8ZQdibZ7DM7rc2qolTIYaIdwdqLscjTgsnOwKS0BERsNe4UpgdktUInjMZ3WAQ==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
   '@lunora/errors@1.0.0-alpha.96':
     resolution: {integrity: sha512-2hNqMRJkRTy00JQIQlGcSOyDU2Njfw/wyHqvZkQAOCXCfWC2Uw8/EYrTGlz9pScv7Mf6i4HafvnrUXl29Ycl/Q==}
+    engines: {node: ^22.15.0 || >=24.11.0}
+
+  '@lunora/errors@1.0.0-alpha.99':
+    resolution: {integrity: sha512-HfSg+HRBX6erIgzY65KCxLHDdEj1e9D8HrP3q3nPtFLr5Jic5luE14KVcbhN06wgo+B+90dWKdtMVQikB6sBBA==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
   '@lunora/fingerprint@1.0.0-alpha.11':
@@ -2370,8 +2382,8 @@ packages:
       react:
         optional: true
 
-  '@lunora/mcp@1.0.0-alpha.294':
-    resolution: {integrity: sha512-VXwkPsYQWxmWdF2mXyQqcoCaHwluCXeItHRvrn//DgA3x1Hf5AU4gIJv8xNXyzDnD5RPJV5ZV6RHBtNfhRPrbA==}
+  '@lunora/mcp@1.0.0-alpha.297':
+    resolution: {integrity: sha512-BytcJIQfolr9zgbYAB1/VeUZau/Ayxx5iXXoDiAjFcxB9z2C8VkDs5199ViN3AMz0K6H1gGwz7RsDUAo1otLSw==}
     engines: {node: ^22.15.0 || >=24.11.0}
     hasBin: true
     peerDependencies:
@@ -2413,8 +2425,8 @@ packages:
       '@lunora/server': '>=1.0.0-alpha.24 <2.0.0-0'
       '@lunora/values': '>=1.0.0-alpha.7 <2.0.0-0'
 
-  '@lunora/runtime@1.0.0-alpha.311':
-    resolution: {integrity: sha512-zwfBo2mkiKhqq+jMD5qVnOE8FMoopLK/BWXyAA+r2WSXoT/1rwJz9oyOTqRCRWga0tSUersNz+NeLEjZxvhOhA==}
+  '@lunora/runtime@1.0.0-alpha.312':
+    resolution: {integrity: sha512-SNumU8EXg5EEYXNmOw90pJdA2Nb77qGiDQd4HjazDVSTmvtaXT5/o88erHRiowHMhFynkjDxRQ+lOGCLNSGZxQ==}
     engines: {node: ^22.15.0 || >=24.11.0}
     peerDependencies:
       '@lunora/shard-engine': '>=1.0.0-alpha.135 <2.0.0-0'
@@ -2437,8 +2449,8 @@ packages:
       '@lunora/testing': '>=1.0.0-alpha.131 <2.0.0-0'
       '@lunora/values': '>=1.0.0-alpha.7 <2.0.0-0'
 
-  '@lunora/server@1.0.0-alpha.298':
-    resolution: {integrity: sha512-1jpUZF6m1wkOgFTbZ5C3s4j7Wf4EPbpNxu8MYN8AxBy5Q0yLoyoc+lQeClOA8XUPNvUS2AgIpVYYUA3OpnXbqA==}
+  '@lunora/server@1.0.0-alpha.299':
+    resolution: {integrity: sha512-eNpkpM/FW68V+UFiOxiqK+jN7sm+SYcF750V2Hn76viTXNUIMY5HipQKDpfYxbm2K7eIFbREeTjggJsWa/S0EA==}
     engines: {node: ^22.15.0 || >=24.11.0}
     peerDependencies:
       '@opentelemetry/api': ^1.9.0
@@ -2446,8 +2458,8 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@lunora/shard-engine@1.0.0-alpha.222':
-    resolution: {integrity: sha512-LHvXoDkEnh/a5DAeUlCX/JrAeWrGx+5AG6GyMA2Vv//8kSW2NVnX4EdvzhzloNG1u/GpfgzwJpIc/t9++t1fsA==}
+  '@lunora/shard-engine@1.0.0-alpha.223':
+    resolution: {integrity: sha512-Fr10GIIgKVzMas4FIE1M38exT7HJ1x1O0lzWL2hjaYQkfCJ1kownIH/osGFervscdP8pfQzVoduXuTfgZ5fYag==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
   '@lunora/sql-store@1.0.0-alpha.255':
@@ -2481,10 +2493,6 @@ packages:
 
   '@lunora/wire@1.0.0-alpha.8':
     resolution: {integrity: sha512-CG3oSOQLO07dq1olgoC0xrjPOEr+zWPx1wH2kClEX6MT4DEQyScsX35jgMO+p/IyyCzqEptK6H2A7sYaGMmSqg==}
-    engines: {node: ^22.15.0 || >=24.11.0}
-
-  '@lunora/workflow@1.0.0-alpha.112':
-    resolution: {integrity: sha512-Ooi7tTrmwqkVa4T57SO4PUnQMBZuLoRMgDpLli9zUTZfZRLzn526EMQnfPUQ0+V9w0+5TIIBESAb5lRfTOhgbA==}
     engines: {node: ^22.15.0 || >=24.11.0}
 
   '@lunora/workflow@1.0.0-alpha.116':
@@ -6969,8 +6977,8 @@ packages:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
     engines: {node: 20 || >=22}
 
-  lunorash@1.0.0-alpha.483:
-    resolution: {integrity: sha512-4IswNk8k6qhGYbejdMwX86yGCgSTHmg0nGO3+8/XtjSs+1yzfXYyxMct2DHsGxJ22I1iJWMT8zg8fjc5R8JZzA==}
+  lunorash@1.0.0-alpha.484:
+    resolution: {integrity: sha512-w/eB0KgZ7y6E/uUESdIbUBi7nNoRyWwU0JpoLL9gdW0S9gcDWFchfawwvJgisl4nIuMRN6OyXCfFEZpTe4o6ow==}
     engines: {node: ^22.15.0 || >=24.11.0}
     hasBin: true
 
@@ -11118,10 +11126,10 @@ snapshots:
       '@lingui/core': 5.9.5
       react: 19.3.1
 
-  '@lunora/advisor@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/advisor@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@visulima/cron-parser': 2.0.1
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
@@ -11176,7 +11184,65 @@ snapshots:
       - valibot
       - zod
 
-  '@lunora/agent@1.0.0-alpha.292(e9e8afef5c898816c526f4b118a4d704)':
+  '@lunora/advisor@1.0.0-alpha.302(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+    dependencies:
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@visulima/cron-parser': 2.0.1
+    transitivePeerDependencies:
+      - '@aws-sdk/client-rds-data'
+      - '@aws/aurora-dsql-node-postgres-connector'
+      - '@aws/aurora-dsql-postgresjs-connector'
+      - '@cloudflare/workers-types'
+      - '@drizzle-team/minipg'
+      - '@effect/sql-d1'
+      - '@effect/sql-libsql'
+      - '@effect/sql-mysql2'
+      - '@effect/sql-pg'
+      - '@effect/sql-pglite'
+      - '@effect/sql-sqlite-bun'
+      - '@effect/sql-sqlite-do'
+      - '@effect/sql-sqlite-node'
+      - '@effect/sql-sqlite-wasm'
+      - '@electric-sql/pglite'
+      - '@libsql/client'
+      - '@libsql/client-wasm'
+      - '@lunora/runtime'
+      - '@neondatabase/serverless'
+      - '@op-engineering/op-sqlite'
+      - '@opentelemetry/api'
+      - '@planetscale/database'
+      - '@sinclair/typebox'
+      - '@sqlitecloud/drivers'
+      - '@tidbcloud/serverless'
+      - '@tursodatabase/database'
+      - '@tursodatabase/database-common'
+      - '@tursodatabase/database-wasm'
+      - '@tursodatabase/serverless'
+      - '@tursodatabase/sync'
+      - '@types/better-sqlite3'
+      - '@types/mssql'
+      - '@types/pg'
+      - '@types/sql.js'
+      - '@upstash/redis'
+      - '@vercel/postgres'
+      - '@xata.io/client'
+      - arktype
+      - better-sqlite3
+      - bun-types
+      - effect
+      - expo-sqlite
+      - mssql
+      - mysql2
+      - pg
+      - postgres
+      - sql.js
+      - sqlite3
+      - typebox
+      - valibot
+      - zod
+
+  '@lunora/agent@1.0.0-alpha.292(0aa631c23735e2ce522e7b409703a05a)':
     dependencies:
       '@ai-sdk/provider-utils': 5.0.85(zod@4.6.7)
       '@cfworker/json-schema': 4.1.7
@@ -11184,7 +11250,7 @@ snapshots:
       '@lunora/errors': 1.0.0-alpha.96
       '@lunora/mail': 1.0.0-alpha.142(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(dayjs@1.11.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))
       '@lunora/platform': 1.0.0-alpha.87
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/values': 1.0.0-alpha.96
       '@lunora/workflow': 1.0.0-alpha.116
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7)
@@ -11286,20 +11352,20 @@ snapshots:
       '@lunora/errors': 1.0.0-alpha.96
       '@lunora/platform': 1.0.0-alpha.87
 
-  '@lunora/cli@1.0.0-alpha.523(6f4b4afbe60c5a910beb594ae9952c3a)':
+  '@lunora/cli@1.0.0-alpha.529(2bec8813332a470965a7357fd4bdd76c)':
     dependencies:
       '@bomb.sh/tab': 0.0.23(citty@0.2.2)
-      '@lunora/advisor': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/advisor': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/bindings': 1.0.0-alpha.154
-      '@lunora/codegen': 1.0.0-alpha.458(6657b8d358fd63b18ea38bbca7a627b8)
-      '@lunora/config': 1.0.0-alpha.478(56170d548a999ef0d9f1cf185b90ac88)
+      '@lunora/codegen': 1.0.0-alpha.467(d3b29b64ca4d05684ec81bffea33afe0)
+      '@lunora/config': 1.0.0-alpha.485(5266f38aec176dd6953f2f3c381959a4)
       '@lunora/container': 1.0.0-alpha.110
       '@lunora/d1': 1.0.0-alpha.246(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/mcp': 1.0.0-alpha.294(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(pg@8.23.1)(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/runtime': 1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/seed': 1.0.0-alpha.283(@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(be71b4486a1b799547f04dc192472e68))(@lunora/values@1.0.0-alpha.96)
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/mcp': 1.0.0-alpha.297(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(pg@8.23.1)(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/runtime': 1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/seed': 1.0.0-alpha.283(@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(99b8e3de0e9ce52ae3d146be0b2d4efb))(@lunora/values@1.0.0-alpha.99)
+      '@lunora/wire': 1.0.0-alpha.8
       '@visulima/cerebro': 4.0.2(@bomb.sh/tab@0.0.23(citty@0.2.2))(@visulima/pail@6.0.1(@opentelemetry/api@1.10.0)(@visulima/redact@5.0.0)(express@5.3.0)(hono@4.13.24))(github-slugger@2.0.0)
       '@visulima/error': 6.1.1(ai@7.0.184(zod@4.6.7))
       '@visulima/fs': 7.0.1(@visulima/yaml@2.0.0)(json5@2.2.3)(jsonc-parser@3.3.1)(smol-toml@1.9.1)
@@ -11440,11 +11506,11 @@ snapshots:
       - vue
       - zod
 
-  '@lunora/client@1.0.0-alpha.308(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))':
+  '@lunora/client@1.0.0-alpha.311(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/runtime': 1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/runtime': 1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/wire': 1.0.0-alpha.8
       '@visulima/storage-client': 1.0.9(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))
     transitivePeerDependencies:
       - '@tanstack/react-query'
@@ -11456,19 +11522,19 @@ snapshots:
       - svelte
       - vue
 
-  '@lunora/codegen@1.0.0-alpha.458(6657b8d358fd63b18ea38bbca7a627b8)':
+  '@lunora/codegen@1.0.0-alpha.467(d3b29b64ca4d05684ec81bffea33afe0)':
     dependencies:
-      '@lunora/advisor': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/agent': 1.0.0-alpha.292(e9e8afef5c898816c526f4b118a4d704)
-      '@lunora/container': 1.0.0-alpha.110
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/advisor': 1.0.0-alpha.302(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/agent': 1.0.0-alpha.292(0aa631c23735e2ce522e7b409703a05a)
+      '@lunora/container': 1.0.0-alpha.112
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/platform': 1.0.0-alpha.87
       '@lunora/queue': 1.0.0-alpha.150
-      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/values': 1.0.0-alpha.96
-      '@lunora/workflow': 1.0.0-alpha.112
+      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/values': 1.0.0-alpha.99
+      '@lunora/workflow': 1.0.0-alpha.116
       '@visulima/fs': 7.0.1(@visulima/yaml@2.0.0)(json5@2.2.3)(jsonc-parser@3.3.1)(smol-toml@1.9.1)
       jiti: 2.7.0
       quicktype-core: 26.0.0
@@ -11557,12 +11623,12 @@ snapshots:
       - valibot
       - zod
 
-  '@lunora/config@1.0.0-alpha.478(56170d548a999ef0d9f1cf185b90ac88)':
+  '@lunora/config@1.0.0-alpha.485(5266f38aec176dd6953f2f3c381959a4)':
     dependencies:
-      '@lunora/codegen': 1.0.0-alpha.458(6657b8d358fd63b18ea38bbca7a627b8)
-      '@lunora/container': 1.0.0-alpha.110
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/seed': 1.0.0-alpha.283(@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(be71b4486a1b799547f04dc192472e68))(@lunora/values@1.0.0-alpha.96)
+      '@lunora/codegen': 1.0.0-alpha.467(d3b29b64ca4d05684ec81bffea33afe0)
+      '@lunora/container': 1.0.0-alpha.112
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/seed': 1.0.0-alpha.283(@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(99b8e3de0e9ce52ae3d146be0b2d4efb))(@lunora/values@1.0.0-alpha.99)
       '@visulima/colorize': 3.0.0
       '@visulima/find-ai-runner': 1.0.2
       '@visulima/fs': 7.0.1(@visulima/yaml@2.0.0)(json5@2.2.3)(jsonc-parser@3.3.1)(smol-toml@1.9.1)
@@ -11663,14 +11729,20 @@ snapshots:
   '@lunora/container@1.0.0-alpha.110':
     dependencies:
       '@cloudflare/sandbox': 1.0.0
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/wire': 1.0.0-alpha.8
+
+  '@lunora/container@1.0.0-alpha.112':
+    dependencies:
+      '@cloudflare/sandbox': 1.0.0
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/wire': 1.0.0-alpha.8
 
   '@lunora/d1@1.0.0-alpha.246(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       '@lunora/errors': 1.0.0-alpha.96
       '@lunora/platform': 1.0.0-alpha.87
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/sql-store': 1.0.0-alpha.255(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/wire': 1.0.0-alpha.7
       drizzle-orm: 1.0.0-rc.5(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
@@ -11726,14 +11798,14 @@ snapshots:
       - valibot
       - zod
 
-  '@lunora/do@1.0.0-alpha.309(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/do@1.0.0-alpha.310(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/observability': 1.0.0-alpha.208(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/platform': 1.0.0-alpha.87
       '@lunora/platform-cloudflare': 1.0.0-alpha.126(@cloudflare/workers-types@5.20261208.1)
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/values': 1.0.0-alpha.96
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/values': 1.0.0-alpha.99
       '@lunora/wire': 1.0.0-alpha.8
       drizzle-orm: 1.0.0-rc.5(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
     transitivePeerDependencies:
@@ -11791,12 +11863,14 @@ snapshots:
 
   '@lunora/errors@1.0.0-alpha.96': {}
 
+  '@lunora/errors@1.0.0-alpha.99': {}
+
   '@lunora/fingerprint@1.0.0-alpha.11': {}
 
   '@lunora/flags@1.0.0-alpha.105(@openfeature/core@1.12.0)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/wire': 1.0.0-alpha.8
       '@openfeature/server-sdk': 1.23.0(@openfeature/core@1.12.0)
     transitivePeerDependencies:
       - '@openfeature/core'
@@ -11804,7 +11878,7 @@ snapshots:
   '@lunora/mail@1.0.0-alpha.142(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(dayjs@1.11.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))':
     dependencies:
       '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/wire': 1.0.0-alpha.8
       '@react-email/render': 2.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@visulima/email': 4.2.1(@opentelemetry/api@1.10.0)(@react-email/render@2.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/node@26.6.11)(dayjs@1.11.23)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))
       postal-mime: 4.2.1
@@ -11834,13 +11908,13 @@ snapshots:
       - rrule
       - unstorage
 
-  '@lunora/mcp@1.0.0-alpha.294(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(pg@8.23.1)(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/mcp@1.0.0-alpha.297(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(pg@8.23.1)(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(vue@3.5.47(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       '@cfworker/json-schema': 4.1.7
-      '@lunora/client': 1.0.0-alpha.308(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/client': 1.0.0-alpha.311(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/wire': 1.0.0-alpha.8
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(zod@4.6.7)
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
@@ -11923,10 +11997,10 @@ snapshots:
 
   '@lunora/observability@1.0.0-alpha.208(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/fingerprint': 1.0.0-alpha.11
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/wire': 1.0.0-alpha.8
       '@visulima/redact': 5.0.0
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
@@ -12003,19 +12077,19 @@ snapshots:
       '@lunora/wire': 1.0.0-alpha.8
       '@standard-schema/spec': 1.1.0
 
-  '@lunora/ratelimit@1.0.0-alpha.199(@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/values@1.0.0-alpha.96)':
+  '@lunora/ratelimit@1.0.0-alpha.199(@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/values@1.0.0-alpha.99)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/values': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/values': 1.0.0-alpha.99
 
-  '@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       '@lunora/bindings': 1.0.0-alpha.154
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/observability': 1.0.0-alpha.208(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/platform': 1.0.0-alpha.87
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/wire': 1.0.0-alpha.8
       '@lunora/workflow': 1.0.0-alpha.116
       '@noble/hashes': 2.4.0
@@ -12072,28 +12146,28 @@ snapshots:
       - valibot
       - zod
 
-  '@lunora/scheduler@1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))':
+  '@lunora/scheduler@1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))':
     dependencies:
       '@lunora/errors': 1.0.0-alpha.96
       '@lunora/platform': 1.0.0-alpha.87
       '@lunora/wire': 1.0.0-alpha.8
       '@visulima/cron-parser': 2.0.1
     optionalDependencies:
-      '@lunora/runtime': 1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/runtime': 1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
 
-  '@lunora/seed@1.0.0-alpha.283(@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(be71b4486a1b799547f04dc192472e68))(@lunora/values@1.0.0-alpha.96)':
+  '@lunora/seed@1.0.0-alpha.283(@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/testing@1.0.0-alpha.344(99b8e3de0e9ce52ae3d146be0b2d4efb))(@lunora/values@1.0.0-alpha.99)':
     dependencies:
       '@faker-js/faker': 10.5.0
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/testing': 1.0.0-alpha.344(be71b4486a1b799547f04dc192472e68)
-      '@lunora/values': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/testing': 1.0.0-alpha.344(99b8e3de0e9ce52ae3d146be0b2d4efb)
+      '@lunora/values': 1.0.0-alpha.99
 
-  '@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/errors': 1.0.0-alpha.99
+      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/values': 1.0.0-alpha.99
       '@lunora/wire': 1.0.0-alpha.8
       drizzle-orm: 1.0.0-rc.5(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
@@ -12152,9 +12226,9 @@ snapshots:
       - valibot
       - zod
 
-  '@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/platform': 1.0.0-alpha.87
       '@lunora/wire': 1.0.0-alpha.8
       drizzle-orm: 1.0.0-rc.5(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
@@ -12213,8 +12287,8 @@ snapshots:
   '@lunora/sql-store@1.0.0-alpha.255(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/shard-engine': 1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/wire': 1.0.0-alpha.7
+      '@lunora/shard-engine': 1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/wire': 1.0.0-alpha.8
       drizzle-orm: 1.0.0-rc.5(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
@@ -12314,17 +12388,17 @@ snapshots:
       - uploadthing
       - zod
 
-  '@lunora/testing@1.0.0-alpha.344(be71b4486a1b799547f04dc192472e68)':
+  '@lunora/testing@1.0.0-alpha.344(99b8e3de0e9ce52ae3d146be0b2d4efb)':
     dependencies:
-      '@lunora/agent': 1.0.0-alpha.292(e9e8afef5c898816c526f4b118a4d704)
+      '@lunora/agent': 1.0.0-alpha.292(0aa631c23735e2ce522e7b409703a05a)
       '@lunora/bindings': 1.0.0-alpha.154
       '@lunora/errors': 1.0.0-alpha.96
       '@lunora/mail': 1.0.0-alpha.142(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(dayjs@1.11.23)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))
       '@lunora/notify': 1.0.0-alpha.114(@opentelemetry/api@1.10.0)(@visulima/email@4.2.1(@opentelemetry/api@1.10.0)(@react-email/render@2.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/node@26.6.11)(dayjs@1.11.23)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0)))(croner@10.0.1)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))
       '@lunora/platform': 1.0.0-alpha.87
       '@lunora/queue': 1.0.0-alpha.150
-      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/scheduler': 1.0.0-alpha.178(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/wire': 1.0.0-alpha.8
       '@visulima/notification': 2.0.3(@opentelemetry/api@1.10.0)(@visulima/email@4.2.1(@opentelemetry/api@1.10.0)(@react-email/render@2.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/node@26.6.11)(dayjs@1.11.23)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0)))(croner@10.0.1)(unstorage@1.17.6(aws4fetch@1.0.20)(idb-keyval@6.3.0))
       ai: 7.0.184(zod@4.6.7)
@@ -12421,18 +12495,12 @@ snapshots:
 
   '@lunora/values@1.0.0-alpha.99':
     dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/errors': 1.0.0-alpha.99
       '@standard-schema/spec': 1.1.0
 
   '@lunora/wire@1.0.0-alpha.7': {}
 
   '@lunora/wire@1.0.0-alpha.8': {}
-
-  '@lunora/workflow@1.0.0-alpha.112':
-    dependencies:
-      '@lunora/errors': 1.0.0-alpha.96
-      '@lunora/values': 1.0.0-alpha.96
-      '@lunora/wire': 1.0.0-alpha.7
 
   '@lunora/workflow@1.0.0-alpha.116':
     dependencies:
@@ -16897,19 +16965,19 @@ snapshots:
 
   lru-cache@11.5.3: {}
 
-  lunorash@1.0.0-alpha.483(595c957913e943118d1b80e2477f0d80):
+  lunorash@1.0.0-alpha.484(f1b463b3b6a1db98f602dc1a58314bc8):
     dependencies:
-      '@lunora/cli': 1.0.0-alpha.523(6f4b4afbe60c5a910beb594ae9952c3a)
-      '@lunora/client': 1.0.0-alpha.308(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))
-      '@lunora/do': 1.0.0-alpha.309(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/errors': 1.0.0-alpha.96
+      '@lunora/cli': 1.0.0-alpha.529(2bec8813332a470965a7357fd4bdd76c)
+      '@lunora/client': 1.0.0-alpha.311(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@tanstack/react-query@5.90.21(react@19.3.1))(@tanstack/solid-query@5.108.4(solid-js@2.0.4))(@tanstack/svelte-query@6.4.7(svelte@5.60.0))(@tanstack/vue-query@5.108.4(vue@3.5.47(typescript@7.0.2)))(react@19.3.1)(solid-js@2.0.4)(svelte@5.60.0)(vue@3.5.47(typescript@7.0.2))
+      '@lunora/do': 1.0.0-alpha.310(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/errors': 1.0.0-alpha.99
       '@lunora/flags': 1.0.0-alpha.105(@openfeature/core@1.12.0)
       '@lunora/observability': 1.0.0-alpha.208(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@lunora/platform': 1.0.0-alpha.87
-      '@lunora/ratelimit': 1.0.0-alpha.199(@lunora/server@1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/values@1.0.0-alpha.96)
-      '@lunora/runtime': 1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/server': 1.0.0-alpha.298(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.311(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.222(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
-      '@lunora/values': 1.0.0-alpha.96
+      '@lunora/ratelimit': 1.0.0-alpha.199(@lunora/server@1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/values@1.0.0-alpha.99)
+      '@lunora/runtime': 1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/server': 1.0.0-alpha.299(@cloudflare/workers-types@5.20261208.1)(@lunora/runtime@1.0.0-alpha.312(@cloudflare/workers-types@5.20261208.1)(@lunora/shard-engine@1.0.0-alpha.223(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@lunora/workflow@1.0.0-alpha.116)(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7))(@opentelemetry/api@1.10.0)(pg@8.23.1)(typebox@1.4.7)(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+      '@lunora/values': 1.0.0-alpha.99
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
       - '@aws/aurora-dsql-node-postgres-connector'
