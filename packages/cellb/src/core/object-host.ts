@@ -843,7 +843,9 @@ export class ObjectHost {
    * the response unread (garbage-collected), so an ignored body does not pin the object forever.
    */
   #pinWhileStreaming<T>(r: T): T {
-    if (!(r instanceof Response) || r.status === 101 || !r.body || r.bodyUsed) return r;
+    // A body the object locked or read is handed on as it is (and pins nothing).
+    if (!(r instanceof Response) || r.status === 101 || !r.body || r.bodyUsed || r.body.locked)
+      return r;
     const source = r.body.getReader();
     let held = true;
     const unpin = () => {
@@ -852,32 +854,43 @@ export class ObjectHost {
       this.#pinned--;
       this.lastActive = this.#now();
     };
-    const body = new ReadableStream<Uint8Array>(
-      {
-        async pull(c) {
-          try {
+    // A byte stream, as the platform's and workerd's bodies are (BYOB readers work). Chunks are
+    // copied: enqueueing into a byte stream detaches their buffers, which the object may keep.
+    const body = new ReadableStream({
+      type: "bytes",
+      async pull(c) {
+        try {
+          for (;;) {
             const { done, value } = await source.read();
             if (done) {
               unpin();
               c.close();
-            } else c.enqueue(value);
-          } catch (e) {
-            unpin();
-            c.error(e);
+              c.byobRequest?.respond(0);
+              return;
+            }
+            const view = value as ArrayBufferView;
+            if (!ArrayBuffer.isView(view))
+              throw new TypeError("a response body chunk must be bytes");
+            if (!view.byteLength) continue; // a byte stream takes no empty chunk
+            c.enqueue(new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice());
+            return;
           }
-        },
-        cancel(reason) {
+        } catch (e) {
           unpin();
-          return source.cancel(reason);
-        },
+          c.error(e);
+          void source.cancel(e).catch(() => {});
+        }
       },
-      { highWaterMark: 0 },
-    );
-    this.#pinned++;
-    droppedBodies?.register(body, unpin);
+      cancel(reason) {
+        unpin();
+        return source.cancel(reason);
+      },
+    });
     const wrapped = new CellsResponse(body, r) as Response & { cf?: unknown };
     const { cf } = r as { cf?: unknown };
     if (cf !== undefined) wrapped.cf = cf;
+    this.#pinned++;
+    droppedBodies?.register(body, unpin);
     return wrapped as T;
   }
 

@@ -112,6 +112,12 @@ class Streamer extends DurableObject {
       return new CellsResponse(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === "/count") return new CellsResponse(String(counts.streamer));
+    if (url.pathname === "/locked") {
+      const res = new Response("hello");
+      res.body?.getReader(); // locked by the object itself
+      return res;
+    }
+    if (url.pathname === "/hello") return new Response("hello");
     const body = new ReadableStream<Uint8Array>({
       start: (c) => {
         Streamer.controller = c;
@@ -315,6 +321,33 @@ describe("P07l hibernation on by default", () => {
     expect((await reader.read()).done).toBe(true);
     await idleFor(clock, 20_000);
     expect(await (await rt.fetch(new Request("http://h/count"))).text()).toBe("2");
+    await rt.close();
+  });
+
+  it("a response whose body the object locked still comes back", async () => {
+    reset();
+    const { rt } = setup();
+    const res = await Promise.race([
+      rt.fetch(new Request("http://h/locked")),
+      new Promise((r) => setTimeout(() => r("hang"), 2_000)),
+    ]);
+    expect(res).not.toBe("hang");
+    expect((res as Response).status).toBe(200);
+    await rt.close();
+  });
+
+  it("a Durable Object's response body is still a byte stream (BYOB reads)", async () => {
+    reset();
+    const { rt } = setup();
+    const res = await rt.fetch(new Request("http://h/hello"));
+    const reader = res.body!.getReader({ mode: "byob" });
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read(new Uint8Array(64));
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    expect(text).toBe("hello");
     await rt.close();
   });
 
