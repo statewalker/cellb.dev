@@ -43,7 +43,7 @@ import {
   type FragmentShardRemove,
   INTERNAL_ORIGIN,
 } from "./browser-tab-protocol.js";
-import { hostOf, linkTo, remoteBase } from "./fragment-routes.js";
+import { hostOf, linkTo, remoteBase, runtimePath } from "./fragment-routes.js";
 import type { ServicePlacement, ServiceResolver } from "./service-bindings.js";
 
 const CLOSE = "cellb:shard-close";
@@ -79,6 +79,8 @@ interface Loaded {
   host: Awaited<ReturnType<typeof browserProjectRuntime>>;
   handler: (req: Request) => Promise<Response>;
   entry: string;
+  /** Its Durable Object bindings, as its configuration declares them. */
+  bindings: string[];
   /** Where its cells are: the shard that owns one, or undefined for this one. */
   route: NonNullable<CellRuntimeOptions["route"]>;
 }
@@ -154,6 +156,8 @@ export function serveFragmentShard(opts: {
       if (!loaded) return text(503, `cellb: no fragment "${target?.id ?? ""}" in this shard`);
       return upgradeOverPort(await loaded.handler(req));
     }
+    if (init?.runtimesPrefix && url.pathname.startsWith(init.runtimesPrefix))
+      return serveRuntime(req, url, init.runtimesPrefix);
     const prefix = init?.prefix ?? `/${FRAGMENTS_KEY}/`;
     const target = url.pathname.startsWith(prefix)
       ? split(url.pathname.slice(prefix.length))
@@ -169,6 +173,33 @@ export function serveFragmentShard(opts: {
     // As a project's Worker gets a page's request: its cookies in, its Set-Cookie out, no control
     // headers; its Cookie and a socket's upgrade carried onto the rebuilt request (a browser
     // drops them from every Request it builds).
+    return upgradeOverPort(
+      await servePageRequest(req, (inner) =>
+        stub.fetch(carryWebSocketHeaders(inner.headers, new Request(forwarded, inner))),
+      ),
+    );
+  }
+
+  /**
+   * A page's request to `<runtimesPrefix><user>/<name>/<path>` (statewalker/cellb.dev#443): to
+   * `idFromName("<user>/<name>")` of the app-runtime class, at `/<path>`. Only that binding, and
+   * only if its fragment declares it as a Durable Object binding: no other class is reached here.
+   */
+  async function serveRuntime(req: Request, url: URL, prefix: string): Promise<Response> {
+    const route = init?.appRuntime;
+    const target = runtimePath(url.pathname, prefix);
+    if (!route || !target) return text(404, "cellb: no app runtime at this path");
+    const loaded = fragments.get(route.fragment);
+    if (!loaded)
+      return disabled.has(route.fragment)
+        ? text(503, "cellb: the app runtimes' fragment is disabled")
+        : text(404, "cellb: the app runtimes' fragment is not on this host");
+    if (!loaded.bindings.includes(route.binding))
+      return text(404, `cellb: no Durable Object binding "${route.binding}" for app runtimes`);
+    const forwarded = new URL(target.path, url);
+    forwarded.search = url.search;
+    const ns = loaded.host.runtime.env[route.binding] as DurableObjectNamespace;
+    const stub = ns.get(ns.idFromName(target.name));
     return upgradeOverPort(
       await servePageRequest(req, (inner) =>
         stub.fetch(carryWebSocketHeaders(inner.headers, new Request(forwarded, inner))),
@@ -246,6 +277,7 @@ export function serveFragmentShard(opts: {
     fragments.set(msg.id, {
       host,
       entry,
+      bindings: (msg.config.durable_objects?.bindings ?? []).map((b) => b.name),
       route,
       handler: cellsHttpHandler(host.runtime, { passUpgrades: true }),
     });

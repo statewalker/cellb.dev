@@ -5,7 +5,7 @@
  * constants.
  */
 import type { BrowserBucket, BrowserProjectOptions } from "./browser-host.js";
-import type { FragmentRoute } from "./fragment-routes.js";
+import type { AppRuntimeRoute, FragmentRoute } from "./fragment-routes.js";
 
 /**
  * A shard of a project shared by the tabs of an origin (`joinProjectShards`): it serves through
@@ -36,6 +36,12 @@ export interface TabShardInit {
 
 /** The router's key of the fragment host's shard pool: `<basePath>fragments/<id>/…`. */
 export const FRAGMENTS_KEY = "fragments";
+/**
+ * The path app runtimes are reached under (statewalker/cellb.dev#443):
+ * `<basePath>runtimes/<user>/<name>/…` goes to the fragment host's shard pool too, so no project
+ * of the router may be named so.
+ */
+export const RUNTIMES_KEY = "runtimes";
 /** A shard worker of the fragment host is started (`joinFragmentShards` → `serveFragmentShard`). */
 export const FRAGMENT_SHARD_INIT = "cellb:fragment-shard";
 /** A fragment is loaded into a shard worker of the fragment host. */
@@ -97,6 +103,13 @@ export interface FragmentShardInit {
   routes?: Record<string, FragmentRoute>;
   /** The origin of the HTTPeers gateway serving `/peers/{peerId}/…`, for `peer:` routes. */
   peers?: string;
+  /**
+   * The app-runtime class (statewalker/cellb.dev#443), and the path page requests for app
+   * runtimes start with (`<basePath>runtimes/`): `<runtimesPrefix><user>/<name>/<path>` reaches
+   * `idFromName("<user>/<name>")` of that class at `/<path>`.
+   */
+  appRuntime?: AppRuntimeRoute;
+  runtimesPrefix?: string;
 }
 
 /** A fragment, as a shard worker of the fragment host loads it. */

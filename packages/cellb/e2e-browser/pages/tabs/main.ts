@@ -141,6 +141,48 @@ Object.assign(window, {
 });
 const others: ProjectTabs[] = [];
 
+// Sockets the test keeps open across its steps (statewalker/cellb.dev#443: one that outlives its
+// object's hibernation): `__openSocket(path)` → a handle for `__askSocket` and `__closeSocket`.
+const held = new Map<
+  number,
+  { ws: WebSocket; inbox: string[]; waiters: ((m: string) => void)[] }
+>();
+let nextSocket = 0;
+Object.assign(window, {
+  __openSocket: async (path: string) => {
+    const WS = createWebSocketClass(serviceWorkerConnector());
+    const ws = new WS(new URL(path, location.href).href.replace(/^http/, "ws")) as WebSocket;
+    const entry = { ws, inbox: [] as string[], waiters: [] as ((m: string) => void)[] };
+    ws.onmessage = (e) => {
+      const w = entry.waiters.shift();
+      if (w) w(String(e.data));
+      else entry.inbox.push(String(e.data));
+    };
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve();
+      ws.onerror = () => reject(new Error("socket failed"));
+    });
+    held.set(++nextSocket, entry);
+    return nextSocket;
+  },
+  __askSocket: async (id: number, message: string) => {
+    const entry = held.get(id);
+    if (!entry) throw new Error(`no socket ${id}`);
+    entry.ws.send(message);
+    return (
+      entry.inbox.shift() ??
+      (await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("no reply in 20 s")), 20_000);
+        entry.waiters.push((m) => (clearTimeout(timer), resolve(m)));
+      }))
+    );
+  },
+  __closeSocket: (id: number) => {
+    held.get(id)?.ws.close();
+    held.delete(id);
+  },
+});
+
 serviceWorker().then(
   () => (document.body.dataset.ready = "true"),
   (e) => (document.body.dataset.error = String(e?.stack ?? e)),
@@ -150,10 +192,15 @@ serviceWorker().then(
 // /tabs/app/fragments/<id>/…, through the same ServiceWorker router.
 let fragmentTabs: FragmentTabs | undefined;
 Object.assign(window, {
-  __joinFragments: async (job: { shards: number; peerId?: string }) => {
+  __joinFragments: async (job: {
+    shards: number;
+    peerId?: string;
+    appRuntime?: { fragment: string; binding: string };
+  }) => {
     fragmentTabs = await joinFragmentShards({
       shards: job.shards,
       ...(job.peerId ? { peerId: job.peerId } : {}),
+      ...(job.appRuntime ? { appRuntime: job.appRuntime } : {}),
       basePath: "/tabs/app/",
       spawn: () =>
         new Worker(new URL("./fragment-shard-worker.ts", import.meta.url), { type: "module" }),
