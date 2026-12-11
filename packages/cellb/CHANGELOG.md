@@ -1,5 +1,25 @@
 # @statewalker/cellb
 
+## 0.25.0
+
+### Minor Changes
+
+- 258a032: **Idle Durable Objects hibernate by default** (#435), as workerd evicts them. An object idle for 10 s (`DEFAULT_HIBERNATE_AFTER_MS`, workerd's idle timeout) loses its instance and its in-memory state. Its KV and SQL storage, its alarms and its hibernatable WebSockets stay, and the next request, alarm or socket message constructs the class again, with `blockConcurrencyWhile` in the constructor respected. RPC stubs that other objects hold keep working across eviction.
+  
+  - **Turning it off or tuning it.** `hibernateAfterMs` takes a number of ms, or `false` to keep objects in memory until `close()` (the behaviour before this version). It is accepted by `createCellRuntime` and now also by `loadProject` (`LoadProjectOptions.hibernateAfterMs`, on Node and in browsers).
+  - **Fix: a streaming response keeps its object in memory.** Before this change, an object could be hibernated while a response body it returned was still being written, so the next request built a second instance beside the one still writing. The object now stays in memory until the body ends, is cancelled, or is dropped unread. An event in flight (an alarm handler too) and a standard (`accept()`ed) WebSocket also still keep it in memory.
+  - **Idle time follows the runtime's `clock`**, so a test clock drives the sweep.
+  - **Known gap:** timers and requests an object leaves running after its event returns do not keep it in memory (`docs/gaps.md`).
+- 40b0428: **App runtimes at `/runtimes/<user>/<name>/` in the fragment host** (#443). A new `appRuntime: { fragment, binding }` option of `createFragmentHost` (Node and Bun) and of `joinFragmentShards` (browser) names the app-runtime class, a Durable Object binding of one of the host's fragments. A request to `/runtimes/<user>/<name>/{path}`, HTTP or a WebSocket upgrade, then goes straight to `idFromName("<user>/<name>")` of that class at `/{path}`, with no router Durable Object in between.
+  
+  - **Nothing else is reachable there.** The name is always two decoded path segments. An empty segment, `..`, an escaped `/`, a host without `appRuntime`, or a binding the fragment does not declare answers 404. While the fragment is disabled, the route answers 503.
+  - **In a browser**, the ServiceWorker's router sends `<basePath>runtimes/…` to the fragment host's shard pool, so no project of the router may be named `runtimes`.
+  - New exports from `@statewalker/cellb/node`: `RUNTIMES_PREFIX`, `runtimePath` and the `AppRuntimeRoute` type.
+
+### Patch Changes
+
+- 3426c7f: Facets of Worker Loader classes keep their data across restarts on Node and Bun (#438). With a data directory (`loadProject(dir, { data })`, `createFragmentHost({ data })`, a sharded project's `data`), the isolate stores each loaded facet's SQLite there, named by the parent's facet key as the project's own facets are (`<Class>_<id>_facets_<segment>.sqlite`). Before, these files were temporary and were lost when the process restarted. A `deleted_classes` migration now also deletes the facet files of the deleted class's objects, and closing a project on Node waits until the threads of its loaded Workers have ended.
+
 ## 0.24.2
 
 ### Patch Changes
