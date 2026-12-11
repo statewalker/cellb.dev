@@ -5,7 +5,7 @@
  * constants.
  */
 import type { BrowserBucket, BrowserProjectOptions } from "./browser-host.js";
-import type { AppRuntimeRoute, FragmentRoute } from "./fragment-routes.js";
+import type { FragmentRoute } from "./fragment-routes.js";
 
 /**
  * A shard of a project shared by the tabs of an origin (`joinProjectShards`): it serves through
@@ -34,14 +34,12 @@ export interface TabShardInit {
   filesDir: string;
 }
 
-/** The router's key of the fragment host's shard pool: `<basePath>fragments/<id>/…`. */
-export const FRAGMENTS_KEY = "fragments";
 /**
- * The path app runtimes are reached under (statewalker/cellb.dev#443):
- * `<basePath>runtimes/<user>/<name>/…` goes to the fragment host's shard pool too, so no project
- * of the router may be named so.
+ * The prefix of a fragment's storage in OPFS (its SQLite pool `fragments-<id>-shard-<n>` and files
+ * directory `fragments-<id>-files-<n>`): a name on disk, not a URL. Unchanged, so the data the
+ * earlier versions wrote is found again.
  */
-export const RUNTIMES_KEY = "runtimes";
+export const FRAGMENTS_STORAGE = "fragments";
 /** A shard worker of the fragment host is started (`joinFragmentShards` → `serveFragmentShard`). */
 export const FRAGMENT_SHARD_INIT = "cellb:fragment-shard";
 /** A fragment is loaded into a shard worker of the fragment host. */
@@ -89,27 +87,20 @@ export interface FragmentShardInit {
   type: typeof FRAGMENT_SHARD_INIT;
   shard: number;
   shards: number;
+  /** The pool's name in the ServiceWorker's router: calls between shards go to `<internal>/<pool>/`. */
+  pool: string;
   /**
-   * The path page requests for fragments start with (`<basePath>fragments/`): `<prefix><id>/<path>`
-   * reaches fragment `id`'s fragment DO at `/<path>`.
+   * The fragment whose Worker takes every page request, with its URL unchanged
+   * (statewalker/cellb.dev#447). Without one, a page request answers 404.
    */
-  prefix: string;
+  ingress?: string;
   /** Fragments disabled in the tabs and loaded nowhere: the shard answers 503 for them. */
   disabled?: string[];
   /**
    * The route table (#192): where fragments this host does not serve are; a service binding to one
-   * goes there over HTTP. Unlisted fragments are local.
+   * goes to that host's link endpoint over HTTP. Unlisted fragments are local.
    */
   routes?: Record<string, FragmentRoute>;
-  /** The origin of the HTTPeers gateway serving `/peers/{peerId}/…`, for `peer:` routes. */
-  peers?: string;
-  /**
-   * The app-runtime class (statewalker/cellb.dev#443), and the path page requests for app
-   * runtimes start with (`<basePath>runtimes/`): `<runtimesPrefix><user>/<name>/<path>` reaches
-   * `idFromName("<user>/<name>")` of that class at `/<path>`.
-   */
-  appRuntime?: AppRuntimeRoute;
-  runtimesPrefix?: string;
 }
 
 /** A fragment, as a shard worker of the fragment host loads it. */
@@ -122,15 +113,13 @@ export interface FragmentShardAdd {
   ai?: BrowserProjectOptions["ai"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
-  /** The Durable Object binding of its fragment DO (default: FRAGMENT, or the only one). */
-  entry?: string;
 }
 
 /**
- * A tab tells the ServiceWorker its fragment table (#259): the fragments it knows, enabled or
- * disabled, and the peer id this origin answers to. `fragments: null`: the tab leaves. The router
- * answers 404 for a fragment no tab knows and 503 for one that is disabled everywhere, itself,
- * without waking a shard; `<basePath>peers/<peerId>/…` is served as `<basePath>…`.
+ * A tab tells the ServiceWorker its fragment table (#259): its pool's name in the router, its
+ * ingress fragment, and the fragments it knows, enabled or disabled. `fragments: null`: the tab
+ * leaves. The router answers a pool's request 404 when no tab knows its ingress and 503 when it is
+ * disabled everywhere, itself, without waking a shard.
  */
 export const FRAGMENT_TABLE = "cellb:fragment-table";
 /** The ServiceWorker asks the tabs for their fragment tables (it started with none). */
@@ -140,7 +129,7 @@ export type FragmentState = "enabled" | "disabled";
 
 export interface FragmentTable {
   type: typeof FRAGMENT_TABLE;
+  pool: string;
+  ingress?: string;
   fragments: Record<string, FragmentState> | null;
-  /** This origin's own peer id: `/peers/<peerId>/…` is `/…`. */
-  peerId?: string;
 }

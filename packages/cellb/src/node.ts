@@ -35,21 +35,12 @@ export {
   reactivateCellFiles,
 } from "./project/cell-files.js";
 export {
-  type AddFragmentOptions,
   createFragmentHost,
-  FRAGMENT_BINDING,
-  FRAGMENTS_PREFIX,
   type FragmentHost,
   type FragmentHostOptions,
   type HostedFragment,
 } from "./project/fragment-host.js";
-export {
-  type AppRuntimeRoute,
-  type FragmentRoute,
-  type FragmentRoutes,
-  RUNTIMES_PREFIX,
-  runtimePath,
-} from "./project/fragment-routes.js";
+export type { FragmentRoute, FragmentRoutes } from "./project/fragment-routes.js";
 export { loadProject, type NodeLoadProjectOptions } from "./project/node-load.js";
 export { applyNodeD1Migrations, loadNodeProject } from "./project/node-project.js";
 export {

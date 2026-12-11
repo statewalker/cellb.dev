@@ -1,0 +1,8 @@
+// A fragment with an object of its own, reached only through `front`.
+{
+  "name": "notes",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "durable_objects": { "bindings": [{ "name": "NOTES", "class_name": "Notes" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Notes"] }]
+}

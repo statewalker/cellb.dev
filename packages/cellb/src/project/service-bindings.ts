@@ -3,11 +3,12 @@
 // another project a fragment host holds gives a binding whose transport follows placement.
 //
 // The target is the project's entrypoint (its default export, or a named `WorkerEntrypoint`).
-// Where it runs follows the project's fragment DO, its anchor: the binding asks the host per call
-// (`ServiceResolver`), and the host answers
-//   - `runtime`: the project is in this runtime and its fragment DO on this shard: in-runtime JS RPC;
-//   - `link`: on another shard or tab (a MessagePort, through the router), or on another host
-//     (HTTP, `/fragments/{id}/…` or `/peers/{peerId}/fragments/{id}/…`): the call is a request;
+// Where it runs: the binding asks the host per call (`ServiceResolver`), and the host answers
+//   - `runtime`: the project is active in this runtime (every browser shard holds every fragment,
+//     as a workerd service binding runs its target in the caller's process): in-runtime JS RPC;
+//   - `link`: on another host, by the route table (HTTP to that host's link endpoint, the
+//     fragment named in a header; statewalker/cellb.dev#447), or over a MessagePort: the call is a
+//     request;
 //   - `unavailable`: the project (or the caller) is not active: `ServiceUnavailableError`, at once.
 //
 // Contracts between fragments carry only structured-cloneable values and streams, whatever the

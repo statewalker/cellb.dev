@@ -3,6 +3,7 @@
 import { resolve } from "node:path";
 import { createFragmentHost } from "@statewalker/cellb/node";
 import { afterEach, describe, expect, test } from "vitest";
+import { addRouter, ROUTER } from "./fragment-router.js";
 
 const PKG = resolve(import.meta.dirname, "..");
 const A = resolve(PKG, "test/fixtures/fragments/env-a");
@@ -25,8 +26,10 @@ describe("P82 process.env per project in the fragment host", () => {
       ONLY_A: process.env.ONLY_A,
       ONLY_B: process.env.ONLY_B,
     };
-    const host = createFragmentHost();
+    // Reached through the tests' router (the engine routes no path, statewalker/cellb.dev#447).
+    const host = createFragmentHost({ ingress: ROUTER });
     opened.push(host);
+    await addRouter(host, ["org.example.env-a", "org.example.env-b"]);
     await host.add("org.example.env-a", A);
     await host.add("org.example.env-b", B);
     expect(await read(host, "org.example.env-a")).toEqual({

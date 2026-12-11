@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { idFromName, namespaceKey } from "../src/core/id.ts";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
 // The fragment host in a browser (#191): one pool of shard workers shared by the tabs, each
 // worker holding every fragment, and the ServiceWorker's router sending
@@ -26,7 +27,10 @@ async function openPool(page: Page, shards: number) {
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((s) => (window as any).__joinFragments({ shards: s }), shards);
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: shards,
+    router: await routerCode(),
+  });
   await expect
     .poll(() => page.evaluate(() => document.body.dataset.fragmentsOwned ?? ""))
     .toBe(Array.from({ length: shards }, (_, i) => i).join(","));
@@ -86,7 +90,8 @@ test("fragments are added and removed while the pool runs; the others keep servi
   await json(page, `${b}/x`);
   await page.evaluate((id) => (window as any).__removeFragment(id), b);
   expect(await page.evaluate(() => (window as any).__fragmentIds())).toEqual([a]);
-  expect((await get(page, `${b}/x`)).status).toBe(404);
+  // Removed: the tests' router (the pool's ingress) finds its binding unavailable.
+  expect((await get(page, `${b}/x`)).status).toBe(503);
   expect(await json(page, `${a}/x`)).toMatchObject({ n: 1 });
   // Added again, it finds its data (its OPFS pools are kept).
   await add(page, b, await fragment("beta"));
@@ -141,20 +146,9 @@ test("a fragment that cannot load is refused or reported, and the others keep se
   const a = `alpha-${stamp}`;
   await openPool(page, 2);
   const alpha = await fragment("alpha");
-  // No fragment DO: two Durable Object bindings, neither named FRAGMENT.
-  const bad = {
-    ...alpha,
-    config: {
-      ...(alpha.config as Record<string, unknown>),
-      durable_objects: {
-        bindings: [
-          { name: "ONE", class_name: "Fragment" },
-          { name: "TWO", class_name: "Fragment" },
-        ],
-      },
-    },
-  };
-  await expect(add(page, `bad-${stamp}`, bad)).rejects.toThrow(/fragment DO/);
+  // Code that does not load (a fragment needs no Durable Object, statewalker/cellb.dev#447).
+  const bad = { ...alpha, code: "export default {;" };
+  await expect(add(page, `bad-${stamp}`, bad)).rejects.toThrow();
   await add(page, a, alpha);
   expect(await json(page, `${a}/x`)).toMatchObject({ label: "alpha", n: 1 });
 });

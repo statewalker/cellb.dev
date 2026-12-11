@@ -1,6 +1,11 @@
 // The fragment host on Node (#191; statewalker-root ADR 2026-11-21-fragment-host-and-routing):
 // one runtime holding the server halves of many fragments, each a wrangler.jsonc project of its
-// own, loaded side by side and reached at `/fragments/{id}/…`.
+// own, loaded side by side.
+//
+// The host routes no URL path (statewalker/cellb.dev#447), as workerd routes none: every request
+// goes to its ingress fragment's Worker, with its URL unchanged, as a workerd socket names a
+// service. That Worker, the client's code, reaches the other fragments through service bindings
+// and their objects through getByName. The same Workers answer alike on workerd.
 //
 // Each project is loaded with `loadProject` into a namespace of its own: its data directory
 // `<data>/fragments/<id>/` (SQLite cells, files, the runtime's own databases), or its own memory.
@@ -13,7 +18,6 @@
 // globals instead, so the host refuses it.
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { DurableObjectNamespace } from "../core/namespace.js";
 import {
   BUILD_MANIFEST,
   isFilesApi,
@@ -30,13 +34,11 @@ import {
   reactivateCellFiles,
 } from "./cell-files.js";
 import {
-  type AppRuntimeRoute,
   type FragmentRoutes,
   hostOf,
+  linkEndpoint,
+  linkTarget,
   linkTo,
-  RUNTIMES_PREFIX,
-  remoteBase,
-  runtimePath,
 } from "./fragment-routes.js";
 import { loadProject, localDir, type NodeLoadProjectOptions } from "./node-load.js";
 import {
@@ -52,12 +54,6 @@ import {
  */
 const FRAGMENT_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
-/** The prefix fragments are served under. */
-export const FRAGMENTS_PREFIX = "/fragments/";
-
-/** The Durable Object binding taken as a project's fragment DO when it names none. */
-export const FRAGMENT_BINDING = "FRAGMENT";
-
 export interface FragmentHostOptions
   extends Omit<NodeLoadProjectOptions, "data" | "bucket" | "services"> {
   /**
@@ -66,41 +62,27 @@ export interface FragmentHostOptions
    */
   readonly data?: string;
   /**
+   * The fragment whose Worker takes every request of `fetch`, with its URL unchanged
+   * (statewalker/cellb.dev#447), as a workerd socket names a service. Default: none (404).
+   */
+  readonly ingress?: string;
+  /**
    * Where fragments this host does not serve are (#192): a project's service binding to one of
-   * them goes there over HTTP. Read at each call, so a function may answer from a table that
-   * changes. Default: every fragment is local.
+   * them goes there over HTTP, to the other host's link endpoint (`url:<endpoint>`, where it
+   * mounts `serveLink`). Read at each call, so a function may answer from a table that changes.
+   * Default: every fragment is local.
    */
   readonly routes?: FragmentRoutes;
   /** How service calls reach other hosts. */
   readonly remote?: {
     /** Sends a request to another host. Default: `fetch`. */
     readonly fetch?: (request: Request) => Promise<Response>;
-    /** The origin of the HTTPeers gateway that serves `/peers/{peerId}/…`, for `peer:` routes. */
-    readonly peers?: string;
   };
-  /** This host's peer id: `serveLink` answers `/peers/{peerId}/fragments/…` as `/fragments/…`. */
-  readonly peerId?: string;
-  /**
-   * The app-runtime class (statewalker/cellb.dev#443): `/runtimes/<user>/<name>/…` goes straight
-   * to `idFromName("<user>/<name>")` of this binding of the project hosted as `fragment`, with the
-   * path `/…`. No other class is reached under `/runtimes/`. Default: none, and `/runtimes/` is 404.
-   */
-  readonly appRuntime?: AppRuntimeRoute;
-}
-
-export interface AddFragmentOptions {
-  /**
-   * The Durable Object binding of the project's fragment DO. Default: the binding named
-   * `FRAGMENT`, or else the project's only Durable Object binding.
-   */
-  readonly entry?: string;
 }
 
 /** A project the host holds. */
 export interface HostedFragment {
   readonly id: string;
-  /** The binding of its fragment DO. */
-  readonly entry: string;
   /** What its configuration declares that this host does not support, for this project only. */
   readonly unsupported: readonly string[];
   readonly runtime: LoadedProject["runtime"];
@@ -109,18 +91,17 @@ export interface HostedFragment {
 export interface FragmentHost {
   /**
    * Load a project's sources as the fragment `id`, while the host runs. Rejects, with nothing
-   * added, for an id in use or not a path segment, a built folder, or a project without a
-   * fragment DO binding.
+   * added, for an id in use or not a fragment id, or a built folder.
    */
-  add(id: string, source: ProjectSource, options?: AddFragmentOptions): Promise<HostedFragment>;
+  add(id: string, source: ProjectSource): Promise<HostedFragment>;
   /**
    * Stop a fragment's objects and drop it from the host. Its data is kept, unless `withData`:
    * then `<data>/fragments/<id>/` is deleted too (statewalker-root#261).
    */
   remove(id: string, options?: { withData?: boolean }): Promise<void>;
   /**
-   * Stop a fragment's objects and keep it as disabled (statewalker-root#259): its requests answer
-   * 503 without waking its DO, and bindings to it are unavailable. Its data is kept.
+   * Stop a fragment's objects and keep it as disabled (statewalker-root#259): bindings to it are
+   * unavailable, and while it is the ingress, requests answer 503. Its data is kept.
    */
   disable(id: string): Promise<void>;
   /** Load a disabled fragment again, from the source and options it was added with. */
@@ -131,17 +112,14 @@ export interface FragmentHost {
   ids(): string[];
   project(id: string): HostedFragment | undefined;
   /**
-   * `/fragments/{id}/{path}` (or `/peers/{peerId}/fragments/{id}/{path}` with this host's own
-   * `peerId`): to the fragment DO of `id` at `idFromName(id)`, with the path `/{path}` (the prefix
-   * stripped). 503 for a disabled fragment. 404 for a fragment the host does not hold, and for any
-   * other path. With `appRuntime`, `/runtimes/<user>/<name>/{path}` too: to the app-runtime class
-   * at `idFromName("<user>/<name>")`, with the path `/{path}`; 503 while its fragment is disabled.
+   * Any request: to the ingress fragment's Worker `fetch`, with its URL unchanged. 404 without an
+   * ingress or while it is not on the host; 503 while it is disabled.
    */
   fetch(request: Request): Promise<Response>;
   /**
-   * What another host's service bindings call (#192): `fetch`, plus the calls to the fragments'
-   * entrypoints that service bindings send. Mount it only behind an authenticated link (HTTPeers
-   * checks the peer's capability): it runs the methods of every fragment's entrypoints.
+   * What another host's service bindings call (#192): the calls to the fragments' entrypoints,
+   * each naming its fragment in a header, whatever the URL it was mounted at. Mount it only behind
+   * an authenticated link: it runs the methods of every fragment's entrypoints.
    */
   serveLink(request: Request): Promise<Response>;
   /**
@@ -189,25 +167,12 @@ const notFound = (message: string) =>
 
 const unavailable = (reason: string): ServicePlacement => ({ kind: "unavailable", reason });
 
-/** `/fragments/{id}/{path}` → the id and `/{path}`; undefined for any other path. */
-function fragmentPath(pathname: string): { id: string; path: string } | undefined {
-  if (!pathname.startsWith(FRAGMENTS_PREFIX)) return undefined;
-  const rest = pathname.slice(FRAGMENTS_PREFIX.length);
-  const slash = rest.indexOf("/");
-  try {
-    const id = decodeURIComponent(slash < 0 ? rest : rest.slice(0, slash));
-    return { id, path: slash < 0 ? "/" : rest.slice(slash) };
-  } catch {
-    return undefined;
-  }
-}
-
-/** Creates a fragment host: one runtime serving many projects at `/fragments/{id}/`. */
+/** Creates a fragment host: one runtime serving many projects, reached through its ingress. */
 export function createFragmentHost(options: FragmentHostOptions = {}): FragmentHost {
-  const { data, routes, remote, peerId, appRuntime, ...loadOptions } = options;
-  if (appRuntime && !FRAGMENT_ID.test(appRuntime.fragment))
+  const { data, routes, remote, ingress, ...loadOptions } = options;
+  if (ingress !== undefined && !FRAGMENT_ID.test(ingress))
     throw new Error(
-      `appRuntime: "${appRuntime.fragment}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`,
+      `ingress: "${ingress}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`,
     );
 
   /** Where the service bindings of the fragment `caller` find `service`, at each call. */
@@ -223,12 +188,9 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
           ? { kind: "runtime", runtime: held.project.runtime }
           : unavailable(`no fragment "${service}" is active on this host`);
       }
-      const base = remoteBase(host, service, remote?.peers);
-      if (!base)
-        return unavailable(
-          `fragment "${service}" is at ${host}, and this host has no way there (remote.peers)`,
-        );
-      return { kind: "link", send: linkTo(base, remote?.fetch ?? ((r) => fetch(r))) };
+      const endpoint = linkEndpoint(host);
+      if (!endpoint) return unavailable(`fragment "${service}" is at ${host}, not a link URL`);
+      return { kind: "link", send: linkTo(endpoint, service, remote?.fetch ?? ((r) => fetch(r))) };
     };
   const loaded = new Map<string, { fragment: HostedFragment; project: LoadedProject }>();
   // Adds in flight, by id: a remove or a close during one cancels it (it closes its project).
@@ -236,32 +198,21 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
   // Removals in flight, by id: an add of the same id waits for them (its data may be deleted).
   const removing = new Map<string, Promise<void>>();
   // Every fragment the host has, in the order added: its state and what it was added from.
-  const known = new Map<
-    string,
-    { state: "enabled" | "disabled"; source: ProjectSource; options: AddFragmentOptions }
-  >();
+  const known = new Map<string, { state: "enabled" | "disabled"; source: ProjectSource }>();
   let closed = false;
 
-  async function add(
-    id: string,
-    source: ProjectSource,
-    options: AddFragmentOptions = {},
-  ): Promise<HostedFragment> {
+  async function add(id: string, source: ProjectSource): Promise<HostedFragment> {
     if (closed) throw new Error("the fragment host is closed");
     if (!FRAGMENT_ID.test(id))
       throw new Error(`"${id}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`);
     if (loaded.has(id) || adding.has(id) || known.has(id))
       throw new Error(`"${id}" is already on this host`);
-    const fragment = await start(id, source, options);
-    known.set(id, { state: "enabled", source, options });
+    const fragment = await start(id, source);
+    known.set(id, { state: "enabled", source });
     return fragment;
   }
 
-  async function start(
-    id: string,
-    source: ProjectSource,
-    { entry }: AddFragmentOptions,
-  ): Promise<HostedFragment> {
+  async function start(id: string, source: ProjectSource): Promise<HostedFragment> {
     // A removal of the same id still deleting its data: after it (never a yield otherwise, so an
     // add registers at once and a remove or close during it can cancel it).
     const removal = removing.get(id);
@@ -269,7 +220,7 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     if (adding.has(id)) throw new Error(`"${id}" is already being added`);
     const pending: { cancelled?: string; done: Promise<unknown> } = { done: Promise.resolve() };
     adding.set(id, pending);
-    const work = load(id, source, entry, pending);
+    const work = load(id, source, pending);
     pending.done = work.catch(() => {});
     try {
       return await work;
@@ -281,7 +232,6 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
   async function load(
     id: string,
     source: ProjectSource,
-    entry: string | undefined,
     pending: { cancelled?: string },
   ): Promise<HostedFragment> {
     if (await isBuilt(source))
@@ -295,31 +245,12 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
       services: servicesOf(id),
       ...(data !== undefined ? { data: join(data, "fragments", id) } : {}),
     });
-    // The project's own bindings, as its configuration declares them: not the runtime's hidden
-    // ones (KV, D1, queues and workflows are Durable Objects inside it).
-    const names = (project.config.durable_objects?.bindings ?? []).map((b) => b.name);
-    const chosen =
-      entry ??
-      (names.includes(FRAGMENT_BINDING)
-        ? FRAGMENT_BINDING
-        : names.length === 1
-          ? names[0]
-          : undefined);
-    if (!chosen || !names.includes(chosen)) {
-      await project.close();
-      throw new Error(
-        entry
-          ? `"${id}": no Durable Object binding "${entry}"`
-          : `"${id}": no fragment DO: name its binding ${FRAGMENT_BINDING}, or pass { entry }`,
-      );
-    }
     if (pending.cancelled) {
       await project.close();
       throw new Error(`"${id}" was ${pending.cancelled} while it was being added`);
     }
     const fragment: HostedFragment = Object.freeze({
       id,
-      entry: chosen,
       unsupported: Object.freeze([...project.unsupported]),
       runtime: project.runtime,
     });
@@ -370,7 +301,7 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     const held = loaded.get(id);
     if (entry.state === "enabled" && held) return held.fragment;
     if (closed) throw new Error("the fragment host is closed");
-    const fragment = await start(id, entry.source, entry.options);
+    const fragment = await start(id, entry.source);
     // Removed while it loaded: it does not stay running.
     if (known.get(id) !== entry) {
       await stop(id, "removed");
@@ -393,61 +324,19 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     await held.project.close();
   }
 
-  /**
-   * `/runtimes/<user>/<name>/{path}`: to the app-runtime class at `idFromName("<user>/<name>")`
-   * (statewalker/cellb.dev#443). Only the configured binding, and only if it is a Durable Object
-   * binding of its project: no other class is reached here.
-   */
-  async function fetchRuntime(request: Request, pathname: string): Promise<Response> {
-    const target = runtimePath(pathname);
-    if (!target) return notFound("not an app runtime's name: /runtimes/<user>/<name>/");
-    if (!appRuntime) return notFound("this host serves no app runtimes");
-    const held = loaded.get(appRuntime.fragment);
+  /** A request to the ingress fragment's Worker, its URL unchanged. */
+  async function fetchIngress(request: Request): Promise<Response> {
+    if (ingress === undefined) return notFound("this fragment host has no ingress");
+    const held = loaded.get(ingress);
     if (!held)
-      return known.get(appRuntime.fragment)?.state === "disabled"
-        ? new Response("the app runtimes' fragment is disabled", {
+      return known.get(ingress)?.state === "disabled"
+        ? new Response(`the ingress fragment "${ingress}" is disabled`, {
             status: 503,
             headers: { "content-type": "text/plain" },
           })
-        : notFound("the app runtimes' fragment is not on this host");
-    const bindings = (held.project.config.durable_objects?.bindings ?? []).map((b) => b.name);
-    if (!bindings.includes(appRuntime.binding))
-      return notFound(`no Durable Object binding "${appRuntime.binding}" for app runtimes`);
-    const url = new URL(request.url);
-    const forwarded = new URL(target.path, url);
-    forwarded.search = url.search;
-    const ns = held.project.runtime.env[appRuntime.binding] as DurableObjectNamespace;
-    return ns.get(ns.idFromName(target.name)).fetch(new Request(forwarded, request));
+        : notFound(`the ingress fragment "${ingress}" is not on this host`);
+    return held.project.runtime.fetch(request);
   }
-
-  async function fetchFragment(request: Request, pathname: string): Promise<Response> {
-    if (pathname.startsWith(RUNTIMES_PREFIX) || pathname === "/runtimes")
-      return fetchRuntime(request, pathname);
-    if (!pathname.startsWith(FRAGMENTS_PREFIX) && pathname !== "/fragments")
-      return notFound("not a fragment path");
-    const target = fragmentPath(pathname);
-    if (!target) return notFound("not a fragment id");
-    const held = loaded.get(target.id);
-    if (!held)
-      return known.get(target.id)?.state === "disabled"
-        ? new Response(`fragment "${target.id}" is disabled`, {
-            status: 503,
-            headers: { "content-type": "text/plain" },
-          })
-        : notFound(`no fragment "${target.id}" on this host`);
-    const url = new URL(request.url);
-    const forwarded = new URL(target.path, url);
-    forwarded.search = url.search;
-    const ns = held.project.runtime.env[held.fragment.entry] as DurableObjectNamespace;
-    return ns.get(ns.idFromName(target.id)).fetch(new Request(forwarded, request));
-  }
-
-  /** The request's path, `/peers/{peerId}/` taken off when it names this host's own peer id. */
-  const ownPath = (request: Request): string => {
-    const { pathname } = new URL(request.url);
-    const self = peerId !== undefined ? `/peers/${encodeURIComponent(peerId)}/` : undefined;
-    return self && pathname.startsWith(self) ? pathname.slice(self.length - 1) : pathname;
-  };
 
   /** `<data>/fragments/<id>`: refuses a host without a data directory and a non-fragment id. */
   function folderOf(id: string): string {
@@ -488,15 +377,18 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     state: (id) => known.get(id)?.state,
     ids: () => [...known.keys()],
     project: (id) => loaded.get(id)?.fragment,
-    fetch: (request) => fetchFragment(request, ownPath(request)),
+    fetch: fetchIngress,
     async serveLink(request) {
-      const pathname = ownPath(request);
-      if (!isServiceCall(request)) return fetchFragment(request, pathname);
-      const target = fragmentPath(pathname);
+      if (!isServiceCall(request))
+        return new Response("not a service call", {
+          status: 400,
+          headers: { "content-type": "text/plain" },
+        });
+      const id = linkTarget(request);
       return serveServiceCall(
         request,
-        target && loaded.get(target.id)?.project.runtime,
-        `no fragment "${target?.id ?? ""}" is active on this host`,
+        id !== undefined ? loaded.get(id)?.project.runtime : undefined,
+        `no fragment "${id ?? ""}" is active on this host`,
       );
     },
     async close() {

@@ -170,7 +170,7 @@ export function upgradeOverPort(res: Response): Response {
 /**
  * The cells of other shards, through the ServiceWorker's router: a call goes to `target`
  * (`http://cellb.internal/<project>/`, the router's key for the project, or a fragment's
- * `…/fragments/<id>/`) naming its shard, with the url it was made with in `H.url`; a socket opens
+ * `http://cellb.internal/<pool>/<id>/`) naming its shard, with the url it was made with in `H.url`; a socket opens
  * through the router the same way.
  */
 export function throughRouter(

@@ -1,0 +1,11 @@
+// The ingress: every request to the host reaches this Worker, with its URL unchanged.
+{
+  "name": "front",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "vars": { "BASE": "/" },
+  "services": [
+    { "binding": "KERNEL", "service": "kernel" },
+    { "binding": "NOTES", "service": "notes" }
+  ]
+}

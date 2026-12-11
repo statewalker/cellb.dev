@@ -5,6 +5,7 @@ import { idFromName, namespaceKey } from "../src/core/id.ts";
 import { shardOf } from "../src/core/shard.ts";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
 // Service bindings between fragments in a browser (#192): delta binds gamma's `Api` entrypoint and
 // default export. A call runs where gamma's fragment DO is: in the caller's shard worker when it
@@ -41,7 +42,10 @@ async function openPool(page: Page) {
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((s) => (window as any).__joinFragments({ shards: s }), SHARDS);
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: SHARDS,
+    router: await routerCode(),
+  });
   await expect
     .poll(() => page.evaluate(() => document.body.dataset.fragmentsOwned ?? ""))
     .toBe("0,1");

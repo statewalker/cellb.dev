@@ -33,6 +33,9 @@ export const H = {
   entrypoint: "x-cellb-entrypoint",
   props: "x-cellb-props",
   serviceUrl: "x-cellb-service-url",
+  // A call over a link between fragment hosts (statewalker/cellb.dev#447): the fragment it is for.
+  // The link's URL is the other host's endpoint, whatever its path: the engine routes no path.
+  fragment: "x-cellb-fragment",
 } as const;
 
 export type Send = (req: Request) => Promise<Response>;

@@ -205,7 +205,7 @@ function tunnelSetCookies(res: Response): Response {
  * A page's request, as the ServiceWorker's router passes it on: its control headers dropped, and,
  * from a ServiceWorker, the page's cookies (H.cookie) back in `cookie` and the answer's
  * Set-Cookie tunnelled out under H.setCookie (a browser drops both headers from every Request
- * and Response it builds). A project's Worker gets these, and so does a fragment DO.
+ * and Response it builds). A project's Worker gets these.
  */
 export async function servePageRequest(
   req: Request,

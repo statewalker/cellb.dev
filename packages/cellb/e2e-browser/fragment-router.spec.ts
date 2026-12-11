@@ -3,10 +3,13 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
-// The fragment host's ServiceWorker router (statewalker-root#259): it answers 404 for a fragment no
-// tab knows and 503 for a disabled one itself, without waking a shard, and serves
-// `<basePath>peers/<self>/fragments/<id>/…` as `<basePath>fragments/<id>/…`.
+// The fragment host in the tabs (statewalker-root#259, #261): fragments known, disabled and removed.
+// The engine routes no path (statewalker/cellb.dev#447): requests reach a fragment through the
+// tests' router, the pool's ingress, which answers 404 for a fragment it has no binding for and
+// 503 for one that is not active, without waking its DO. The ServiceWorker's tables answer for the
+// ingress only (client-routing.spec.ts).
 
 const FIXTURES = join(import.meta.dirname, "../test/fixtures/fragments");
 
@@ -18,13 +21,16 @@ async function alpha() {
   };
 }
 
-async function openPool(page: Page, peerId?: string) {
+async function openPool(page: Page) {
   await page.goto("/tabs/index.html");
   await page.waitForFunction(
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((job) => (window as any).__joinFragments(job), { shards: 2, peerId });
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: 2,
+    router: await routerCode(),
+  });
   await expect
     .poll(() => page.evaluate(() => document.body.dataset.fragmentsOwned ?? ""))
     .toBe("0,1");
@@ -39,7 +45,7 @@ const get = (page: Page, path: string) =>
     return { status: res.status, body: await res.text() };
   }, path);
 
-test("unknown fragments answer 404 and disabled ones 503 from the router, without waking their DO", async ({
+test("unknown fragments answer 404 and disabled ones 503 from the client's router, without waking their DO", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -48,17 +54,17 @@ test("unknown fragments answer 404 and disabled ones 503 from the router, withou
   await page.evaluate((job) => (window as any).__addFragment(job), { id, ...(await alpha()) });
   expect(JSON.parse((await get(page, `fragments/${id}/x`)).body)).toMatchObject({ n: 1 });
 
-  // Unknown: the router's own answer (a shard's would not start with "cellb:").
+  // Unknown: the router has no binding for it.
   expect(await get(page, `fragments/nope-${id}/x`)).toEqual({
     status: 404,
-    body: `cellb: no fragment "nope-${id}" on this host`,
+    body: `no fragment "nope-${id}" on this host`,
   });
 
   await call(page, "__disableFragment", id);
   for (let i = 0; i < 3; i++)
     expect(await get(page, `fragments/${id}/x`)).toEqual({
       status: 503,
-      body: `cellb: fragment "${id}" is disabled`,
+      body: `fragment "${id}" is unavailable`,
     });
   expect(await page.evaluate(() => (window as any).__fragmentIds())).toEqual([id]);
 
@@ -66,27 +72,9 @@ test("unknown fragments answer 404 and disabled ones 503 from the router, withou
   await call(page, "__enableFragment", id);
   expect(JSON.parse((await get(page, `fragments/${id}/x`)).body)).toMatchObject({ n: 2 });
 
-  // Removed: unknown again.
+  // Removed: the router's binding to it is unavailable.
   await call(page, "__removeFragment", id);
-  expect((await get(page, `fragments/${id}/x`)).status).toBe(404);
-});
-
-test("/peers/<self>/fragments/<id>/… answers as /fragments/<id>/…; other peers are not routed here", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const id = `alpha-${Date.now().toString(36)}`;
-  await openPool(page, "peer-self");
-  await page.evaluate((job) => (window as any).__addFragment(job), { id, ...(await alpha()) });
-  const direct = JSON.parse((await get(page, `fragments/${id}/notes/1`)).body);
-  expect(direct).toMatchObject({ label: "alpha", n: 1, path: "/notes/1" });
-  const viaPeer = JSON.parse((await get(page, `peers/peer-self/fragments/${id}/notes/1`)).body);
-  // The same fragment DO, the same path.
-  expect(viaPeer).toMatchObject({ label: "alpha", n: 2, path: "/notes/1", id: direct.id });
-  expect((await get(page, `peers/peer-self/fragments/nope-${id}/x`)).status).toBe(404);
-  // Another peer's path is the gateway's, not this router's.
-  const other = await get(page, `peers/peer-other/fragments/${id}/x`);
-  expect(other.body).not.toContain('"label"');
+  expect((await get(page, `fragments/${id}/x`)).status).toBe(503);
 });
 
 // The merge gate's pass 1 on #248 (H2–H4).
@@ -108,10 +96,11 @@ test("a remove during an add wins: the fragment is not left enabled", async ({ p
     [{ id, ...f }, id] as const,
   );
   expect(outcome.ids).toEqual([]);
-  expect((await get(page, `fragments/${id}/x`)).status).toBe(404);
+  // Not served: unknown to the router (404) or, if the add came first, unavailable (503).
+  expect([404, 503]).toContain((await get(page, `fragments/${id}/x`)).status);
 });
 
-test("after a ServiceWorker restart: every tab's table counts, and /peers/<self>/ still answers", async ({
+test("after a ServiceWorker restart: every tab's table counts", async ({
   page,
   context,
   browserName,
@@ -119,7 +108,7 @@ test("after a ServiceWorker restart: every tab's table counts, and /peers/<self>
   test.skip(browserName !== "chromium", "stops the ServiceWorker through CDP (Chromium only)");
   test.setTimeout(120_000);
   const id = `alpha-${Date.now().toString(36)}`;
-  await openPool(page, "peer-self");
+  await openPool(page);
   await page.evaluate((job) => (window as any).__addFragment(job), { id, ...(await alpha()) });
   expect((await get(page, `fragments/${id}/x`)).status).toBe(200);
 
@@ -128,7 +117,7 @@ test("after a ServiceWorker restart: every tab's table counts, and /peers/<self>
   await other.goto("/tabs/index.html");
   await other.waitForFunction(() => document.body.dataset.ready === "true");
   await other.evaluate(() => {
-    const table = { type: "cellb:fragment-table", fragments: {} };
+    const table = { type: "cellb:fragment-table", pool: "fragments", fragments: {} };
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type === "cellb:need-fragment-table")
         navigator.serviceWorker.controller?.postMessage(table);
@@ -138,12 +127,7 @@ test("after a ServiceWorker restart: every tab's table counts, and /peers/<self>
 
   const cdp = await context.newCDPSession(page);
   await cdp.send("ServiceWorker.enable");
-  // The own-peer path first: nothing has refilled the tables yet.
-  await cdp.send("ServiceWorker.stopAllWorkers");
-  const viaPeer = await get(page, `peers/peer-self/fragments/${id}/x`);
-  expect(viaPeer.status, viaPeer.body).toBe(200);
-  expect(JSON.parse(viaPeer.body)).toMatchObject({ label: "alpha" });
-  // Then a plain request, each restart again: the empty table must not hide the first tab's.
+  // Each restart again: the empty table must not hide the first tab's (its ingress enabled).
   for (let i = 0; i < 3; i++) {
     await cdp.send("ServiceWorker.stopAllWorkers");
     const res = await get(page, `fragments/${id}/x`);
@@ -173,7 +157,7 @@ test("a fragment removed with its data starts from nothing when added again", as
   expect((await pools()).length).toBeGreaterThan(0);
   await page.evaluate(([i]) => (window as any).__removeFragment(i, true), [id] as const);
   expect(await pools()).toEqual([]);
-  expect((await get(page, `fragments/${id}/x`)).status).toBe(404);
+  expect((await get(page, `fragments/${id}/x`)).status).toBe(503);
   await page.evaluate((job) => (window as any).__addFragment(job), { id, ...f });
   expect(JSON.parse((await get(page, `fragments/${id}/x`)).body)).toMatchObject({ n: 1 });
   // Disabled, then removed with its data: gone as well.
@@ -187,7 +171,10 @@ test("a fragment removed with its data starts from nothing when added again", as
 async function joinSecond(page: Page) {
   await page.goto("/tabs/index.html");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
-  await page.evaluate((job) => (window as any).__joinFragments(job), { shards: 2 });
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: 2,
+    router: await routerCode(),
+  });
 }
 
 const owned = (page: Page) => page.evaluate(() => document.body.dataset.fragmentsOwned ?? "");
@@ -231,7 +218,7 @@ test("removed with its data from one tab, a fragment is gone from the shards eve
   expect(await poolsOf(page, id)).toEqual([]);
   // The other tab removed it too: nobody serves it.
   await expect.poll(() => other.evaluate(() => (window as any).__fragmentIds())).toEqual([]);
-  expect((await get(page, `fragments/${id}/x`)).status).toBe(404);
+  expect((await get(page, `fragments/${id}/x`)).status).toBe(503);
 
   for (const p of [page, other])
     await p.evaluate((job) => (window as any).__addFragment(job), { id, ...f });
@@ -305,7 +292,10 @@ test("shards that start with a removal pending delete the data before they serve
   // The pool stops; a removal is left for its shards (a tab removed it meanwhile); it starts.
   await page.evaluate(() => (window as any).__leaveFragments());
   await leaveMarkers(page, id, 2);
-  await page.evaluate((job) => (window as any).__joinFragments(job), { shards: 2 });
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: 2,
+    router: await routerCode(),
+  });
   await expect.poll(() => owned(page)).toBe("0,1");
   await expect.poll(() => markersLeft(page, id)).toEqual([]);
   expect((await poolsOf(page, id)).filter((n) => n.includes("-shard-"))).toEqual([]);
