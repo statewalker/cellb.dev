@@ -118,7 +118,7 @@ export async function loadProject(
 /** What `options` become on Node: SQLite files and a FilesApi under `data`, or memory. */
 function nodeHost(
   options: NodeLoadProjectOptions,
-): Omit<ProjectHost, "loadModules"> & { processEnv?: "shared" | "own" } {
+): Omit<ProjectHost, "loadModules"> & { processEnv?: "shared" | "own"; dataDir?: string } {
   let files: FilesApi;
   if (options.data) {
     const data = resolve(options.data);
@@ -142,6 +142,8 @@ function nodeHost(
     services: options.services,
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
+    // Facets of loaded code (in their isolates) keep their files here too (#438).
+    ...(options.data ? { dataDir: resolve(options.data) } : {}),
   };
 }
 
@@ -152,8 +154,9 @@ function nodeHost(
  */
 async function runBuilt(
   built: BuiltProject,
-  host: Omit<ProjectHost, "loadModules">,
+  hostOptions: Omit<ProjectHost, "loadModules"> & { dataDir?: string },
 ): Promise<LoadedProject> {
+  const { dataDir, ...host } = hostOptions;
   const { config } = built;
   const flags = config.compatibility_flags ?? [];
   const scope = workerScope(loadTimeEnv(config, host.ai));
@@ -187,7 +190,7 @@ async function runBuilt(
   const project = createProjectRuntime(config, module, {
     bindings: await loadProjectBindings(config),
     loadModules: nodeModuleLoader,
-    isolatedModules: nodeIsolatedLoader(() => host.storage),
+    isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles: built.assets,
     ...host,
   });

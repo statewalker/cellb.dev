@@ -66,6 +66,7 @@ parent.once("message", async (m: Wiring) => {
       // thread count) could be older than the log, and without a lease the object host would
       // take a local file over the log, rolling the cell back.
       openSql: nodeSqliteOpener(storage ? undefined : data, { pageCapture: !!storage }),
+      ...(storage || !data ? {} : { dataDir: data }),
       files,
       storage,
       route: (_key, id) => {

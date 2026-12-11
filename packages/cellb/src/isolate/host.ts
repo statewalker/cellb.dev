@@ -20,6 +20,11 @@ export function isolatedModuleLoader(opts: {
    * own (celld: one stream per facet under the root, the root's epoch).
    */
   storage?: () => CellStorage | undefined;
+  /**
+   * Where facets of loaded code keep their SQLite files (Node: the project's data directory),
+   * named by the parent's facet key as the project's own facets are. None: temporary files.
+   */
+  dataDir?: string;
   spawn(id: string): { port: PortLike; terminate(): void };
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
 }): IsolatedModuleLoader {
@@ -103,6 +108,7 @@ export function isolatedModuleLoader(opts: {
     const exports = await call<Record<string, string>>({
       type: "load",
       ...where,
+      ...(opts.dataDir !== undefined ? { dataDir: opts.dataDir } : {}),
       env,
       outbound,
     });

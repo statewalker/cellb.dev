@@ -68,5 +68,13 @@ serveIsolate(
   // Facets of the loaded code keep their SQLite here: files under `dataDir` when the host
   // gives one, else temporary files (lost with the isolate, as in memory). The isolate logs
   // every commit's pages to its host, so they are read from the WAL, not from an image.
-  { openSql: (load) => nodeSqliteOpener(load?.dataDir, { pageCapture: true }) },
+  // In `dataDir`, a facet's file is named by its key in the host (the parent's facet key), as a
+  // facet of the project's own class is (statewalker/cellb.dev#438): the same name whatever
+  // loaded Worker or isolate serves it, and the same cell as the bucket's stream of it.
+  {
+    openSql: (load, hostKey) => {
+      const open = nodeSqliteOpener(load?.dataDir, { pageCapture: true });
+      return load?.dataDir ? (cellKey: string) => open(hostKey(cellKey) ?? cellKey) : open;
+    },
+  },
 );
