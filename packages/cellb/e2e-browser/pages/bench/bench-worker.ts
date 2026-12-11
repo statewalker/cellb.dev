@@ -57,7 +57,7 @@ self.onmessage = async (e) => {
       worker: worker as any,
       durableObjects: { COUNTER: { className: "Counter" } },
       openSql,
-      hibernateAfterMs: 3_600_000,
+      hibernateAfterMs: false, // resident cells stay resident; the bench hibernates them by hand
     });
     const get = (path: string) => rt.fetch(new Request(`http://bench${path}`));
     const wasmBytes = () => sqlite3.wasm.heap8u().byteLength as number;

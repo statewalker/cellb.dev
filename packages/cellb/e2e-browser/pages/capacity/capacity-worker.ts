@@ -58,7 +58,7 @@ self.onmessage = async (e: MessageEvent) => {
         worker: { Cell, default: { fetch: () => new Response("ok") } } as never,
         durableObjects: { CELL: { className: "Cell" } },
         openSql,
-        hibernateAfterMs: 3_600_000, // the probe hibernates by hand
+        hibernateAfterMs: false, // resident cells stay resident; the probe hibernates by hand
         closeDatabaseAfterMs: 1,
       });
       reply(await snapshot());

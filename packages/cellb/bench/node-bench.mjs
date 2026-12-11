@@ -65,8 +65,15 @@ const worker = {
   },
 };
 
+// Hibernation off (it is on by default, statewalker/cellb.dev#435): resident cells stay resident
+// while they are measured, and the wake bench hibernates them by hand.
 const runtimeWith = (opts) =>
-  createCellRuntime({ worker, durableObjects: { COUNTER: { className: "Counter" } }, ...opts });
+  createCellRuntime({
+    worker,
+    durableObjects: { COUNTER: { className: "Counter" } },
+    hibernateAfterMs: false,
+    ...opts,
+  });
 
 // --- Helpers ------------------------------------------------------------------------------------
 
@@ -156,7 +163,6 @@ const scenarios = {
     for (const closeDb of [false, true]) {
       const rt = runtimeWith({
         openSql: nodeSqliteOpener(dir),
-        hibernateAfterMs: 3_600_000, // enables the sweep machinery; the bench hibernates by hand
         ...(closeDb ? { closeDatabaseAfterMs: 1 } : {}),
       });
       const tag = closeDb ? "c" : "o";

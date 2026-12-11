@@ -39,6 +39,19 @@ import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
 
+/**
+ * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
+ * workerd's, which evicts an object 10 s after its last event (Cloudflare's own timeout is longer
+ * and not documented as a number).
+ */
+export const DEFAULT_HIBERNATE_AFTER_MS = 10_000;
+
+/** Lets a Node timer not hold the process open (a no-op for other clocks' handles). */
+const unrefTimer = (h: unknown): unknown => {
+  (h as { unref?: () => void } | undefined)?.unref?.();
+  return h;
+};
+
 export interface WorkerModule {
   /**
    * An object with handlers (`fetch(req, env, ctx)`), or a class (`export default class extends
@@ -136,11 +149,18 @@ export interface CellRuntimeOptions {
    * reached it (default 60 s); a stale-owner answer or an unreachable owner drops it sooner.
    */
   routeTtlMs?: number;
-  /** Hibernate objects idle this long (ms); swept every max(1 s, half of it). Off by default. */
-  hibernateAfterMs?: number;
+  /**
+   * Hibernate objects idle this long (ms), as workerd evicts idle objects: the instance is
+   * dropped (its in-memory state goes), storage, alarms and hibernatable WebSockets stay, and the
+   * next event constructs the class again. Swept every max(1 s, half of it), so an object goes
+   * after between this and 1.5 times this. Default `DEFAULT_HIBERNATE_AFTER_MS` (10 s, workerd's
+   * idle timeout); `false` keeps every object in memory until `close()`. An object with an event
+   * in flight, a response body still streaming or a standard (`accept()`ed) WebSocket stays.
+   */
+  hibernateAfterMs?: number | false;
   /**
    * Close the SQLite database of a hibernated object idle this long (ms); the next event reopens
-   * it. Swept with `hibernateAfterMs`, so it needs that too. Off by default: the database must
+   * it. Swept with `hibernateAfterMs`, so it needs hibernation on. Off by default: the database must
    * come back, so use local SQLite that persists (a directory, an OPFS pool) or storage that
    * restores the cell (a log or a backup).
    */
@@ -219,7 +239,8 @@ export interface CellRuntime {
   /** Backs up every live cell that changed since its last successful save. */
   backupNow(): Promise<void>;
   /**
-   * Hibernates every object idle for at least `idleMs` (default: `hibernateAfterMs`):
+   * Hibernates every object idle for at least `idleMs` (default: `hibernateAfterMs`, or 0
+   * when hibernation is off):
    * instances are dropped, storage and hibernatable WebSockets stay. Returns how many slept.
    * Hibernated objects idle for `closeDatabaseAfterMs` also close their database.
    */
@@ -468,6 +489,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           format,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
+          now: () => clock.now(),
         });
         hosts.set(cellKey, h);
       }
@@ -659,15 +681,18 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     void poll();
   }
-  // Idle sweep for hibernation (opt-in).
+  // Idle sweep for hibernation (on by default, as on workerd). Its timer does not keep a Node
+  // process alive: a runtime nobody closes does not hold the process open for it.
+  const hibernateAfterMs =
+    opts.hibernateAfterMs === undefined ? DEFAULT_HIBERNATE_AFTER_MS : opts.hibernateAfterMs;
   let hibernationTimer: unknown;
-  if (opts.hibernateAfterMs !== undefined) {
-    const every = Math.max(1_000, opts.hibernateAfterMs / 2);
+  if (hibernateAfterMs !== false) {
+    const every = Math.max(1_000, hibernateAfterMs / 2);
     const sweep = () => {
       runtime.hibernateIdle();
-      hibernationTimer = clock.setTimeout(sweep, every);
+      hibernationTimer = unrefTimer(clock.setTimeout(sweep, every));
     };
-    hibernationTimer = clock.setTimeout(sweep, every);
+    hibernationTimer = unrefTimer(clock.setTimeout(sweep, every));
   }
   const backupAll = (reason: "interval" | "manual" | "close") =>
     Promise.all([...hosts.values()].map((h) => h.backupIfDirty(reason, clock.now()))).then(
@@ -724,8 +749,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (!hostFor) throw new Error(`no Durable Object binding named "${binding}"`);
       await hostFor(id).deliver(() => undefined);
     },
-    hibernateIdle(idleMs = opts.hibernateAfterMs ?? 0) {
-      const now = Date.now();
+    hibernateIdle(idleMs = hibernateAfterMs === false ? 0 : hibernateAfterMs) {
+      const now = clock.now();
       let n = 0;
       const closeMs = opts.closeDatabaseAfterMs;
       for (const h of hosts.values()) {

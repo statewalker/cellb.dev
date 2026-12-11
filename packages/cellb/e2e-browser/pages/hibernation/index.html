@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — hibernation: eviction and reactivation</title>
+<body>
+  <script type="module">
+    // One worker runs each scenario on a runtime of its own (SQLite WASM on an OPFS pool).
+    const worker = new Worker(new URL("./hibernation-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    window.__scenario = (name) =>
+      new Promise((resolve, reject) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => (e.data.ok ? resolve(e.data.v) : reject(new Error(e.data.error)));
+        worker.postMessage({ scenario: name }, [port2]);
+      });
+    document.body.dataset.ready = "true";
+  </script>
+</body>
