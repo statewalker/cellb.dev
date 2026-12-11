@@ -430,11 +430,15 @@ export function nodeSqliteOpener(
     });
   };
   return Object.assign(open, {
-    // A deleted class's files, with their WAL and journal; in memory there is nothing to delete.
+    // A deleted class's files, with their WAL and journal, its objects' facets' among them
+    // (`<Class>_<id>_facets_<segment>…`, own and loaded classes alike); in memory there is
+    // nothing to delete.
     dropClass(storageName: string) {
       if (!dir || !existsSync(dir)) return;
       const prefix = storageName.replace(/[^\w.-]/g, "_").replace(/\./g, "\\.");
-      const ours = new RegExp(`^${prefix}_[0-9a-f]{64}\\.sqlite(-wal|-shm|-journal)?$`);
+      const ours = new RegExp(
+        `^${prefix}_[0-9a-f]{64}(_facets_[\\w-]+)*\\.sqlite(-wal|-shm|-journal)?$`,
+      );
       for (const f of readdirSync(dir)) if (ours.test(f)) rmSync(join(dir, f), { force: true });
     },
   });

@@ -438,9 +438,14 @@ export async function loadNodeProject(
     Partial<Pick<ProjectHost, "loadModules">> & {
       /** `"own"`: the project's text vars in a `process` of its own, not the real one. */
       processEnv?: "shared" | "own";
+      /**
+       * The directory `openSql` keeps the cells' files in: facets of loaded code (Worker Loader
+       * classes, run in their isolate) keep theirs there too. None: temporary files.
+       */
+      dataDir?: string;
     },
 ): Promise<ProjectRuntime & { config: WranglerConfig }> {
-  const { processEnv: processEnvMode, ...host } = hostOptions;
+  const { processEnv: processEnvMode, dataDir, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
   const flags = config.compatibility_flags ?? [];
@@ -475,7 +480,7 @@ export async function loadNodeProject(
     bindings: await loadProjectBindings(config),
     loadModules: nodeModuleLoader,
     // own realm, as celld; facets logged like the root's
-    isolatedModules: nodeIsolatedLoader(() => host.storage),
+    isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles,
     ...host,
   });
@@ -528,13 +533,21 @@ export async function applyNodeD1Migrations(
  * data: URL; Durable Object classes for facets still load in this realm.
  */
 let isolateEntry: Promise<string> | undefined;
-export function nodeIsolatedLoader(storage?: () => CellStorage | undefined): ModuleLoader {
+export function nodeIsolatedLoader(
+  storage?: () => CellStorage | undefined,
+  /** The project's data directory: facets of loaded code keep their files there (#438). */
+  dataDir?: string,
+): ModuleLoader {
   return isolatedModuleLoader({
     storage,
+    dataDir,
     spawn: () => {
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
       port.unref(); // an idle isolate never keeps the process alive
-      return { port: port as unknown as PortLike, terminate: () => void port.terminate() };
+      return {
+        port: port as unknown as PortLike,
+        terminate: () => port.terminate().catch(() => {}),
+      };
     },
     prepare: async (_id, loaded) => {
       isolateEntry ??= buildIsolateEntry();

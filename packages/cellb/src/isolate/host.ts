@@ -20,11 +20,17 @@ export function isolatedModuleLoader(opts: {
    * own (celld: one stream per facet under the root, the root's epoch).
    */
   storage?: () => CellStorage | undefined;
-  spawn(id: string): { port: PortLike; terminate(): void };
+  /**
+   * Where facets of loaded code keep their SQLite files (Node: the project's data directory),
+   * named by the parent's facet key as the project's own facets are. None: temporary files.
+   */
+  dataDir?: string;
+  /** `terminate()` may answer once the isolate has ended (a Node worker thread's exit). */
+  spawn(id: string): { port: PortLike; terminate(): void | Promise<unknown> };
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
 }): IsolatedModuleLoader {
   // Every isolate this loader started: `close()` ends them (a project runtime's close does).
-  const isolates = new Set<{ terminate(): void; goAway?(): Promise<unknown> }>();
+  const isolates = new Set<{ terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> }>();
   const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
     // The env crosses as any call does: bindings and other stubs by reference.
     const env: Record<string, unknown> = { ...code.env };
@@ -36,7 +42,7 @@ export function isolatedModuleLoader(opts: {
     const where = await opts.prepare(id, code);
     signal?.throwIfAborted();
     const isolate = opts.spawn(id);
-    const running: { terminate(): void; goAway?(): Promise<unknown> } = {
+    const running: { terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> } = {
       terminate: () => isolate.terminate(),
     };
     isolates.add(running);
@@ -103,6 +109,7 @@ export function isolatedModuleLoader(opts: {
     const exports = await call<Record<string, string>>({
       type: "load",
       ...where,
+      ...(opts.dataDir !== undefined ? { dataDir: opts.dataDir } : {}),
       env,
       outbound,
     });
@@ -158,7 +165,9 @@ export function isolatedModuleLoader(opts: {
             }),
           ]);
           clearTimeout(timer);
-          isolate.terminate();
+          // Answers once the isolate has ended: its facets' files are closed, so the caller may
+          // delete their directory (a fragment removed with its data, #438).
+          await isolate.terminate();
         }),
       ).then(() => {});
     },

@@ -1,0 +1,110 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import { createFragmentHost, loadProject, nodeSqliteOpener } from "../src/node.js";
+
+// statewalker/cellb.dev#438: a facet whose class comes from a Worker Loader runs in the loaded
+// Worker's isolate (a worker thread on Node and Bun). With a data directory, its SQLite is a file
+// there, named as a facet of the project's own class is: `<Class>_<id>_facets_<sha>.sqlite`, by the
+// parent's facet key. So it outlives the process, and a fragment's `<data>/fragments/<id>/` holds it.
+const project = join(__dirname, "../conformance/projects/isolation-api");
+// The facet's segment: celld's 32 hex digits, or in workerd's format (CELLB_STORAGE_FORMAT) its
+// escaped name.
+const facetFile = /^Holder_[0-9a-f]{64}_facets_\w+\.sqlite$/;
+const probe = async (fetch: (r: Request) => Promise<Response>) => {
+  const { a, b } = await (await fetch(new Request("http://x/facet"))).json();
+  return [a.n, b.n];
+};
+const tempData = () => mkdtempSync(join(tmpdir(), "loaded-facet-"));
+
+describe("P11m facets of loaded code keep their data in the data directory (#438)", () => {
+  it("loadProject: a restart on the same data reads the facet back", async () => {
+    const data = tempData();
+    const first = await loadProject(project, { data });
+    expect(await probe(first.fetch)).toEqual([1, 2]);
+    await first.close();
+    expect(readdirSync(data).filter((f) => facetFile.test(f))).toHaveLength(1);
+    const second = await loadProject(project, { data });
+    expect(await probe(second.fetch)).toEqual([3, 4]);
+    await second.close();
+  }, 60_000);
+
+  it("the fragment host: under <data>/fragments/<id>/, kept by a restart, deleted with the fragment", async () => {
+    const data = tempData();
+    const folder = join(data, "fragments", "loaded");
+    const a = createFragmentHost({ data });
+    expect(await probe((await a.add("loaded", project)).runtime.fetch)).toEqual([1, 2]);
+    await a.close();
+    expect(readdirSync(folder).filter((f) => facetFile.test(f))).toHaveLength(1);
+    const b = createFragmentHost({ data });
+    expect(await probe((await b.add("loaded", project)).runtime.fetch)).toEqual([3, 4]);
+    await b.remove("loaded", { withData: true });
+    expect(existsSync(folder)).toBe(false);
+    await b.close();
+  }, 60_000);
+
+  it("the isolate's own databases stay out of the data directory: no row in the host's alarm index", async () => {
+    const data = tempData();
+    const loaded = await loadProject(join(__dirname, "fixtures/loaded-facet-alarm"), { data });
+    expect(await (await loaded.fetch(new Request("http://x/"))).json()).toBe(true);
+    await loaded.close();
+    const db = new DatabaseSync(join(data, "__cellb_alarms.sqlite"), { readOnly: true });
+    const rows = db.prepare("SELECT class_name FROM alarms").all();
+    db.close();
+    expect(rows.map((r) => r.class_name)).not.toContain("Ticker");
+    expect(readdirSync(data).filter((f) => f.startsWith("Ticker_"))).toEqual([]);
+  }, 60_000);
+
+  // Bun runs the sources as they are: each run is a process of its own, so two are a restart.
+  const bun = (() => {
+    try {
+      return execFileSync("bun", ["--version"], { encoding: "utf8" }) && "bun";
+    } catch {
+      return undefined;
+    }
+  })();
+  it.skipIf(!bun)(
+    "Bun: a process restart on the same data reads the facet back",
+    () => {
+      const data = tempData();
+      const run = () => {
+        const out = execFileSync(
+          "bun",
+          [join(__dirname, "loaded-facet-restart.script.ts"), project, data],
+          { encoding: "utf8", timeout: 60_000 },
+        );
+        const { a, b } = JSON.parse(out.trim().split("\n").at(-1) ?? "{}");
+        return [a.n, b.n];
+      };
+      expect(run()).toEqual([1, 2]);
+      expect(run()).toEqual([3, 4]);
+      expect(readdirSync(data).filter((f) => facetFile.test(f))).toHaveLength(1);
+    },
+    120_000,
+  );
+});
+
+describe("P11m a deleted class's objects take their facets' files with them", () => {
+  it("dropClass deletes <Class>_<id>_facets_… files (own and loaded facets), not another class's", () => {
+    const dir = tempData();
+    const id = "a".repeat(64);
+    const facet = "b".repeat(32);
+    const files = [
+      `Gone_${id}.sqlite`,
+      `Gone_${id}.sqlite-wal`,
+      `Gone_${id}_facets_${facet}.sqlite`,
+      `Gone_${id}_facets_${facet}.sqlite-wal`,
+      `Gone_${id}_facets_${facet}_facets_box_2D1.sqlite`,
+      `Keep_${id}_facets_${facet}.sqlite`,
+      `GoneToo_${id}_facets_${facet}.sqlite`,
+    ];
+    for (const f of files) writeFileSync(join(dir, f), "");
+    nodeSqliteOpener(dir).dropClass?.("Gone");
+    expect(readdirSync(dir).sort()).toEqual(
+      [`GoneToo_${id}_facets_${facet}.sqlite`, `Keep_${id}_facets_${facet}.sqlite`].sort(),
+    );
+  });
+});

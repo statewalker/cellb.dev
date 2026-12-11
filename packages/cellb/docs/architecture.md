@@ -158,7 +158,9 @@ running end with the runtime instance's `close()`.
   `getEntrypoint(name, { props })` reach `ctx.props` inside the isolate.
 - Durable Object classes of loaded code (facets) run inside the isolate, with their own SQLite; their
   commits are logged through the parent's storage, in Node and in a browser. Under the root's lease
-  the isolate rebuilds a facet's database from that storage when it opens, as the root does.
+  the isolate rebuilds a facet's database from that storage when it opens, as the root does. On
+  Node and Bun, a data directory keeps each facet's file under the parent's facet key, as for the
+  project's own facets (statewalker/cellb.dev#438).
 - The project's own Worker does **not** run in an isolate: it shares the host's realm.
 
 ## Where each directory sits

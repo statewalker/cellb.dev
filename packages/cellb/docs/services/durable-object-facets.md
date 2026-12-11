@@ -78,6 +78,11 @@ unchanged and run by the conformance suite on Node and in Chromium.
   the root's epoch.
 - When the facet opens under the root's lease, its database is rebuilt from that storage, the same
   way the root's is, and its rows are rescoped to the current run.
+- On Node and Bun, with a data directory (`loadProject(dir, { data })`, the fragment host's
+  `<data>/fragments/<id>/`), its database is a file there named by the parent's facet key, as a facet
+  of the project's own class is: `<Class>_<id>_facets_<segment>.sqlite`. It outlives the process,
+  and a `deleted_classes` migration of the parent's class deletes it with the parent's file. Without
+  a data directory it is a temporary file, lost when the isolate ends.
 
 ## A facet's own id
 

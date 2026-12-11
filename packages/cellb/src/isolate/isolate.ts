@@ -23,9 +23,14 @@ export function serveIsolate(
     patchConsole?: boolean;
     /**
      * Storage for Durable Object classes run INSIDE this isolate (facets of loaded code):
-     * each facet is a cell of an isolate-local runtime, with its own SQLite.
+     * each facet is a cell of an isolate-local runtime, with its own SQLite. `hostKey` gives
+     * an isolate-local cell key's key in the host (the parent's facet key,
+     * `<Class>/<id>/facets/<segment>`), once the host attached it.
      */
-    openSql?: (load: any) => OpenCellSql | Promise<OpenCellSql>;
+    openSql?: (
+      load: any,
+      hostKey: (cellKey: string) => string | undefined,
+    ) => OpenCellSql | Promise<OpenCellSql>;
   } = {},
 ) {
   let module: Record<string, unknown> = {};
@@ -91,7 +96,7 @@ export function serveIsolate(
     if (!rt) {
       if (!opts.openSql)
         throw new Error("this isolate cannot host Durable Object classes (no storage)");
-      sql ??= Promise.resolve(opts.openSql(loadMsg));
+      sql ??= Promise.resolve(opts.openSql(loadMsg, (k) => hostLogged(k)?.key));
       const openSql = await sql;
       if (runtimes.has(className)) return runtimes.get(className)!;
       if (typeof module[className] !== "function")
