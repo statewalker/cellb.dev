@@ -50,3 +50,47 @@ export function linkTo(base: string, send: (req: Request) => Promise<Response>):
       } as RequestInit),
     );
 }
+
+/** The prefix app runtimes are reached under (statewalker/cellb.dev#443). */
+export const RUNTIMES_PREFIX = "/runtimes/";
+
+/**
+ * The class a fragment host sends `/runtimes/<user>/<name>/…` to (statewalker/cellb.dev#443;
+ * statewalker-root ADR 2026-12-11-app-runtimes-and-fragment-instances): the Durable Object binding
+ * `binding` of the project hosted as fragment `fragment`. Only that class is reached there.
+ */
+export interface AppRuntimeRoute {
+  /** The id of the fragment whose project holds the app-runtime class. */
+  readonly fragment: string;
+  /** Its Durable Object binding of the app-runtime class. */
+  readonly binding: string;
+}
+
+/** One decoded name segment: not empty, no `/`, not `.` or `..`; undefined otherwise. */
+function nameSegment(raw: string): string | undefined {
+  let s: string;
+  try {
+    s = decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+  return s && s !== "." && s !== ".." && !s.includes("/") ? s : undefined;
+}
+
+/**
+ * `<prefix><user>/<name>[/<path>]` → the app runtime's name `<user>/<name>` and the path
+ * `/<path>` (`/` when there is none); undefined for any other path, or a name whose segments are
+ * empty, `.`, `..`, hold an escaped `/` or a malformed escape. `prefix` ends with `/`.
+ */
+export function runtimePath(
+  pathname: string,
+  prefix: string = RUNTIMES_PREFIX,
+): { name: string; path: string } | undefined {
+  if (!pathname.startsWith(prefix)) return undefined;
+  const parts = pathname.slice(prefix.length).split("/");
+  if (parts.length < 2) return undefined;
+  const user = nameSegment(parts[0]);
+  const name = nameSegment(parts[1]);
+  if (user === undefined || name === undefined) return undefined;
+  return { name: `${user}/${name}`, path: `/${parts.slice(2).join("/")}` };
+}

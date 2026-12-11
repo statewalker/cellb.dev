@@ -29,7 +29,15 @@ import {
   importCellFiles,
   reactivateCellFiles,
 } from "./cell-files.js";
-import { type FragmentRoutes, hostOf, linkTo, remoteBase } from "./fragment-routes.js";
+import {
+  type AppRuntimeRoute,
+  type FragmentRoutes,
+  hostOf,
+  linkTo,
+  RUNTIMES_PREFIX,
+  remoteBase,
+  runtimePath,
+} from "./fragment-routes.js";
 import { loadProject, localDir, type NodeLoadProjectOptions } from "./node-load.js";
 import {
   isServiceCall,
@@ -72,6 +80,12 @@ export interface FragmentHostOptions
   };
   /** This host's peer id: `serveLink` answers `/peers/{peerId}/fragments/…` as `/fragments/…`. */
   readonly peerId?: string;
+  /**
+   * The app-runtime class (statewalker/cellb.dev#443): `/runtimes/<user>/<name>/…` goes straight
+   * to `idFromName("<user>/<name>")` of this binding of the project hosted as `fragment`, with the
+   * path `/…`. No other class is reached under `/runtimes/`. Default: none, and `/runtimes/` is 404.
+   */
+  readonly appRuntime?: AppRuntimeRoute;
 }
 
 export interface AddFragmentOptions {
@@ -120,7 +134,8 @@ export interface FragmentHost {
    * `/fragments/{id}/{path}` (or `/peers/{peerId}/fragments/{id}/{path}` with this host's own
    * `peerId`): to the fragment DO of `id` at `idFromName(id)`, with the path `/{path}` (the prefix
    * stripped). 503 for a disabled fragment. 404 for a fragment the host does not hold, and for any
-   * other path.
+   * other path. With `appRuntime`, `/runtimes/<user>/<name>/{path}` too: to the app-runtime class
+   * at `idFromName("<user>/<name>")`, with the path `/{path}`; 503 while its fragment is disabled.
    */
   fetch(request: Request): Promise<Response>;
   /**
@@ -189,7 +204,11 @@ function fragmentPath(pathname: string): { id: string; path: string } | undefine
 
 /** Creates a fragment host: one runtime serving many projects at `/fragments/{id}/`. */
 export function createFragmentHost(options: FragmentHostOptions = {}): FragmentHost {
-  const { data, routes, remote, peerId, ...loadOptions } = options;
+  const { data, routes, remote, peerId, appRuntime, ...loadOptions } = options;
+  if (appRuntime && !FRAGMENT_ID.test(appRuntime.fragment))
+    throw new Error(
+      `appRuntime: "${appRuntime.fragment}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`,
+    );
 
   /** Where the service bindings of the fragment `caller` find `service`, at each call. */
   const servicesOf =
@@ -374,7 +393,36 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     await held.project.close();
   }
 
+  /**
+   * `/runtimes/<user>/<name>/{path}`: to the app-runtime class at `idFromName("<user>/<name>")`
+   * (statewalker/cellb.dev#443). Only the configured binding, and only if it is a Durable Object
+   * binding of its project: no other class is reached here.
+   */
+  async function fetchRuntime(request: Request, pathname: string): Promise<Response> {
+    const target = runtimePath(pathname);
+    if (!target) return notFound("not an app runtime's name: /runtimes/<user>/<name>/");
+    if (!appRuntime) return notFound("this host serves no app runtimes");
+    const held = loaded.get(appRuntime.fragment);
+    if (!held)
+      return known.get(appRuntime.fragment)?.state === "disabled"
+        ? new Response("the app runtimes' fragment is disabled", {
+            status: 503,
+            headers: { "content-type": "text/plain" },
+          })
+        : notFound("the app runtimes' fragment is not on this host");
+    const bindings = (held.project.config.durable_objects?.bindings ?? []).map((b) => b.name);
+    if (!bindings.includes(appRuntime.binding))
+      return notFound(`no Durable Object binding "${appRuntime.binding}" for app runtimes`);
+    const url = new URL(request.url);
+    const forwarded = new URL(target.path, url);
+    forwarded.search = url.search;
+    const ns = held.project.runtime.env[appRuntime.binding] as DurableObjectNamespace;
+    return ns.get(ns.idFromName(target.name)).fetch(new Request(forwarded, request));
+  }
+
   async function fetchFragment(request: Request, pathname: string): Promise<Response> {
+    if (pathname.startsWith(RUNTIMES_PREFIX) || pathname === "/runtimes")
+      return fetchRuntime(request, pathname);
     if (!pathname.startsWith(FRAGMENTS_PREFIX) && pathname !== "/fragments")
       return notFound("not a fragment path");
     const target = fragmentPath(pathname);

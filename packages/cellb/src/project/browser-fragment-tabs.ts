@@ -34,6 +34,7 @@ import {
   type FragmentState,
   type FragmentTable,
   NEED_FRAGMENT_TABLE,
+  RUNTIMES_KEY,
 } from "./browser-tab-protocol.js";
 import {
   type AskShard,
@@ -70,6 +71,12 @@ export interface FragmentTabsOptions
   routes?: FragmentShardInit["routes"];
   /** The origin of the HTTPeers gateway serving `/peers/{peerId}/…`, for `peer:` routes. */
   peers?: string;
+  /**
+   * The app-runtime class (statewalker/cellb.dev#443): `<basePath>runtimes/<user>/<name>/…` goes
+   * straight to `idFromName("<user>/<name>")` of this Durable Object binding of fragment
+   * `fragment`, at `/…`. No other class is reached there. Default: none (404).
+   */
+  appRuntime?: FragmentShardInit["appRuntime"];
   /**
    * This origin's own peer id (#259): the ServiceWorker serves `<basePath>peers/<peerId>/…` as
    * `<basePath>…`.
@@ -410,6 +417,9 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         ...(disabledOnly().length ? { disabled: disabledOnly() } : {}),
         ...(opts.routes ? { routes: opts.routes } : {}),
         ...(opts.peers ? { peers: opts.peers } : {}),
+        ...(opts.appRuntime
+          ? { appRuntime: opts.appRuntime, runtimesPrefix: `${base}${RUNTIMES_KEY}/` }
+          : {}),
       } satisfies FragmentShardInit);
       if (!started.ok) return started;
       // Every fragment before the router can send it a request.

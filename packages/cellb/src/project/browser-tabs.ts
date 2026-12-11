@@ -37,6 +37,7 @@ import {
   type FragmentTable,
   INTERNAL_ORIGIN,
   NEED_FRAGMENT_TABLE,
+  RUNTIMES_KEY,
   TAB_INIT,
   type TabShardInit,
 } from "./browser-tab-protocol.js";
@@ -389,13 +390,24 @@ export function installProjectRouter(
    * the URL spells it (`prefix`: what `stripBase` cuts, so a name the URL leaves unescaped, `a@b`,
    * or escapes where it need not, `%61pp`, is cut as written).
    */
-  const split = (url: URL): { name: string; path: string; prefix: string } | undefined => {
+  const split = (
+    url: URL,
+  ): { name: string; path: string; prefix: string; runtime?: true } | undefined => {
     if (opts.root && atRoot(url)) return { name: opts.root.name, path: url.pathname, prefix: "" };
     if (url.origin !== sw.location.origin || !url.pathname.startsWith(base)) return undefined;
     const rest = url.pathname.slice(base.length);
     const slash = rest.indexOf("/");
     const raw = slash < 0 ? rest : rest.slice(0, slash);
-    const name = decodeURIComponent(raw);
+    let name: string;
+    try {
+      name = decodeURIComponent(raw);
+    } catch {
+      return undefined;
+    }
+    // App runtimes (statewalker/cellb.dev#443): `<base>runtimes/<user>/<name>/…` is the fragment
+    // host's, whose shards send it to the app-runtime class.
+    if (raw === RUNTIMES_KEY)
+      return { name: FRAGMENTS_KEY, path: url.pathname, prefix: `${base}${raw}`, runtime: true };
     return name
       ? { name, path: slash < 0 ? "/" : rest.slice(slash), prefix: `${base}${raw}` }
       : undefined;
@@ -651,7 +663,8 @@ export function installProjectRouter(
           const own = ownPeerPath(asked);
           const project = own && split(own);
           if (!own || !project) return fetch(req);
-          if (project.name !== FRAGMENTS_KEY) return serve(project, req, false, own.href);
+          if (project.name !== FRAGMENTS_KEY || project.runtime)
+            return serve(project, req, false, own.href);
           return fragmentAnswer(project.path).then(
             (answer) => answer ?? serve(project, req, false, own.href),
           );
@@ -664,7 +677,8 @@ export function installProjectRouter(
     if (!root && req.mode === "navigate") return; // the pages under basePath are the host's
     const project = split(url);
     if (!project) return;
-    if (!root && project.name === FRAGMENTS_KEY) {
+    // An app runtime's request goes to the shards, which answer for it (404 or 503).
+    if (!root && project.name === FRAGMENTS_KEY && !project.runtime) {
       e.respondWith(
         fragmentAnswer(project.path).then(
           (answer) => answer ?? serve(project, req, root, url.href),

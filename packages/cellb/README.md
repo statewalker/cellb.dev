@@ -47,7 +47,8 @@ way.
 - **`@statewalker/cellb/node`**: running projects in Node.
   - `loadProject` and `buildProject` (the `cellb build` command), `loadNodeProject`,
     `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `applyNodeD1Migrations`.
-  - `createFragmentHost` (many projects side by side, at `/fragments/{id}/`) and
+  - `createFragmentHost` (many projects side by side, at `/fragments/{id}/`, and app runtimes at
+    `/runtimes/<user>/<name>/`) and
     `startProjectShards` (a project over worker threads).
   - workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for
     browsers: `attachClusterBridge`, `serveClusterRelay`), celld's peer protocol
@@ -291,6 +292,34 @@ answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/
 (`disable` fails after 15 s without one, and the fragment keeps running), a shard answers 503 for a
 fragment it let go on a disable, and a restarted router with no table yet waits for the tabs'
 tables (503 after 10 s) instead of dispatching.
+
+**App runtimes at `/runtimes/<user>/<name>/`**
+([cellb.dev#443](https://github.com/statewalker/cellb.dev/issues/443)). An app runtime is a Durable
+Object named `<user>/<name>`, of a class that one of the host's fragments declares. Give the host
+that class as `appRuntime: { fragment, binding }`, and a request to
+`/runtimes/<user>/<name>/{path}` goes straight to `idFromName("<user>/<name>")` of that binding,
+at `/{path}`, with no router DO in between. HTTP and WebSocket upgrades take the same route, and a
+hibernated app runtime wakes on the request or on its hibernatable socket's next message:
+
+```ts
+const host = createFragmentHost({
+  data: "./data",
+  appRuntime: { fragment: "org.example.kernel", binding: "APP_RUNTIME" },
+});
+await host.add("org.example.kernel", "./kernel/server", { entry: "FRAGMENT" });
+await host.fetch(new Request("http://local/runtimes/alice/work/commands")); // → "alice/work", at /commands
+```
+
+The name is always two path segments: `/runtimes/alice/work/files/x` reaches the app runtime
+`alice/work` at `/files/x`. Each segment is decoded, and an empty segment, `..`, or an escaped `/`
+answers 404, as do a host without `appRuntime` and a binding the fragment does not declare as a
+Durable Object binding. Nothing under `/runtimes/` reaches another class: fragment instances
+(`<app runtime>/<fragment id>`) are not routable from outside. While the fragment is disabled,
+the route answers 503. `/peers/{peerId}/runtimes/…` answers as `/runtimes/…`. In a browser, give
+`joinFragmentShards` the same `appRuntime`. The ServiceWorker's router then sends
+`<basePath>runtimes/…` to the fragment host's pool (so no project of the router may be named
+`runtimes`), and the shard that takes the request reaches the app runtime in the shard that owns
+it. Tested on Node, on Bun and in Chromium.
 
 **Service bindings between fragments**. A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,
