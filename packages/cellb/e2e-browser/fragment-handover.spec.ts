@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { shardOf } from "../src/core/shard.ts";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
 // statewalker/cellb.dev#261: the browser fragment host's hand-over, as FragmentHost's on Node
 // (#199). A fragment's data exported from every shard for a move, with `handOver`, runs in no tab
@@ -27,7 +28,10 @@ async function join2(page: Page) {
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((job) => (window as any).__joinFragments(job), { shards: 2 });
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: 2,
+    router: await routerCode(),
+  });
 }
 
 const owned = (page: Page) => page.evaluate(() => document.body.dataset.fragmentsOwned ?? "");

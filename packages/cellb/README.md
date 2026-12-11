@@ -47,8 +47,7 @@ way.
 - **`@statewalker/cellb/node`**: running projects in Node.
   - `loadProject` and `buildProject` (the `cellb build` command), `loadNodeProject`,
     `nodeSqliteOpener`, `sqliteObjectStore` (celld dev's local bucket), `applyNodeD1Migrations`.
-  - `createFragmentHost` (many projects side by side, at `/fragments/{id}/`, and app runtimes at
-    `/runtimes/<user>/<name>/`) and
+  - `createFragmentHost` (many projects side by side, reached through an ingress Worker) and
     `startProjectShards` (a project over worker threads).
   - workerd's cluster protocol (`startWorkerdClusterPort`, `workerdPeers`, and the relay for
     browsers: `attachClusterBridge`, `serveClusterRelay`), celld's peer protocol
@@ -216,20 +215,44 @@ await runtime.close();
 `createFragmentHost` (Node) holds the server halves of a fragment platform's fragments. Each one is a wrangler project loaded
 from its sources into a namespace of its own, so two projects may use the same Worker name, class
 and binding names without sharing a cell or any binding's data. Projects come and go while the
-host runs. A request to `/fragments/{id}/{path}` reaches the project's **fragment DO**, the object
-at `idFromName(<id>)` of its `FRAGMENT` binding (or of its only Durable Object binding, or of
-`{ entry }`), with the path `/{path}`:
+host runs.
+
+**Routing is the client's code, as on workerd**
+([cellb.dev#447](https://github.com/statewalker/cellb.dev/issues/447)). The host routes no URL
+path. Every request to `host.fetch` goes to its **ingress** fragment's Worker, with the URL
+unchanged, as a workerd socket names a service. That Worker reaches the other fragments through
+service bindings (`services: [{ binding, service: "<fragment id>" }]`) and their objects through
+`getByName`. So the same Workers answer alike on CellB (Node, Bun, browser) and on workerd: the
+tests run one set of fixtures on all four (`test/fixtures/ingress`). A fragment needs no Durable
+Object.
 
 ```ts
 import { createFragmentHost } from "@statewalker/cellb/node";
 
-const host = createFragmentHost({ data: "./data" }); // each fragment under ./data/fragments/<id>/
+const host = createFragmentHost({ data: "./data", ingress: "org.example.front" }); // each fragment under ./data/fragments/<id>/
+await host.add("org.example.front", "./front"); // the client's router, a Worker
 const notes = await host.add("org.example.notes", "./fragments/notes/server");
 notes.unsupported; // this project's unsupported configuration only
-const res = await host.fetch(new Request("http://local/fragments/org.example.notes/list"));
+const res = await host.fetch(new Request("http://local/notes/list")); // to the front Worker, URL unchanged
 await host.remove("org.example.notes"); // stops its objects; its data is kept
 // await host.remove("org.example.notes", { withData: true }); // …and deletes <data>/fragments/<id>/
 ```
+
+```js
+// ./front/worker.js, with services: [{ binding: "NOTES", service: "org.example.notes" }]
+export default {
+  fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/notes/")) return env.NOTES.fetch(request);
+    return new Response("not found", { status: 404 });
+  },
+};
+```
+
+Without an ingress, or while it is not on the host, a request answers 404; while it is disabled,
+503. An app runtime per workspace (`/runtimes/<user>/<name>/…` in the platform's model) is the
+same: the ingress reads the name and calls `env.APP_RUNTIME.getByName("<user>/<name>")`
+(`test/fixtures/ingress/kernel`).
 
 A single-project host's data at the top of `data` is never touched by the fragment host. Built
 folders (`cellb build`) are refused: their bundle reads the process's globals, so only one runs per
@@ -259,10 +282,11 @@ and `reactivateCellFiles(dir)` do the same with a `loadProject(dir, { data })` d
 a browser with `loadProject(url, { importCells: { files } })`.
 
 **In a browser**, the fragment host is one pool of shard workers shared by the origin's tabs, each
-worker holding every fragment, each fragment in OPFS pools of its own. The ServiceWorker's router
-(`installProjectRouter`, unchanged) sends `<basePath>fragments/<id>/…` to the pool, and the
-shard that takes a request reaches the fragment DO in the shard that owns it, as any call between
-shards. The shards hold one fragment set for the origin: the fragments every open tab has enabled.
+worker holding every fragment, each fragment in OPFS pools of its own. The pool is a project of
+the ServiceWorker's router (`installProjectRouter`) under the `name` the pages give it: the router
+sends `<basePath><name>/…` to it (or every path, as the router's root project). The shard that
+takes a request hands it to the ingress Worker with its URL unchanged, and a stub's call reaches
+the object in the shard that owns it, as any call between shards. The shards hold one fragment set for the origin: the fragments every open tab has enabled.
 The tabs tell each other theirs over a BroadcastChannel, so `add` in one tab returns once every
 open tab's shards have the fragment, and a tab that opens learns the set before it starts a shard.
 A fragment leaves the shards when no open tab has it any more:
@@ -273,68 +297,39 @@ installProjectRouter(self, { basePath: "/" });
 // shard worker
 serveFragmentShard({ sqlite3 });
 // each page (a fragment one tab adds is loaded in the shards every tab runs)
-const pool = await joinFragmentShards({ shards: 2, basePath: "/", spawn, serviceWorker });
+const pool = await joinFragmentShards({ name: "app", ingress: "org.example.front", shards: 2, spawn, serviceWorker });
+await pool.add("org.example.front", { config: frontConfig, code: { bundle: frontBundle } });
 const { unsupported } = await pool.add("org.example.notes", { config, code: { bundle } });
-await fetch("/fragments/org.example.notes/list");
+await fetch("/app/notes/list"); // the front Worker sees /app/notes/list
 await pool.remove("org.example.notes"); // its data is kept ({ withData: true } deletes its pools in every tab's shards)
 ```
 
-**Disabled and unknown fragments, and the host's own peer path**.
-`host.disable(id)` stops a fragment and keeps it known: its requests answer 503 and bindings to it
-are unavailable, without waking its DO, until `host.enable(id)` loads it again from the source it
-was added with (its data is kept; `state(id)` tells which). A fragment the host does not have
-answers 404. With `createFragmentHost({ peerId })`, `/peers/{peerId}/fragments/{id}/…` answers as
-`/fragments/{id}/…`. In a browser, the tabs tell the ServiceWorker their fragment table
-(`joinFragmentShards`' `add`, `remove`, `disable`, `enable`, and its `peerId`), and the router
-answers 404 and 503 itself, without waking a shard, and serves `<basePath>peers/<peerId>/…` as
-`<basePath>…`. Once `disable(id)` resolves, every request to the fragment answers 503
+**Disabled fragments**. `host.disable(id)` stops a fragment and keeps it known: bindings to it are
+unavailable (`ServiceUnavailableError`, which the ingress turns into an answer) without waking its
+objects, until `host.enable(id)` loads it again from the source it was added with (its data is
+kept; `state(id)` tells which). In a browser, the tabs tell the ServiceWorker their fragment table
+(`joinFragmentShards`' `add`, `remove`, `disable`, `enable`, its `name` and `ingress`), and the
+router answers 404 or 503 for the pool's ingress itself, without waking a shard. Once
+`disable(id)` resolves, the fragment is gone from every shard
 ([cellb.dev#362](https://github.com/statewalker/cellb.dev/issues/362)): the shards let it go only after the router acknowledged the table
-(`disable` fails after 15 s without one, and the fragment keeps running), a shard answers 503 for a
-fragment it let go on a disable, and a restarted router with no table yet waits for the tabs'
-tables (503 after 10 s) instead of dispatching.
-
-**App runtimes at `/runtimes/<user>/<name>/`**
-([cellb.dev#443](https://github.com/statewalker/cellb.dev/issues/443)). An app runtime is a Durable
-Object named `<user>/<name>`, of a class that one of the host's fragments declares. Give the host
-that class as `appRuntime: { fragment, binding }`, and a request to
-`/runtimes/<user>/<name>/{path}` goes straight to `idFromName("<user>/<name>")` of that binding,
-at `/{path}`, with no router DO in between. HTTP and WebSocket upgrades take the same route, and a
-hibernated app runtime wakes on the request or on its hibernatable socket's next message:
-
-```ts
-const host = createFragmentHost({
-  data: "./data",
-  appRuntime: { fragment: "org.example.kernel", binding: "APP_RUNTIME" },
-});
-await host.add("org.example.kernel", "./kernel/server", { entry: "FRAGMENT" });
-await host.fetch(new Request("http://local/runtimes/alice/work/commands")); // → "alice/work", at /commands
-```
-
-The name is always two path segments: `/runtimes/alice/work/files/x` reaches the app runtime
-`alice/work` at `/files/x`. Each segment is decoded, and an empty segment, `..`, or an escaped `/`
-answers 404, as do a host without `appRuntime` and a binding the fragment does not declare as a
-Durable Object binding. Nothing under `/runtimes/` reaches another class: fragment instances
-(`<app runtime>/<fragment id>`) are not routable from outside. While the fragment is disabled,
-the route answers 503. `/peers/{peerId}/runtimes/…` answers as `/runtimes/…`. In a browser, give
-`joinFragmentShards` the same `appRuntime`. The ServiceWorker's router then sends
-`<basePath>runtimes/…` to the fragment host's pool (so no project of the router may be named
-`runtimes`), and the shard that takes the request reaches the app runtime in the shard that owns
-it. Tested on Node, on Bun and in Chromium.
+(`disable` fails after 15 s without one, and the fragment keeps running), and a restarted router
+with no table yet waits for the tabs' tables (503 after 10 s) instead of dispatching.
 
 **Service bindings between fragments**. A project's `services: [{ binding, service,
 entrypoint?, props? }]` naming another fragment of the host (by its id) is a working binding,
-`fetch` and JS RPC, on Node and in a browser. Where a call runs follows the target's fragment DO:
-on the caller's shard it is JS RPC in the runtime instance, on another shard a request through the router
-(MessagePorts), and on another host, by the route table the host is given, HTTP to
-`<url>/fragments/{id}/` or to `/peers/{peerId}/fragments/{id}/` through an HTTPeers gateway:
+`fetch` (WebSocket upgrades included) and JS RPC, on Node and in a browser. A call runs in the
+caller's runtime, as a workerd service binding runs its target in the caller's process (every
+browser shard holds every fragment). A fragment on another host is reached by the route table the
+host is given: HTTP to that host's link endpoint, a URL the embedder chose, with the fragment
+named in a header. A gateway's URL (HTTPeers', say) is a route like any other:
 
 ```ts
 const a = createFragmentHost({
-  routes: { "org.example.search": { host: "peer:peer-b" } }, // unlisted fragments are local
-  remote: { peers: "https://gateway.example", fetch: meshFetch },
+  routes: { "org.example.search": { host: "url:https://gateway.example/peers/peer-b/link" } }, // unlisted fragments are local
+  remote: { fetch: meshFetch },
 });
-// on peer-b, behind its authenticated link: entrypoint calls and the fragments' fetch
-const b = createFragmentHost({ peerId: "peer-b" });
+// on peer-b, behind its authenticated link, at whatever path: entrypoint calls only
+const b = createFragmentHost();
 serveAuthenticatedLink((request) => b.serveLink(request));
 ```
 

@@ -3,11 +3,14 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
 // statewalker/statewalker-platform#135: once `disable(id)` resolves, every request to the fragment
 // answers 503 until it is enabled again, however the ServiceWorker and the shards interleave: a
 // router that acknowledges the table late, a restarted router that has no table yet, a router that
-// routes on a stale table (the shards answer 503 themselves).
+// routes on a stale table. The requests reach the fragment through the tests' router, the pool's
+// ingress (statewalker/cellb.dev#447): a disabled fragment's binding is unavailable in every shard
+// once `disable` resolves, and the router answers 503 for it.
 
 const FIXTURES = join(import.meta.dirname, "../test/fixtures/fragments");
 
@@ -25,7 +28,10 @@ async function openPool(page: Page) {
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((job) => (window as any).__joinFragments(job), { shards: 2 });
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: 2,
+    router: await routerCode(),
+  });
   await expect
     .poll(() => page.evaluate(() => document.body.dataset.fragmentsOwned ?? ""))
     .toBe("0,1");
@@ -89,7 +95,7 @@ test("disable() waits for a router that acknowledges the table later than 2 s", 
     await toServiceWorker(page, { type: "test:drop-tables", ms: 2_500 });
     expect(await disableThenPost(page, id), `iteration ${i}`).toEqual({
       status: 503,
-      body: `cellb: fragment "${id}" is disabled`,
+      body: `fragment "${id}" is unavailable`,
     });
     await call(page, "__enableFragment", id);
   }
@@ -127,7 +133,7 @@ test("a shard asked for a fragment disabled there answers 503, not 404", async (
   for (let i = 0; i < 3; i++) {
     expect(await disableThenPost(page, id), `iteration ${i}`).toEqual({
       status: 503,
-      body: `cellb: fragment "${id}" is disabled`,
+      body: `fragment "${id}" is unavailable`,
     });
     await call(page, "__enableFragment", id);
   }

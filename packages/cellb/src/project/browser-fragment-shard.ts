@@ -4,27 +4,26 @@
  * (`joinFragmentShards`), running every enabled fragment's project side by side, each in a
  * namespace of its own (its OPFS pool and files directory, keyed by the fragment's id).
  *
- *   ServiceWorker:  installProjectRouter(self, { basePath: "/" })   // <base>fragments/<id>/…
- *   each page:      joinFragmentShards({ shards, spawn, serviceWorker, basePath: "/" })
+ *   ServiceWorker:  installProjectRouter(self, { basePath: "/" })   // <base><name>/…
+ *   each page:      joinFragmentShards({ name, ingress, shards, spawn, serviceWorker })
  *   shard worker:   serveFragmentShard({ sqlite3 })
  *
- * A page's request `<prefix><id>/<path>` reaches fragment `id`'s fragment DO, the object at
- * `idFromName(<id>)` of its entry binding, at `/<path>`; the stub's call runs in the shard that
- * owns the object, through the router as any call between shards. A call between shards,
- * `http://cellb.internal/fragments/<id>/…`, reaches that fragment's cells. Fragments share the
- * worker's realm: they are trusted, and each project's bundle reads its own `cloudflare:workers`
- * scope.
+ * A page's request reaches the ingress fragment's Worker with its URL unchanged
+ * (statewalker/cellb.dev#447): the engine routes no path, the Worker does, as on workerd. A stub's
+ * call runs in the shard that owns the object, through the router as any call between shards. A
+ * call between shards, `http://cellb.internal/<pool>/<id>/…`, reaches that fragment's cells. A
+ * service binding runs its target's entrypoint in this shard (every shard holds every fragment).
+ * Fragments share the worker's realm: they are trusted, and each project's bundle reads its own
+ * `cloudflare:workers` scope.
  */
 import { serveHttpInWorker, type WorkerHttpService } from "@statewalker/webrun-http-browser/sw";
 import { sahpoolOpener, wasmMemoryOpener } from "../adapters/wasm-sqlite.js";
-import type { DurableObjectNamespace } from "../core/namespace.js";
 import type { CellRuntimeOptions } from "../core/runtime.js";
 import { shardOf } from "../core/shard.js";
 import { isIsolatePoolOf } from "../isolate/pool-name.js";
 import type { SyncSqlDriver } from "../ports.js";
-import { cellsHttpHandler, servePageRequest } from "../transport/cells-http.js";
+import { cellsHttpHandler } from "../transport/cells-http.js";
 import { CfWebSocket } from "../ws/server.js";
-import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { handedOverError, handOverOf, shardOfCellFile } from "./browser-fragment-handovers.js";
 import { clearRemoval, pendingRemovals, removalEpoch } from "./browser-fragment-removals.js";
 import { browserProjectRuntime } from "./browser-host.js";
@@ -35,7 +34,7 @@ import {
   FRAGMENT_IMPORT,
   FRAGMENT_REMOVE,
   FRAGMENT_SHARD_INIT,
-  FRAGMENTS_KEY,
+  FRAGMENTS_STORAGE,
   type FragmentPoolsExport,
   type FragmentPoolsImport,
   type FragmentShardAdd,
@@ -43,12 +42,10 @@ import {
   type FragmentShardRemove,
   INTERNAL_ORIGIN,
 } from "./browser-tab-protocol.js";
-import { hostOf, linkTo, remoteBase, runtimePath } from "./fragment-routes.js";
+import { hostOf, linkEndpoint, linkTo } from "./fragment-routes.js";
 import type { ServicePlacement, ServiceResolver } from "./service-bindings.js";
 
 const CLOSE = "cellb:shard-close";
-/** The Durable Object binding taken as a fragment DO when the fragment names none. */
-const FRAGMENT_BINDING = "FRAGMENT";
 
 /** The runtime's alarm index (core/alarms.ts): its cell key, and its file in a pool. */
 const ALARMS_DB = "__cellb/alarms";
@@ -78,11 +75,6 @@ function writeAlarmRows(index: SyncSqlDriver, rows: unknown[][]): void {
 interface Loaded {
   host: Awaited<ReturnType<typeof browserProjectRuntime>>;
   handler: (req: Request) => Promise<Response>;
-  entry: string;
-  /** Its Durable Object bindings, as its configuration declares them. */
-  bindings: string[];
-  /** Where its cells are: the shard that owns one, or undefined for this one. */
-  route: NonNullable<CellRuntimeOptions["route"]>;
 }
 
 const unavailable = (reason: string): ServicePlacement => ({ kind: "unavailable", reason });
@@ -99,25 +91,6 @@ function split(rest: string): { id: string; path: string } | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The fragment's entry: `entry`, or its FRAGMENT binding, or its only Durable Object binding. */
-function entryOf(add: FragmentShardAdd): string {
-  const names = (add.config.durable_objects?.bindings ?? []).map((b) => b.name);
-  const chosen =
-    add.entry ??
-    (names.includes(FRAGMENT_BINDING)
-      ? FRAGMENT_BINDING
-      : names.length === 1
-        ? names[0]
-        : undefined);
-  if (!chosen || !names.includes(chosen))
-    throw new Error(
-      add.entry
-        ? `"${add.id}": no Durable Object binding "${add.entry}"`
-        : `"${add.id}": no fragment DO: name its binding ${FRAGMENT_BINDING}, or give its entry`,
-    );
-  return chosen;
 }
 
 /** The worker side of the fragment host's shard pool: call it in the shard worker's script. */
@@ -146,71 +119,35 @@ export function serveFragmentShard(opts: {
         ? (opts.sqlite3 as () => Promise<unknown>)()
         : Promise.resolve(opts.sqlite3));
 
-  /** One request from the router: a page's, to a fragment DO, or a call between shards. */
+  /** One request from the router: a page's, to the ingress Worker, or a call between shards. */
   async function serve(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (url.host === internalHost) {
-      const at = url.pathname.slice(`/${FRAGMENTS_KEY}/`.length);
-      const target = url.pathname.startsWith(`/${FRAGMENTS_KEY}/`) ? split(at) : undefined;
+      const prefix = `/${encodeURIComponent(init?.pool ?? "")}/`;
+      const target = url.pathname.startsWith(prefix)
+        ? split(url.pathname.slice(prefix.length))
+        : undefined;
       const loaded = target && fragments.get(target.id);
       if (!loaded) return text(503, `cellb: no fragment "${target?.id ?? ""}" in this shard`);
       return upgradeOverPort(await loaded.handler(req));
     }
-    if (init?.runtimesPrefix && url.pathname.startsWith(init.runtimesPrefix))
-      return serveRuntime(req, url, init.runtimesPrefix);
-    const prefix = init?.prefix ?? `/${FRAGMENTS_KEY}/`;
-    const target = url.pathname.startsWith(prefix)
-      ? split(url.pathname.slice(prefix.length))
-      : undefined;
-    const loaded = target && fragments.get(target.id);
-    if (target && !loaded && disabled.has(target.id))
-      return text(503, `cellb: fragment "${target.id}" is disabled`);
-    if (!target || !loaded) return text(404, `no fragment "${target?.id ?? ""}" on this host`);
-    const forwarded = new URL(target.path, url);
-    forwarded.search = url.search;
-    const ns = loaded.host.runtime.env[loaded.entry] as DurableObjectNamespace;
-    const stub = ns.get(ns.idFromName(target.id));
-    // As a project's Worker gets a page's request: its cookies in, its Set-Cookie out, no control
-    // headers; its Cookie and a socket's upgrade carried onto the rebuilt request (a browser
-    // drops them from every Request it builds).
-    return upgradeOverPort(
-      await servePageRequest(req, (inner) =>
-        stub.fetch(carryWebSocketHeaders(inner.headers, new Request(forwarded, inner))),
-      ),
-    );
-  }
-
-  /**
-   * A page's request to `<runtimesPrefix><user>/<name>/<path>` (statewalker/cellb.dev#443): to
-   * `idFromName("<user>/<name>")` of the app-runtime class, at `/<path>`. Only that binding, and
-   * only if its fragment declares it as a Durable Object binding: no other class is reached here.
-   */
-  async function serveRuntime(req: Request, url: URL, prefix: string): Promise<Response> {
-    const route = init?.appRuntime;
-    const target = runtimePath(url.pathname, prefix);
-    if (!route || !target) return text(404, "cellb: no app runtime at this path");
-    const loaded = fragments.get(route.fragment);
+    const ingress = init?.ingress;
+    if (ingress === undefined) return text(404, "cellb: this fragment host has no ingress");
+    const loaded = fragments.get(ingress);
     if (!loaded)
-      return disabled.has(route.fragment)
-        ? text(503, "cellb: the app runtimes' fragment is disabled")
-        : text(404, "cellb: the app runtimes' fragment is not on this host");
-    if (!loaded.bindings.includes(route.binding))
-      return text(404, `cellb: no Durable Object binding "${route.binding}" for app runtimes`);
-    const forwarded = new URL(target.path, url);
-    forwarded.search = url.search;
-    const ns = loaded.host.runtime.env[route.binding] as DurableObjectNamespace;
-    const stub = ns.get(ns.idFromName(target.name));
-    return upgradeOverPort(
-      await servePageRequest(req, (inner) =>
-        stub.fetch(carryWebSocketHeaders(inner.headers, new Request(forwarded, inner))),
-      ),
-    );
+      return disabled.has(ingress)
+        ? text(503, `cellb: the ingress fragment "${ingress}" is disabled`)
+        : text(404, `cellb: the ingress fragment "${ingress}" is not on this host`);
+    // As a project's Worker gets a page's request: its URL unchanged, its cookies in, its
+    // Set-Cookie out, no control headers.
+    return upgradeOverPort(await loaded.handler(req));
   }
 
   /**
-   * Where the service bindings of fragment `caller` find `service` (#192), at each call: the
-   * target's fragment DO decides. On this shard, JS RPC in the runtime; on another, a request
-   * through the router (a MessagePort); on another host by the route table, HTTP.
+   * Where the service bindings of fragment `caller` find `service` (#192), at each call: in this
+   * shard's runtime, which holds every fragment, as a workerd service binding runs its target in
+   * the caller's process (its objects are reached through their stubs, wherever they are); on
+   * another host by the route table, HTTP to its link endpoint.
    */
   const servicesOf =
     (caller: string): ServiceResolver =>
@@ -219,18 +156,14 @@ export function serveFragmentShard(opts: {
         return unavailable(`the calling fragment "${caller}" is not active`);
       const host = hostOf(init?.routes, service);
       if (host !== "local") {
-        const base = remoteBase(host, service, init?.peers);
-        return base
-          ? { kind: "link", send: linkTo(base, (r) => fetch(r)) }
-          : unavailable(`fragment "${service}" is at ${host}, and this host has no way there`);
+        const endpoint = linkEndpoint(host);
+        return endpoint
+          ? { kind: "link", send: linkTo(endpoint, service, (r) => fetch(r)) }
+          : unavailable(`fragment "${service}" is at ${host}, not a link URL`);
       }
       const target = fragments.get(service);
       if (!target) return unavailable(`no fragment "${service}" is active in this shard`);
-      const ns = target.host.runtime.env[target.entry] as DurableObjectNamespace;
-      const id = ns.idFromName(service);
-      const className = target.host.runtime.durableObjectBindings[target.entry];
-      const send = target.route(`${className}/${id}`, id);
-      return send ? { kind: "link", send } : { kind: "runtime", runtime: target.host.runtime };
+      return { kind: "runtime", runtime: target.host.runtime };
     };
 
   async function add(msg: FragmentShardAdd): Promise<string[]> {
@@ -240,11 +173,10 @@ export function serveFragmentShard(opts: {
     // Handed over (statewalker/cellb.dev#261): another host writes its objects now.
     const handedOver = await handOverOf(msg.id);
     if (handedOver) throw handedOverError(msg.id, handedOver);
-    const entry = entryOf(msg);
     const route = throughRouter(
       init,
       serviceReady,
-      `${INTERNAL_ORIGIN}/${FRAGMENTS_KEY}/${encodeURIComponent(msg.id)}/`,
+      `${INTERNAL_ORIGIN}/${encodeURIComponent(init.pool)}/${encodeURIComponent(msg.id)}/`,
     );
     const host = await browserProjectRuntime({
       config: msg.config,
@@ -254,8 +186,8 @@ export function serveFragmentShard(opts: {
       browser: msg.browser,
       sqlite3: await sqlite3(),
       // Its own namespace: a pool and a files directory of its own, in every shard.
-      pool: `${FRAGMENTS_KEY}-${msg.id}-shard-${init.shard}`,
-      filesDir: `${FRAGMENTS_KEY}-${msg.id}-files-${init.shard}`,
+      pool: `${FRAGMENTS_STORAGE}-${msg.id}-shard-${init.shard}`,
+      filesDir: `${FRAGMENTS_STORAGE}-${msg.id}-files-${init.shard}`,
       isolateScript: opts.isolateScript,
       ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
       route,
@@ -276,9 +208,6 @@ export function serveFragmentShard(opts: {
     }
     fragments.set(msg.id, {
       host,
-      entry,
-      bindings: (msg.config.durable_objects?.bindings ?? []).map((b) => b.name),
-      route,
       handler: cellsHttpHandler(host.runtime, { passUpgrades: true }),
     });
     return host.unsupported;
@@ -304,8 +233,8 @@ export function serveFragmentShard(opts: {
     if (!init) throw new Error("the shard is not started");
     // The removal this deletion answers (#252): its marker, read before, is cleared after.
     const epoch = await removalEpoch(id, init.shard);
-    const pool = `${FRAGMENTS_KEY}-${id}-shard-${init.shard}`;
-    const filesDir = `${FRAGMENTS_KEY}-${id}-files-${init.shard}`;
+    const pool = `${FRAGMENTS_STORAGE}-${id}-shard-${init.shard}`;
+    const filesDir = `${FRAGMENTS_STORAGE}-${id}-files-${init.shard}`;
     const module = (await sqlite3()) as {
       installOpfsSAHPoolVfs(o: { name: string }): Promise<{
         isPaused?(): boolean;
@@ -358,7 +287,7 @@ export function serveFragmentShard(opts: {
   }
 
   /** Fragment `id`'s pool in shard `shard`, as the shard names it. */
-  const poolOf = (id: string, shard: number) => `${FRAGMENTS_KEY}-${id}-shard-${shard}`;
+  const poolOf = (id: string, shard: number) => `${FRAGMENTS_STORAGE}-${id}-shard-${shard}`;
 
   /** Whether shard `shard`'s pool of fragment `id` exists (opening it would make it). */
   async function poolExists(id: string, shard: number): Promise<boolean> {

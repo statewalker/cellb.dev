@@ -5,6 +5,7 @@ import { idFromName, namespaceKey } from "../src/core/id.ts";
 import { shardOf } from "../src/core/shard.ts";
 import { bundleWorkerForBrowser } from "../src/node.ts";
 import { parseJsonc } from "../src/project/jsonc.ts";
+import { routerCode } from "./router-code.ts";
 
 // statewalker/cellb.dev#246: the shards hold one fragment set for the origin. A fragment added in
 // one tab only is served by the shards every tab runs, and a tab that opens takes over shards with
@@ -38,7 +39,10 @@ async function join2(page: Page) {
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
   );
   expect(await page.evaluate(() => document.body.dataset.error ?? null)).toBeNull();
-  await page.evaluate((s) => (window as any).__joinFragments({ shards: s }), SHARDS);
+  await page.evaluate((job) => (window as any).__joinFragments(job), {
+    shards: SHARDS,
+    router: await routerCode(),
+  });
 }
 
 const owned = (page: Page) => page.evaluate(() => document.body.dataset.fragmentsOwned ?? "");

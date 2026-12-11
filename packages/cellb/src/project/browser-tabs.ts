@@ -32,12 +32,10 @@ import { applyWorkerCookies, withPageCookies } from "./browser-cookies.js";
 import type { BrowserBucket, BrowserProjectOptions } from "./browser-host.js";
 import {
   FRAGMENT_TABLE,
-  FRAGMENTS_KEY,
   type FragmentState,
   type FragmentTable,
   INTERNAL_ORIGIN,
   NEED_FRAGMENT_TABLE,
-  RUNTIMES_KEY,
   TAB_INIT,
   type TabShardInit,
 } from "./browser-tab-protocol.js";
@@ -136,6 +134,8 @@ export interface ShardPoolOptions
   stopped?(shard: number): void;
   /** What a started shard's warning names (default: `project <name>`). */
   label?: string;
+  /** Whether these are a fragment host's shards: the router then answers for its ingress. */
+  pool?: boolean;
 }
 
 /** The page side: this tab takes part in running the project's shards. */
@@ -240,7 +240,7 @@ export async function joinShardPool(opts: ShardPoolOptions): Promise<ProjectTabs
               await adapter.attachWorker(w, {
                 key: opts.name,
                 id: shardId(shard),
-                meta: { shard },
+                meta: opts.pool ? { shard, pool: true } : { shard },
               }),
             );
             running.add(shard);
@@ -390,9 +390,7 @@ export function installProjectRouter(
    * the URL spells it (`prefix`: what `stripBase` cuts, so a name the URL leaves unescaped, `a@b`,
    * or escapes where it need not, `%61pp`, is cut as written).
    */
-  const split = (
-    url: URL,
-  ): { name: string; path: string; prefix: string; runtime?: true } | undefined => {
+  const split = (url: URL): { name: string; path: string; prefix: string } | undefined => {
     if (opts.root && atRoot(url)) return { name: opts.root.name, path: url.pathname, prefix: "" };
     if (url.origin !== sw.location.origin || !url.pathname.startsWith(base)) return undefined;
     const rest = url.pathname.slice(base.length);
@@ -404,10 +402,6 @@ export function installProjectRouter(
     } catch {
       return undefined;
     }
-    // App runtimes (statewalker/cellb.dev#443): `<base>runtimes/<user>/<name>/…` is the fragment
-    // host's, whose shards send it to the app-runtime class.
-    if (raw === RUNTIMES_KEY)
-      return { name: FRAGMENTS_KEY, path: url.pathname, prefix: `${base}${raw}`, runtime: true };
     return name
       ? { name, path: slash < 0 ? "/" : rest.slice(slash), prefix: `${base}${raw}` }
       : undefined;
@@ -502,7 +496,7 @@ export function installProjectRouter(
     { name, prefix }: { name: string; prefix: string },
     req: Request,
     root: boolean,
-    /** The url to serve it at, when not the request's own (a `/peers/<self>/…` request). */
+    /** The url to serve it at (default: the request's own). */
     at: string = req.url,
   ): Promise<Response> => {
     try {
@@ -532,21 +526,28 @@ export function installProjectRouter(
     }
   };
 
-  // The fragment host's tables (#259), per tab: which fragments exist, enabled or disabled, and
-  // the origin's own peer id. With none (no tab told it yet), fragments are routed as before.
-  const tables = new Map<string, { fragments: Record<string, FragmentState>; peerId?: string }>();
+  // The fragment host's tables (#259), per tab: its pool's name in this router, its ingress
+  // fragment, and which fragments exist, enabled or disabled. With none (no tab told it yet), a
+  // pool's requests are routed as any project's.
+  const tables = new Map<
+    string,
+    { pool: string; ingress?: string; fragments: Record<string, FragmentState> }
+  >();
   /** How long a fragment request waits for a tab's table when the worker has none. */
   const TABLES_WAIT_MS = 10_000;
   // The tabs that told it their table since this worker started, and what waits for more.
   const heard = new Set<string>();
   let tableWaiters: (() => void)[] = [];
   let collected: Promise<void> | undefined;
-  const peerIds = () => new Set([...tables.values()].flatMap((t) => (t.peerId ? [t.peerId] : [])));
 
-  /** The fragment's state as the tabs see it: enabled anywhere wins; unknown everywhere is absent. */
-  const fragmentState = (id: string): FragmentState | "absent" => {
+  /**
+   * A fragment's state in pool `pool` as its tabs see it: enabled anywhere wins; unknown
+   * everywhere is absent.
+   */
+  const fragmentState = (pool: string, id: string): FragmentState | "absent" => {
     let disabled = false;
     for (const t of tables.values()) {
+      if (t.pool !== pool) continue;
       if (t.fragments[id] === "enabled") return "enabled";
       if (t.fragments[id] === "disabled") disabled = true;
     }
@@ -599,93 +600,45 @@ export function installProjectRouter(
     return tables.size > 0;
   };
 
-  /**
-   * `<base>peers/<self>/<rest>` → `<base><rest>`: the origin's own peer answers as itself. Another
-   * peer's path is not the router's (the HTTPeers gateway's).
-   */
-  const ownPeerPath = (url: URL): URL | undefined => {
-    const peers = `${base}peers/`;
-    if (url.origin !== sw.location.origin || !url.pathname.startsWith(peers)) return undefined;
-    const rest = url.pathname.slice(peers.length);
-    const slash = rest.indexOf("/");
-    if (slash < 0) return undefined;
-    let peer: string;
-    try {
-      peer = decodeURIComponent(rest.slice(0, slash));
-    } catch {
-      return undefined;
-    }
-    if (!peerIds().has(peer)) return undefined;
-    const own = new URL(url);
-    own.pathname = `${base}${rest.slice(slash + 1)}`;
-    return own;
-  };
-
   const text = (status: number, message: string) =>
     new Response(message, { status, headers: { "content-type": "text/plain" } });
 
+  /** Whether project `name` is a fragment host's pool: its tabs' tables, or its shards' links. */
+  const isPool = (name: string) =>
+    [...tables.values()].some((t) => t.pool === name) ||
+    dispatcher.table.live(name).some((h) => (h.meta as { pool?: unknown })?.pool === true);
+
   /**
-   * A fragment request the router answers itself (404 or 503) when the tabs' tables say so, without
-   * waking a shard; undefined to dispatch it.
+   * A request to a fragment host's pool that the router answers itself (404 or 503) when the
+   * tabs' tables say its ingress fragment is not enabled, without waking a shard; undefined to
+   * dispatch it (and for any project that is not a pool).
    */
-  const fragmentAnswer = async (path: string): Promise<Response | undefined> => {
+  const poolAnswer = async (name: string): Promise<Response | undefined> => {
+    await dispatcher.ready;
+    if (!isPool(name)) return undefined;
     if (!(await awaitTables())) {
-      // No table yet, though this worker served the fragment host before (a restart whose tabs
-      // answer late): dispatching would send a disabled fragment's request to a shard. It waits
-      // for a table, and answers 503 if none comes (statewalker/cellb.dev#362).
-      await dispatcher.ready;
-      if (!dispatcher.serves(FRAGMENTS_KEY)) return undefined;
+      // No table yet, though the pool's shards are linked (a restart whose tabs answer late):
+      // dispatching could send a disabled ingress's request to a shard. It waits for a table, and
+      // answers 503 if none comes (statewalker/cellb.dev#362).
       if (!(await tablesArrive(TABLES_WAIT_MS)))
         return text(503, "cellb: no tab has told the fragment host's fragments yet");
     }
-    const slash = path.indexOf("/", 1);
-    let id: string;
-    try {
-      id = decodeURIComponent(slash < 0 ? path.slice(1) : path.slice(1, slash));
-    } catch {
-      return text(404, "cellb: not a fragment id");
-    }
-    const state = fragmentState(id);
+    const ingress = [...tables.values()].find((t) => t.pool === name && t.ingress)?.ingress;
+    if (ingress === undefined) return text(404, "cellb: this fragment host has no ingress");
+    const state = fragmentState(name, ingress);
     if (state === "enabled") return undefined;
     return state === "disabled"
-      ? text(503, `cellb: fragment "${id}" is disabled`)
-      : text(404, `cellb: no fragment "${id}" on this host`);
+      ? text(503, `cellb: the ingress fragment "${ingress}" is disabled`)
+      : text(404, `cellb: the ingress fragment "${ingress}" is not on this host`);
   };
 
   sw.addEventListener("fetch", (e: FetchEvent) => {
     const req = e.request;
-    const asked = new URL(req.url);
-    // Under `<base>peers/`: whether it is this origin's own peer is known from the tables only,
-    // so they are collected first (a restarted worker has none); another peer's goes on as it is.
-    if (asked.origin === sw.location.origin && asked.pathname.startsWith(`${base}peers/`)) {
-      e.respondWith(
-        collectTables().then(() => {
-          const own = ownPeerPath(asked);
-          const project = own && split(own);
-          if (!own || !project) return fetch(req);
-          if (project.name !== FRAGMENTS_KEY || project.runtime)
-            return serve(project, req, false, own.href);
-          return fragmentAnswer(project.path).then(
-            (answer) => answer ?? serve(project, req, false, own.href),
-          );
-        }),
-      );
-      return;
-    }
-    const url = asked;
+    const url = new URL(req.url);
     const root = atRoot(url);
     if (!root && req.mode === "navigate") return; // the pages under basePath are the host's
     const project = split(url);
     if (!project) return;
-    // An app runtime's request goes to the shards, which answer for it (404 or 503).
-    if (!root && project.name === FRAGMENTS_KEY && !project.runtime) {
-      e.respondWith(
-        fragmentAnswer(project.path).then(
-          (answer) => answer ?? serve(project, req, root, url.href),
-        ),
-      );
-      return;
-    }
     const hostPage = root && req.mode === "navigate" ? opts.root?.hostPage : undefined;
     if (hostPage)
       e.respondWith(
@@ -698,7 +651,11 @@ export function installProjectRouter(
               ),
         ),
       );
-    else e.respondWith(serve(project, req, root, url.href));
+    else
+      e.respondWith(
+        // A fragment host's pool: 404 or 503 for its ingress from the tabs' tables (#259, #362).
+        poolAnswer(project.name).then((answer) => answer ?? serve(project, req, root, url.href)),
+      );
   });
 
   // A page's socket (`serviceWorkerConnector`): routed as a fetch would be, without the page's
@@ -710,7 +667,12 @@ export function installProjectRouter(
       heard.add(from);
       const t = m as FragmentTable;
       if (t.fragments === null) tables.delete(from);
-      else tables.set(from, { fragments: { ...t.fragments }, peerId: t.peerId });
+      else
+        tables.set(from, {
+          pool: t.pool,
+          ...(t.ingress !== undefined ? { ingress: t.ingress } : {}),
+          fragments: { ...t.fragments },
+        });
       // Tabs gone without leaving (a crash) are forgotten.
       e.waitUntil(
         sw.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {

@@ -1,0 +1,9 @@
+// The app runtimes: one object per `<user>/<name>`, reached by name from the URL.
+{
+  "name": "kernel",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "vars": { "BASE": "/" },
+  "durable_objects": { "bindings": [{ "name": "APP_RUNTIME", "class_name": "AppRuntime" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AppRuntime"] }]
+}

@@ -1,7 +1,8 @@
 // Service bindings between the projects of a fragment host (#192): `services` naming another
 // project gives a binding whose transport follows placement. Its fragment DO on this shard: JS RPC
 // in the runtime; on another shard: a request over a MessagePort to that shard's link handler;
-// on another host: HTTP to `/fragments/{id}/…`. Contracts carry only cloneable values and
+// on another host: HTTP to its link endpoint, the fragment named in a header (no engine path,
+// statewalker/cellb.dev#447). Contracts carry only cloneable values and
 // streams, in every placement; a binding to a fragment that is not active fails at once.
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
@@ -16,6 +17,7 @@ import {
 import { afterEach, describe, expect, test } from "vitest";
 import { cellsHttpHandler } from "../src/transport/cells-http.js";
 import { linkOverPort, serveHandlerOverPort } from "../src/transport/port.js";
+import { addRouter, ROUTER } from "./fragment-router.js";
 
 const PKG = resolve(import.meta.dirname, "..");
 const GAMMA = join(PKG, "test/fixtures/fragments/gamma");
@@ -124,7 +126,9 @@ describe("service bindings between projects of one fragment host (same shard)", 
   });
 
   test("from Worker code: the caller's fragment DO calls through its bindings", async () => {
-    const h = host();
+    // Reached through the tests' router (the engine routes no path, statewalker/cellb.dev#447).
+    const h = host({ ingress: ROUTER });
+    await addRouter(h, [D]);
     await h.add(G, GAMMA);
     await h.add(D, DELTA);
     const get = async (path: string) =>
@@ -250,11 +254,13 @@ async function serveHttp(handler: (r: Request) => Promise<Response>): Promise<st
 }
 
 describe("service bindings to another host (HTTP, by the route table)", () => {
-  test("fetch and JS RPC over HTTP to <url>/fragments/{id}/", async () => {
+  test("fetch and JS RPC over HTTP to the other host's link endpoint, whatever its path", async () => {
     const b = host();
     await b.add(G, GAMMA);
     const url = await serveHttp((r) => b.serveLink(r));
-    const a = host({ routes: { [G]: { host: `url:${url}` } } });
+    // The engine adds no path: the route is the endpoint the embedder mounted, here any path.
+    const a = host({ ingress: ROUTER, routes: { [G]: { host: `url:${url}/any/mount` } } });
+    await addRouter(a, [D]);
     await a.add(D, DELTA);
     await contractChecks(envOf(a, D));
     // The caller's Worker code too.
@@ -262,24 +268,35 @@ describe("service bindings to another host (HTTP, by the route table)", () => {
     expect(await res.json()).toBe('hello delta from gamma, props {"who":"delta"}');
   });
 
-  test("across HTTPeers: /peers/{peerId}/fragments/{id}/ through the gateway", async () => {
-    const b = host({ peerId: "peer-b" });
+  test("through a gateway: its URL is a route like any other, the fragment named in a header", async () => {
+    const b = host();
     await b.add(G, GAMMA);
-    const seen: string[] = [];
+    const seen: { path: string; fragment: string | null }[] = [];
     const a = host({
-      routes: (id) => (id === G ? { host: "peer:peer-b" } : undefined),
+      // The embedder writes the gateway's URL for peer-b's link (HTTPeers', say): the engine
+      // knows no gateway or peer paths.
+      routes: (id) =>
+        id === G ? { host: "url:https://gateway.example/peers/peer-b/link" } : undefined,
       remote: {
-        peers: "https://gateway.example",
-        // The gateway, as HTTPeers routes it: to peer-b's link.
         fetch: (req) => {
-          seen.push(new URL(req.url).pathname);
+          seen.push({
+            path: new URL(req.url).pathname,
+            fragment: req.headers.get("x-cellb-fragment"),
+          });
           return b.serveLink(req);
         },
       },
     });
     await a.add(D, DELTA);
     expect(await envOf(a, D).API.hello("p")).toContain("hello p from gamma");
-    expect(seen).toEqual([`/peers/peer-b/fragments/${G}/`]);
+    expect(seen).toEqual([{ path: "/peers/peer-b/link", fragment: G }]);
+  });
+
+  test("serveLink answers service calls only", async () => {
+    const b = host();
+    await b.add(G, GAMMA);
+    const res = await b.serveLink(new Request("http://b/fragments/x/"));
+    expect(res.status).toBe(400);
   });
 
   test("a host that does not hold the fragment, or cannot be reached, is unavailable", async () => {
@@ -296,13 +313,6 @@ describe("service bindings to another host (HTTP, by the route table)", () => {
     const nowhere = host({ routes: { [G]: { host: "url:http://127.0.0.1:1" } } });
     await nowhere.add(D, DELTA);
     await expect(envOf(nowhere, D).API.hello("x")).rejects.toBeInstanceOf(ServiceUnavailableError);
-    // A peer route without a gateway.
-    const lost = host({ routes: { [G]: { host: "peer:p" } } });
-    await lost.add(D, DELTA);
-    await expect(envOf(lost, D).API.hello("x")).rejects.toMatchObject({
-      name: "ServiceUnavailableError",
-      message: expect.stringContaining("this host has no way there"),
-    });
   });
 
   test("the public fetch runs no entrypoint calls: only serveLink does", async () => {

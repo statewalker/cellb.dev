@@ -8,6 +8,7 @@ import {
   serviceWorkerConnector,
 } from "../../../src/browser.js";
 import { createWebSocketClass, type WranglerConfig } from "../../../src/index.js";
+import { ROUTER, routerConfig } from "../../../test/fragment-router-config.js";
 
 async function serviceWorker(): Promise<ServiceWorker> {
   // The page's query, when it carries router options (sw.ts), goes to the ServiceWorker's URL.
@@ -191,17 +192,32 @@ serviceWorker().then(
 // The fragment host's pool of shard workers (joinFragmentShards): fragments at
 // /tabs/app/fragments/<id>/…, through the same ServiceWorker router.
 let fragmentTabs: FragmentTabs | undefined;
+/** The fragments the tests' router routes to, when it is the pool's ingress, and its code. */
+let routed: Set<string> | undefined;
+let routerCode: string | undefined;
+let routerUpdate: Promise<void> = Promise.resolve();
 Object.assign(window, {
+  /**
+   * The fragment host's pool, its requests routed by the tests' router (`router`: its bundled
+   * code, test/fixtures/fragments/router) unless the job names its own `ingress`, or
+   * `ingress: null` for none (statewalker/cellb.dev#447).
+   */
   __joinFragments: async (job: {
     shards: number;
-    peerId?: string;
-    appRuntime?: { fragment: string; binding: string };
+    name?: string;
+    ingress?: string | null;
+    router?: string;
+    routes?: Record<string, { host: `url:${string}` }>;
   }) => {
+    if (job.ingress === undefined && !job.router) throw new Error("the router's code is missing");
+    routed = job.ingress === undefined ? new Set() : undefined;
+    routerCode = job.router;
+    const ingress = job.ingress === undefined ? ROUTER : job.ingress;
     fragmentTabs = await joinFragmentShards({
       shards: job.shards,
-      ...(job.peerId ? { peerId: job.peerId } : {}),
-      ...(job.appRuntime ? { appRuntime: job.appRuntime } : {}),
-      basePath: "/tabs/app/",
+      name: job.name ?? "fragments",
+      ...(ingress !== null ? { ingress } : {}),
+      ...(job.routes ? { routes: job.routes } : {}),
       spawn: () =>
         new Worker(new URL("./fragment-shard-worker.ts", import.meta.url), { type: "module" }),
       serviceWorker,
@@ -210,13 +226,33 @@ Object.assign(window, {
     });
     return true;
   },
-  __addFragment: async (job: { id: string; config: WranglerConfig; code: string }) =>
-    fragmentTabs?.add(job.id, { config: job.config, code: { bundle: job.code } }),
+  __addFragment: async (job: { id: string; config: WranglerConfig; code: string }) => {
+    const added = await fragmentTabs?.add(job.id, {
+      config: job.config,
+      code: { bundle: job.code },
+    });
+    // The router gets a binding to it: added again with every fragment it routes to, one update
+    // at a time (fragments added at once).
+    if (routed && !routed.has(job.id)) {
+      routed.add(job.id);
+      const tabs = fragmentTabs;
+      routerUpdate = routerUpdate.then(async () => {
+        if (!tabs) return;
+        if (tabs.ids().includes(ROUTER)) await tabs.remove(ROUTER);
+        await tabs.add(ROUTER, {
+          config: routerConfig([...(routed ?? [])]) as WranglerConfig,
+          code: { bundle: routerCode ?? "" },
+        });
+      });
+      await routerUpdate;
+    }
+    return added;
+  },
   __removeFragment: (id: string, withData?: boolean) =>
     fragmentTabs?.remove(id, withData ? { withData } : undefined),
   __disableFragment: (id: string) => fragmentTabs?.disable(id),
   __enableFragment: (id: string) => fragmentTabs?.enable(id),
-  __fragmentIds: () => fragmentTabs?.ids() ?? [],
+  __fragmentIds: () => (fragmentTabs?.ids() ?? []).filter((id) => id !== ROUTER),
   // statewalker/cellb.dev#261: a fragment's data out of the pool and back.
   __exportFragment: (id: string, handOver?: boolean) =>
     fragmentTabs?.exportData(id, handOver ? { handOver: { at: "now", to: "elsewhere" } } : {}),

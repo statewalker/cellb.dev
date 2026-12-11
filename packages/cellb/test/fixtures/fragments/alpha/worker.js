@@ -48,7 +48,11 @@ export class Fragment extends DurableObject {
 }
 
 export default {
-  async fetch() {
+  async fetch(request, env) {
+    // Reached through the test router (test/fragment-router.ts): to this fragment's object, named
+    // by the fragment id the router passes. The routing is the client's, not the engine's.
+    const routedTo = request.headers.get("x-fragment-id");
+    if (routedTo) return env.FRAGMENT.getByName(routedTo).fetch(request);
     return new Response("the Worker's own fetch", { status: 200 });
   },
 };

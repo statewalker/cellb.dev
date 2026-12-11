@@ -37,6 +37,10 @@ export class Api extends WorkerEntrypoint {
 
 export default {
   async fetch(request, env) {
+    // Reached through the test router (test/fragment-router.ts): to this fragment's object, named
+    // by the fragment id the router passes. The routing is the client's, not the engine's.
+    const routedTo = request.headers.get("x-fragment-id");
+    if (routedTo) return env.FRAGMENT.getByName(routedTo).fetch(request);
     const url = new URL(request.url);
     return new Response(
       `${env.LABEL} default ${request.method} ${url.pathname}${url.search} ${await request.text()}`,

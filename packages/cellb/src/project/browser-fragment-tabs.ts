@@ -2,7 +2,10 @@
  * The page side of the fragment host in a browser (#191): this tab takes part in running the
  * origin's one pool of shard workers (`serveFragmentShard`), each of which holds every fragment the
  * tabs added. The shards are balanced over the tabs as a project's are (`joinProjectShards`), and
- * the ServiceWorker's router (`installProjectRouter`) sends `<basePath>fragments/<id>/…` to them.
+ * the ServiceWorker's router (`installProjectRouter`) sends the requests of project `name` (its
+ * `<basePath><name>/…`, or every path when it is the router's root project) to them. A shard hands
+ * each to the ingress fragment's Worker with its URL unchanged (statewalker/cellb.dev#447): that
+ * Worker, the client's code, routes it, as on workerd.
  *
  * The shards hold one fragment set for the origin (statewalker/cellb.dev#246): the fragments every
  * open tab has enabled. The tabs tell each other theirs over a BroadcastChannel, so a fragment
@@ -25,7 +28,6 @@ import {
   FRAGMENT_REMOVE,
   FRAGMENT_SHARD_INIT,
   FRAGMENT_TABLE,
-  FRAGMENTS_KEY,
   type FragmentPoolsExport,
   type FragmentPoolsImport,
   type FragmentShardAdd,
@@ -34,7 +36,6 @@ import {
   type FragmentState,
   type FragmentTable,
   NEED_FRAGMENT_TABLE,
-  RUNTIMES_KEY,
 } from "./browser-tab-protocol.js";
 import {
   type AskShard,
@@ -62,26 +63,23 @@ export interface FragmentTabsOptions
    * fragment's data (10 s); a shard that has not by then deletes it when it next starts.
    */
   removeWaitMs?: number;
-  /** The ServiceWorker router's `basePath`: fragments are served at `<basePath>fragments/<id>/`. */
-  basePath: string;
   /**
-   * Where fragments this host does not serve are (#192): a service binding to one of them goes
-   * there over HTTP, from the shard. Unlisted fragments are local.
+   * The pool's project name in the ServiceWorker's router: it serves `<basePath><name>/…` (or
+   * every path, as its root project) from these shards. The fragments' storage does not depend on
+   * it.
+   */
+  name: string;
+  /**
+   * The fragment whose Worker takes every request of the pool, with its URL unchanged
+   * (statewalker/cellb.dev#447). Without one, a request answers 404; while it is disabled, 503.
+   */
+  ingress?: string;
+  /**
+   * Where fragments this host does not serve are (#192): a service binding to one of them goes to
+   * that host's link endpoint (`url:<endpoint>`) over HTTP, from the shard. Unlisted fragments
+   * are local.
    */
   routes?: FragmentShardInit["routes"];
-  /** The origin of the HTTPeers gateway serving `/peers/{peerId}/…`, for `peer:` routes. */
-  peers?: string;
-  /**
-   * The app-runtime class (statewalker/cellb.dev#443): `<basePath>runtimes/<user>/<name>/…` goes
-   * straight to `idFromName("<user>/<name>")` of this Durable Object binding of fragment
-   * `fragment`, at `/…`. No other class is reached there. Default: none (404).
-   */
-  appRuntime?: FragmentShardInit["appRuntime"];
-  /**
-   * This origin's own peer id (#259): the ServiceWorker serves `<basePath>peers/<peerId>/…` as
-   * `<basePath>…`.
-   */
-  peerId?: string;
 }
 
 export interface FragmentTabs extends ProjectTabs {
@@ -161,22 +159,7 @@ type Copy = { fragment: BrowserFragment; stamp: number };
 /** A fragment id: a path segment of lowercase letters, digits, `.`, `_` and `-`. */
 const FRAGMENT_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
-/** The fragment DO binding a fragment names, refused when it has none: as the shards decide it. */
-function checkEntry(id: string, fragment: BrowserFragment): void {
-  const names = (fragment.config.durable_objects?.bindings ?? []).map((b) => b.name);
-  const chosen =
-    fragment.entry ??
-    (names.includes("FRAGMENT") ? "FRAGMENT" : names.length === 1 ? names[0] : undefined);
-  if (!chosen || !names.includes(chosen))
-    throw new Error(
-      fragment.entry
-        ? `"${id}": no Durable Object binding "${fragment.entry}"`
-        : `"${id}": no fragment DO: name its binding FRAGMENT, or give its entry`,
-    );
-}
-
 export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<FragmentTabs> {
-  const base = opts.basePath.endsWith("/") ? opts.basePath : `${opts.basePath}/`;
   const fragments = new Map<string, BrowserFragment>();
   // Fragments disabled in this tab: known to the router (503), loaded in no shard.
   const disabled = new Map<string, BrowserFragment>();
@@ -220,8 +203,9 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       sw.postMessage(
         {
           type: FRAGMENT_TABLE,
+          pool: opts.name,
+          ...(opts.ingress !== undefined ? { ingress: opts.ingress } : {}),
           fragments: fragmentsOf === undefined ? Object.fromEntries(states) : fragmentsOf,
-          ...(opts.peerId ? { peerId: opts.peerId } : {}),
         } satisfies FragmentTable,
         [port2],
       );
@@ -399,8 +383,9 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   await new Promise((r) => setTimeout(r, HELLO_MS));
 
   const tabs = await joinShardPool({
-    name: FRAGMENTS_KEY,
+    name: opts.name,
     label: "the fragment host",
+    pool: true,
     shards: opts.shards,
     spawn: opts.spawn,
     serviceWorker: opts.serviceWorker,
@@ -413,13 +398,10 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         type: FRAGMENT_SHARD_INIT,
         shard,
         shards: opts.shards,
-        prefix: `${base}${FRAGMENTS_KEY}/`,
+        pool: opts.name,
+        ...(opts.ingress !== undefined ? { ingress: opts.ingress } : {}),
         ...(disabledOnly().length ? { disabled: disabledOnly() } : {}),
         ...(opts.routes ? { routes: opts.routes } : {}),
-        ...(opts.peers ? { peers: opts.peers } : {}),
-        ...(opts.appRuntime
-          ? { appRuntime: opts.appRuntime, runtimesPrefix: `${base}${RUNTIMES_KEY}/` }
-          : {}),
       } satisfies FragmentShardInit);
       if (!started.ok) return started;
       // Every fragment before the router can send it a request.
@@ -458,7 +440,6 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       if (!FRAGMENT_ID.test(id))
         throw new Error(`"${id}" is not a fragment id: lowercase letters, digits, ".", "_", "-"`);
       if (fragments.has(id) || disabled.has(id)) throw new Error(`"${id}" is already on this host`);
-      checkEntry(id, fragment);
       // When this copy was added, in a removal epoch's units: an older removal leaves it (#252).
       addedAt.set(id, Date.now() * 1000 + 999);
       fragments.set(id, fragment);
