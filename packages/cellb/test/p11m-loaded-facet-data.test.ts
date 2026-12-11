@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { createFragmentHost, loadProject, nodeSqliteOpener } from "../src/node.js";
 
@@ -43,6 +44,18 @@ describe("P11m facets of loaded code keep their data in the data directory (#438
     await b.remove("loaded", { withData: true });
     expect(existsSync(folder)).toBe(false);
     await b.close();
+  }, 60_000);
+
+  it("the isolate's own databases stay out of the data directory: no row in the host's alarm index", async () => {
+    const data = tempData();
+    const loaded = await loadProject(join(__dirname, "fixtures/loaded-facet-alarm"), { data });
+    expect(await (await loaded.fetch(new Request("http://x/"))).json()).toBe(true);
+    await loaded.close();
+    const db = new DatabaseSync(join(data, "__cellb_alarms.sqlite"), { readOnly: true });
+    const rows = db.prepare("SELECT class_name FROM alarms").all();
+    db.close();
+    expect(rows.map((r) => r.class_name)).not.toContain("Ticker");
+    expect(readdirSync(data).filter((f) => f.startsWith("Ticker_"))).toEqual([]);
   }, 60_000);
 
   // Bun runs the sources as they are: each run is a process of its own, so two are a restart.
