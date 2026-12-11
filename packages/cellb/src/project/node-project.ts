@@ -544,7 +544,10 @@ export function nodeIsolatedLoader(
     spawn: () => {
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
       port.unref(); // an idle isolate never keeps the process alive
-      return { port: port as unknown as PortLike, terminate: () => void port.terminate() };
+      return {
+        port: port as unknown as PortLike,
+        terminate: () => port.terminate().catch(() => {}),
+      };
     },
     prepare: async (_id, loaded) => {
       isolateEntry ??= buildIsolateEntry();
