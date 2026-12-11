@@ -125,7 +125,7 @@
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
     "capnp-es": "0.0.17",
-    "devalue": "^5.9.4",
+    "devalue": "^6.0.4",
     "events": "^3.3.0",
     "path-browserify": "^1.0.1",
     "sqlite-vec": "^0.1.9",
