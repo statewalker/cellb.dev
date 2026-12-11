@@ -86,6 +86,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * gives it, #192); without it such bindings are reported unsupported.
    */
   services?: ServiceResolver;
+  /**
+   * Hibernate the project's Durable Objects once idle this long (ms): the instance goes, its
+   * storage, alarms and hibernatable WebSockets stay, and the next event constructs it again.
+   * Default `DEFAULT_HIBERNATE_AFTER_MS` (10 s, as workerd); `false` keeps objects in memory.
+   */
+  hibernateAfterMs?: number | false;
 }
 
 /** A running project. */

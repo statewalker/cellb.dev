@@ -141,6 +141,7 @@ function nodeHost(
     containers: options.containers,
     services: options.services,
     processEnv: options.processEnv,
+    hibernateAfterMs: options.hibernateAfterMs,
   };
 }
 

@@ -40,6 +40,7 @@ export {
   type CellRuntime,
   type CellRuntimeOptions,
   createCellRuntime,
+  DEFAULT_HIBERNATE_AFTER_MS,
   type WorkerModule,
 } from "./core/runtime.js";
 export { shardOf } from "./core/shard.js";

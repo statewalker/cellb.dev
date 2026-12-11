@@ -543,9 +543,18 @@ docs/               topic pages
 - **Ownership depends on the deployment**: a Web Lock per shard in an origin, celld's ownership
   records per cell on a fleet bucket
   ([docs/ownership-and-durability.md](docs/ownership-and-durability.md)).
-- **An idle database closes without letting go of its cell.** `hibernateAfterMs` drops an idle
-  object's instance; `closeDatabaseAfterMs` (longer, opt-in) also closes its SQLite handle, and the
-  next event reopens it. The cell lease is kept: taking the cell again would start a new generation,
+- **Idle objects hibernate by default, as on workerd.** An object idle for `hibernateAfterMs`
+  (default `DEFAULT_HIBERNATE_AFTER_MS`, 10 s, workerd's timeout; swept every max(1 s, half of it))
+  loses its instance and its in-memory state. Storage, alarms and hibernatable WebSockets stay, and
+  the next event, alarm or socket message constructs the class again (its
+  `blockConcurrencyWhile` holds the event back). An event in flight, a response body still
+  streaming or a standard (`accept()`ed) WebSocket keeps the object in memory. Set
+  `hibernateAfterMs: false` on `createCellRuntime` or `loadProject` to keep objects until `close()`
+  (before 0.25 that was the default). Tested on Node and in Chromium
+  (`test/p07l-hibernation-default.test.ts`, `e2e-browser/hibernation.spec.ts`).
+- **An idle database closes without letting go of its cell.** `closeDatabaseAfterMs` (longer than
+  `hibernateAfterMs`, opt-in) also closes a hibernated object's SQLite handle, and the next event
+  reopens it. The cell lease is kept: taking the cell again would start a new generation,
   whose first commit uploads the whole database. It is off by default because an in-memory database
   without a log or backup would come back empty; a cell whose last changes are not backed up yet
   stays open until they are.
@@ -580,6 +589,9 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 
 ### What will surprise you
 
+- **A Durable Object's fields are reset after 10 s without events.** Hibernation is on by default
+  (from 0.25): keep what must outlive an idle period in storage, as on Cloudflare, or pass
+  `hibernateAfterMs: false` (or a longer timeout) to `createCellRuntime` or `loadProject`.
 - **`<cell>.sqlite-wal` and `<cell>.sqlite-shm` beside a cell's file in `nodeSqliteOpener(dir)`.**
   Cells run in WAL, so the latest commits can be in the `-wal` file while the cell is open. Copy
   the directory with every file, or with the project closed, when SQLite folds the WAL back in

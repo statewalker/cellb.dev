@@ -193,6 +193,7 @@ export interface ProjectHost
     | "wakePollMs"
     | "seedCell"
     | "telemetry"
+    | "hibernateAfterMs"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -522,6 +523,7 @@ export function createProjectRuntime(
     wakePollMs: host.wakePollMs,
     seedCell: host.seedCell,
     clock: host.clock,
+    hibernateAfterMs: host.hibernateAfterMs,
     peers: host.peers,
     route: host.route,
     containers:

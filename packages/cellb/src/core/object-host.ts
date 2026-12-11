@@ -12,6 +12,7 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
+import { CellsResponse } from "../ws/server.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
@@ -191,7 +192,11 @@ export class ObjectHost {
     asyncRoot?: AsyncRoot;
     /** Traces the object's events, as workerd's OTLP export does (`telemetry/`). */
     telemetry?: { telemetry: Telemetry; service: string; entrypoint: string };
+    /** The runtime's clock, which times idleness for hibernation (default: Date.now). */
+    now?: () => number;
   }) {
+    this.#now = opts.now ?? Date.now;
+    this.lastActive = this.#now();
     this.#backup = opts.backup;
     this.cellKey = opts.cellKey;
     this.#epoch = opts.epoch;
@@ -445,12 +450,13 @@ export class ObjectHost {
         }
         const done = () => {
           this.#active--;
-          this.lastActive = Date.now();
+          this.lastActive = this.#now();
           if (!this.#active && !this.#queue.length) this.#notifyIdle();
         };
         started.then(
           (r) => {
             this.#pinIfStandardWebSocket(r);
+            r = this.#pinWhileStreaming(r);
             this.#barrier().then(
               () => (done(), resolve(r)),
               (e) => (done(), reject(e)),
@@ -808,8 +814,9 @@ export class ObjectHost {
   #active = 0;
   #hibernated = false;
   #pinned = 0;
+  readonly #now: () => number;
   /** Time of the last event's completion (the runtime's idle sweep reads it). */
-  lastActive = Date.now();
+  lastActive: number;
 
   get hibernated(): boolean {
     return this.#hibernated;
@@ -827,6 +834,51 @@ export class ObjectHost {
     if (!server || server.hibernatable || !server.accepted) return;
     this.#pinned++;
     server.addEventListener("close", () => this.#pinned--, { once: true });
+  }
+
+  /**
+   * A response whose body is still being read keeps the object in memory, as on workerd: the
+   * request is not over until its body is. The body is handed on through a stream that pulls
+   * from it; the pin goes when the body ends, fails or is cancelled, or when the reader drops
+   * the response unread (garbage-collected), so an ignored body does not pin the object forever.
+   */
+  #pinWhileStreaming<T>(r: T): T {
+    if (!(r instanceof Response) || r.status === 101 || !r.body || r.bodyUsed) return r;
+    const source = r.body.getReader();
+    let held = true;
+    const unpin = () => {
+      if (!held) return;
+      held = false;
+      this.#pinned--;
+      this.lastActive = this.#now();
+    };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(c) {
+          try {
+            const { done, value } = await source.read();
+            if (done) {
+              unpin();
+              c.close();
+            } else c.enqueue(value);
+          } catch (e) {
+            unpin();
+            c.error(e);
+          }
+        },
+        cancel(reason) {
+          unpin();
+          return source.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    this.#pinned++;
+    droppedBodies?.register(body, unpin);
+    const wrapped = new CellsResponse(body, r) as Response & { cf?: unknown };
+    const { cf } = r as { cf?: unknown };
+    if (cf !== undefined) wrapped.cf = cf;
+    return wrapped as T;
   }
 
   /**
@@ -869,6 +921,12 @@ export class ObjectHost {
     this.#construct?.();
   }
 }
+
+/** Unpins the objects whose streamed response bodies were dropped unread. */
+const droppedBodies =
+  typeof FinalizationRegistry === "function"
+    ? new FinalizationRegistry<() => void>((unpin) => unpin())
+    : undefined;
 
 /**
  * `ctx.facets` (celld docs/services/durable-object-facets.md): named child objects with a

@@ -132,6 +132,7 @@ async function run(
     ai: options.ai,
     browser: options.browser,
     containers: options.containers,
+    hibernateAfterMs: options.hibernateAfterMs,
     isolateScript,
   });
   const { runtime } = project;
