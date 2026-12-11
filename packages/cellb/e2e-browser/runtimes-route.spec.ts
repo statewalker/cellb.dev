@@ -117,9 +117,7 @@ test("nothing under /runtimes/ reaches another class", async ({ page }) => {
     expect((await get(page, path)).status, path).toBe(404);
 });
 
-test("404 without a configured app runtime", async ({
-  page,
-}) => {
+test("404 without a configured app runtime", async ({ page }) => {
   test.setTimeout(120_000);
   const kernel = await openPool(page, { appRuntime: false });
   expect((await get(page, "runtimes/alice/work/x")).status).toBe(404);

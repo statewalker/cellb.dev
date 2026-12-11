@@ -143,7 +143,10 @@ const others: ProjectTabs[] = [];
 
 // Sockets the test keeps open across its steps (statewalker/cellb.dev#443: one that outlives its
 // object's hibernation): `__openSocket(path)` → a handle for `__askSocket` and `__closeSocket`.
-const held = new Map<number, { ws: WebSocket; inbox: string[]; waiters: ((m: string) => void)[] }>();
+const held = new Map<
+  number,
+  { ws: WebSocket; inbox: string[]; waiters: ((m: string) => void)[] }
+>();
 let nextSocket = 0;
 Object.assign(window, {
   __openSocket: async (path: string) => {
