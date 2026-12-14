@@ -34,10 +34,19 @@ import type { WorkerModule } from "../core/runtime.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
+import { VERSION } from "../version.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
+import {
+  countPrepared,
+  type PreparedCache,
+  preparedCache,
+  preparedCacheDir,
+  preparedCacheKey,
+} from "./prepared-cache.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import {
@@ -92,17 +101,41 @@ const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
 
+/** Each module of loaded code as ES module text, as it was given (moduleText). */
+function moduleTexts(code: WorkerCode): Record<string, string> {
+  const texts: Record<string, string> = {};
+  const names = new Set(Object.keys(code.modules));
+  for (const [name, m] of Object.entries(code.modules)) texts[name] = moduleText(m, name, names);
+  return texts;
+}
+
+/** Whether loaded code has wasm modules: its text names this process's compiled modules. */
+const hasWasm = (code: WorkerCode) =>
+  Object.values(code.modules).some((m) => typeof m === "object" && "wasm" in m && !!m.wasm);
+
+/** The prepared code of loaded Workers (prepared-cache.ts), for the modules prepared code inlines. */
+let prepared: PreparedCache | undefined;
+const preparedCode = () =>
+  (prepared ??= preparedCache({
+    dir: preparedCacheDir(
+      ["cloudflare-workers", "cloudflare-email", "cloudflare-sockets"].map((m) =>
+        ownModule(import.meta.dirname, m),
+      ),
+      VERSION,
+    ),
+  }));
+
 /**
  * The modules of loaded code as ES module text, each `import()` the bundler cannot link going to
  * the `cellb:modules` registry instead (module-registry.ts).
  */
-function loadedModuleTexts(code: WorkerCode): {
+function loadedModuleTexts(
+  code: WorkerCode,
+  texts: Record<string, string> = moduleTexts(code),
+): {
   modules: Record<string, string>;
   registry: string;
 } {
-  const texts: Record<string, string> = {};
-  const names = new Set(Object.keys(code.modules));
-  for (const [name, m] of Object.entries(code.modules)) texts[name] = moduleText(m, name, names);
   const modules: Record<string, string> = {};
   const exports = new Map<string, ModuleExports>();
   for (const [name, text] of Object.entries(texts)) {
@@ -555,7 +588,13 @@ export function nodeIsolatedLoader(
     prepare: async (_id, loaded) => {
       isolateEntry ??= buildIsolateEntry();
       const [code] = await Promise.all([compileWasmModules(loaded), isolateEntry]);
-      const { modules, registry } = loadedModuleTexts(code);
+      const texts = moduleTexts(code);
+      const key = preparedCacheKey(code.mainModule, texts);
+      const place = { disk: !hasWasm(code) };
+      const cached = preparedCode().get(key, place);
+      countPrepared(cached === undefined);
+      if (cached !== undefined) return { source: cached, wasm: wasmModulesOf(code) };
+      const { modules, registry } = loadedModuleTexts(code, texts);
       const out = await build({
         entryPoints: [`memory:${code.mainModule}`],
         write: false,
@@ -628,8 +667,10 @@ export function nodeIsolatedLoader(
           },
         ],
       });
+      const source = out.outputFiles[0].text;
+      preparedCode().put(key, source, place);
       // Compiled wasm modules travel beside the source (a worker thread takes them as they are).
-      return { source: out.outputFiles[0].text, wasm: wasmModulesOf(code) };
+      return { source, wasm: wasmModulesOf(code) };
     },
   });
 }
@@ -640,17 +681,16 @@ function isolateEntryPathSync(): string {
   return isolateEntryFile;
 }
 async function buildIsolateEntry(): Promise<string> {
-  isolateEntryFile = join(mkdtempSync(join(tmpdir(), "cells-isolate-")), "isolate.mjs");
-  await build({
-    entryPoints: [ownModule(import.meta.dirname, "../isolate/node-entry")],
-    outfile: isolateEntryFile,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "node22",
-    logLevel: "silent",
-  });
-  return isolateEntryFile;
+  // The published package's own bundle (isolate-entry.ts); the sources are bundled here, once.
+  const prebuilt = prebuiltIsolateEntry(join(import.meta.dirname, "../isolate"));
+  if (prebuilt) {
+    isolateEntryFile = prebuilt;
+    return prebuilt;
+  }
+  const file = join(mkdtempSync(join(tmpdir(), "cells-isolate-")), "isolate.mjs");
+  await bundleIsolateEntry(file);
+  isolateEntryFile = file;
+  return file;
 }
 
 /** The globals `@statewalker/cellb/host-modules` bundles read (see host-modules.ts). */

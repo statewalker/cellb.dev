@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const src = join(root, "src");
@@ -57,6 +58,12 @@ const tsPaths = walk(dist).filter(
 );
 if (tsPaths.length)
   throw new Error(`source-only .ts paths in ${tsPaths.map((f) => relative(root, f)).join(", ")}`);
+// The isolate threads' entry, bundled once here so a process starts its loaded Workers without
+// esbuild (src/project/isolate-entry.ts, statewalker/cellb.dev#463).
+const { bundleIsolateEntry, ISOLATE_ENTRY_BUNDLE } = await import(
+  pathToFileURL(join(dist, "project/isolate-entry.js")).href
+);
+await bundleIsolateEntry(join(dist, "isolate", ISOLATE_ENTRY_BUNDLE));
 console.log(
   `dist/: ${walk(dist).filter((f) => f.endsWith(".js")).length} modules, ${rewritten} worker URL(s) rewritten`,
 );
