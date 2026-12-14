@@ -30,37 +30,55 @@ export function isolatedModuleLoader(opts: {
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
   /** How long (ms) a spare isolate nothing took stays before it ends (default 1 s). */
   spareIdleMs?: number;
+  /** The most spare isolates kept started through a burst of loads (default 4). */
+  maxSpares?: number;
   /** What must be done before an isolate can be spawned (Node: the isolate entry, built). */
   ready?(): Promise<unknown>;
 }): IsolatedModuleLoader {
   // Every isolate this loader started: `close()` ends them (a project runtime's close does).
   const isolates = new Set<{ terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> }>();
-  // One isolate started ahead (#460): booting one (a Node worker thread importing the isolate
-  // entry) takes about 50 ms, which a new loaded Worker would otherwise wait for. The first load
-  // starts none ahead of it; each load takes the spare and starts the next. A spare nothing takes
-  // within `spareIdleMs` ends, so an idle loader holds no thread of its own; `close()` ends it too.
+  // Isolates started ahead (#460): booting one (a Node worker thread importing the isolate entry)
+  // takes about 50 ms, which a new loaded Worker would otherwise wait for. The first load starts
+  // none ahead of it; each load takes the oldest spare (the likeliest to have booted) and starts
+  // others behind it. Loads one after another (an engine loading its Workers: a burst, each load
+  // within `spareIdleMs` of the one before) keep one more spare per load of the burst, up to
+  // `maxSpares` (#463): with a single spare, every other load of a burst waited for its boot.
+  // A spare nothing takes within `spareIdleMs` ends, so an idle loader holds no thread of its
+  // own; `close()` ends the spares too.
   const spareIdleMs = opts.spareIdleMs ?? 1_000;
-  let spare: ReturnType<typeof opts.spawn> | undefined;
-  let spareTimer: ReturnType<typeof setTimeout> | undefined;
+  const maxSpares = opts.maxSpares ?? 4;
+  /** Spares started behind a load, or by warm(), until a burst asks for more. */
+  const SPARES = 2;
+  type Spare = { isolate: ReturnType<typeof opts.spawn>; timer: ReturnType<typeof setTimeout> };
+  const spares: Spare[] = [];
+  let burst = 0;
+  let lastTake = Number.NEGATIVE_INFINITY;
   let closed = false;
-  const dropSpare = () => {
-    clearTimeout(spareTimer);
-    const unused = spare;
-    spare = undefined;
-    return unused;
+  const takeSpare = () => {
+    const taken = spares.shift();
+    if (taken) clearTimeout(taken.timer);
+    return taken?.isolate;
   };
-  const startSpare = (id: string) => {
-    const next = opts.spawn(id);
-    spare = next;
-    spareTimer = setTimeout(() => {
-      if (spare === next) void dropSpare()?.terminate();
-    }, spareIdleMs);
-    // A spare's timer never keeps the process alive (Node; a browser's has no unref).
-    (spareTimer as { unref?(): void }).unref?.();
+  const startSpares = (id: string, count: number) => {
+    while (!closed && spares.length < count) {
+      const spare: Spare = {
+        isolate: opts.spawn(id),
+        timer: setTimeout(() => {
+          const at = spares.indexOf(spare);
+          if (at >= 0) void spares.splice(at, 1)[0].isolate.terminate();
+        }, spareIdleMs),
+      };
+      // A spare's timer never keeps the process alive (Node; a browser's has no unref).
+      (spare.timer as { unref?(): void }).unref?.();
+      spares.push(spare);
+    }
   };
   const takeIsolate = (id: string) => {
-    const isolate = dropSpare() ?? opts.spawn(id);
-    if (!closed) startSpare(id);
+    const now = performance.now();
+    burst = now - lastTake <= spareIdleMs ? burst + 1 : 1;
+    lastTake = now;
+    const isolate = takeSpare() ?? opts.spawn(id);
+    startSpares(id, Math.min(maxSpares, Math.max(SPARES, burst + 1)));
     return isolate;
   };
   const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
@@ -184,21 +202,24 @@ export function isolatedModuleLoader(opts: {
   };
   return Object.assign(load, {
     /**
-     * Starts a spare isolate now, before any load (a project with Worker Loaders, as it loads):
-     * its first loaded Worker then does not wait for one to boot. One spare at most.
+     * Starts spare isolates now, before any load (a project with Worker Loaders, as it loads):
+     * its first loaded Workers then do not wait for one to boot.
      */
     warm(): void {
-      if (closed || spare) return;
+      if (closed || spares.length) return;
       void Promise.resolve(opts.ready?.()).then(
         () => {
-          if (!closed && !spare) startSpare("spare");
+          if (!spares.length) startSpares("spare", SPARES);
         },
         () => {}, // the first load reports what failed
       );
     },
     close(): Promise<void> {
       closed = true;
-      const unused = dropSpare();
+      const unused = spares.splice(0).map((spare) => {
+        clearTimeout(spare.timer);
+        return spare.isolate;
+      });
       const ending = [...isolates];
       isolates.clear();
       // Each isolate closes its sockets (1001), within a second; then it ends.
@@ -217,7 +238,7 @@ export function isolatedModuleLoader(opts: {
           await isolate.terminate();
         }),
       ).then(async () => {
-        await unused?.terminate();
+        await Promise.all(unused.map((isolate) => isolate.terminate()));
       });
     },
   });
