@@ -53,6 +53,23 @@ describe("P10m a Worker Loader's spare isolate", () => {
     expect(spawned.map((s) => s.ended)).toEqual([true, true, true]);
   });
 
+  it("ends a spare nothing took within its idle time", async () => {
+    const { spawned, spawn } = isolates();
+    const load = isolatedModuleLoader({
+      spawn,
+      prepare: async () => ({ source: "" }),
+      spareIdleMs: 20,
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: as above
+    await load("a", code as any);
+    expect(spawned.map((s) => s.ended)).toEqual([false, false]);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spawned.map((s) => s.ended)).toEqual([false, true]); // the loaded one stays
+    // biome-ignore lint/suspicious/noExplicitAny: as above
+    expect(await answer(await load("b", code as any))).toBe("isolate 2"); // a fresh one
+    await load.close();
+  });
+
   it("starts none after close()", async () => {
     const { spawned, spawn } = isolates();
     const load = isolatedModuleLoader({ spawn, prepare: async () => ({ source: "" }) });

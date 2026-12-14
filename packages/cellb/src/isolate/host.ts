@@ -28,18 +28,36 @@ export function isolatedModuleLoader(opts: {
   /** `terminate()` may answer once the isolate has ended (a Node worker thread's exit). */
   spawn(id: string): { port: PortLike; terminate(): void | Promise<unknown> };
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
+  /** How long (ms) a spare isolate nothing took stays before it ends (default 1 s). */
+  spareIdleMs?: number;
 }): IsolatedModuleLoader {
   // Every isolate this loader started: `close()` ends them (a project runtime's close does).
   const isolates = new Set<{ terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> }>();
   // One isolate started ahead (#460): booting one (a Node worker thread importing the isolate
   // entry) takes about 50 ms, which a new loaded Worker would otherwise wait for. The first load
-  // starts none ahead of it; each load takes the spare and starts the next. A spare never keeps
-  // the process alive (spawn unrefs a thread), and `close()` ends it.
+  // starts none ahead of it; each load takes the spare and starts the next. A spare nothing takes
+  // within `spareIdleMs` ends, so an idle loader holds no thread of its own; `close()` ends it too.
+  const spareIdleMs = opts.spareIdleMs ?? 1_000;
   let spare: ReturnType<typeof opts.spawn> | undefined;
+  let spareTimer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  const dropSpare = () => {
+    clearTimeout(spareTimer);
+    const unused = spare;
+    spare = undefined;
+    return unused;
+  };
   const takeIsolate = (id: string) => {
-    const isolate = spare ?? opts.spawn(id);
-    spare = closed ? undefined : opts.spawn(id);
+    const isolate = dropSpare() ?? opts.spawn(id);
+    if (!closed) {
+      const next = opts.spawn(id);
+      spare = next;
+      spareTimer = setTimeout(() => {
+        if (spare === next) void dropSpare()?.terminate();
+      }, spareIdleMs);
+      // A spare's timer never keeps the process alive (Node; a browser's has no unref).
+      (spareTimer as { unref?(): void }).unref?.();
+    }
     return isolate;
   };
   const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
@@ -164,8 +182,7 @@ export function isolatedModuleLoader(opts: {
   return Object.assign(load, {
     close(): Promise<void> {
       closed = true;
-      const unused = spare;
-      spare = undefined;
+      const unused = dropSpare();
       const ending = [...isolates];
       isolates.clear();
       // Each isolate closes its sockets (1001), within a second; then it ends.
