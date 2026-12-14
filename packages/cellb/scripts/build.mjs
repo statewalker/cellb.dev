@@ -5,6 +5,7 @@
 //      compiled `.js`: bundlers (Vite) find a worker by that literal, so it stays a literal.
 // vendor/ is published beside dist/ and reached the same way from both (`../../vendor/…`).
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -64,6 +65,18 @@ const { bundleIsolateEntry, ISOLATE_ENTRY_BUNDLE } = await import(
   pathToFileURL(join(dist, "project/isolate-entry.js")).href
 );
 await bundleIsolateEntry(join(dist, "isolate", ISOLATE_ENTRY_BUNDLE));
+// The build's id: a hash of every file it wrote, beside its version. Prepared code of loaded
+// Workers is kept on disk per build (src/project/prepared-cache.ts), so a rebuild of the same
+// version never runs another build's.
+const buildHash = createHash("sha256");
+for (const f of walk(dist).sort()) {
+  if (f === join(dist, "version.js")) continue;
+  buildHash.update(`${relative(dist, f)}\0`).update(readFileSync(f));
+}
+writeFileSync(
+  join(dist, "version.js"),
+  `/** This package's version, written by scripts/build.mjs. */\nexport const VERSION = ${JSON.stringify(version)};\n/** This build's id: a hash of its files, written by scripts/build.mjs. */\nexport const BUILD_ID = ${JSON.stringify(buildHash.digest("hex").slice(0, 32))};\n`,
+);
 console.log(
   `dist/: ${walk(dist).filter((f) => f.endsWith(".js")).length} modules, ${rewritten} worker URL(s) rewritten`,
 );

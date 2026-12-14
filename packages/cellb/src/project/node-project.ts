@@ -34,7 +34,7 @@ import type { WorkerModule } from "../core/runtime.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
-import { VERSION } from "../version.js";
+import { BUILD_ID } from "../version.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -113,17 +113,9 @@ function moduleTexts(code: WorkerCode): Record<string, string> {
 const hasWasm = (code: WorkerCode) =>
   Object.values(code.modules).some((m) => typeof m === "object" && "wasm" in m && !!m.wasm);
 
-/** The prepared code of loaded Workers (prepared-cache.ts), for the modules prepared code inlines. */
+/** The prepared code of loaded Workers (prepared-cache.ts): on disk for a published build. */
 let prepared: PreparedCache | undefined;
-const preparedCode = () =>
-  (prepared ??= preparedCache({
-    dir: preparedCacheDir(
-      ["cloudflare-workers", "cloudflare-email", "cloudflare-sockets"].map((m) =>
-        ownModule(import.meta.dirname, m),
-      ),
-      VERSION,
-    ),
-  }));
+const preparedCode = () => (prepared ??= preparedCache({ ...preparedCacheDir(BUILD_ID) }));
 
 /**
  * The modules of loaded code as ES module text, each `import()` the bundler cannot link going to

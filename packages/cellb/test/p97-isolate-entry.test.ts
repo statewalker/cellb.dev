@@ -33,4 +33,9 @@ describe("the isolate entry", () => {
     const script = readFileSync(join(import.meta.dirname, "../scripts/build.mjs"), "utf8");
     expect(script).toMatch(/bundleIsolateEntry\(/);
   });
+
+  it("names each package build (BUILD_ID): its prepared code is kept apart from another build's", () => {
+    const script = readFileSync(join(import.meta.dirname, "../scripts/build.mjs"), "utf8");
+    expect(script).toMatch(/BUILD_ID/);
+  });
 });

@@ -5,18 +5,20 @@
  * is the same from one load, restart or process to the next.
  *
  * - In memory, always: a bounded number of entries per process.
- * - On disk, in `preparedCacheDir()`'s folder, when cellb runs from its published build (`dist/`),
- *   whose files never change: its version and files name the folder, so another build has its own.
- *   From the sources, which change file by file, nothing goes to disk.
+ * - On disk, in `preparedCacheDir()`'s folder, when cellb runs from its published build (`dist/`):
+ *   the build's id (`BUILD_ID`, a hash of its files) names the folder, so another build has its
+ *   own. It is in the user's own cache home, created for the user alone and checked before use
+ *   (ownFolder): the code there runs. From the sources, which have no build id, nothing goes to
+ *   disk.
  * - Code whose module text names this process's compiled wasm modules (`wasmModuleKey`) is never
  *   written to disk: another process numbers its modules its own way.
  *
  * The one place prepared code is kept: node-project.ts's loader asks it, never a file of its own.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 /** How a prepared entry may be kept: `disk: false` for code that only this process can run. */
 export type PreparedPlace = { disk: boolean };
@@ -43,31 +45,68 @@ export function preparedCacheKey(mainModule: string, modules: Record<string, str
 }
 
 /**
- * The disk folder of prepared code for the cellb whose bundled modules are `ownModules` (the files
- * prepared code inlines), at `version`; none when they are the sources (`.ts`).
+ * Where the published build `buildId` (dist/version.js's `BUILD_ID`) keeps prepared code: under
+ * the user's own cache home (`$XDG_CACHE_HOME`, or `~/.cache`), never a shared folder, since what
+ * is there runs as this user. None for the sources, which have no build id.
  */
 export function preparedCacheDir(
-  ownModules: readonly string[],
-  version: string,
-): string | undefined {
-  if (ownModules.some((f) => !f.endsWith(".js"))) return undefined;
-  const hash = createHash("sha256").update(version);
-  try {
-    for (const f of ownModules) {
-      const s = statSync(f);
-      hash.update(`\0${f}\0${s.size}\0${s.mtimeMs}`);
-    }
-  } catch {
-    return undefined;
+  buildId: string,
+  env: Record<string, string | undefined> = process.env,
+): { base: string; dir: string } | undefined {
+  if (!buildId) return undefined;
+  const base = env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  return { base, dir: join(base, "cellb", "prepared", buildId) };
+}
+
+/**
+ * Creates the folders from `base` (exclusive) to `dir` for this user alone (0700), and checks each
+ * one: a real folder (not a symbolic link) of this user that no other can write to. False when one
+ * is not: what another user could put there would run as this one.
+ */
+function ownFolder(base: string, dir: string): boolean {
+  const levels: string[] = [];
+  for (let d = dir; d !== base; d = dirname(d)) {
+    if (dirname(d) === d) return false; // `dir` is not inside `base`
+    levels.unshift(d);
   }
-  return join(tmpdir(), "cellb-prepared", hash.digest("hex").slice(0, 32));
+  const uid = process.getuid?.();
+  try {
+    for (const level of levels) {
+      try {
+        mkdirSync(level, { mode: 0o700 });
+      } catch (err) {
+        if ((err as { code?: string }).code !== "EEXIST") throw err;
+      }
+      const s = lstatSync(level);
+      if (!s.isDirectory()) return false;
+      if (uid !== undefined && (s.uid !== uid || (s.mode & 0o022) !== 0)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A cache of prepared code: `entries` in memory (most recently used kept), and `dir` on disk. */
-export function preparedCache(options: { dir?: string; entries?: number }): PreparedCache {
+export function preparedCache(options: {
+  /** The user's cache home: the folders below it, to `dir`, are created and checked (ownFolder). */
+  base?: string;
+  dir?: string;
+  entries?: number;
+}): PreparedCache {
   const limit = options.entries ?? 64;
   const memory = new Map<string, string>();
-  let dir = options.dir;
+  // Checked once, on first use: a folder that is not this user's alone is never read or written.
+  let checked = false;
+  let disk: string | undefined;
+  const folder = () => {
+    if (!checked) {
+      checked = true;
+      const { base, dir } = options;
+      if (base !== undefined && dir !== undefined && ownFolder(base, dir)) disk = dir;
+    }
+    return disk;
+  };
   const remember = (key: string, source: string) => {
     memory.delete(key);
     memory.set(key, source);
@@ -80,7 +119,8 @@ export function preparedCache(options: { dir?: string; entries?: number }): Prep
         remember(key, kept);
         return kept;
       }
-      if (!place.disk || !dir) return undefined;
+      const dir = place.disk ? folder() : undefined;
+      if (!dir) return undefined;
       try {
         const source = readFileSync(join(dir, `${key}.js`), "utf8");
         remember(key, source);
@@ -91,15 +131,15 @@ export function preparedCache(options: { dir?: string; entries?: number }): Prep
     },
     put(key, source, place) {
       remember(key, source);
-      if (!place.disk || !dir) return;
+      const dir = place.disk ? folder() : undefined;
+      if (!dir) return;
       try {
-        mkdirSync(dir, { recursive: true });
         // Written whole, then renamed into place: a reader never sees part of it.
         const tmp = join(dir, `${key}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
         writeFileSync(tmp, source);
         renameSync(tmp, join(dir, `${key}.js`));
       } catch {
-        dir = undefined; // a folder it cannot write: memory only from now on
+        disk = undefined; // a folder it cannot write: memory only from now on
       }
     },
   };

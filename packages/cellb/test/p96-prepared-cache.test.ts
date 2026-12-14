@@ -3,8 +3,16 @@
 // the module analysis and the esbuild bundle that took ~30–60 ms a load, one after another while
 // an engine loads its Workers. Code with wasm modules is never written to disk: its module text
 // names the process's own table of compiled modules.
-import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,24 +39,26 @@ describe("preparedCacheKey", () => {
 
 describe("preparedCache", () => {
   it("keeps prepared code in memory, and on disk when it has a folder", () => {
-    const dir = temp("cellb-prepared-");
-    const first = preparedCache({ dir });
+    const base = temp("cellb-prepared-");
+    const dir = join(base, "d");
+    const first = preparedCache({ base, dir });
     expect(first.get("k", { disk: true })).toBeUndefined();
     first.put("k", "export default 1;", { disk: true });
     expect(first.get("k", { disk: true })).toBe("export default 1;");
     // Another process: only the disk has it.
-    expect(preparedCache({ dir }).get("k", { disk: true })).toBe("export default 1;");
+    expect(preparedCache({ base, dir }).get("k", { disk: true })).toBe("export default 1;");
     // A temporary file never stays behind (written, then renamed into place).
     expect(readdirSync(dir).filter((f) => !f.endsWith(".js"))).toEqual([]);
   });
 
   it("writes nothing to disk for code that may not be (wasm), nor without a folder", () => {
-    const dir = temp("cellb-prepared-");
-    const cache = preparedCache({ dir });
+    const base = temp("cellb-prepared-");
+    const dir = join(base, "d");
+    const cache = preparedCache({ base, dir });
     cache.put("w", "export default globalThis.__cellsWasmModules.w1;", { disk: false });
     expect(cache.get("w", { disk: false })).toBeDefined();
-    expect(readdirSync(dir)).toEqual([]);
-    expect(preparedCache({ dir }).get("w", { disk: true })).toBeUndefined();
+    expect(readdirSync(base)).toEqual([]);
+    expect(preparedCache({ base, dir }).get("w", { disk: true })).toBeUndefined();
     const memoryOnly = preparedCache({});
     memoryOnly.put("k", "x", { disk: true });
     expect(memoryOnly.get("k", { disk: true })).toBe("x");
@@ -66,33 +76,65 @@ describe("preparedCache", () => {
   });
 
   it("treats an unreadable folder as a miss", () => {
-    const file = join(temp("cellb-prepared-"), "not-a-folder");
+    const base = temp("cellb-prepared-");
+    const file = join(base, "not-a-folder");
     writeFileSync(file, "");
-    const cache = preparedCache({ dir: file });
+    const cache = preparedCache({ base, dir: file });
     cache.put("k", "x", { disk: true }); // cannot write: memory only
-    expect(preparedCache({ dir: file }).get("k", { disk: true })).toBeUndefined();
+    expect(preparedCache({ base, dir: file }).get("k", { disk: true })).toBeUndefined();
   });
 });
 
 describe("preparedCacheDir", () => {
-  it("is none for cellb's sources, whose modules change file by file", () => {
-    const own = temp("cellb-own-");
-    writeFileSync(join(own, "cloudflare-workers.ts"), "");
-    expect(preparedCacheDir([join(own, "cloudflare-workers.ts")], "0.0.0-workspace")).toBe(
-      undefined,
-    );
+  it("is none for cellb's sources, which have no build id", () => {
+    expect(preparedCacheDir("", { XDG_CACHE_HOME: "/x" })).toBeUndefined();
   });
 
-  it("is one folder per build of the package: its version and its files", () => {
-    const own = temp("cellb-own-");
-    const file = join(own, "cloudflare-workers.js");
-    writeFileSync(file, "export {};");
-    const dir = preparedCacheDir([file], "1.2.3");
-    expect(dir).toBe(preparedCacheDir([file], "1.2.3"));
-    expect(dir).not.toBe(preparedCacheDir([file], "1.2.4"));
-    // A rebuild writes the files again.
-    utimesSync(file, new Date(), new Date(Date.now() + 5_000));
-    expect(preparedCacheDir([file], "1.2.3")).not.toBe(dir);
+  it("is one folder per build of the package, in the user's own cache", () => {
+    expect(preparedCacheDir("b1", { XDG_CACHE_HOME: "/c" })).toEqual({
+      base: "/c",
+      dir: join("/c", "cellb", "prepared", "b1"),
+    });
+    expect(preparedCacheDir("b2", { XDG_CACHE_HOME: "/c" })?.dir).toBe(
+      join("/c", "cellb", "prepared", "b2"),
+    );
+    expect(preparedCacheDir("b1", { HOME: "/h" })?.base).toBe(join(homedir(), ".cache"));
+  });
+});
+
+describe("the disk folder of prepared code", () => {
+  const skipOnWindows = process.platform === "win32" ? it.skip : it;
+
+  skipOnWindows("is created for this user alone", () => {
+    const base = temp("cellb-cache-home-");
+    const dir = join(base, "cellb", "prepared", "b1");
+    preparedCache({ base, dir }).put("k", "x", { disk: true });
+    for (const level of [join(base, "cellb"), join(base, "cellb", "prepared"), dir]) {
+      expect(statSync(level).mode & 0o777).toBe(0o700);
+    }
+    expect(preparedCache({ base, dir }).get("k", { disk: true })).toBe("x");
+  });
+
+  skipOnWindows("is not used when another user could write to it: code there would run", () => {
+    const base = temp("cellb-cache-home-");
+    const dir = join(base, "cellb", "prepared", "b1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "k.js"), "planted");
+    chmodSync(join(base, "cellb"), 0o777);
+    const cache = preparedCache({ base, dir });
+    expect(cache.get("k", { disk: true })).toBeUndefined();
+    cache.put("j", "x", { disk: true });
+    expect(readdirSync(dir)).toEqual(["k.js"]);
+  });
+
+  skipOnWindows("is not used through a symbolic link", () => {
+    const base = temp("cellb-cache-home-");
+    const elsewhere = temp("cellb-elsewhere-");
+    mkdirSync(join(elsewhere, "prepared", "b1"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(elsewhere, "prepared", "b1", "k.js"), "planted");
+    symlinkSync(elsewhere, join(base, "cellb"));
+    const dir = join(base, "cellb", "prepared", "b1");
+    expect(preparedCache({ base, dir }).get("k", { disk: true })).toBeUndefined();
   });
 });
 
