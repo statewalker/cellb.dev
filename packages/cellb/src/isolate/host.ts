@@ -30,6 +30,8 @@ export function isolatedModuleLoader(opts: {
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
   /** How long (ms) a spare isolate nothing took stays before it ends (default 1 s). */
   spareIdleMs?: number;
+  /** What must be done before an isolate can be spawned (Node: the isolate entry, built). */
+  ready?(): Promise<unknown>;
 }): IsolatedModuleLoader {
   // Every isolate this loader started: `close()` ends them (a project runtime's close does).
   const isolates = new Set<{ terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> }>();
@@ -47,17 +49,18 @@ export function isolatedModuleLoader(opts: {
     spare = undefined;
     return unused;
   };
+  const startSpare = (id: string) => {
+    const next = opts.spawn(id);
+    spare = next;
+    spareTimer = setTimeout(() => {
+      if (spare === next) void dropSpare()?.terminate();
+    }, spareIdleMs);
+    // A spare's timer never keeps the process alive (Node; a browser's has no unref).
+    (spareTimer as { unref?(): void }).unref?.();
+  };
   const takeIsolate = (id: string) => {
     const isolate = dropSpare() ?? opts.spawn(id);
-    if (!closed) {
-      const next = opts.spawn(id);
-      spare = next;
-      spareTimer = setTimeout(() => {
-        if (spare === next) void dropSpare()?.terminate();
-      }, spareIdleMs);
-      // A spare's timer never keeps the process alive (Node; a browser's has no unref).
-      (spareTimer as { unref?(): void }).unref?.();
-    }
+    if (!closed) startSpare(id);
     return isolate;
   };
   const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
@@ -180,6 +183,19 @@ export function isolatedModuleLoader(opts: {
     return module as Record<string, unknown>;
   };
   return Object.assign(load, {
+    /**
+     * Starts a spare isolate now, before any load (a project with Worker Loaders, as it loads):
+     * its first loaded Worker then does not wait for one to boot. One spare at most.
+     */
+    warm(): void {
+      if (closed || spare) return;
+      void Promise.resolve(opts.ready?.()).then(
+        () => {
+          if (!closed && !spare) startSpare("spare");
+        },
+        () => {}, // the first load reports what failed
+      );
+    },
     close(): Promise<void> {
       closed = true;
       const unused = dropSpare();
@@ -208,4 +224,4 @@ export function isolatedModuleLoader(opts: {
 }
 
 /** A Worker Loader's module loader whose isolates end with `close()`. */
-export type IsolatedModuleLoader = ModuleLoader & { close(): Promise<void> };
+export type IsolatedModuleLoader = ModuleLoader & { warm(): void; close(): Promise<void> };

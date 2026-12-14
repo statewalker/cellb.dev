@@ -70,6 +70,41 @@ describe("P10m a Worker Loader's spare isolate", () => {
     await load.close();
   });
 
+  it("warm() starts one before any load, once ready() has settled; the first load takes it", async () => {
+    const { spawned, spawn } = isolates();
+    let settle = () => {};
+    const ready = new Promise<void>((r) => {
+      settle = r;
+    });
+    const load = isolatedModuleLoader({
+      spawn,
+      ready: () => ready,
+      prepare: async () => ({ source: "" }),
+    });
+    load.warm();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spawned).toHaveLength(0); // not before ready()
+    settle();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spawned).toHaveLength(1);
+    load.warm(); // one spare at most
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spawned).toHaveLength(1);
+    // biome-ignore lint/suspicious/noExplicitAny: as above
+    expect(await answer(await load("a", code as any))).toBe("isolate 0");
+    await load.close();
+    expect(spawned.every((s) => s.ended)).toBe(true);
+  });
+
+  it("warm() after close() starts none", async () => {
+    const { spawned, spawn } = isolates();
+    const load = isolatedModuleLoader({ spawn, prepare: async () => ({ source: "" }) });
+    await load.close();
+    load.warm();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spawned).toHaveLength(0);
+  });
+
   it("starts none before the first load, nor on close()", async () => {
     const { spawned, spawn } = isolates();
     const load = isolatedModuleLoader({ spawn, prepare: async () => ({ source: "" }) });

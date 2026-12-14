@@ -573,8 +573,10 @@ export function createProjectRuntime(
   // The isolates of loaded Workers end with the runtime (on Node, a worker thread's port would
   // keep the process alive; in a browser, a Dedicated Worker would outlive the runtime).
   const isolated = host.isolatedModules as
-    | (ModuleLoader & { close?(): void | Promise<void> })
+    | (ModuleLoader & { warm?(): void; close?(): void | Promise<void> })
     | undefined;
+  // An isolate started as the project loads: the first loaded Worker does not wait for one (#460).
+  if (config.worker_loaders?.length) isolated?.warm?.();
   if (config.worker_loaders?.length && isolated?.close) {
     const close = runtime.close.bind(runtime);
     runtime.close = async () => {

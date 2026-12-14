@@ -543,6 +543,7 @@ export function nodeIsolatedLoader(
   return isolatedModuleLoader({
     storage,
     dataDir,
+    ready: () => (isolateEntry ??= buildIsolateEntry()),
     spawn: () => {
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
       port.unref(); // an idle isolate never keeps the process alive
