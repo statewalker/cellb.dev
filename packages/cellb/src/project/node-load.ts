@@ -142,6 +142,7 @@ function nodeHost(
     services: options.services,
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
+    closeGraceMs: options.closeGraceMs,
     // Facets of loaded code (in their isolates) keep their files here too (#438).
     ...(options.data ? { dataDir: resolve(options.data) } : {}),
   };

@@ -194,6 +194,7 @@ export interface ProjectHost
     | "seedCell"
     | "telemetry"
     | "hibernateAfterMs"
+    | "closeGraceMs"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -524,6 +525,7 @@ export function createProjectRuntime(
     seedCell: host.seedCell,
     clock: host.clock,
     hibernateAfterMs: host.hibernateAfterMs,
+    closeGraceMs: host.closeGraceMs,
     peers: host.peers,
     route: host.route,
     containers:

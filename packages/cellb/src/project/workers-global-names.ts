@@ -12,3 +12,18 @@ export const WORKERS_GLOBAL_NAMES = [
   "WebSocketRequestResponsePair",
   "WebSocket",
 ] as const;
+
+/**
+ * esbuild `define`s reading each Workers global through the global object (`globalThis.X`,
+ * `self.X`) as the substituted global, so `inject` supplies it there too: on workerd they are
+ * properties of the global object (statewalker/cellb.dev#458). `"X" in globalThis` and `typeof
+ * globalThis.X` are not rewritten.
+ */
+export function workersGlobalDefines(): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const name of WORKERS_GLOBAL_NAMES) {
+    defines[`globalThis.${name}`] = name;
+    defines[`self.${name}`] = name;
+  }
+  return defines;
+}

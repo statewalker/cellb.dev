@@ -31,6 +31,17 @@ export function isolatedModuleLoader(opts: {
 }): IsolatedModuleLoader {
   // Every isolate this loader started: `close()` ends them (a project runtime's close does).
   const isolates = new Set<{ terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> }>();
+  // One isolate started ahead (#460): booting one (a Node worker thread importing the isolate
+  // entry) takes about 50 ms, which a new loaded Worker would otherwise wait for. The first load
+  // starts none ahead of it; each load takes the spare and starts the next. A spare never keeps
+  // the process alive (spawn unrefs a thread), and `close()` ends it.
+  let spare: ReturnType<typeof opts.spawn> | undefined;
+  let closed = false;
+  const takeIsolate = (id: string) => {
+    const isolate = spare ?? opts.spawn(id);
+    spare = closed ? undefined : opts.spawn(id);
+    return isolate;
+  };
   const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
     // The env crosses as any call does: bindings and other stubs by reference.
     const env: Record<string, unknown> = { ...code.env };
@@ -41,7 +52,7 @@ export function isolatedModuleLoader(opts: {
     signal?.throwIfAborted();
     const where = await opts.prepare(id, code);
     signal?.throwIfAborted();
-    const isolate = opts.spawn(id);
+    const isolate = takeIsolate(id);
     const running: { terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> } = {
       terminate: () => isolate.terminate(),
     };
@@ -152,6 +163,9 @@ export function isolatedModuleLoader(opts: {
   };
   return Object.assign(load, {
     close(): Promise<void> {
+      closed = true;
+      const unused = spare;
+      spare = undefined;
       const ending = [...isolates];
       isolates.clear();
       // Each isolate closes its sockets (1001), within a second; then it ends.
@@ -169,7 +183,9 @@ export function isolatedModuleLoader(opts: {
           // delete their directory (a fragment removed with its data, #438).
           await isolate.terminate();
         }),
-      ).then(() => {});
+      ).then(async () => {
+        await unused?.terminate();
+      });
     },
   });
 }

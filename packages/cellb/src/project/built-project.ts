@@ -92,6 +92,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * Default `DEFAULT_HIBERNATE_AFTER_MS` (10 s, as workerd); `false` keeps objects in memory.
    */
   hibernateAfterMs?: number | false;
+  /**
+   * On `close()`, how long (ms) events still running and `waitUntil` work may take to finish
+   * (`CellRuntimeOptions.closeGraceMs`, default 2 s); an embedder emulating a workerd restart
+   * gives a short one (#459).
+   */
+  closeGraceMs?: number;
 }
 
 /** A running project. */
