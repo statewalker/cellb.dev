@@ -1,4 +1,5 @@
 import { type CellsWebSocketOptions, createWebSocketClass } from "./client.js";
+import { PASSTHROUGH_ATTRIBUTE, pageScriptOptions } from "./page-script.js";
 import { serviceWorkerConnector } from "./sw-connector.js";
 
 export interface PageWebSocketOptions extends CellsWebSocketOptions {
@@ -78,9 +79,5 @@ export function installPageWebSocket(options: PageWebSocketOptions = {}): typeof
 export function installFromCurrentScript(): void {
   const el =
     typeof document !== "undefined" ? (document.currentScript as HTMLScriptElement | null) : null;
-  let passthrough: string[] = [];
-  try {
-    passthrough = JSON.parse(el?.dataset.passthrough ?? "[]");
-  } catch {}
-  installPageWebSocket({ passthrough });
+  installPageWebSocket(pageScriptOptions(el?.getAttribute(PASSTHROUGH_ATTRIBUTE)));
 }

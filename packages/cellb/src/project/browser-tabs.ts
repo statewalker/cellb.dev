@@ -27,6 +27,7 @@ import {
 import { ShardOwnerLostError } from "../router/cell-router.js";
 import { errorResponse } from "../transport/cells-http.js";
 import { H } from "../transport/cells-link.js";
+import { pageScriptTag } from "../ws/page-script.js";
 import { SW_SOCKET } from "../ws/sw-connector.js";
 import { applyWorkerCookies, withPageCookies } from "./browser-cookies.js";
 import type { BrowserBucket, BrowserProjectOptions } from "./browser-host.js";
@@ -646,11 +647,9 @@ export function installProjectRouter(
       : text(404, `cellb: the ingress fragment "${ingress}" is not on this host`);
   };
 
-  const escapeAttr = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const pageScript = opts.root?.pageScript;
   const scriptTag = (nonce?: string) =>
-    `<script src="${escapeAttr(pageScript ?? "")}" data-passthrough="${escapeAttr(JSON.stringify(opts.root?.passthrough ?? []))}"${nonce ? ` nonce="${escapeAttr(nonce)}"` : ""}></script>`;
+    pageScriptTag(pageScript ?? "", opts.root?.passthrough ?? [], nonce);
   /** A root page's response, with the page script in its `<head>` (`root.pageScript`). */
   const withPageScript = (req: Request, res: Response): Response =>
     pageScript && req.mode === "navigate" && req.method !== "HEAD"

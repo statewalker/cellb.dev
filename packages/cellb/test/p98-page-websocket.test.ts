@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { injectHeadTag } from "../src/project/html-inject.js";
+import { pageScriptOptions, pageScriptTag } from "../src/ws/page-script.js";
 import { installPageWebSocket } from "../src/ws/page-websocket.js";
 
 // A page served by a root project opens WebSockets to it unchanged (statewalker-root#778): a
@@ -51,6 +52,14 @@ describe("P98 the page script in a root project's pages", () => {
     );
   });
 
+  it("waits past a comment split across chunks that mentions <head>", async () => {
+    const html = `<!doctype html><!-- the <head> is below --><html><head></head>`;
+    const res = await inserted(html, undefined, [html.indexOf(" is below")]);
+    expect(await res.text()).toBe(
+      `<!doctype html><!-- the <head> is below --><html><head>${TAG()}</head>`,
+    );
+  });
+
   it("skips <header> and a <head> in a comment", async () => {
     const res = await inserted(`<!-- <head> --><html><header></header><head></head>`);
     expect(await res.text()).toBe(`<!-- <head> --><html><header></header><head>${TAG()}</head>`);
@@ -89,6 +98,22 @@ describe("P98 the page script in a root project's pages", () => {
     expect(injectHeadTag(utf16, TAG)).toBe(utf16);
     const none = new Response(null, { status: 204, headers: { "content-type": "text/html" } });
     expect(injectHeadTag(none, TAG)).toBe(none);
+  });
+});
+
+describe("P98 the page script's tag, the router's and the script's one contract", () => {
+  it("carries the passthrough paths and the nonce, read back by the script", () => {
+    const tag = pageScriptTag("/p.js", ["/__cellb/", '/"odd"&<'], "n1");
+    expect(tag).toMatch(/^<script src="\/p\.js" data-passthrough="[^"]*" nonce="n1"><\/script>$/);
+    const value = /data-passthrough="([^"]*)"/.exec(tag)?.[1] ?? "";
+    // What the browser's attribute parsing gives the script.
+    const attribute = value
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, "<")
+      .replace(/&amp;/g, "&");
+    expect(pageScriptOptions(attribute)).toEqual({ passthrough: ["/__cellb/", '/"odd"&<'] });
+    expect(pageScriptOptions(null)).toEqual({ passthrough: [] });
+    expect(pageScriptOptions("not json")).toEqual({ passthrough: [] });
   });
 });
 

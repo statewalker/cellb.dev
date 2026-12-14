@@ -78,7 +78,8 @@ function insertionPoint(bytes: Uint8Array, final: boolean): number | null | unde
 
 /** The offset after `<name …>`'s `>`, outside comments; undefined if absent or incomplete. */
 function startTagEnd(text: string, name: string): number | undefined {
-  const re = new RegExp(`<!--[\\s\\S]*?-->|<${name}(?=[\\s>/])`, "g");
+  // A comment not closed yet runs to the end of what has arrived: a `<head` in it is no tag.
+  const re = new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<${name}(?=[\\s>/])`, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m[0].startsWith("<!--")) continue;
     // Attribute values may hold `>`: skip quoted strings.
