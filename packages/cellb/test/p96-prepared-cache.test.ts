@@ -115,6 +115,13 @@ describe("the disk folder of prepared code", () => {
     expect(preparedCache({ base, dir }).get("k", { disk: true })).toBe("x");
   });
 
+  it("creates the user's cache home when it is not there yet (a fresh container)", () => {
+    const base = join(temp("cellb-no-cache-home-"), "missing", ".cache");
+    const dir = join(base, "cellb", "prepared", "b1");
+    preparedCache({ base, dir }).put("k", "x", { disk: true });
+    expect(preparedCache({ base, dir }).get("k", { disk: true })).toBe("x");
+  });
+
   skipOnWindows("is not used when another user could write to it: code there would run", () => {
     const base = temp("cellb-cache-home-");
     const dir = join(base, "cellb", "prepared", "b1");

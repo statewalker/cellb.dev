@@ -71,6 +71,8 @@ function ownFolder(base: string, dir: string): boolean {
   }
   const uid = process.getuid?.();
   try {
+    // The cache home is the user's own (not checked); a fresh container may not have it yet.
+    mkdirSync(base, { recursive: true, mode: 0o700 });
     for (const level of levels) {
       try {
         mkdirSync(level, { mode: 0o700 });
