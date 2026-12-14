@@ -26,7 +26,9 @@
     "./host-modules": "./src/project/host-modules.ts",
     "./isolate-worker": "./src/isolate/isolate-worker.ts",
     "./container": "./src/container.ts",
-    "./telemetry": "./src/telemetry/index.ts"
+    "./telemetry": "./src/telemetry/index.ts",
+    "./page": "./src/page.ts",
+    "./page-websocket.global.js": "./dist/page-websocket.global.js"
   },
   "files": [
     "dist",
@@ -77,6 +79,14 @@
       "./telemetry": {
         "types": "./dist/telemetry/index.d.ts",
         "default": "./dist/telemetry/index.js"
+      },
+      "./page": {
+        "types": "./dist/page.d.ts",
+        "default": "./dist/page.js"
+      },
+      "./page-websocket.global.js": {
+        "types": "./dist/page-websocket.global.d.ts",
+        "default": "./dist/page-websocket.global.js"
       }
     }
   },

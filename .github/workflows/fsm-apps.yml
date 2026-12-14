@@ -1,8 +1,10 @@
 name: FSM apps on cellb
 
-# The FSM process explorer and debugger (statewalker/statewalker-fsm) with their engine on CellB
-# (statewalker/statewalker-root#777): the apps' workerd host, unchanged, on this branch's CellB, through
-# the apps' optional `cellb` runtime (statewalker-fsm's apps/fsm-process-explorer/test/runtimes.ts).
+# The FSM process explorer and debugger (statewalker/statewalker-fsm) with their engine on CellB: the
+# apps' workerd host, unchanged, on this branch's CellB, through the apps' optional runtimes
+# (statewalker-fsm's apps/fsm-process-explorer/test/runtimes.ts): `cellb`, CellB in Node
+# (statewalker/statewalker-root#777), and `cellb-browser`, CellB in a tab of the tests' Chromium,
+# behind its ServiceWorker router, the engine object on OPFS (statewalker/statewalker-root#778).
 # Both apps' end-to-end suites and the examples run against statewalker-fsm from git (`main`) until
 # its release, each test within statewalker-fsm's CI time budget (about 2 s). A difference from
 # workerd found here is a cellb.dev issue, fixed here, never worked around in statewalker-fsm.
@@ -34,9 +36,15 @@ jobs:
   apps:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [cellb, cellb-browser]
+    name: apps (${{ matrix.runtime }})
     env:
-      # The apps' tests run their engine on CellB only (CellB's Node entry, built below).
-      FSM_RUNTIMES: cellb
+      # The apps' tests run their engine on CellB only (CellB's Node entry, built below; the
+      # browser runtime reads CellB's browser modules beside it).
+      FSM_RUNTIMES: ${{ matrix.runtime }}
       FSM_CELLB: ${{ github.workspace }}/packages/cellb/dist/node.js
     steps:
       - uses: actions/checkout@v7

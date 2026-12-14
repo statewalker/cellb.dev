@@ -65,6 +65,24 @@ const { bundleIsolateEntry, ISOLATE_ENTRY_BUNDLE } = await import(
   pathToFileURL(join(dist, "project/isolate-entry.js")).href
 );
 await bundleIsolateEntry(join(dist, "isolate", ISOLATE_ENTRY_BUNDLE));
+// The classic script a router inserts into a root project's pages (`root.pageScript`): it must
+// run before the page's own scripts, so it is not a module.
+const { build: esbuildBuild } = await import("esbuild");
+await esbuildBuild({
+  entryPoints: [join(dist, "page-global.js")],
+  outfile: join(dist, "page-websocket.global.js"),
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2020",
+  minify: true,
+  logLevel: "warning",
+});
+// Imported as a module it installs the same way (with no options): it exports nothing.
+writeFileSync(
+  join(dist, "page-websocket.global.d.ts"),
+  "// Installs the page's WebSocket (`installPageWebSocket` from @statewalker/cellb/page).\nexport {};\n",
+);
 // The build's id: a hash of every file it wrote, beside its version. Prepared code of loaded
 // Workers is kept on disk per build (src/project/prepared-cache.ts), so a rebuild of the same
 // version never runs another build's.

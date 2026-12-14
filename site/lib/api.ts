@@ -12,10 +12,12 @@ const generate = apiReference({ packages: ["packages/cellb"], label: "API refere
 export default async function api(ctx: GenerateContext): Promise<GenerateResult> {
   const result = (await generate(ctx)) ?? {};
   const pkg = JSON.parse(readFileSync(join(ctx.repoRoot, "packages/cellb/package.json"), "utf8"));
-  // "./node" → the page api/cellb/node, written by the generator for that entry point.
-  const entries = Object.keys(pkg.exports as Record<string, string>)
-    .filter((k) => k !== "." && k !== "./package.json")
-    .map((k) => k.slice(2));
+  // "./node" → the page api/cellb/node, written by the generator for that entry point. Only
+  // entry points with a TypeScript source have a page: not a built script such as
+  // ./page-websocket.global.js.
+  const entries = Object.entries(pkg.exports as Record<string, string>)
+    .filter(([k, source]) => k !== "." && k !== "./package.json" && source.endsWith(".ts"))
+    .map(([k]) => k.slice(2));
   const group = result.nav?.api?.[0];
   if (group && "items" in group)
     group.items = [
