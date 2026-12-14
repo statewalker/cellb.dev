@@ -12,7 +12,7 @@
     "test:browser": "vite build && playwright test"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.9.1",
     "@flue/runtime": "2.3.1",
     "hono": "^4.13.24"
   },
@@ -27,7 +27,7 @@
     "@statewalker/fake-openai": "workspace:*",
     "@statewalker/webrun-files-mem": "^0.12.0",
     "@types/node": "catalog:",
-    "agents": "0.35.1",
+    "agents": "0.36.0",
     "esbuild": "0.28.2",
     "typescript": "catalog:",
     "vite": "catalog:",
