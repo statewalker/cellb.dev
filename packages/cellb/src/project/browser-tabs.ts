@@ -39,6 +39,7 @@ import {
   TAB_INIT,
   type TabShardInit,
 } from "./browser-tab-protocol.js";
+import { injectHeadTag } from "./html-inject.js";
 
 /** The ServiceWorker asks a project's tabs to attach their shards again (a host page's wait). */
 const NEED_LINKS = "cellb:need-links";
@@ -371,7 +372,20 @@ export function installProjectRouter(
      * for as `?next=`: the page that starts the project, which a person reopening the site
      * would otherwise never reach, as every path of the origin belongs to the project.
      */
-    root?: { name: string; passthrough?: string[]; hostPage?: string; hostWaitMs?: number };
+    root?: {
+      name: string;
+      passthrough?: string[];
+      hostPage?: string;
+      hostWaitMs?: number;
+      /**
+       * The URL of a classic script (`@statewalker/cellb/page-websocket.global.js` served by the
+       * host) that the router inserts as the first child of `<head>` of each HTML page it serves
+       * from this project, with `passthrough` as its `data-passthrough`: it replaces the page's
+       * `WebSocket` so that sockets to the project travel through this ServiceWorker, which
+       * cannot intercept the network's. The app changes nothing.
+       */
+      pageScript?: string;
+    };
   },
 ): { dispatcher: SwHttpDispatcher } {
   const sw = scope as unknown as ServiceWorkerGlobalScope;
@@ -632,6 +646,17 @@ export function installProjectRouter(
       : text(404, `cellb: the ingress fragment "${ingress}" is not on this host`);
   };
 
+  const escapeAttr = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const pageScript = opts.root?.pageScript;
+  const scriptTag = (nonce?: string) =>
+    `<script src="${escapeAttr(pageScript ?? "")}" data-passthrough="${escapeAttr(JSON.stringify(opts.root?.passthrough ?? []))}"${nonce ? ` nonce="${escapeAttr(nonce)}"` : ""}></script>`;
+  /** A root page's response, with the page script in its `<head>` (`root.pageScript`). */
+  const withPageScript = (req: Request, res: Response): Response =>
+    pageScript && req.mode === "navigate" && req.method !== "HEAD"
+      ? injectHeadTag(res, scriptTag)
+      : res;
+
   sw.addEventListener("fetch", (e: FetchEvent) => {
     const req = e.request;
     const url = new URL(req.url);
@@ -644,7 +669,7 @@ export function installProjectRouter(
       e.respondWith(
         runningShards(project.name, opts.root?.hostWaitMs ?? 2_000).then((running) =>
           running
-            ? serve(project, req, root)
+            ? serve(project, req, root).then((res) => withPageScript(req, res))
             : Response.redirect(
                 `${new URL(hostPage, url.origin).href}?next=${encodeURIComponent(`${url.pathname}${url.search}`)}`,
                 302,
@@ -654,7 +679,13 @@ export function installProjectRouter(
     else
       e.respondWith(
         // A fragment host's pool: 404 or 503 for its ingress from the tabs' tables (#259, #362).
-        poolAnswer(project.name).then((answer) => answer ?? serve(project, req, root, url.href)),
+        poolAnswer(project.name).then((answer) =>
+          answer
+            ? answer
+            : serve(project, req, root, url.href).then((res) =>
+                root ? withPageScript(req, res) : res,
+              ),
+        ),
       );
   });
 

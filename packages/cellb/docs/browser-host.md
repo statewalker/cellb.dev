@@ -171,6 +171,17 @@ more cores.
   ServiceWorker routes the upgrade to a shard worker and hands the page the socket's port. From
   then on the socket runs directly between the page and the shard worker, so it survives a
   restart of the ServiceWorker.
+- **An unmodified app's sockets** (`new WebSocket(...)`, a root project's pages): with
+  `root.pageScript`, the router inserts `<script src="<pageScript>">` as the first child of
+  `<head>` of every HTML page it serves from the root project. Serve the package's
+  `dist/page-websocket.global.js` (`@statewalker/cellb/page-websocket.global.js`, a classic script)
+  at that URL, outside the project (a `passthrough` path). It replaces the page's `WebSocket`:
+  sockets to this origin, except its `passthrough` paths, go through the ServiceWorker as above,
+  every other URL opens a native socket, and `instanceof WebSocket` still holds. A page can also
+  call `installPageWebSocket()` from `@statewalker/cellb/page` itself. The insertion streams the
+  body, keeps the status, carries the nonce of a CSP `script-src`, and leaves alone what is not
+  HTML, is encoded or is UTF-16. A hard reload bypasses the ServiceWorker, so such a page gets the
+  native class.
 - **A tab closes or crashes:** it runs no more code. Its locks are released, and the router sees
   each shard worker's own lock go and fails the requests in flight there with
   `ShardOwnerLostError`. The other tabs take the shards over within `checkMs` (1 s).
