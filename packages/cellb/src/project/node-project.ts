@@ -39,6 +39,7 @@ import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
+import { workersGlobalDefines } from "./workers-global-names.js";
 import {
   checkRunnableConfig,
   containerFileText,
@@ -273,6 +274,7 @@ export async function bundleWorker(
           },
         }
       : {}),
+    define: workersGlobalDefines(),
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
       ...(processKey ? ["cellb:process-global"] : []),
@@ -541,6 +543,7 @@ export function nodeIsolatedLoader(
   return isolatedModuleLoader({
     storage,
     dataDir,
+    ready: () => (isolateEntry ??= buildIsolateEntry()),
     spawn: () => {
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
       port.unref(); // an idle isolate never keeps the process alive

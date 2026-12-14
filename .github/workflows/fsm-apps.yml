@@ -1,0 +1,88 @@
+name: FSM apps on cellb
+
+# The FSM process explorer and debugger (statewalker/statewalker-fsm) with their engine on CellB
+# (statewalker/statewalker-root#777): the apps' workerd host, unchanged, on this branch's CellB, through
+# the apps' optional `cellb` runtime (statewalker-fsm's apps/fsm-process-explorer/test/runtimes.ts).
+# Both apps' end-to-end suites and the examples run against statewalker-fsm from git (`main`) until
+# its release, each test within statewalker-fsm's CI time budget (about 2 s). A difference from
+# workerd found here is a cellb.dev issue, fixed here, never worked around in statewalker-fsm.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "packages/cellb/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/fsm-apps.yml"
+  # statewalker-fsm's main moves on its own: daily, and by hand (any ref).
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      fsm-ref:
+        description: The statewalker-fsm ref to test
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The apps' tests run their engine on CellB only (CellB's Node entry, built below).
+      FSM_RUNTIMES: cellb
+      FSM_CELLB: ${{ github.workspace }}/packages/cellb/dist/node.js
+    steps:
+      - uses: actions/checkout@v7
+
+      # statewalker-fsm out of this repository's tree, so neither workspace sees the other.
+      - uses: actions/checkout@v7
+        with:
+          repository: statewalker/statewalker-fsm
+          ref: ${{ inputs.fsm-ref || 'main' }}
+          path: .statewalker-fsm
+      - run: mv .statewalker-fsm "$RUNNER_TEMP/statewalker-fsm"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: CellB, built
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @statewalker/cellb run build
+
+      # As statewalker-fsm's explorer-e2e.yml: the apps read the engine and the views from their
+      # sources, and their own workspace dependencies from dist.
+      - name: statewalker-fsm, installed
+        working-directory: ${{ runner.temp }}/statewalker-fsm
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "@statewalker/fsm-viewer..." --filter "@statewalker/fsm-process.core^..." run build
+
+      - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
+        working-directory: ${{ runner.temp }}/statewalker-fsm/apps/fsm-process-explorer
+
+      - name: Explorer, end to end
+        working-directory: ${{ runner.temp }}/statewalker-fsm/apps/fsm-process-explorer
+        run: pnpm test:e2e
+
+      - name: Debugger, end to end
+        working-directory: ${{ runner.temp }}/statewalker-fsm/apps/fsm-process-debugger
+        run: pnpm test:e2e
+
+      - name: Examples in the explorer
+        working-directory: ${{ runner.temp }}/statewalker-fsm/apps/fsm-process-explorer
+        run: pnpm test:examples
+
+      - name: Examples in the debugger
+        working-directory: ${{ runner.temp }}/statewalker-fsm/apps/fsm-process-debugger
+        run: pnpm test:examples

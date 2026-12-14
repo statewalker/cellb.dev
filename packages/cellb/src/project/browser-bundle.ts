@@ -14,7 +14,7 @@ import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
 import { SCHEDULER_EXPRESSION } from "./scheduler.js";
-import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
+import { WORKERS_GLOBAL_NAMES, workersGlobalDefines } from "./workers-global-names.js";
 
 const pkg = resolve(import.meta.dirname, "../..");
 const requireFromPkg = createRequire(resolve(pkg, "package.json"));
@@ -87,6 +87,7 @@ export async function bundleWorkerForBrowser(
       ? { supported: { "async-await": false, "async-generator": false, "for-await": false } }
       : {}),
     logLevel: "silent",
+    define: workersGlobalDefines(),
     inject: [
       "cells:globals",
       ...(opts.nodeCompat ? [ownModule(import.meta.dirname, "../node-compat/globals")] : []),

@@ -133,6 +133,7 @@ async function run(
     browser: options.browser,
     containers: options.containers,
     hibernateAfterMs: options.hibernateAfterMs,
+    closeGraceMs: options.closeGraceMs,
     isolateScript,
   });
   const { runtime } = project;

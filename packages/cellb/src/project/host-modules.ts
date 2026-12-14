@@ -34,7 +34,10 @@ function nodeModuleSource(spec: string): string | undefined {
 export function cellbHostModule(spec: string): string | undefined {
   if (spec === "cloudflare:workers") return PROJECT_WORKERS_MODULE_SHIM;
   if (spec === CELLS_GLOBALS_MODULE)
-    return `${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = globalThis.__cellsGlobals?.${n} ?? globalThis.${n};`).join(" ")} export const scheduler = ${SCHEDULER_EXPRESSION};`;
+    // The realm's own global through an alias: a bundle of this module bundled again (Node's
+    // `bundleWorker`) reads `globalThis.<name>` as the substituted global (workersGlobalDefines),
+    // which here would be this module's own export.
+    return `const realm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = realm.__cellsGlobals?.${n} ?? realm.${n};`).join(" ")} export const scheduler = ${SCHEDULER_EXPRESSION};`;
   if (spec.startsWith("node:")) return nodeModuleSource(spec);
   return undefined;
 }

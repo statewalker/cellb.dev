@@ -137,6 +137,8 @@ export interface BrowserProjectOptions {
   config: WranglerConfig;
   /** How long (ms) an idle object stays in memory (`CellRuntimeOptions.hibernateAfterMs`). */
   hibernateAfterMs?: number | false;
+  /** On `close()`, how long (ms) work in flight may finish (`CellRuntimeOptions.closeGraceMs`). */
+  closeGraceMs?: number;
   /** The objects' format when `bucket` names none (default celld's): ids and tables. */
   format?: StorageFormat;
   /** Cells to write into the OPFS pool before the runtime opens any (#199). */
@@ -445,6 +447,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
       : undefined;
   const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
+    closeGraceMs: opts.closeGraceMs,
     peers: cluster?.peers,
     format: opts.bucket?.format ?? opts.format,
     bindings: await loadProjectBindings(opts.config),
