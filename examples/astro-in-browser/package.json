@@ -34,7 +34,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "@astrojs/compiler-rs": "0.5.3",
+    "@astrojs/compiler-rs": "0.6.0",
     "tsx": "^4.23.15",
     "@statewalker/db-sqlite-node": "0.3.4",
     "@statewalker/webrun-files": "^0.12.0",
