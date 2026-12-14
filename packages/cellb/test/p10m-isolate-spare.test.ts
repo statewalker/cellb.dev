@@ -70,7 +70,7 @@ describe("P10m a Worker Loader's spare isolate", () => {
     await load.close();
   });
 
-  it("starts none after close()", async () => {
+  it("starts none before the first load, nor on close()", async () => {
     const { spawned, spawn } = isolates();
     const load = isolatedModuleLoader({ spawn, prepare: async () => ({ source: "" }) });
     await load.close();
