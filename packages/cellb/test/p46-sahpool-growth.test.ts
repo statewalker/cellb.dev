@@ -327,7 +327,11 @@ describe("P46 a pool released while it grows", () => {
         }
       },
     };
-    const sqlite3 = { ...s, installOpfsSAHPoolVfs: async () => pool };
+    const sqlite3 = {
+      ...s,
+      capi: { ...s.capi, sqlite3_vfs_find: () => (registered ? 1 : 0) },
+      installOpfsSAHPoolVfs: async () => pool,
+    };
     return {
       sqlite3,
       /** Lets every slot asked for so far arrive. */
@@ -352,6 +356,37 @@ describe("P46 a pool released while it grows", () => {
     const second = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 });
     const again = second("c0");
     again.close();
+    second.release();
+  });
+
+  it("opens again after a slot that came only once the release stopped waiting for it", async () => {
+    const p = await pausablePool();
+    const first = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4, stallMs: 20 });
+    for (const cell of [first("c0"), first("c1")]) cell.close();
+    first.release();
+    // The release pauses the pool after `stallMs`, its slots still not there; then they come.
+    await new Promise((r) => setTimeout(r, 60));
+    await p.slotsArrive();
+    const second = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 });
+    second("c0").close();
+    second.release();
+  });
+
+  it("does not wait for a release still waiting for its slots: the pool is wanted again", async () => {
+    const p = await pausablePool();
+    const first = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 });
+    for (const cell of [first("c0"), first("c1")]) cell.close();
+    first.release();
+    const opened = await Promise.race([
+      sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 }),
+      new Promise((r) => setTimeout(() => r("waited"), 200)),
+    ]);
+    expect(opened).not.toBe("waited");
+    const second = opened as Awaited<ReturnType<typeof sahpoolOpener>>;
+    second("c0").close();
+    // The slots asked for by the first opener come later: the pool stays the second's.
+    await p.slotsArrive();
+    second("c1").close();
     second.release();
   });
 });
