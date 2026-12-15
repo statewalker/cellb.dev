@@ -68,10 +68,12 @@ export function applyClassMigrations(
   const storages = new Map<string, string>();
   const deleted = new Map<string, Deleted>();
   try {
-    for (const s of SCHEMA) q(s);
-    // IMMEDIATE: shards of one project sharing the record apply each tag once between them.
+    // IMMEDIATE: shards of one project sharing the record apply each tag once between them. The
+    // schema is made in the same transaction: on OPFS each commit costs a journal's writes and
+    // syncs (#468).
     q("BEGIN IMMEDIATE");
     try {
+      for (const s of SCHEMA) q(s);
       const applied = new Set(q("SELECT tag FROM tags").map((r) => r[0] as string));
       for (const [c, s] of q("SELECT class, storage FROM classes"))
         classes.set(c as string, s as string);

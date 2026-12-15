@@ -115,7 +115,7 @@ test("cells move browser → Node → browser with their data", async ({ page })
 });
 
 // Merge gate pass 1 on #259: an import is checked whole before the pool changes. More databases
-// than the pool's first capacity (64) import; a file that is not a database is refused with the
+// than 64 (the pool's first capacity was 64; it is 16 now, #468) import; a file that is not a database is refused with the
 // pool's cells left as they were.
 test("an import grows the pool for every database, and refuses a non-database before any change", async ({
   page,

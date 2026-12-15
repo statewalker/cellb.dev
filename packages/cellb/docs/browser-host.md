@@ -515,8 +515,10 @@ within one writer.
   name. Give each worker its own `pool`, or let only the shard-lock holder open a shard's pool.
 - **`SAH pool is full` when many cells start at once, or a cell that waits a long time before its
   first event.** A burst of new databases or journals outran the pool's growth, which is slow in a
-  busy worker. `browserProjectRuntime` starts the pool with 64 files, and
-  `sahpoolOpener` on its own with 16. With `sahpoolOpener`, pass a larger `initialCapacity` for workloads that open many cells together.
+  busy worker. The pool starts with 16 files (`browserProjectRuntime` and `sahpoolOpener` alike;
+  64 cost a fresh project ~130 ms of its start, statewalker/cellb.dev#468) and grows as cells
+  open. With `sahpoolOpener`, pass a larger `initialCapacity` for workloads that open many cells
+  together.
 - **`AsyncLocalStorage.getStore()` returns another cell's store, or `undefined` after an
   `await`**, in a browser. The code's `await` was not lowered. Either the bundle was not made by
   `bundleWorkerForBrowser` with nodejs_compat, or a site for a nodejs_compat project was made by

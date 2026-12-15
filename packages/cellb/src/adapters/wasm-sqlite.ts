@@ -261,6 +261,12 @@ export function wasmMemoryOpener(sqlite3: {
 }
 
 /**
+ * Pools of this worker being released, by name: paused once their growth settles, unless an
+ * opener of the same pool wants it again first (`cancel`).
+ */
+const poolReleases = new Map<string, { cancel(): void }>();
+
+/**
  * Browser persistence: one OPFS "SyncAccessHandle pool" database per cell.
  * Must run in a Dedicated Worker; needs neither COOP/COEP nor SharedArrayBuffer.
  * Not runnable in Node (installOpfsSAHPoolVfs is browser-only) — covered by the Playwright spec.
@@ -300,11 +306,21 @@ export async function sahpoolOpener(
     ): Promise<string[]>;
   }
 > {
+  const name = opts.name ?? "cellb";
+  // The same pool, released earlier in this worker and not paused yet: wanted again, it stays.
+  poolReleases.get(name)?.cancel();
+  poolReleases.delete(name);
   const pool = await sqlite3.installOpfsSAHPoolVfs({
-    name: opts.name ?? "cellb",
+    name,
     initialCapacity: opts.initialCapacity ?? 16,
   });
   // The same pool again in this worker (SQLite WASM keeps one per name), after a `release()`.
+  // A pool paused while a slot was still being made holds that slot's handle, its VFS not
+  // registered: SQLite WASM no longer counts it as paused, so it is paused again (its handles
+  // let go) before it is taken back (#468).
+  const find = (sqlite3 as { capi?: { sqlite3_vfs_find?(name: string): unknown } }).capi
+    ?.sqlite3_vfs_find;
+  if (pool.isPaused && !pool.isPaused() && find && !find(name)) pool.pauseVfs?.();
   if (pool.isPaused?.()) await pool.unpauseVfs?.();
   // A full pool fails the open (`SAH pool is full`), and opening is synchronous while growing
   // the pool is not. Each new slot is an OPFS file with a sync access handle, made one at a time,
@@ -340,8 +356,17 @@ export async function sahpoolOpener(
     for (const f of w) f();
   };
   const nextSettled = () => new Promise<void>((r) => waiters.push(r));
+  /** Slot requests not settled yet, stalled ones included: a release waits for them. */
+  const unsettled = new Set<Promise<unknown>>();
+  let released = false;
   /** Tracks a request for `n` slots: counted until it settles, or until it stalls. */
   const track = (n: number, request: Promise<unknown>) => {
+    const settled = request.then(
+      () => {},
+      () => {},
+    );
+    unsettled.add(settled);
+    void settled.then(() => unsettled.delete(settled));
     const before = pool.getCapacity();
     let counted = true;
     inflight += n;
@@ -380,6 +405,7 @@ export async function sahpoolOpener(
    * Older builds have only `reserveMinimumCapacity`: one request at a time.
    */
   const step = (target: number): void => {
+    if (released) return;
     const n = Math.min(target - pool.getCapacity() - inflight, STEP - inflight);
     if (n <= 0) return;
     if (!pool.addCapacity) {
@@ -491,7 +517,41 @@ export async function sahpoolOpener(
      * Gives the pool's OPFS files back once every database is closed, so that another worker
      * (another tab's) can open the pool at once instead of when this worker is gone.
      */
-    release: () => void pool.pauseVfs?.(),
+    release: () => {
+      if (released) return;
+      released = true;
+      // SQLite WASM counts a pool as paused when it holds no access handles: paused while a
+      // slot is still being made, the late slot's handle would leave the pool unregistered yet
+      // not paused, and the next opener of it in this worker would fail ("no such vfs", #468).
+      // So the pool grows no more, and is paused once its slot requests settle (a request that
+      // never does is waited for `stallMs` at most), unless an opener of it takes it back first.
+      let cancelled = false;
+      const release = {
+        cancel: () => {
+          cancelled = true;
+        },
+      };
+      poolReleases.set(name, release);
+      void (async () => {
+        if (unsettled.size) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            Promise.all(unsettled),
+            new Promise((r) => {
+              timer = setTimeout(r, STALL_MS);
+            }),
+          ]);
+          clearTimeout(timer);
+        }
+        if (poolReleases.get(name) === release) poolReleases.delete(name);
+        if (cancelled) return;
+        try {
+          pool.pauseVfs?.();
+        } catch (e) {
+          console.warn(`cellb: OPFS pool ${name} not released: ${(e as Error)?.message ?? e}`);
+        }
+      })();
+    },
     /**
      * Every cell database in the pool, as `[file name, bytes]` (`<cell key with [^\w.-] as _>.sqlite`,
      * the name `nodeSqliteOpener(dir)` gives the same cell): what a deployment needs to start

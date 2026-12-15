@@ -322,4 +322,29 @@ describe("Durable Object class migrations (statewalker/cellb.dev#182)", () => {
       [],
     );
   });
+
+  // statewalker/cellb.dev#468: on OPFS each commit costs a journal's writes and syncs, and the
+  // record's schema in commits of its own cost a fresh project in a tab ~30 ms of its start.
+  it("writes the record, its schema included, in one transaction", async () => {
+    const { applyClassMigrations, MIGRATIONS_DB } = await import(
+      "../src/project/class-migrations.js"
+    );
+    const inner = nodeSqliteOpener();
+    const statements: string[] = [];
+    const recording = Object.assign((key: string) => {
+      const db = inner(key);
+      if (key !== MIGRATIONS_DB) return db;
+      const exec = db.exec.bind(db);
+      db.exec = ((sql: string, params?: unknown[]) => {
+        statements.push(sql.trim().split(/\s+/).slice(0, 2).join(" ").toUpperCase());
+        return exec(sql, params as never);
+      }) as typeof db.exec;
+      return db;
+    }, inner) as OpenCellSql;
+    applyClassMigrations(recording, [V1, V2]);
+    expect(statements[0]).toBe("BEGIN IMMEDIATE");
+    expect(statements.at(-1)).toBe("COMMIT");
+    expect(statements.filter((s) => s === "BEGIN IMMEDIATE" || s === "COMMIT")).toHaveLength(2);
+    expect(statements.filter((s) => s === "CREATE TABLE")).toHaveLength(4);
+  });
 });
