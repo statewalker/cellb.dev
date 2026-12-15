@@ -57,7 +57,7 @@ async function load(page: import("@playwright/test").Page, source: Source, runs:
   const job = typeof source === "string" ? { url: source } : source;
   const r = await page.evaluate((a) => (window as any).__loadProject(a), { ...job, data, runs });
   expect(r.ok, r.error).toBe(true);
-  return r as { name: string; unsupported: string[]; out: Run[] };
+  return { ...r, data } as { name: string; unsupported: string[]; out: Run[]; data: string };
 }
 
 test("a built counter: cells kept in OPFS under `data` across loads", async ({ page }) => {
@@ -71,6 +71,34 @@ test("a built counter: cells kept in OPFS under `data` across loads", async ({ p
   const n = (run: Run) => run.map((x) => JSON.parse(x.body).n);
   expect(n(r.out[0])).toEqual([1, 2, 1]);
   expect(n(r.out[1])).toEqual([3]);
+});
+
+/** The OPFS pool `pool`'s slots: SQLite WASM keeps them in `.<pool>/.opaque`. */
+const slots = (page: import("@playwright/test").Page, pool: string) =>
+  page.evaluate(async (name) => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await (await root.getDirectoryHandle(`.${name}`)).getDirectoryHandle(".opaque");
+    let count = 0;
+    for await (const _ of (dir as unknown as { values(): AsyncIterable<unknown> }).values())
+      count++;
+    return count;
+  }, pool);
+
+// statewalker/cellb.dev#468: making a fresh pool's slots is most of a project's start in a tab
+// (64 slots took ~130 ms more than 16). The pool starts small and grows as cells open
+// (sahpoolOpener's `room` and its growth ahead of need), so a first load makes no 64 slots.
+test("a fresh project's OPFS pool starts small and grows as its cells open", async ({ page }) => {
+  const url = await build(page, "counter", "conformance/celld-examples/counter");
+  const names = Array.from({ length: 24 }, (_, i) => `/?name=c${i}`);
+  const r = await load(page, url, [["/?name=alpha"], names]);
+  const n = (run: Run) => run.map((x) => JSON.parse(x.body).n);
+  expect(n(r.out[0])).toEqual([1]);
+  expect(n(r.out[1])).toEqual(names.map(() => 1));
+  // After one load with one cell: fewer than the 64 a pool used to start with.
+  const first = await load(page, url, [["/?name=alpha"]]);
+  expect(await slots(page, first.data)).toBeLessThan(64);
+  // 25 cells opened: the pool grew past its first size, a slot for each database and journal.
+  expect(await slots(page, r.data)).toBeGreaterThanOrEqual(2 * 25);
 });
 
 test("a built project with assets answers as celld does", async ({ page }) => {

@@ -276,3 +276,82 @@ describe("P46 the cells' OPFS pool grows ahead of need", () => {
     again.close();
   });
 });
+
+// statewalker/cellb.dev#468: a project closed while its pool grew in the background, then loaded
+// again in the same worker, failed with "no such vfs". SQLite WASM's pool counts as paused when it
+// holds no access handles: pausing it while a slot was still being made left the late slot's
+// handle in a pool whose VFS was unregistered, which then no longer counted as paused, so the
+// next opener did not register it again. This fake keeps those rules.
+describe("P46 a pool released while it grows", () => {
+  async function pausablePool() {
+    const s = await sqlite();
+    let registered = true;
+    let handles = 4; // the slots' access handles, held while the pool runs
+    let capacity = 4;
+    const files = new Set<string>();
+    const pendingSlots: (() => void)[] = [];
+    let db = 0;
+    const pool = {
+      OpfsSAHPoolDb: class extends s.oo1.DB {
+        constructor(path: string) {
+          if (!registered) throw new Error("SQLITE_ERROR: no such vfs: cellb");
+          if (!files.has(path) && files.size >= capacity) throw new Error("SAH pool is full");
+          super(`file:/pausable-${db++}?vfs=memdb`, "c");
+          files.add(path);
+        }
+      },
+      getCapacity: () => capacity,
+      getFileCount: () => files.size,
+      getFileNames: () => [...files],
+      reserveMinimumCapacity: async (min: number) => Math.max(capacity, min),
+      // A slot's handle arrives when the test lets it, into the pool as it is then.
+      addCapacity: (n: number) =>
+        new Promise<number>((done) =>
+          pendingSlots.push(() => {
+            handles += n;
+            capacity += n;
+            done(capacity);
+          }),
+        ),
+      pauseVfs() {
+        if (handles > 0) {
+          registered = false;
+          handles = 0;
+        }
+      },
+      isPaused: () => handles === 0,
+      async unpauseVfs() {
+        if (handles === 0) {
+          handles = capacity;
+          registered = true;
+        }
+      },
+    };
+    const sqlite3 = { ...s, installOpfsSAHPoolVfs: async () => pool };
+    return {
+      sqlite3,
+      /** Lets every slot asked for so far arrive. */
+      slotsArrive: async () => {
+        for (const arrive of pendingSlots.splice(0)) arrive();
+        for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 1));
+      },
+      asked: () => pendingSlots.length,
+    };
+  }
+
+  it("is paused once its growth settles, and the next opener in the worker opens its cells", async () => {
+    const p = await pausablePool();
+    const first = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 });
+    // Two cells open: the pool grows in the background, its slots not there yet.
+    const cells = [first("c0"), first("c1")];
+    expect(p.asked()).toBeGreaterThan(0);
+    for (const cell of cells) cell.close();
+    first.release();
+    await p.slotsArrive();
+    // The project is loaded again in the same worker.
+    const second = await sahpoolOpener(p.sqlite3 as never, { initialCapacity: 4 });
+    const again = second("c0");
+    again.close();
+    second.release();
+  });
+});
