@@ -336,7 +336,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-files-s3':
         specifier: ^0.12.0
-        version: 0.12.1(@aws-sdk/client-s3@3.1179.0)
+        version: 0.12.2(@aws-sdk/client-s3@3.1179.0)
       '@statewalker/webrun-http-browser':
         specifier: 'catalog:'
         version: 0.19.0
@@ -3102,8 +3102,8 @@ packages:
   '@statewalker/webrun-files-node@0.12.1':
     resolution: {integrity: sha512-+ky0Iw/p7sg6AgR/MsabWu6rFOSnVZt+gSkaOvV1Hp8WfUd/VzR68ohVYiafyw81K5XqZDQq6WCwSwRYTY0CPA==}
 
-  '@statewalker/webrun-files-s3@0.12.1':
-    resolution: {integrity: sha512-bBkYQd8OWnksQfUsQn+d64sH0erjOi3vOmC2oYYCuvX4DdedD2FalXJa/ovyV+XP6sR2z5zloMclFFCunapRcA==}
+  '@statewalker/webrun-files-s3@0.12.2':
+    resolution: {integrity: sha512-J4kNPMu9JnTl7g1NpPOBGYNjqok/imzHutX3BNXbTFjNTcuekL1keAIUFnbQLHh7mjB45+sGP05yVXbHTj2yYg==}
     peerDependencies:
       '@aws-sdk/client-s3': ^3.1032.0
 
@@ -8928,7 +8928,7 @@ snapshots:
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
-  '@statewalker/webrun-files-s3@0.12.1(@aws-sdk/client-s3@3.1179.0)':
+  '@statewalker/webrun-files-s3@0.12.2(@aws-sdk/client-s3@3.1179.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1179.0
       '@statewalker/webrun-files': 0.12.1
