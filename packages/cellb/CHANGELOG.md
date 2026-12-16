@@ -1,5 +1,18 @@
 # @statewalker/cellb
 
+## 0.27.0
+
+### Minor Changes
+
+- 900dec9: `ctx.container` can start from an app image (statewalker/statewalker-root#817): `ContainerSpec` gains `image`, the commit id of an image whose layers are git commits, and `cellb.containers.<class>` takes `image` (with `packages` now optional). An engine that knows images (`imageContainerEngine` in `@statewalker/cellb-containers`) mounts the image's files read-only at its `mountPath` and starts its `entrypoint` followed by its `cmd`; the others refuse a spec with an `image`.
+- bf135bf: An unmodified app served by a root project in a browser tab opens WebSockets to it (statewalker/statewalker-root#778). `installProjectRouter({ root: { pageScript } })` inserts a script into the project's HTML pages that routes the page's same-origin sockets through the ServiceWorker, which cannot intercept the network's. The script is the package's `dist/page-websocket.global.js` (`@statewalker/cellb/page-websocket.global.js`); `@statewalker/cellb/page` exports `installPageWebSocket` for pages that install it themselves.
+- c9d5467: The Workers globals are read through the global object too, as on workerd: `globalThis.WebSocketPair`, `self.Response`, and the others in a bundle are the substituted globals (#458). `loadProject` passes `closeGraceMs` to the project's runtime (#459). A Worker Loader keeps one isolate started ahead, so a new loaded Worker does not wait for one to boot (#460).
+
+### Patch Changes
+
+- bbc5e4d: A project starts faster in a browser tab (statewalker/cellb.dev#468): about 190 ms of its ~0.86 s start on a fresh origin. `browserProjectRuntime` starts its OPFS pool with 16 slots, `sahpoolOpener`'s default, instead of 64. The pool still grows as cells open, ahead of need. The record of class migrations is written in one transaction, its schema included, so a fresh project commits once instead of five times.
+- ea49718: Loaded Workers start faster on Node (statewalker/cellb.dev#463). The published package ships the isolate threads' entry already bundled (`dist/isolate/node-entry.bundle.mjs`), so a project no longer runs esbuild at every start. A loaded Worker's prepared code is cached by its modules: in memory, and from the published package on disk, in the user's own cache (`$XDG_CACHE_HOME` or `~/.cache`, then `cellb/prepared/<BUILD_ID>/`, created for the user alone and not used if another user could write to it), except code with wasm modules. A load of code prepared before skips the module analysis and the bundle. A Worker Loader keeps more spare isolates booting through a burst of loads (two, then one more per load of the burst, up to `maxSpares`, default 4), so loads one after another no longer wait for a thread to boot.
+
 ## 0.26.0
 
 ### Minor Changes
