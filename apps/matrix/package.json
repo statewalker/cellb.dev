@@ -1,0 +1,33 @@
+{
+  "name": "@statewalker/cellb-matrix",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "A Matrix homeserver (matrix-workers, for Cloudflare Workers) on CellB, in Node and in a browser tab, checked with a browser Matrix client (matrix-js-sdk).",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "tsx node/serve.ts",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "build:browser": "tsx scripts/build-browser.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
+  },
+  "dependencies": {
+    "hono": "^4.11.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261119.1",
+    "@playwright/test": "^1.65.0",
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
+    "@statewalker/cellb": "workspace:*",
+    "@types/node": "catalog:",
+    "matrix-js-sdk": "^45.3.0",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

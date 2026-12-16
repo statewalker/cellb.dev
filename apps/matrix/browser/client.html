@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Matrix client</title>
+    <style>
+      body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #222; background: #fafafa; }
+      header { padding: .6rem 1rem; background: #234; color: #fff; display: flex; gap: 1rem; align-items: baseline; }
+      header small { opacity: .75; }
+      main:not([hidden]) { display: grid; grid-template-columns: 16rem 1fr; min-height: calc(100vh - 3rem); }
+      aside { border-right: 1px solid #ddd; padding: .75rem; }
+      section { padding: .75rem; display: flex; flex-direction: column; }
+      form { display: flex; gap: .4rem; flex-wrap: wrap; margin: .5rem 0; }
+      input { padding: .35rem .5rem; border: 1px solid #bbb; border-radius: 4px; min-width: 0; }
+      button { padding: .35rem .7rem; border-radius: 4px; border: 1px solid #567; background: #fff; cursor: pointer; }
+      #rooms { list-style: none; padding: 0; margin: 0; }
+      #rooms li { padding: .35rem .4rem; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; gap: .3rem; }
+      #rooms li[aria-current="true"] { background: #def; }
+      #timeline { flex: 1; overflow: auto; border: 1px solid #ddd; background: #fff; border-radius: 4px; padding: .5rem; min-height: 12rem; }
+      .msg b { margin-right: .4rem; }
+      .error { color: #b00; white-space: pre-wrap; }
+      #login { max-width: 26rem; margin: 3rem auto; }
+      #login form { flex-direction: column; }
+      @media (max-width: 40rem) { main { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid #ddd; } }
+    </style>
+  </head>
+  <body>
+    <header><strong>Matrix client</strong> <small id="whoami">matrix-js-sdk, not signed in</small></header>
+    <div id="login">
+      <form id="login-form">
+        <label>Homeserver <input id="hs" name="hs" required /></label>
+        <label>User name <input id="user" name="user" autocomplete="username" required /></label>
+        <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required /></label>
+        <div>
+          <button id="register" type="submit" value="register">Register</button>
+          <button id="signin" type="submit" value="login">Log in</button>
+        </div>
+      </form>
+      <p class="error" id="login-error"></p>
+    </div>
+    <main id="app" hidden>
+      <aside>
+        <form id="create">
+          <input id="room-name" placeholder="New room name" required />
+          <input id="room-invite" placeholder="Invite @user:server (optional)" />
+          <button type="submit">Create room</button>
+        </form>
+        <ul id="rooms"></ul>
+      </aside>
+      <section>
+        <h2 id="room-title">No room selected</h2>
+        <div id="timeline" aria-live="polite"></div>
+        <form id="send">
+          <input id="composer" placeholder="Message" style="flex: 1" required />
+          <button type="submit">Send</button>
+        </form>
+        <p class="error" id="app-error"></p>
+      </section>
+    </main>
+    <script type="module" src="./client.ts"></script>
+  </body>
+</html>

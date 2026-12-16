@@ -91,6 +91,8 @@ examples/landing/      the page of https://examples.cellb.dev, which links to th
 apps/sandbox/          CellB sandbox: an app from a local folder, compiled and run in the tab
                        (live: https://sandbox.cellb.dev)
 apps/sandbox-hub/      the sandbox's HTTPeers hub, a local Node app
+apps/matrix/           a Matrix homeserver (matrix-workers, for Cloudflare Workers) on cellb in Node and
+                       in a tab, used by a browser Matrix client (matrix-js-sdk) in both
 site/                  the cellb.dev documentation site, built by @statewalker/site-astro (see its README)
 .github/workflows/     ci (cellb's lint, typecheck, unit tests and packed package; on main, the npm release)
                        and interop against the real

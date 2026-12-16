@@ -1,0 +1,67 @@
+// matrix-workers' wrangler.jsonc (nkuntz1934/matrix-workers), for CellB: the same bindings, no
+// Cloudflare account, ids, custom domain, VPC LiveKit service or Email Service; `main` is the
+// CellB entry (cellb/entry.ts), which applies the D1 migrations before the first request.
+{
+  "name": "matrix-worker",
+  "main": "cellb/entry.ts",
+  "compatibility_date": "2024-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "d1_databases": [{ "binding": "DB", "database_name": "tuwunel-db", "database_id": "local" }],
+
+  "kv_namespaces": [
+    { "binding": "SESSIONS", "id": "sessions" },
+    { "binding": "DEVICE_KEYS", "id": "device-keys" },
+    { "binding": "CACHE", "id": "cache" },
+    { "binding": "CROSS_SIGNING_KEYS", "id": "cross-signing-keys" },
+    { "binding": "ACCOUNT_DATA", "id": "account-data" },
+    { "binding": "ONE_TIME_KEYS", "id": "one-time-keys" }
+  ],
+
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "tuwunel-media" }],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomDurableObject" },
+      { "name": "SYNC", "class_name": "SyncDurableObject" },
+      { "name": "FEDERATION", "class_name": "FederationDurableObject" },
+      { "name": "CALL_ROOMS", "class_name": "CallRoomDurableObject" },
+      { "name": "ADMIN", "class_name": "AdminDurableObject" },
+      { "name": "USER_KEYS", "class_name": "UserKeysDurableObject" },
+      { "name": "PUSH", "class_name": "PushDurableObject" },
+      { "name": "RATE_LIMIT", "class_name": "RateLimitDurableObject" }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RoomDurableObject", "SyncDurableObject", "FederationDurableObject"]
+    },
+    { "tag": "v2", "new_classes": ["CallRoomDurableObject"] },
+    { "tag": "v3", "new_classes": ["AdminDurableObject"] },
+    { "tag": "v4", "new_classes": ["UserKeysDurableObject"] },
+    { "tag": "v5", "new_classes": ["PushDurableObject"] },
+    { "tag": "v6", "new_classes": ["RateLimitDurableObject"] }
+  ],
+
+  // SERVER_NAME is the Matrix server name (the `:localhost` of `@alice:localhost`). A host may
+  // set its own (both hosts here keep `localhost`).
+  "vars": {
+    "SERVER_NAME": "localhost",
+    "SERVER_VERSION": "0.1.0"
+  },
+
+  "workflows": [
+    {
+      "name": "room-join-workflow",
+      "binding": "ROOM_JOIN_WORKFLOW",
+      "class_name": "RoomJoinWorkflow"
+    },
+    {
+      "name": "push-notification-workflow",
+      "binding": "PUSH_NOTIFICATION_WORKFLOW",
+      "class_name": "PushNotificationWorkflow"
+    }
+  ]
+}

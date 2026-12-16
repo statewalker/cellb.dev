@@ -21,3 +21,12 @@ description = "RFC 6455's sample Sec-WebSocket-Key in a WebSocket test"
 condition = "AND"
 paths = ['''^packages/containers/test/lifo-websocket\.test\.ts$''']
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
+
+# apps/matrix/src/durable-objects/PushDurableObject.ts (matrix-workers, vendored) strips the PEM
+# header and footer lines from an APNs key given at run time (APNS_PRIVATE_KEY); the match is the
+# literal header regex in that code, not a key.
+[[allowlists]]
+description = "PEM header regexes in matrix-workers' APNs key import"
+condition = "AND"
+paths = ['''^apps/matrix/src/durable-objects/PushDurableObject\.ts$''']
+regexes = ['''-----BEGIN (EC )?PRIVATE KEY-----''']

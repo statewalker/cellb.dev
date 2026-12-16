@@ -72,7 +72,8 @@
         "examples/emdash/emdash-env.d.ts",
         "examples/emdash/wrangler.jsonc",
         "examples/emdash/tsconfig.json",
-        "examples/astro-in-browser/traces/**"
+        "examples/astro-in-browser/traces/**",
+        "apps/matrix/src/**"
       ],
       "formatter": {
         "enabled": false

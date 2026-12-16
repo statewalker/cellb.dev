@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Matrix on CellB</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; }
+      code { background: #8881; padding: 0 .25em; border-radius: 3px; }
+      #status { padding: .75rem 1rem; border-radius: 6px; background: #8882; }
+      body[data-ready="true"] #status { background: #2a72; }
+      body[data-error] #status { background: #d332; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>A Matrix homeserver in this tab</h1>
+    <p>
+      This tab runs a Matrix homeserver (matrix-workers, a Cloudflare Worker) on CellB: a Dedicated
+      Worker holds its Worker, Durable Objects, D1 database, KV and R2 in SQLite on OPFS, and a
+      ServiceWorker routes this origin's <code>/_matrix/…</code> requests to it. Keep this tab open
+      while you use it.
+    </p>
+    <p id="status">Starting…</p>
+    <p><a id="client" href="./client.html" target="_blank">Open the Matrix client</a> (in another tab of this origin)</p>
+    <script type="module" src="./host.ts"></script>
+  </body>
+</html>

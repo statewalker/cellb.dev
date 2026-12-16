@@ -1,0 +1,8 @@
+This app contains files from matrix-workers (https://github.com/nkuntz1934/matrix-workers),
+commit eedbf3f992c45c27c032de501557230454b0ca91 (2026-02-09), a Matrix homeserver for
+Cloudflare Workers, licensed under the MIT License (LICENSE.matrix-workers):
+
+- src/ (the whole Worker), unchanged;
+- migrations/ (its D1 schema), unchanged;
+- wrangler.jsonc, changed for CellB: no Cloudflare account, resource ids, custom domain,
+  VPC LiveKit service or Email Service; `main` is cellb/entry.ts; SERVER_NAME is localhost.

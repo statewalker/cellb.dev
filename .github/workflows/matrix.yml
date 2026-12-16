@@ -1,0 +1,59 @@
+name: matrix
+
+# The Matrix homeserver on CellB (apps/matrix): its Node tests, then the browser Matrix client
+# against CellB in a Chromium tab and against CellB in Node (Playwright).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/matrix/**"
+      - "packages/cellb/**"
+      - "package.json"
+      - ".nvmrc"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/matrix.yml"
+      - ".github/scripts/install-chromium.sh"
+  pull_request:
+    paths:
+      - "apps/matrix/**"
+      - "packages/cellb/**"
+      - "package.json"
+      - ".nvmrc"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/matrix.yml"
+      - ".github/scripts/install-chromium.sh"
+  workflow_dispatch:
+
+concurrency:
+  group: matrix-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/matrix
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Node tests
+        run: pnpm test
+      - name: Build the browser installation
+        run: pnpm run build:browser
+      - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
+      - name: The browser Matrix client against CellB in Chromium and in Node
+        run: pnpm run test:browser
