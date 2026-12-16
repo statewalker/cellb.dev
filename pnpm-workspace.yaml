@@ -10,8 +10,8 @@ catalog:
   magic-string: ^1.4.5
   "@changesets/cli": "^3.0.3"
   "@biomejs/biome": 2.6.9
-  "@statewalker/webrun-http-browser": "^0.19.0"
-  "@statewalker/webrun-modules": ^0.4.0
+  "@statewalker/webrun-http-browser": "^0.20.0"
+  "@statewalker/webrun-modules": ^0.5.2
   "@statewalker/webrun-site-builder": "^0.3.0"
   "@statewalker/webrun-site-host": "^0.6.0"
   "@types/node": ^26.6.6
@@ -22,12 +22,12 @@ catalog:
   vitest: ^5.1.0
   ws: ^8.22.2
   # The platform packages (packages/platform*, esm-cdn, bundler, astro-builder, notebooks)
-  "@statewalker/webrun-bundler": ^0.2.0
+  "@statewalker/webrun-bundler": ^0.4.2
   "@statewalker/webrun-files": ^0.12.0
   "@statewalker/webrun-files-mem": ^0.12.0
   "@statewalker/webrun-files-node": ^0.12.0
   "@statewalker/webrun-builder": ^0.5.0
-  "@statewalker/notebook-build": ^0.5.0
+  "@statewalker/notebook-build": ^0.6.0
   "@statewalker/notebook-site": ^0.3.0
   "@astrojs/compiler-rs": 0.5.3
   "@emnapi/core": 1.11.3
