@@ -8,17 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContainer } from "@statewalker/cellb/container";
 import { loadProject } from "@statewalker/cellb/node";
-import type { FilesApi } from "@statewalker/webrun-files";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ContainerEngine } from "../src/engine.ts";
 import { HostMounts } from "../src/files/bridge.ts";
-import { imageContainerEngine } from "../src/images/index.ts";
+import { type ImageSource, imageContainerEngine } from "../src/images/index.ts";
 import { runtimes, workerEngine } from "./fixtures/image-runtimes.ts";
 import { type BuiltImage, buildTestImages } from "./fixtures/test-images.ts";
 
 let images: BuiltImage[];
+let source: ImageSource;
 beforeAll(async () => {
-  images = await buildTestImages();
+  ({ images, source } = await buildTestImages());
 });
 
 for (const rt of runtimes) {
@@ -28,22 +28,16 @@ for (const rt of runtimes) {
     let engine: ContainerEngine;
     let opened = 0;
     let closed = 0;
-    const byCommit = () =>
-      new Map<string, BuiltImage>(images.map((i) => [i.commit, i] as [string, BuiltImage]));
 
     beforeAll(() => {
       worker = workerEngine(rt.fixture, mounts);
       engine = imageContainerEngine(worker.engine, {
         mounts,
+        // the git repository's images (gitImages), counting opens and closes
         images: async (commit) => {
-          const image = byCommit().get(commit);
-          if (!image) throw new Error(`no image ${commit}`);
+          const image = await source(commit);
           opened++;
-          return {
-            files: (await image.open()) as FilesApi,
-            config: image.config,
-            close: () => void closed++,
-          };
+          return { ...image, close: () => void closed++ };
         },
       });
     });
@@ -90,6 +84,14 @@ for (const rt of runtimes) {
       } finally {
         await c.destroy();
       }
+    });
+
+    it("refuses a commit that is not an image (a layer commit) and starts nothing", async () => {
+      const before = mounts.size;
+      const c = createContainer(engine, { packages: [], image: imageOf().layers[0] });
+      await expect(c.start()).rejects.toThrow();
+      expect(c.running).toBe(false);
+      expect(mounts.size).toBe(before);
     });
 
     it("releases the image's mount when the container goes", async () => {

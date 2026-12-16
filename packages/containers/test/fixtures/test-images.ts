@@ -1,18 +1,28 @@
-// Two-layer app images for the image tests: a base layer and a top layer that overwrites a file,
-// whites one out (OCI's `.wh.<name>`) and adds a server answering its argv and env.
+// Two-layer app images for the image tests, written as git commits by vcs-images in a memory
+// repository: a base layer, and a top layer that overwrites a file, whites one out (OCI's
+// `.wh.<name>`) and adds a server answering its argv and env. Each image is opened as the image
+// tests' hosts open them: gitImages(history), which checks the image commit and composes its
+// layers.
+import { createMemoryHistory } from "@statewalker/vcs-core";
+import { writeImage, writeLayer } from "@statewalker/vcs-images";
 import { writeText } from "@statewalker/webrun-files";
-import { overlay } from "@statewalker/webrun-files-composite";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import type { ImageConfig } from "../../src/images/index.ts";
+import { gitImages, type ImageConfig, type ImageSource } from "../../src/images/index.ts";
 
 export type TestImage = "python" | "node";
 
 export interface BuiltImage {
   name: TestImage;
   commit: string;
+  /** Its layer commits, bottom-up */
+  layers: string[];
   config: ImageConfig;
-  /** The image's files, composed */
-  open(): Promise<unknown>;
+}
+
+export interface TestImages {
+  images: BuiltImage[];
+  /** Opens an image of the repository by commit id */
+  source: ImageSource;
 }
 
 const PY_SERVER = `import http.server, json, os, socketserver, sys
@@ -44,6 +54,13 @@ export const IMAGE_CONFIGS: Record<TestImage, ImageConfig> = {
   },
 };
 
+const ME = {
+  name: "Builder",
+  email: "builder@example.com",
+  timestamp: 1700000000,
+  tzOffset: "+0000",
+};
+
 /** The files of each layer of image `name`, bottom-up. */
 export async function testLayers(name: TestImage): Promise<MemFilesApi[]> {
   const base = new MemFilesApi();
@@ -57,17 +74,35 @@ export async function testLayers(name: TestImage): Promise<MemFilesApi[]> {
   return [base, top];
 }
 
-/** The test images, each composed from its layers with OCI's whiteout rules. */
-export async function buildTestImages(): Promise<BuiltImage[]> {
-  const out: BuiltImage[] = [];
-  for (const [i, name] of (["python", "node"] as const).entries()) {
+/** The test images, as image commits of a new memory repository. */
+export async function buildTestImages(): Promise<TestImages> {
+  const history = createMemoryHistory();
+  const images: BuiltImage[] = [];
+  for (const name of ["python", "node"] as const) {
     const [base, top] = await testLayers(name);
-    out.push({
+    const layers = [];
+    for (const [i, files] of [base, top].entries())
+      layers.push(
+        await writeLayer(history, {
+          files: files as never,
+          subject: `${name} layer ${i}`,
+          inputsRecord: `command build ${name} ${i}`,
+          author: ME,
+        }),
+      );
+    const image = await writeImage(history, {
       name,
-      commit: String(i + 1).repeat(40),
+      tag: "1.0",
+      layers: layers.map((l) => l.commit),
       config: IMAGE_CONFIGS[name],
-      open: async () => overlay(top, base),
+      author: ME,
+    });
+    images.push({
+      name,
+      commit: image.commit,
+      layers: layers.map((l) => l.commit),
+      config: IMAGE_CONFIGS[name],
     });
   }
-  return out;
+  return { images, source: gitImages(history) };
 }

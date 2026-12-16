@@ -39,10 +39,11 @@
     "@statewalker/webrun-files-rpc": "^0.3.1",
     "@statewalker/webrun-rpc": "^0.18.0",
     "@statewalker/webrun-msgpack": "^0.17.0",
-    "@statewalker/webrun-streams": "^0.7.0"
+    "@statewalker/webrun-streams": "^0.7.0",
+    "@statewalker/vcs-images": "^0.1.0",
+    "@statewalker/webrun-files-composite": "^0.13.0"
   },
   "devDependencies": {
-    "@statewalker/webrun-files-composite": "^0.13.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
@@ -50,7 +51,8 @@
     "@playwright/test": "^1.65.0",
     "playwright": "^1.65.0",
     "@lifo-sh/core": "0.10.37",
-    "@statewalker/vcs-utils-node": "^0.15.2"
+    "@statewalker/vcs-utils-node": "^0.15.2",
+    "@statewalker/vcs-core": "^0.19.0"
   },
   "peerDependencies": {
     "@lifo-sh/core": ">=0.10.36"

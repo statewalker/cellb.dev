@@ -75,7 +75,7 @@ describe("images served from another process", () => {
 
   it("refuses an unknown image", async () => {
     const images = await connect();
-    await expect(images("f".repeat(40))).rejects.toThrow(/no image/);
+    await expect(images("f".repeat(40))).rejects.toThrow();
   });
 
   for (const rt of runtimes) {
