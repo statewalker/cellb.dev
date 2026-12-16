@@ -94,6 +94,16 @@ through `imageContainerEngine` of `@statewalker/cellb-containers`
 | A guest cannot change an image | A guest writes into the files other containers of the image read | The image is mounted read-only: the bridge answers every mutation `EROFS` before the FilesApi sees it, and a remote image's serving side answers only reads | `test/image-mount.test.ts`, `test/image-remote.test.ts`, `test/files-volume.test.ts` |
 | An image served by another process is read by whoever reaches its socket | A local process connects to the images socket and reads every image | Nothing in the protocol: listen on a Unix-domain socket or a loopback address the host controls | (documented) |
 
+## App images exported as OCI
+
+`@statewalker/cellb-containers/oci` exports an app image as an OCI image layout and pushes it to
+a registry ([OCI export](../../containers/README.md#oci-export)).
+
+| Property | Threat | What holds it | Tested by |
+|---|---|---|---|
+| An exported image is the image commit's content | A manifest edited, or a ref moved, exports other files under the image's name | The image commit is checked against its manifest (`readImage`) before export; every blob is named by the SHA-256 of its bytes, and the registry checks each digest on upload | `test/oci-export.test.ts`, `crane validate` in `test/oci-tools.test.ts` |
+| Registry credentials stay out of the layout | A token written next to the image leaks with it | `pushOciImage` takes them as request `headers` and writes nothing | (by construction) |
+
 ## What breaks
 
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with

@@ -144,6 +144,50 @@ jobs:
       - name: App image tests
         run: pnpm run test:images
 
+  # App images exported as OCI (packages/containers, statewalker/statewalker-root#817), checked by
+  # the native tools: git (each layer tar against `git ls-tree -r`), GNU tar, skopeo (the layout
+  # loads), Docker (the image runs with its entrypoint), and a real registry (pushOciImage over
+  # fetch; crane validates the pushed image, Docker pulls and runs it). OCI_TOOLS_REQUIRED makes a
+  # missing tool a failure, never a skip.
+  containers-oci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      registry:
+        image: registry:2.8.3
+        ports:
+          - 5000:5000
+    env:
+      OCI_TOOLS_REQUIRED: "1"
+      OCI_REGISTRY: http://localhost:5000
+      CRANE_VERSION: v0.20.2
+    defaults:
+      run:
+        working-directory: packages/containers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Install skopeo and crane
+        run: |
+          command -v skopeo || (sudo apt-get update && sudo apt-get install -y skopeo)
+          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin crane
+          skopeo --version
+          crane version
+          docker version --format '{{.Server.Version}}'
+      - name: Lint
+        run: pnpm exec biome check src/oci test/oci-*.ts test/fixtures/oci-images.ts
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: OCI export tests
+        run: pnpm run test:oci
+
   # The platform packages (packages/platform*, esm-cdn, bundler, astro-builder, notebooks): lint,
   # typecheck, unit tests and the per-host builds. Their end-to-end checks need celld, wrangler
   # and Chromium and take minutes per host; they run by hand (packages/platform/README.md).
@@ -193,7 +237,7 @@ jobs:
   # changes pnpm-lock.yaml alone (statewalker/statewalker-ci's merge-lockfile.yml;
   # statewalker-root docs/process/merging.md).
   lockfile:
-    needs: [cellb, platform, checks, containers-images]
+    needs: [cellb, platform, checks, containers-images, containers-oci]
     # !cancelled(): also after a failed check job, so the pull request gets a comment saying why.
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.head_ref == 'deps/statewalker-lockfile' }}
     permissions:
