@@ -738,6 +738,18 @@ importers:
       '@statewalker/cellb':
         specifier: workspace:*
         version: link:../cellb
+      '@statewalker/vcs-commands':
+        specifier: ^0.22.0
+        version: 0.22.0
+      '@statewalker/vcs-core':
+        specifier: ^0.19.0
+        version: 0.19.0
+      '@statewalker/vcs-images':
+        specifier: ^0.1.0
+        version: 0.1.0
+      '@statewalker/vcs-utils':
+        specifier: ^0.15.0
+        version: 0.15.0
       '@statewalker/webrun-files':
         specifier: 'catalog:'
         version: 0.12.1
@@ -757,6 +769,12 @@ importers:
       '@playwright/test':
         specifier: ^1.65.0
         version: 1.65.1
+      '@statewalker/vcs-store-files':
+        specifier: ^0.20.0
+        version: 0.20.0
+      '@statewalker/vcs-utils-node':
+        specifier: ^0.15.2
+        version: 0.15.2
       '@statewalker/webrun-files-composite':
         specifier: ^0.12.0
         version: 0.12.1
@@ -3061,23 +3079,62 @@ packages:
   '@statewalker/vcs-commands@0.14.0':
     resolution: {integrity: sha512-TmRbEyxCVNW3Mj1YfyGaoEr/c/66h7SGu4ifkezOg2mcwW1V3I4KrK7k/dzXmrwi8Sa6QaD9pNEbxMHKAF19bw==}
 
+  '@statewalker/vcs-commands@0.22.0':
+    resolution: {integrity: sha512-mJfDKNshQHO344AAedLuHwS9xKVhnOKCFBv5+6rnM9eqfheVm//Oayn+p2q1R8uLJnORsQlosEzzbk21LXRf2g==}
+
   '@statewalker/vcs-core@0.13.0':
     resolution: {integrity: sha512-Z+l0dSm6PGa9hlcIdFJcTwKQXkzLiVJmdxTl4+cSsdUuRRmF1PdAgkyjdFQDQzwKt+H1tramWG24vs6Pzn6VGw==}
+
+  '@statewalker/vcs-core@0.18.1':
+    resolution: {integrity: sha512-+sNC9AVnT08WZvqL5VYlnAmOv/2BvbcshsRPkyLxWZRCn+X5GUz67rCP7aWErFzeJwjDCRB3vqBwtLAKB2XeGg==}
+
+  '@statewalker/vcs-core@0.19.0':
+    resolution: {integrity: sha512-o7otiXApqxJRw7MykDZfthBGETJjGCkizV5ie/MXeP3tReWThle2DGYmXR+Dola2zBV/SqXiErxLY9V7gydY2Q==}
+
+  '@statewalker/vcs-images@0.1.0':
+    resolution: {integrity: sha512-+eNqEVulyxYb3mnhAgpefvRqfRevKgHhJ/9JwtZG6LBiPAC3lpEQ4gXk7Jny3d/p2hl7hEVrWSGjqZuL/x+GfA==}
 
   '@statewalker/vcs-store-files@0.13.0':
     resolution: {integrity: sha512-oSlUeS31KyPSujz0dSClGrOvK+Ov3pW8GiuBJg9GyTjKvf1NtRh0QsGAkZkqsWBqAJEQB/Ax4OPoSnQqBsSauQ==}
 
+  '@statewalker/vcs-store-files@0.19.0':
+    resolution: {integrity: sha512-c8ZF0U4kkZRaullV2wUt42rZeGzt11w3w0yjsxnkcByxyiflgW1VEycqEvtFhrjj7hRJv32BEjw4DbVlZQ3Pfg==}
+
+  '@statewalker/vcs-store-files@0.20.0':
+    resolution: {integrity: sha512-0uCNElk0zuHkarSGWl/2tSTkLYQ/Er+ZP87M8HLbzdARp0FEdTbBCckvJI0rbBqrfceorcsIJxIF+PbbBRPHKw==}
+
   '@statewalker/vcs-store-mem@0.13.0':
     resolution: {integrity: sha512-hWlHdr8ep/WcJSA04wQf7DA35i49fyW8JAhreHbRTs6Ktnx9/A96l6ft0alcJ+J9e1FgT6aG/wYpmFcVWGN6Jw==}
+
+  '@statewalker/vcs-store-mem@0.19.0':
+    resolution: {integrity: sha512-ORrnPWUvHfPxQY3x23De2un8+tBxAj+eK89ixiTmb+C3yv8unpe61G6WqwSMUoUQieosac2A2rDeMKat4rAMfA==}
 
   '@statewalker/vcs-transport@0.14.0':
     resolution: {integrity: sha512-uF/BFkAb0Ke0C8kmntdV2ii+qabxMvHx8tDbpoy4XgyDsYz8GzCmx4rh4w6BBhwdr0WuKhcHkGSBBalgeachKg==}
 
+  '@statewalker/vcs-transport@0.21.0':
+    resolution: {integrity: sha512-HpfZPaINftHFaXODSL8FgLs/P3NRk85BMLOKcKWJrpw2VjRR6wgYC0RxwitYAaFLWEl6c1tV531Ttvk0foSDng==}
+
+  '@statewalker/vcs-utils-node@0.15.2':
+    resolution: {integrity: sha512-Lzuio5ahf3iFXKqXGqpI2MFyxCc3IGC6cOq2U1pmOJI8w8hoyuLPvVJqFJqL4/bafeoHl8KOirVfhhPhqloT2w==}
+
   '@statewalker/vcs-utils@0.11.1':
     resolution: {integrity: sha512-l1Ncc3MeqC79Jgj+e7kdGutw4yDtmODpCaz37nKmNNayIK+zBHgm+IkZyAo65plvjCHQgN2hsHOkLi/ZBc/EBA==}
 
+  '@statewalker/vcs-utils@0.14.1':
+    resolution: {integrity: sha512-ji7Toht2eSSZUjMCpK/eD0inQsZ7OoMe3pclJDEXSLCo61/i41VT2EZyjY+3E3yW5kNXKZp0ft8s0zVfHvm3eA==}
+
+  '@statewalker/vcs-utils@0.15.0':
+    resolution: {integrity: sha512-NRkHdHv/n8Np8Z4Q1Ehr4l+wtCyAZ0VNuPlqlMDK7LWVg2itAoHM2OFF1pd1sQqst6fZLlPH0gXM3Wnvz7HBnQ==}
+
   '@statewalker/vcs-working-tree@0.13.0':
     resolution: {integrity: sha512-xyaOkaMDOAdIzq0/SlL+hj+ONlrGGdAVtDH0bw+Ih29hq3/Ja75aZDcGzIq0JcjjF8luARZHB10NVDRrpegXdg==}
+
+  '@statewalker/vcs-working-tree@0.19.0':
+    resolution: {integrity: sha512-IvGDwZSfesiW6R8Sbu+mYuoEoOmcog4T1Pphkjk7zpD+XgwHdBnsP9dP3YGGBZ9N5VOv3C7nJM0OfIldPlKxjg==}
+
+  '@statewalker/vcs-working-tree@0.20.0':
+    resolution: {integrity: sha512-LRPA3Fx7mg87m4gy88HlDaqixooQv5qD/hOiUxGRnslrKGQQoMbGKlNJuda7An6ZzPslffNTYQ+XsdFjxXpN3g==}
 
   '@statewalker/webrun-biscuit@0.2.3':
     resolution: {integrity: sha512-OgdQqAzzmDI2OQd8Mt1pWlEkAbshIbql0lbRitBqCVAZG0zuGtAS+K2qSoTEczdDGWUrAH+hm/cD9UdoDOXfJA==}
@@ -3095,6 +3152,9 @@ packages:
 
   '@statewalker/webrun-files-composite@0.12.1':
     resolution: {integrity: sha512-D+0mjEd/hVZA4PILVS3gyysacjZTnadh69TKTTuUJY1fCPTXdi6Ia3B2wi1a2koEpNt/kT/i6D/8nJbD9xDfdQ==}
+
+  '@statewalker/webrun-files-composite@0.13.0':
+    resolution: {integrity: sha512-Z7e4Ab5qerDyuhxnl0cadpHbmZQC2qcyhO484IVkCU9yab+z7iHXs4ET+6cO6LYt5sXlmflYU9dx91drTM5yVA==}
 
   '@statewalker/webrun-files-mem@0.12.1':
     resolution: {integrity: sha512-LX7Byo1Hosaxsq1ReN009um60YmiwpDK3lWZGHUwOL6fA3yFGDXFZD6x0rvpkJ+lVXSGtQdABgrMGNKl3PLirA==}
@@ -8859,10 +8919,36 @@ snapshots:
       '@statewalker/vcs-working-tree': 0.13.0
       '@statewalker/webrun-rpc': 0.15.2
 
+  '@statewalker/vcs-commands@0.22.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.18.1
+      '@statewalker/vcs-store-files': 0.19.0
+      '@statewalker/vcs-store-mem': 0.19.0
+      '@statewalker/vcs-transport': 0.21.0
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/vcs-working-tree': 0.19.0
+      '@statewalker/webrun-rpc': 0.15.2
+
   '@statewalker/vcs-core@0.13.0':
     dependencies:
       '@statewalker/vcs-utils': 0.11.1
       '@statewalker/webrun-storage': 0.3.0
+
+  '@statewalker/vcs-core@0.18.1':
+    dependencies:
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/webrun-storage': 0.3.0
+
+  '@statewalker/vcs-core@0.19.0':
+    dependencies:
+      '@statewalker/vcs-utils': 0.15.0
+      '@statewalker/webrun-storage': 0.3.0
+
+  '@statewalker/vcs-images@0.1.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.19.0
+      '@statewalker/vcs-utils': 0.15.0
+      '@statewalker/webrun-files-composite': 0.13.0
 
   '@statewalker/vcs-store-files@0.13.0':
     dependencies:
@@ -8870,11 +8956,29 @@ snapshots:
       '@statewalker/vcs-utils': 0.11.1
       '@statewalker/vcs-working-tree': 0.13.0
 
+  '@statewalker/vcs-store-files@0.19.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.18.1
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/vcs-working-tree': 0.19.0
+
+  '@statewalker/vcs-store-files@0.20.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.19.0
+      '@statewalker/vcs-utils': 0.15.0
+      '@statewalker/vcs-working-tree': 0.20.0
+
   '@statewalker/vcs-store-mem@0.13.0':
     dependencies:
       '@statewalker/vcs-core': 0.13.0
       '@statewalker/vcs-utils': 0.11.1
       '@statewalker/vcs-working-tree': 0.13.0
+
+  '@statewalker/vcs-store-mem@0.19.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.18.1
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/vcs-working-tree': 0.19.0
 
   '@statewalker/vcs-transport@0.14.0':
     dependencies:
@@ -8884,7 +8988,36 @@ snapshots:
       '@statewalker/webrun-rpc': 0.15.2
       '@statewalker/webrun-streams': 0.6.2
 
+  '@statewalker/vcs-transport@0.21.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.18.1
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/webrun-http-streams': 0.8.2
+      '@statewalker/webrun-rpc': 0.15.2
+      '@statewalker/webrun-streams': 0.6.2
+
+  '@statewalker/vcs-utils-node@0.15.2':
+    dependencies:
+      '@statewalker/vcs-utils': 0.14.1
+      '@statewalker/webrun-files': 0.12.1
+      '@statewalker/webrun-files-node': 0.12.1
+      '@statewalker/webrun-rpc': 0.15.2
+
   '@statewalker/vcs-utils@0.11.1':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      '@statewalker/webrun-files': 0.12.1
+      '@statewalker/webrun-files-mem': 0.12.1
+      pako: 3.0.3
+
+  '@statewalker/vcs-utils@0.14.1':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      '@statewalker/webrun-files': 0.12.1
+      '@statewalker/webrun-files-mem': 0.12.1
+      pako: 3.0.3
+
+  '@statewalker/vcs-utils@0.15.0':
     dependencies:
       '@noble/hashes': 2.4.0
       '@statewalker/webrun-files': 0.12.1
@@ -8895,6 +9028,16 @@ snapshots:
     dependencies:
       '@statewalker/vcs-core': 0.13.0
       '@statewalker/vcs-utils': 0.11.1
+
+  '@statewalker/vcs-working-tree@0.19.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.18.1
+      '@statewalker/vcs-utils': 0.14.1
+
+  '@statewalker/vcs-working-tree@0.20.0':
+    dependencies:
+      '@statewalker/vcs-core': 0.19.0
+      '@statewalker/vcs-utils': 0.15.0
 
   '@statewalker/webrun-biscuit@0.2.3':
     dependencies:
@@ -8917,6 +9060,10 @@ snapshots:
       '@statewalker/webrun-files': 0.12.1
 
   '@statewalker/webrun-files-composite@0.12.1':
+    dependencies:
+      '@statewalker/webrun-files': 0.12.1
+
+  '@statewalker/webrun-files-composite@0.13.0':
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 

@@ -82,6 +82,16 @@ Some loaders set one for you:
   seen before, and is addressed to this node
   ([celld compatibility](celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)).
 
+## App images exported as OCI
+
+`@statewalker/cellb-containers/oci` exports an app image as an OCI image layout and pushes it to
+a registry ([OCI export](../../containers/README.md#oci-export)).
+
+| Property | Threat | What holds it | Tested by |
+|---|---|---|---|
+| An exported image is the image commit's content | A manifest edited, or a ref moved, exports other files under the image's name | The image commit is checked against its manifest (`readImage`) before export; every blob is named by the SHA-256 of its bytes, and the registry checks each digest on upload | `test/oci-export.test.ts`, `crane validate` in `test/oci-tools.test.ts` |
+| Registry credentials stay out of the layout | A token written next to the image leaks with it | `pushOciImage` takes them as request `headers` and writes nothing | (by construction) |
+
 ## What breaks
 
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with

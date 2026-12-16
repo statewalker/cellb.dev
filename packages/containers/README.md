@@ -56,6 +56,7 @@ both.
 | `warm-pool` | `WarmPool<T>`: a dependency-free pool of single-use instances (keeps N ready, replaces on take, queues with timeouts, backs off) |
 | `worker` | `serveContainerWorker(endpoint, makeEngine)`: any engine served from a worker; `wasmerWorkerEngine(wasmer, files)` |
 | `lifo` | `lifoContainerEngine(lifo, { files, egress, webSocket })`: containers on [Lifo](https://lifo.sh) (shell, `npm`, Node-compatible JS) with no network unless `egress: "host"` and `enableInternet`; WebSockets into the box through `getTcpPort().fetch()`; `webSocket`: the WHATWG class the box's own sockets use; `syncHostFiles` mounts a FilesApi through synchronous hooks. For trusted code only: Lifo is not a security boundary (see Isolation) |
+| `oci` | App images as OCI: `exportImageOci(history, imageCommit, layout)` writes an OCI image layout on a FilesApi (one gzip tar per layer, written by `git archive`'s tar writer; reproducible digests), `pushOciImage(layout, { registry, repository })` pushes it with the OCI distribution API over `fetch` ([OCI export](#oci-export)) |
 | `websocket` | `containerWebSocket(container, port)`: a WHATWG `WebSocket` class whose sockets reach a container's server (an upgrade through `getTcpPort(port).fetch()`, answered with 101 and a `MessagePort`, as in `@statewalker/webrun-http-browser`); the Lifo engine supports it |
 
 ```js
@@ -229,6 +230,48 @@ const pool = createContainerPool(engine, mounts, { image, size: 4 });
 Tested: after a runaway loop times out, the process's CPU over the next 2 seconds is back to idle
 (under 600 ms, against about 2,000 ms while the loop spins) and the next run is served
 (`test/pool-recycle.test.ts`).
+
+## OCI export
+
+An app image (layers as git commits, `@statewalker/vcs-images`) can be exported as an
+[OCI image layout](https://github.com/opencontainers/image-spec/blob/main/image-layout.md) for
+runtimes that need a real image (Docker, Cloudflare Containers), and pushed to a registry
+(`@statewalker/cellb-containers/oci`; ADR app-images-as-git-layers, section 3):
+
+```js
+import { exportImageOci, pushOciImage } from "@statewalker/cellb-containers/oci";
+
+// any FilesApi: a directory in Node, OPFS in a browser, memory
+await exportImageOci(history, imageCommit, layout, { ref: "1.0" });
+await pushOciImage(layout, { registry: "https://registry.example.com", repository: "team/app", ref: "1.0",
+  headers: { authorization: `Bearer ${token}` } });
+```
+
+- **The layout** holds `oci-layout`, `index.json` (the manifest named by `ref`, other tags kept)
+  and `blobs/sha256/`. It is derived data: delete it and export again from the git objects.
+- **Each layer is one gzip tar**, written with `git archive`'s tar writer (vcs-commands): exactly
+  the entries of `git ls-tree -r` of the layer's tree, in tree order, placed under the image's
+  `mountPath` (`app/…` by default, as cellb mounts it, so the manifest's entrypoint names the same
+  paths under Docker), files 0644 or 0755 (`tar.umask` 022), symbolic links as links, uid and gid
+  0, every entry's mtime the layer commit's committer time. Whiteouts (`.wh.<name>`,
+  `.wh..wh..opq`) are already OCI's files and pass through. No directory entries: runtimes create
+  parents. Empty directories, owners and setuid bits are not kept (git cannot hold them).
+- **The config** maps `entrypoint`, `cmd`, `env` (as `K=V`) and `workdir` onto OCI's `Entrypoint`,
+  `Cmd`, `Env` and `WorkingDir`; `created` is the image commit's committer time, the platform
+  `linux/amd64` unless `platform` names another, and the manifest records the image commit as
+  `org.opencontainers.image.revision`.
+- **Reproducible:** the same image always gives the same digests (with one gzip implementation:
+  `CompressionStream` in Node and in browsers may differ in their gzip bytes; the layers' diff_ids,
+  digests of the uncompressed tars, never vary). Digests are computed while streaming (vcs-utils'
+  SHA-256); no layer is held whole in memory.
+- **Push:** each blob the registry lacks is uploaded in chunks (`POST`, `PATCH` per chunk, `PUT`
+  with its digest), then the manifest is `PUT` under its tag; blobs the registry has are skipped.
+  `headers` go with every request (a registry's token); the token flow (`WWW-Authenticate`) is the
+  caller's.
+
+Checked by the native tools in CI (`containers-oci`): native git and GNU tar list the layers,
+skopeo loads the layout, Docker runs the image with its entrypoint (and applies the whiteouts),
+and a real registry takes the push, which crane validates and Docker pulls and runs.
 
 ## Threads: where each part runs
 
@@ -409,7 +452,12 @@ its public API does not expose; each is a change to ask upstream for:
 ```bash
 pnpm --filter @statewalker/cellb-containers test
 pnpm --filter @statewalker/cellb-containers e2e
+pnpm --filter @statewalker/cellb-containers test:oci
 ```
+
+`test:oci` runs the OCI export tests; the skopeo, Docker and registry checks need those tools (and
+`OCI_REGISTRY`, a registry's URL) and are skipped without them, unless `OCI_TOOLS_REQUIRED=1`
+(CI's `containers-oci` job), where a missing tool fails the run.
 
 `test` runs in Node (the Node example is skipped without JSPI, that is before Node 24). `e2e` runs
 Chromium through Playwright; `PW_CHROMIUM` picks the binary. The first run downloads the WASIX
