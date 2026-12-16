@@ -18,6 +18,7 @@ export type FsErrorCode =
   | "ENOENT"
   | "EEXIST"
   | "EACCES"
+  | "EROFS"
   | "ENOTDIR"
   | "EISDIR"
   | "ENOTEMPTY"
@@ -268,7 +269,8 @@ export class FilesVolume {
   // ---- writes -----------------------------------------------------------------------------
 
   #mutable(rel: string) {
-    if (this.#readOnly) fail("EACCES", `read-only mount: ${rel}`);
+    // a read-only mount is a read-only filesystem (EROFS), not a refused permission
+    if (this.#readOnly) fail("EROFS", `read-only mount: ${rel}`);
     if (rel === "") fail("EACCES", "cannot change the mount's root");
   }
 

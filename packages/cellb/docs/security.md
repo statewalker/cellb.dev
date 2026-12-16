@@ -82,6 +82,18 @@ Some loaders set one for you:
   seen before, and is addressed to this node
   ([celld compatibility](celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)).
 
+## App images in containers
+
+`ctx.container` can start from an app image (`cellb.containers.<class>.image`, a commit id),
+through `imageContainerEngine` of `@statewalker/cellb-containers`
+([App images](../../containers/README.md#app-images)).
+
+| Property | Threat | What holds it | Tested by |
+|---|---|---|---|
+| An image's content is fixed | A ref moved, or a manifest edited, swaps the files a class runs | The image is mounted by commit id only (a ref name or a short id is refused); the image commit is checked against its manifest (parents are its layers, trees as recorded) before it is composed | `test/image-spec.test.ts`, vcs-images' tests |
+| A guest cannot change an image | A guest writes into the files other containers of the image read | The image is mounted read-only: the bridge answers every mutation `EROFS` before the FilesApi sees it, and a remote image's serving side answers only reads | `test/image-mount.test.ts`, `test/image-remote.test.ts`, `test/files-volume.test.ts` |
+| An image served by another process is read by whoever reaches its socket | A local process connects to the images socket and reads every image | Nothing in the protocol: listen on a Unix-domain socket or a loopback address the host controls | (documented) |
+
 ## What breaks
 
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with

@@ -110,6 +110,7 @@ export function wasmerContainerEngine(
       await Promise.all([...handles].map((h) => h.destroy().catch(() => {})));
     },
     async start(spec) {
+      if (spec.image !== undefined) throw imageRefused();
       if (spec.enableInternet && opts.egress !== "host")
         throw new Error(
           'enableInternet: true needs an egress policy: wasmerContainerEngine(wasmer, { egress: "host" }) for trusted build steps',
@@ -204,4 +205,11 @@ export function wasmerContainerEngine(
 export function wasmerWorkerEngine(wasmer: WasmerLike, files: PortLike): ContainerEngine {
   installHostFiles(forwardHostFiles(files));
   return wasmerContainerEngine(wasmer);
+}
+
+/** What an engine that does not open images answers a spec with an `image`. */
+export function imageRefused(): Error {
+  return new Error(
+    "this engine cannot start an image: wrap it with imageContainerEngine(engine, { images, mounts })",
+  );
 }

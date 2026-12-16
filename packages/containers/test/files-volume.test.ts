@@ -135,13 +135,17 @@ describe("FilesVolume", () => {
     await expect(volume.request("sync", [])).resolves.toBeNull();
   });
 
-  it("is read-only when asked: every mutation fails with EACCES", async () => {
+  it("is read-only when asked: every mutation fails with EROFS", async () => {
     const ro = new FilesVolume(files, { readOnly: true });
     expect(await code(ro.request("open", ["x.txt", false, true, true, false, false, false]))).toBe(
-      "EACCES",
+      "EROFS",
     );
-    expect(await code(ro.request("mkdir", ["d"]))).toBe("EACCES");
-    expect(await code(ro.request("remove", ["docs/a.txt"]))).toBe("EACCES");
+    expect(
+      await code(ro.request("open", ["docs/a.txt", true, true, false, false, false, false])),
+    ).toBe("EROFS");
+    expect(await code(ro.request("mkdir", ["d"]))).toBe("EROFS");
+    expect(await code(ro.request("remove", ["docs/a.txt"]))).toBe("EROFS");
+    expect(await code(ro.request("rename", ["docs/a.txt", "b.txt"]))).toBe("EROFS");
     expect(await ro.request("stat", ["docs/a.txt"])).toMatchObject({ kind: "file" });
   });
 
