@@ -91,7 +91,14 @@ export interface WranglerConfig {
  * entrypoint and its environment.
  */
 export interface CellbContainerImage {
-  packages: string[];
+  /**
+   * The commit id of an app image to start from (ContainerSpec's `image`): its files are mounted
+   * read-only and its config gives the command, environment, working directory and packages,
+   * which the keys below extend or override.
+   */
+  image?: string;
+  /** WASIX packages (with `image`: added to the image's) */
+  packages?: string[];
   files?: Record<string, string>;
   entrypoint?: string[];
   /** The working directory of the entrypoint and of exec() (Docker's WORKDIR). */
@@ -377,7 +384,7 @@ export function createProjectRuntime(
       unsupported.push(
         `containers[${c.class_name}] (file references of cellb.containers.${c.class_name} were not read)`,
       );
-    else containerImages[c.class_name] = { ...image };
+    else containerImages[c.class_name] = { ...image, packages: image.packages ?? [] };
   }
   for (const b of config.durable_objects?.bindings ?? []) {
     if (b.script_name) unsupported.push(`durable_objects.bindings[${b.name}].script_name`);
