@@ -52,7 +52,12 @@ if (mode === "node") {
   });
   stops.push(() => server.close());
   homeserver = server.url;
-} else if (values.rebuild || !existsSync(join(app, "dist/cellb/worker.js"))) {
+} else if (
+  values.rebuild ||
+  // Both outputs of build-browser.ts: an interrupted build leaves the first without the second.
+  !existsSync(join(app, "dist/cellb/worker.js")) ||
+  !existsSync(join(app, "dist/cellb-sw.js"))
+) {
   console.log("Building the browser installation (dist/cellb, dist/cellb-sw.js)…");
   execFileSync(
     process.execPath,
