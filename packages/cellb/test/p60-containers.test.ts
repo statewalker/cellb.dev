@@ -244,6 +244,25 @@ describe("containers in a project (wrangler `containers` + `cellb.containers`)",
     });
   });
 
+  it("passes an app image (cellb.containers.<class>.image, a commit id) to the engine", async () => {
+    const dir = project(true);
+    const cfg = JSON.parse(readFileSync(join(dir, "wrangler.json"), "utf8"));
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    cfg.cellb.containers.Runner = { image: commit, env: { MODE: "class" } };
+    writeFileSync(join(dir, "wrangler.json"), JSON.stringify(cfg));
+    const { engine, starts } = fakeEngine();
+    const { runtime, unsupported } = await loadNodeProject(dir, {
+      openSql: nodeSqliteOpener(),
+      files: undefined as never,
+      containers: engine,
+    });
+    closers.push(() => runtime.close());
+    expect(unsupported.filter((u) => u.startsWith("containers"))).toEqual([]);
+    await runtime.fetch(new Request("http://x/hi"));
+    // the engine (imageContainerEngine in @statewalker/cellb-containers) opens the image
+    expect(starts[0]).toMatchObject({ image: commit, packages: [], env: { MODE: "class" } });
+  });
+
   it("still reports a container class without an image, or without an engine", async () => {
     const noImage = await loadNodeProject(project(false), {
       openSql: nodeSqliteOpener(),

@@ -19,11 +19,13 @@
     "./pool": "./src/pool.ts",
     "./lifo": "./src/lifo-engine.ts",
     "./worker": "./src/worker.ts",
+    "./images": "./src/images/index.ts",
     "./oci": "./src/oci/index.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
     "test": "vitest run",
+    "test:images": "vitest run test/image-",
     "test:oci": "vitest run test/oci-",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
@@ -36,13 +38,17 @@
     "@statewalker/webrun-files-mem": "catalog:",
     "@statewalker/cellb": "workspace:*",
     "@statewalker/webrun-http-browser": "catalog:",
+    "@statewalker/webrun-files-rpc": "^0.3.1",
+    "@statewalker/webrun-rpc": "^0.18.0",
+    "@statewalker/webrun-msgpack": "^0.17.0",
+    "@statewalker/webrun-streams": "^0.7.0",
     "@statewalker/vcs-images": "^0.1.0",
+    "@statewalker/webrun-files-composite": "^0.13.0",
     "@statewalker/vcs-core": "^0.19.0",
     "@statewalker/vcs-commands": "^0.22.0",
     "@statewalker/vcs-utils": "^0.15.0"
   },
   "devDependencies": {
-    "@statewalker/webrun-files-composite": "^0.12.0",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
@@ -50,8 +56,8 @@
     "@playwright/test": "^1.65.0",
     "playwright": "^1.65.0",
     "@lifo-sh/core": "0.10.37",
-    "@statewalker/vcs-store-files": "^0.20.0",
-    "@statewalker/vcs-utils-node": "^0.15.2"
+    "@statewalker/vcs-utils-node": "^0.15.2",
+    "@statewalker/vcs-store-files": "^0.20.0"
   },
   "peerDependencies": {
     "@lifo-sh/core": ">=0.10.36"

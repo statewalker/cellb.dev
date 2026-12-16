@@ -12,7 +12,12 @@ import {
   requestedProtocols,
   upgradeWebSocket,
 } from "@statewalker/webrun-http-browser";
-import type { ContainerEngine, ContainerHandle, ExecResult } from "./engine.ts";
+import {
+  type ContainerEngine,
+  type ContainerHandle,
+  type ExecResult,
+  imageRefused,
+} from "./engine.ts";
 import { type SyncFilesCall, syncHostFiles } from "./files/sync-client.ts";
 import { CHUNK_BYTES } from "./files/volume.ts";
 import type { PortLike } from "./rpc.ts";
@@ -328,6 +333,7 @@ export function lifoContainerEngine(
       unguard();
     },
     async start(spec) {
+      if (spec.image !== undefined) throw imageRefused();
       if (spec.enableInternet && opts.egress !== "host")
         throw new Error(
           'enableInternet: true is refused: this engine has no egress (lifoContainerEngine(lifo, { egress: "host" }))',

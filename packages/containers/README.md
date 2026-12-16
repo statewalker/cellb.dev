@@ -56,6 +56,7 @@ both.
 | `warm-pool` | `WarmPool<T>`: a dependency-free pool of single-use instances (keeps N ready, replaces on take, queues with timeouts, backs off) |
 | `worker` | `serveContainerWorker(endpoint, makeEngine)`: any engine served from a worker; `wasmerWorkerEngine(wasmer, files)` |
 | `lifo` | `lifoContainerEngine(lifo, { files, egress, webSocket })`: containers on [Lifo](https://lifo.sh) (shell, `npm`, Node-compatible JS) with no network unless `egress: "host"` and `enableInternet`; WebSockets into the box through `getTcpPort().fetch()`; `webSocket`: the WHATWG class the box's own sockets use; `syncHostFiles` mounts a FilesApi through synchronous hooks. For trusted code only: Lifo is not a security boundary (see Isolation) |
+| `images` | App images (layers as git commits): `imageContainerEngine(engine, { images, mounts })` starts a spec's `image` (a commit id) with the image's files read-only at its `mountPath` and its config as the spec; `gitImages(history)`, `remoteImages(port)` / `serveImages(port, images)` (an image held by another thread or process), `messagePortOverBytes(duplex)`, `imageContainerSpec(config, mountId)` ([App images](#app-images)) |
 | `oci` | App images as OCI: `exportImageOci(history, imageCommit, layout)` writes an OCI image layout on a FilesApi (one gzip tar per layer, written by `git archive`'s tar writer; reproducible digests), `pushOciImage(layout, { registry, repository })` pushes it with the OCI distribution API over `fetch` ([OCI export](#oci-export)) |
 | `websocket` | `containerWebSocket(container, port)`: a WHATWG `WebSocket` class whose sockets reach a container's server (an upgrade through `getTcpPort(port).fetch()`, answered with 101 and a `MessagePort`, as in `@statewalker/webrun-http-browser`); the Lifo engine supports it |
 
@@ -231,6 +232,82 @@ Tested: after a runaway loop times out, the process's CPU over the next 2 second
 (under 600 ms, against about 2,000 ms while the loop spins) and the next run is served
 (`test/pool-recycle.test.ts`).
 
+## App images
+
+An **app image** is the files a container starts from, as a stack of layers, each layer a git
+commit, the image a commit whose parents are its layers and whose tree holds `image.json`
+([ADR app-images-as-git-layers](https://github.com/statewalker/statewalker-root/blob/main/subjects/ai-harness/adr/2026-12-16-app-images-as-git-layers.md);
+the git side is `@statewalker/vcs-images`). The `images` module (`@statewalker/cellb-containers/images`)
+starts containers from them:
+
+```js
+import { HostMounts, installHostFiles } from "@statewalker/cellb-containers";
+import { gitImages, imageContainerEngine } from "@statewalker/cellb-containers/images";
+
+const mounts = new HostMounts();
+installHostFiles(mounts); // or serveHostFiles(port, mounts) for an engine in a worker
+const engine = imageContainerEngine(wasmerContainerEngine(wasmer), {
+  mounts,
+  images: gitImages(history), // a vcs-core History holding the image and its layers
+});
+const c = createContainer(engine, { packages: [], image: imageCommitId });
+await c.start(); // the image's files at /app, read-only; its entrypoint + cmd running
+```
+
+In a project, a class names the image in its manifest, and `loadProject(dir, { containers: engine })`
+gives its objects `ctx.container` started from it:
+
+```jsonc
+"cellb": { "containers": { "App": { "image": "<image commit id>" } } }
+```
+
+- **Mounted by commit id.** `image` must be a full commit id (40 or 64 hex digits); a ref name is
+  refused, so the content cannot change under a running class. `gitImages` checks the image
+  (`readImage`: its parents are the manifest's layers, each layer's tree the manifest's) before
+  composing it.
+- **Read-only, at `mountPath`.** The layers are composed with OCI's whiteout rules into one
+  read-only FilesApi, registered in `mounts` with `readOnly` and mounted at the manifest's
+  `mountPath` (default `/app`). Every write answers `EROFS`. The mount is released with the container.
+- **The config fills the spec.** `cmd` is appended to `entrypoint` (Docker's ENTRYPOINT and CMD),
+  `env`, `workdir` and `packages` become the `ContainerSpec`'s. The class's own keys extend the
+  image: its packages are added, its `env` merged over the image's, and an explicit `entrypoint`
+  replaces the image's whole command (`docker run --entrypoint`). `imageContainerSpec(config, id)`
+  is that mapping on its own.
+- **Lost, as git cannot hold them:** empty directories, owners, setuid and other mode bits.
+
+### An image held by another process
+
+The shared-memory bridge answers a blocked guest through a `SharedArrayBuffer`, which cannot cross
+a socket. Its host side therefore stays in the guest's process (`HostMounts`), and reaches an image
+held elsewhere through an asynchronous protocol on a `MessagePort`: `serveImages(port, images)` on
+the side that holds the git objects, `remoteImages(port)` on the guest's side. It carries
+webrun-files-rpc's FilesApi calls (reads only: the serving side refuses every write with `EROFS`)
+as plain values, so the port can be a `MessageChannel`'s, a worker's, or a socket's. Between Node
+processes, `@statewalker/vcs-utils-node`'s `connectSocketPort` / `listenSocketPorts` turn a socket
+into a port carrying its bytes, and `messagePortOverBytes(duplexOverPort(port))` carries the
+messages over them (MessagePack frames):
+
+```js
+// the process holding the images
+await listenSocketPorts({ port: 9500 }, (socketPort) => {
+  const call = duplexOverPort(socketPort);
+  socketPort.start();
+  serveImages(messagePortOverBytes(call), gitImages(history));
+});
+
+// the guest's process
+const socketPort = await connectSocketPort({ port: 9500 });
+const call = duplexOverPort(socketPort);
+socketPort.start();
+const engine = imageContainerEngine(wasmerEngine, {
+  mounts,
+  images: remoteImages(messagePortOverBytes(call)),
+});
+```
+
+The socket is not authenticated: whoever reaches it can read every image the serving side opens.
+Listen on a Unix-domain socket or a loopback address.
+
 ## OCI export
 
 An app image (layers as git commits, `@statewalker/vcs-images`) can be exported as an
@@ -339,7 +416,9 @@ const id = mounts.add(view);
   at its first open for writing, so guests that never close explicitly still see the error. Cost:
   one rewrite of the file per first open for writing.
 - Paths are relative to the mount; `..` that escapes it is `EACCES`, absolute paths `EINVAL`.
-- `HostMounts.add(files, { readOnly: true })` refuses every mutation before the FilesApi sees it.
+- `HostMounts.add(files, { readOnly: true })` refuses every mutation with `EROFS` before the
+  FilesApi sees it (a read-only filesystem, not a refused permission). Lifo guests see `EROFS`;
+  Wasmer's core, compiled into the SDK, gives the guest `EPERM` for every refusal.
 - An unregistered mount id answers `ENOENT`.
 
 Protocol details the volume handles: reads and writes in chunks of at most 64 KiB; files opened for
@@ -452,8 +531,12 @@ its public API does not expose; each is a change to ask upstream for:
 ```bash
 pnpm --filter @statewalker/cellb-containers test
 pnpm --filter @statewalker/cellb-containers e2e
+pnpm --filter @statewalker/cellb-containers test:images
 pnpm --filter @statewalker/cellb-containers test:oci
 ```
+
+`test:images` runs the app-image tests alone (Wasmer and Lifo, an image served from another Node
+process); CI runs them on every pull request (`containers-images` in `.github/workflows/ci.yml`).
 
 `test:oci` runs the OCI export tests; the skopeo, Docker and registry checks need those tools (and
 `OCI_REGISTRY`, a registry's URL) and are skipped without them, unless `OCI_TOOLS_REQUIRED=1`

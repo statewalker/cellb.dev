@@ -753,12 +753,27 @@ importers:
       '@statewalker/webrun-files':
         specifier: 'catalog:'
         version: 0.12.1
+      '@statewalker/webrun-files-composite':
+        specifier: ^0.13.0
+        version: 0.13.0
       '@statewalker/webrun-files-mem':
         specifier: 'catalog:'
         version: 0.12.1
+      '@statewalker/webrun-files-rpc':
+        specifier: ^0.3.1
+        version: 0.3.1
       '@statewalker/webrun-http-browser':
         specifier: 'catalog:'
         version: 0.19.0
+      '@statewalker/webrun-msgpack':
+        specifier: ^0.17.0
+        version: 0.17.0
+      '@statewalker/webrun-rpc':
+        specifier: ^0.18.0
+        version: 0.18.0
+      '@statewalker/webrun-streams':
+        specifier: ^0.7.0
+        version: 0.7.0
       '@wasmer/sdk':
         specifier: 0.19.1
         version: 0.19.1(patch_hash=0932d73adc901b4872a84caf29b20966f66232c591d5abe61af0e2101979ac6a)
@@ -775,9 +790,6 @@ importers:
       '@statewalker/vcs-utils-node':
         specifier: ^0.15.2
         version: 0.15.2
-      '@statewalker/webrun-files-composite':
-        specifier: ^0.12.0
-        version: 0.12.1
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -3162,6 +3174,9 @@ packages:
   '@statewalker/webrun-files-node@0.12.1':
     resolution: {integrity: sha512-+ky0Iw/p7sg6AgR/MsabWu6rFOSnVZt+gSkaOvV1Hp8WfUd/VzR68ohVYiafyw81K5XqZDQq6WCwSwRYTY0CPA==}
 
+  '@statewalker/webrun-files-rpc@0.3.1':
+    resolution: {integrity: sha512-TT/edKrVvcUcnP4Q75XVBYfRaWy5sY8fT99UcQ9XCM798eeP1D03BKTwuYxQvnL6WjhjBtveeqQmESQ6RPzJTA==}
+
   '@statewalker/webrun-files-s3@0.12.2':
     resolution: {integrity: sha512-J4kNPMu9JnTl7g1NpPOBGYNjqok/imzHutX3BNXbTFjNTcuekL1keAIUFnbQLHh7mjB45+sGP05yVXbHTj2yYg==}
     peerDependencies:
@@ -3191,11 +3206,17 @@ packages:
   '@statewalker/webrun-msgpack@0.16.0':
     resolution: {integrity: sha512-DmEfFHwfI4bwjNlGd1FiQNUL2nus6Ja0QG9FYbMsH7/rXa9PUTjFnClgIHf6DH0Qc/5DUjvJDtDB9Atf2TXu3g==}
 
+  '@statewalker/webrun-msgpack@0.17.0':
+    resolution: {integrity: sha512-sX0vutaPKJ7kdOy6f5DvR6MqYbvtIT8R6+Ay6oso+okPZjMAyvHZ8qykurKz4oQ+LytffPv7Mli9f8XtSMi/JQ==}
+
   '@statewalker/webrun-rpc@0.15.2':
     resolution: {integrity: sha512-BfgZKmF5bdGpulZ1BSizM3R52m7Zq2iQR3/Iehc2wk37nqyGoeUmu76gbRaF9fBniADDnjqGSKekVISgKy/d4A==}
 
   '@statewalker/webrun-rpc@0.17.0':
     resolution: {integrity: sha512-78gX3LIJ9v8ukd5aM8w3hBIPOjJrRCfUwluDUg6EH+WXbZsdaCpFNuMTFwW4wgv12Ju4h30M2EnzF07BjcoDlA==}
+
+  '@statewalker/webrun-rpc@0.18.0':
+    resolution: {integrity: sha512-uGpHWzkI3QcmLxuVKS2NMWZLUYxbHggvr1h1Qj6d/S9qJoUKfnKx4qY/fLes6MVJ+ZdYoNePMVqrFB7ifsLF1A==}
 
   '@statewalker/webrun-site-builder@0.3.1':
     resolution: {integrity: sha512-8yNM3k5aULo/d91dnfylbdDsje9GDtT1egvzpxRya1ndxYuFWY4iHyGvPX6Dn2s6lvGZhQvr6KoHINHKA8p+3Q==}
@@ -3225,6 +3246,9 @@ packages:
 
   '@statewalker/webrun-streams@0.6.2':
     resolution: {integrity: sha512-MF3gqrjPi5wdgvgtWHd4IuTgjPr0vEU23Mugf4pL+nw3ufYFT58HgT8o86bPAyuvtM8KcDavyCE24iBhjqiMjg==}
+
+  '@statewalker/webrun-streams@0.7.0':
+    resolution: {integrity: sha512-+EDRDhE5i41m1ZQmuY0jZDUxyaL7XxYOuTW8/B+tlKEZnf8p6r4VuobGS6m/Qidr+ElonXrDlAPRe21DoH9LBA==}
 
   '@sveltejs/acorn-typescript@1.0.13':
     resolution: {integrity: sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ==}
@@ -9075,6 +9099,10 @@ snapshots:
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
+  '@statewalker/webrun-files-rpc@0.3.1':
+    dependencies:
+      '@statewalker/webrun-files': 0.12.1
+
   '@statewalker/webrun-files-s3@0.12.2(@aws-sdk/client-s3@3.1179.0)':
     dependencies:
       '@aws-sdk/client-s3': 3.1179.0
@@ -9125,6 +9153,10 @@ snapshots:
     dependencies:
       '@statewalker/webrun-rpc': 0.17.0
 
+  '@statewalker/webrun-msgpack@0.17.0':
+    dependencies:
+      '@statewalker/webrun-rpc': 0.18.0
+
   '@statewalker/webrun-rpc@0.15.2':
     dependencies:
       '@statewalker/webrun-streams': 0.6.2
@@ -9132,6 +9164,10 @@ snapshots:
   '@statewalker/webrun-rpc@0.17.0':
     dependencies:
       '@statewalker/webrun-streams': 0.6.2
+
+  '@statewalker/webrun-rpc@0.18.0':
+    dependencies:
+      '@statewalker/webrun-streams': 0.7.0
 
   '@statewalker/webrun-site-builder@0.3.1(@statewalker/webrun-files@0.12.1)':
     dependencies:
@@ -9163,6 +9199,8 @@ snapshots:
       '@statewalker/webrun-streams': 0.6.2
 
   '@statewalker/webrun-streams@0.6.2': {}
+
+  '@statewalker/webrun-streams@0.7.0': {}
 
   '@sveltejs/acorn-typescript@1.0.13(acorn@8.19.0)':
     dependencies:

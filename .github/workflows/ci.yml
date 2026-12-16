@@ -119,6 +119,31 @@ jobs:
       - name: API diff against npm
         run: node "$RUNNER_TEMP/statewalker-ci/scripts/check-api-diff.mjs"
 
+  # App images in containers (packages/containers, statewalker/statewalker-root#413): containers
+  # started from images on Wasmer and Lifo, and an image served from another Node process over a
+  # socket. The package's other suites (minutes of WASIX downloads and capacity runs) run by hand.
+  containers-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/containers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Lint
+        run: pnpm exec biome check src/images test/image-*.ts test/fixtures/image-*.ts test/fixtures/test-images.ts
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: App image tests
+        run: pnpm run test:images
+
   # App images exported as OCI (packages/containers, statewalker/statewalker-root#817), checked by
   # the native tools: git (each layer tar against `git ls-tree -r`), GNU tar, skopeo (the layout
   # loads), Docker (the image runs with its entrypoint), and a real registry (pushOciImage over
@@ -212,7 +237,7 @@ jobs:
   # changes pnpm-lock.yaml alone (statewalker/statewalker-ci's merge-lockfile.yml;
   # statewalker-root docs/process/merging.md).
   lockfile:
-    needs: [cellb, platform, checks, containers-oci]
+    needs: [cellb, platform, checks, containers-images, containers-oci]
     # !cancelled(): also after a failed check job, so the pull request gets a comment saying why.
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.head_ref == 'deps/statewalker-lockfile' }}
     permissions:

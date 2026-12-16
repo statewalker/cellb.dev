@@ -2,6 +2,13 @@
 // The engine is a port: @statewalker/cellb-containers provides Wasmer and Lifo engines.
 
 export interface ContainerSpec {
+  /**
+   * An app image to start from: the commit id of an image (ADR app-images-as-git-layers). An
+   * engine that knows images (`imageContainerEngine` in @statewalker/cellb-containers) mounts its
+   * files read-only at its `mountPath` and fills the rest of the spec from its config; the others
+   * refuse it.
+   */
+  image?: string;
   packages: (string | Uint8Array)[];
   files?: Record<string, string | Uint8Array>;
   entrypoint?: string[];
