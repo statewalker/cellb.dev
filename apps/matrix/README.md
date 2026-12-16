@@ -21,13 +21,41 @@ The Worker's code (`src/`) and schema (`migrations/`) are matrix-workers' own, u
 
 ## How to use it
 
+One command starts the homeserver on CellB and serves the browser client, already pointed at it
+(`scripts/launch.ts`). It needs only this repository: no Cloudflare account.
+
 ```
-pnpm install                # at the repository root
-pnpm start                  # Node: http://127.0.0.1:8008 (PORT, HOST, DATA=./data)
-pnpm build:browser          # the browser installation's bundle (dist/cellb) and ServiceWorker
-pnpm exec vite --config browser/vite.config.ts
-                            # then open /__cellb/ (the host tab) and /__cellb/client.html
+pnpm install                     # once, at the repository root
+cd apps/matrix
+pnpm matrix node                 # CellB in Node
+pnpm matrix browser              # CellB in a browser tab
 ```
+
+- **`pnpm matrix node`** starts the homeserver on CellB in Node at `http://127.0.0.1:8008`. Its
+  state is kept in `./data`. The script prints the client's URL
+  (`http://localhost:5173/__cellb/client.html?hs=…`); open it, register, and use it. Any other
+  Matrix client works against the homeserver URL too.
+- **`pnpm matrix browser`** builds the browser installation if `dist/` lacks it, then serves the
+  pages and prints two URLs:
+  - Open the **host tab** (`http://localhost:5173/__cellb/`) first and keep it open: it runs the
+    homeserver, with its state in the browser's OPFS.
+  - Then open the **client** (`…/__cellb/client.html`) in another tab. If the host tab is not
+    running, the client says so.
+
+Options:
+
+- `--open` opens the URLs in the system's browser.
+- `--port N` is the pages' port (default 5173).
+- `--hs-port N` is the Node homeserver's port (default 8008).
+- `--data DIR` is where the Node homeserver keeps its state (default `./data`).
+- `--rebuild` builds the browser installation again.
+
+Ctrl-C stops everything. From the repository root, the same command is
+`pnpm --filter @statewalker/cellb-matrix matrix node`.
+
+The parts on their own: `pnpm start` runs the Node homeserver alone (`PORT`, `HOST`,
+`DATA=./data`), and `pnpm build:browser` builds the browser installation (`dist/cellb` and the
+ServiceWorker).
 
 `browser/client.html` is a small Matrix client on [matrix-js-sdk](https://github.com/matrix-org/matrix-js-sdk):
 register or log in, create a room with an invite, accept invites, read and send messages. Its
@@ -51,6 +79,11 @@ browser client, driven through its UI, once against each installation:
 4. Alice logs in again with her password in a new tab and reads the room's history.
 
 Both pass in Chromium (CellB in the tab: about 8 s; CellB in Node: about 5 s).
+
+`test/browser/launch.spec.ts` runs `pnpm matrix node` and `pnpm matrix browser` as a person would.
+Each time it reads the URLs the script prints, registers a user in the client page, creates a
+room, sends a message, and then stops the script with Ctrl-C (SIGINT). In browser mode it also
+checks that the client says to open the host tab when no homeserver answers yet.
 
 ## What it does not cover
 
