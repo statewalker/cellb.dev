@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "tsx node/serve.ts",
+    "matrix": "tsx scripts/launch.ts",
     "test": "vitest run",
     "test:browser": "playwright test",
     "build:browser": "tsx scripts/build-browser.ts",

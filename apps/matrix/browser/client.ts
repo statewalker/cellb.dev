@@ -180,4 +180,20 @@ async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
+// Say so at once when no homeserver answers there: for the browser installation, the host tab
+// (/__cellb/) must be open, as it runs the homeserver.
+async function checkHomeserver() {
+  const hs = hsInput.value.replace(/\/$/, "");
+  const ok = await fetch(`${hs}/_matrix/client/versions`)
+    .then((r) => r.ok)
+    .catch(() => false);
+  $("login-error").textContent = ok
+    ? ""
+    : hs === location.origin
+      ? `No homeserver answers at ${hs}. Open the host tab (${location.origin}/__cellb/), keep it open, then reload this page.`
+      : `No homeserver answers at ${hs}.`;
+}
+hsInput.addEventListener("change", () => void checkHomeserver());
+void checkHomeserver();
+
 document.body.dataset.ready = "true";
