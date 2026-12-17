@@ -1,5 +1,16 @@
 # @statewalker/cellb
 
+## 0.29.0
+
+### Minor Changes
+
+- 8dd3371: `ctx.container.start({ capabilities: { files, fetch, rpc } })` takes the light container's capabilities (statewalker/statewalker-root#424): `files` as FilesApi mounts (the engine port's new `ContainerSpec.volumes`, mounted by engines that say so with `ContainerEngine.volumes`), `fetch` as the intercepts of all HTTP and HTTPS, `rpc` as services called at one intercepted hostname (`CAPABILITIES_HOST`, `capabilities.internal`). Without `fetch` there is no network, and `enableInternet` is refused with capabilities. Outside Cloudflare's API: `ctx.container.capabilities` lists what the engine can map.
+
+### Patch Changes
+
+- 8303f74: Cells on OPFS write fewer, larger chunks (statewalker/cellb.dev#483): adjacent writes SQLite makes one after another to a pool file reach it as one access-handle write. In a private window or a test browser's context each such call is a round trip of 0.4–1 ms whatever its size, and a commit wrote its journal records (three writes each) and pages one by one: the FSM explorer's tests made about 5× fewer calls. Writes still reach the file in SQLite's order, before any other call on the pool and before the code yields.
+- 8303f74: A fresh realm starts faster (statewalker/cellb.dev#483): an isolate no longer parses a loaded module with acorn when its text cannot call `import()` (acorn's first use cost each new isolate tens of ms), and an asset's ETag is its SHA-256 from WebCrypto (noble's JS only where there is no `crypto.subtle`), which took a tab's new shard 40–50 ms for an app's bundle. `createAssets(…).route` now answers a promise.
+
 ## 0.28.0
 
 ### Minor Changes
