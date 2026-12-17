@@ -30,12 +30,15 @@ function countWrites(sqlite3: Sqlite3, vfsName: string) {
       for (const m of Object.keys(capi.sqlite3_io_methods.structInfo.members))
         copy[`$${m}`] = orig[`$${m}`];
       const write = wasm.functionEntry(orig.$xWrite);
-      copy.$xWrite = wasm.installFunction("i(ppij)", (f: number, p: number, n: number, o: bigint) => {
-        seen.calls++;
-        seen.bytes += n;
-        seen.sizes.push(n);
-        return write(f, p, n, o);
-      });
+      copy.$xWrite = wasm.installFunction(
+        "i(ppij)",
+        (f: number, p: number, n: number, o: bigint) => {
+          seen.calls++;
+          seen.bytes += n;
+          seen.sizes.push(n);
+          return write(f, p, n, o);
+        },
+      );
       mine = copy.pointer;
     }
     if (file.$pMethods === original) file.$pMethods = mine;
