@@ -417,14 +417,22 @@ export async function acceptTls(
           }
           if (type === CT.alert) return ctl.close(); // close_notify (or a fatal alert)
           if (type === CT.handshake && content[0] === HS.keyUpdate) {
+            const request = content[4];
+            if (content.length !== 5 || request > 1) {
+              ctl.error(new TlsError(47, "a malformed KeyUpdate"));
+              return;
+            }
             cAp = await expandLabel(cAp, "traffic upd", new Uint8Array(0), 32);
             recv = new Protection(cAp);
-            if (content[4] === 1) {
-              // update_requested: answer, then switch our own keys
-              await sendRecord(CT.handshake, handshake(HS.keyUpdate, u8(0)));
-              await sending;
-              sAp = await expandLabel(sAp, "traffic upd", new Uint8Array(0), 32);
-              send = new Protection(sAp);
+            if (request === 1) {
+              // update_requested: answer, then switch our own keys, as one step of the send queue
+              // so that every record queued after our KeyUpdate is sealed with the new key
+              const step = sending.then(async () => {
+                await write(await send.seal(CT.handshake, handshake(HS.keyUpdate, u8(0))));
+                sAp = await expandLabel(sAp, "traffic upd", new Uint8Array(0), 32);
+                send = new Protection(sAp);
+              });
+              sending = step.catch(() => {});
             }
           }
           // a NewSessionTicket or anything else from the client: ignored
