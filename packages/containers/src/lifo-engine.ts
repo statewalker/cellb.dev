@@ -20,7 +20,7 @@ import {
 } from "./engine.ts";
 import { type SyncFilesCall, syncHostFiles } from "./files/sync-client.ts";
 import { CHUNK_BYTES } from "./files/volume.ts";
-import { type InterceptRule, InterceptTable, parseIp } from "./outbound/rules.ts";
+import { type InterceptRule, InterceptTable, parseAddr, parseIp } from "./outbound/rules.ts";
 import type { PortLike } from "./rpc.ts";
 
 // The parts of @lifo-sh/core this engine uses (it stays an optional peer dependency).
@@ -364,6 +364,9 @@ export function lifoContainerEngine(
   return {
     get running() {
       return handles.size;
+    },
+    async checkIntercept(rule) {
+      parseAddr(rule.addr); // HTTP and HTTPS alike: this engine sees URLs
     },
     async close() {
       await Promise.all([...handles].map((h) => h.destroy()));

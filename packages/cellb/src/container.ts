@@ -77,6 +77,11 @@ export interface ContainerHandle {
 }
 export interface ContainerEngine {
   readonly running: number;
+  /**
+   * Refuses an intercept this engine could not honour (a malformed address, HTTPS it cannot
+   * terminate) when it is registered, so a container never holds one that fails every start.
+   */
+  checkIntercept?(rule: Pick<OutboundIntercept, "kind" | "addr">): Promise<void>;
   start(spec: ContainerSpec): Promise<ContainerHandle>;
   close(): Promise<void>;
 }
@@ -179,6 +184,7 @@ export function createContainer(
       throw new TypeError("an intercept needs an address");
     if (typeof rule.fetcher?.fetch !== "function")
       throw new TypeError("an intercept needs a Fetcher (an object with fetch())");
+    await engine.checkIntercept?.({ kind: rule.kind, addr: rule.addr });
     const key = `${rule.kind} ${rule.addr.trim().toLowerCase()}`;
     // a starting container: its start carries what was registered before it began
     if (starting) await starting.catch(() => {});

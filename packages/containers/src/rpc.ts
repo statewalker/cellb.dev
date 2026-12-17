@@ -170,6 +170,10 @@ export function serveEngine(port: PortLike, engine: ContainerEngine): void {
       await handles.get(hid)?.destroy();
       return {};
     },
+    async checkIntercept({ rule }) {
+      await engine.checkIntercept?.(rule);
+      return {};
+    },
     async close() {
       await engine.close();
       return {};
@@ -220,6 +224,9 @@ export function connectEngine(port: PortLike): ContainerEngine {
     },
     async close() {
       await call("close");
+    },
+    async checkIntercept(rule) {
+      await call("checkIntercept", { rule: { kind: rule.kind, addr: rule.addr } });
     },
     async start({ intercepts, ...rest }) {
       // a fetcher cannot be cloned: each goes as a port it is served on (outbound/fetcher-port.ts)

@@ -220,7 +220,38 @@ print(r.read().decode(), flush=True)
     }
   });
 
-  it("refuses interceptOutboundHttps: this engine does not terminate TLS", async () => {
+  it("a large upload reaches the fetcher whole (the socket's backpressure holds)", async () => {
+    const c = createContainer(engine, IMAGE);
+    let got = -1;
+    await c.interceptOutboundHttp("up.test", {
+      async fetch(req) {
+        got = (await req.arrayBuffer()).byteLength;
+        return new Response(String(got));
+      },
+    });
+    await c.start();
+    try {
+      const r = await c.exec([
+        "python",
+        "-c",
+        "import urllib.request; print(urllib.request.urlopen(urllib.request.Request('http://up.test/', data=b'u' * (8 << 20), method='POST'), timeout=60).read().decode())",
+      ]);
+      expect(r.stdout.trim()).toBe(String(8 << 20));
+      expect(got).toBe(8 << 20);
+    } finally {
+      await c.destroy();
+    }
+  });
+
+  it("refuses interceptOutboundHttps when it is registered, before or after start()", async () => {
+    const early = createContainer(engine, IMAGE);
+    await expect(early.interceptOutboundHttps("api.example.com", echo("tls"))).rejects.toThrow(
+      /does not terminate TLS/,
+    );
+    await expect(early.interceptOutboundHttp("http://bad", echo("bad"))).rejects.toThrow(TypeError);
+    // nothing was kept: the container still starts
+    await early.start();
+    await early.destroy();
     const c = createContainer(engine, IMAGE);
     await c.start();
     try {
@@ -270,6 +301,12 @@ print(r.read().decode(), flush=True)
       // a real name resolves and connects through the host
       expect(await run(c, "/workspace/resolve.py", "example.com")).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
       expect(await run(c, "/workspace/dial.py", "example.com", "80")).toBe("connected");
+      // an intercepted name on a port no intercept covers goes out too
+      await c.interceptOutboundHttp("example.com", echo("example"));
+      expect(await run(c, "/workspace/client.py", "http://example.com/", "GET")).toMatch(
+        /^200 example /,
+      );
+      expect(await run(c, "/workspace/dial.py", "example.com", "443")).toBe("connected");
     } finally {
       await c.destroy();
     }

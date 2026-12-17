@@ -16,10 +16,14 @@ export interface ByteDuplex {
   writable: WritableStream<Uint8Array>;
 }
 
-/** Buffered reads over a byte stream. */
+/**
+ * Buffered reads over a byte stream. Chunks are kept as they arrive and joined once per read
+ * (never re-copied per chunk), so a large body costs time linear in its size.
+ */
 class Reader {
   #reader: ReadableStreamDefaultReader<Uint8Array>;
-  #buf = new Uint8Array(0);
+  #chunks: Uint8Array[] = [];
+  #length = 0;
   #done = false;
   constructor(readable: ReadableStream<Uint8Array>) {
     this.#reader = readable.getReader();
@@ -31,40 +35,49 @@ class Reader {
       this.#done = true;
       return false;
     }
-    const next = new Uint8Array(this.#buf.length + value.length);
-    next.set(this.#buf);
-    next.set(value, this.#buf.length);
-    this.#buf = next;
+    if (value.length) {
+      this.#chunks.push(value);
+      this.#length += value.length;
+    }
     return true;
+  }
+  /** The buffered bytes as one chunk (joined at most once per call that needs it). */
+  #flat(): Uint8Array {
+    if (this.#chunks.length > 1) this.#chunks = [concat(this.#chunks)];
+    return this.#chunks[0] ?? new Uint8Array(0);
   }
   /** Bytes up to and including `delim`, or undefined at the end of the stream. */
   async until(delim: Uint8Array, max: number): Promise<Uint8Array | undefined> {
     let from = 0;
     for (;;) {
-      const at = indexOf(this.#buf, delim, from);
+      const buf = this.#flat();
+      const at = indexOf(buf, delim, from);
       if (at >= 0) return this.take(at + delim.length);
-      if (this.#buf.length > max) throw new HttpError(431, "request head too large");
-      from = Math.max(0, this.#buf.length - delim.length + 1);
+      if (buf.length > max) throw new HttpError(431, "request head too large");
+      from = Math.max(0, buf.length - delim.length + 1);
       if (!(await this.#more())) {
-        if (this.#buf.length) throw new HttpError(400, "connection closed mid-request");
+        if (this.#length) throw new HttpError(400, "connection closed mid-request");
         return undefined;
       }
     }
   }
   async exactly(n: number): Promise<Uint8Array> {
-    while (this.#buf.length < n)
+    while (this.#length < n)
       if (!(await this.#more())) throw new HttpError(400, "connection closed mid-body");
     return this.take(n);
   }
   take(n: number): Uint8Array {
-    const out = this.#buf.slice(0, n);
-    this.#buf = this.#buf.slice(n);
+    const buf = this.#flat();
+    const out = buf.slice(0, n);
+    const rest = buf.subarray(n);
+    this.#chunks = rest.length ? [rest] : [];
+    this.#length = rest.length;
     return out;
   }
   /** The first byte, without consuming it; undefined at the end of the stream. */
   async peek(): Promise<number | undefined> {
-    while (this.#buf.length === 0) if (!(await this.#more())) return undefined;
-    return this.#buf[0];
+    while (this.#length === 0) if (!(await this.#more())) return undefined;
+    return this.#chunks[0][0];
   }
   cancel(): void {
     void this.#reader.cancel().catch(() => {});

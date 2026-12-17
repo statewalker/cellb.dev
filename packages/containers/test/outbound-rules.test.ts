@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { portFetcher, servePortFetcher } from "../src/outbound/fetcher-port.ts";
 import { serveHttp1 } from "../src/outbound/http1.ts";
 import { InterceptTable, parseAddr } from "../src/outbound/rules.ts";
+import { InterceptBridge } from "../src/outbound/wasmer-bridge.ts";
 
 const f = (name: string) => ({ name, fetch: async () => new Response(name) });
 const nameOf = (
@@ -207,5 +208,60 @@ describe("a fetcher across a MessagePort", () => {
     } finally {
       fetcher.close();
     }
+  });
+});
+
+describe("the Wasmer intercept bridge, driven directly", () => {
+  it("a guest cannot grow the host's memory: a full socket takes no more", async () => {
+    const intercepts = new InterceptTable();
+    intercepts.set({
+      kind: "http",
+      addr: "10.0.0.1",
+      fetcher: { fetch: () => new Promise(() => {}) },
+    });
+    const bridge = new InterceptBridge({ intercepts });
+    bridge.setWakeCallback(() => true);
+    const { id } = await bridge.connectTcp("0.0.0.0:0", "10.0.0.1:80");
+    let accepted = bridge.socketWrite(
+      id,
+      new TextEncoder().encode("POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"),
+    );
+    const mb = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < 64; i++) {
+      accepted += bridge.socketWrite(id, mb);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(accepted).toBeLessThan(4 * 1024 * 1024);
+    expect(bridge.socketWritable(id)).toBe(-1);
+    bridge.close();
+  });
+
+  it("a name that is no hostname resolves nowhere, even under a catch-all", async () => {
+    const intercepts = new InterceptTable();
+    intercepts.set({ kind: "http", addr: "*", fetcher: f("all") });
+    const bridge = new InterceptBridge({ intercepts });
+    expect(await bridge.resolve("good.com")).toHaveLength(1);
+    for (const odd of ["good.com/", "good.com#", "x@good.com", "a b", ""])
+      await expect(bridge.resolve(odd), odd).rejects.toThrow(/ENOTFOUND/);
+    bridge.close();
+  });
+});
+
+describe("serveHttp1 on a large body", () => {
+  it("reads 16 MiB sent in 16 KiB pieces in linear time", async () => {
+    let got = 0;
+    const c = connect(async (req) => {
+      got = (await req.arrayBuffer()).byteLength;
+      return new Response("ok");
+    });
+    const out = c.read();
+    const size = 16 * 1024 * 1024;
+    const t0 = performance.now();
+    await c.send(`POST / HTTP/1.1\r\nContent-Length: ${size}\r\nConnection: close\r\n\r\n`);
+    const piece = "z".repeat(16 * 1024);
+    for (let i = 0; i < size / piece.length; i++) await c.send(piece);
+    await out;
+    expect(got).toBe(size);
+    expect(performance.now() - t0).toBeLessThan(10_000);
   });
 });

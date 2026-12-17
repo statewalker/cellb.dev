@@ -1,5 +1,5 @@
 import { forwardHostFiles, installHostFiles } from "./files/bridge.ts";
-import { InterceptTable } from "./outbound/rules.ts";
+import { InterceptTable, parseAddr } from "./outbound/rules.ts";
 import { InterceptBridge } from "./outbound/wasmer-bridge.ts";
 import type { PortLike } from "./rpc.ts";
 // The ContainerEngine port and its Wasmer implementation.
@@ -110,6 +110,9 @@ export function wasmerContainerEngine(
   return {
     get running() {
       return live;
+    },
+    async checkIntercept(rule) {
+      checkIntercept(rule as OutboundIntercept);
     },
     async close() {
       await Promise.all([...handles].map((h) => h.destroy().catch(() => {})));
@@ -227,6 +230,7 @@ export function wasmerWorkerEngine(wasmer: WasmerLike, files: PortLike): Contain
 
 /** An intercept this engine can honour: HTTP only (it does not terminate TLS). */
 function checkIntercept(rule: OutboundIntercept): OutboundIntercept {
+  parseAddr(rule.addr); // a TypeError for a malformed address
   if (rule.kind === "https")
     throw new Error(
       "interceptOutboundHttps is not supported by the Wasmer engine: it does not terminate TLS",

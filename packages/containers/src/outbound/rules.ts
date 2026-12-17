@@ -91,6 +91,18 @@ export function parseIp(s: string): [bigint, boolean] | undefined {
 const HOST_RE =
   /^(?=.{1,253}$)[a-z0-9_*]([a-z0-9_*-]*[a-z0-9_*])?(\.[a-z0-9_*]([a-z0-9_*-]*[a-z0-9_*])?)*\.?$/;
 
+/** Whether `name` is a plain DNS hostname (letters, digits, `-`, `_`; dot-separated labels). */
+export function isHostname(name: string): boolean {
+  return (
+    !name.includes("*") &&
+    HOST_RE.test(name) &&
+    name
+      .replace(/\.$/, "")
+      .split(".")
+      .every((l) => l.length > 0 && l.length <= 63)
+  );
+}
+
 function parsePort(p: string, addr: string): number {
   const n = Number(p);
   if (!/^\d{1,5}$/.test(p) || n < 1 || n > 65535)

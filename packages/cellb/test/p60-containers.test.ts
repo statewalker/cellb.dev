@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ContainerEngine, ContainerHandle, ContainerSpec } from "../src/container.js";
+import type {
+  ContainerEngine,
+  ContainerHandle,
+  ContainerSpec,
+  OutboundIntercept,
+} from "../src/container.js";
 import { createContainer } from "../src/container.js";
 import { createCellRuntime, DurableObject, filesApiChangeLog } from "../src/index.js";
 import { buildProject, loadNodeProject, nodeSqliteOpener } from "../src/node.js";
@@ -493,6 +498,24 @@ describe("createContainer: outbound intercepts", () => {
       /cannot intercept/,
     );
     await d.destroy();
+  });
+
+  it("an intercept the engine refuses is refused when registered, and not kept", async () => {
+    const { engine, starts } = interceptingEngine();
+    const checked: OutboundIntercept[] = [];
+    engine.checkIntercept = async (rule) => {
+      checked.push(rule as OutboundIntercept);
+      if (rule.kind === "https") throw new Error("no TLS here");
+    };
+    const c = createContainer(engine, { packages: [] });
+    await expect(c.interceptOutboundHttps("api.test", fetcher("tls"))).rejects.toThrow(
+      "no TLS here",
+    );
+    await c.interceptOutboundHttp("api.test", fetcher("plain"));
+    await c.start();
+    expect(starts[0].intercepts?.map((r) => `${r.kind} ${r.addr}`)).toEqual(["http api.test"]);
+    expect(checked.map((r) => r.kind)).toEqual(["https", "http"]);
+    await c.destroy();
   });
 
   it("an intercept needs an address and a fetcher", async () => {

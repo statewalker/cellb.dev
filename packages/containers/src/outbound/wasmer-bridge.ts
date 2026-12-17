@@ -14,7 +14,7 @@
 // WinterTC APIs only.
 
 import { type ByteDuplex, ByteReader, serveHttp1 } from "./http1.ts";
-import type { Destination, InterceptTable } from "./rules.ts";
+import { type Destination, type InterceptTable, isHostname, parseIp } from "./rules.ts";
 
 type Wake = (id: number, event: string) => boolean | undefined;
 
@@ -43,6 +43,11 @@ const FAKE_BASE = (198 << 24) | (18 << 16); // 198.18.0.0/15
 const FAKE_SIZE = 1 << 17;
 /** Unread bytes buffered for the guest before the intercept's writes wait. */
 const HIGH_WATER = 1024 * 1024;
+/**
+ * The guest's bytes the intercept's server has not read yet: above this the socket is not
+ * writable (backpressure), so a guest cannot grow the host's memory through it.
+ */
+const INBOX_MAX = 1024 * 1024;
 
 const notFound = (host: string) =>
   Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}: this container has no egress`), {
@@ -67,8 +72,11 @@ interface LocalSocket {
   chunks: Uint8Array[];
   buffered: number;
   ended: boolean;
-  /** the guest's bytes, for the server */
-  toServer: ReadableStreamDefaultController<Uint8Array>;
+  /** the guest's bytes the server has not read yet (at most INBOX_MAX) */
+  inbox: Uint8Array[];
+  inboxBytes: number;
+  /** wakes the server's pending read */
+  arrived?: () => void;
   closedByGuest: boolean;
   drained: (() => void)[];
 }
@@ -129,9 +137,14 @@ export class InterceptBridge implements WasmerNetworkBridge {
   async resolve(host: string): Promise<string[]> {
     const name = host.toLowerCase().replace(/\.$/, "");
     if (name === "localhost") return ["127.0.0.1"];
-    if (/^[\d.]+$/.test(name) || name.includes(":")) return [name.replace(/^\[|\]$/g, "")];
-    if (this.#intercepts.names(name)) return [this.#fakeFor(name)];
-    if (this.#upstream) return this.#upstream.resolve(host);
+    const literal = name.replace(/^\[|\]$/g, "");
+    if (parseIp(literal)) return [literal];
+    // a name that is no hostname ("good.com/", "x@good.com") resolves nowhere: it could neither
+    // match a rule honestly nor name a URL's host
+    if (isHostname(name)) {
+      if (this.#intercepts.names(name)) return [this.#fakeFor(name)];
+      if (this.#upstream) return this.#upstream.resolve(host);
+    }
     this.#log("outbound_refused", { host: name, reason: "dns" });
     throw notFound(name);
   }
@@ -155,9 +168,17 @@ export class InterceptBridge implements WasmerNetworkBridge {
     const intercepted =
       this.#intercepts.match("http", dest) ?? this.#intercepts.match("https", dest);
     if (!intercepted) {
-      // a fake address with no rule for this port, or an address no intercept covers
-      if (!name && this.#upstream) {
-        const d = await this.#upstream.connectTcp(local, peer);
+      // an address no intercept covers, or an intercepted name on a port no rule covers
+      if (this.#upstream) {
+        // with egress, what no intercept takes goes out: an intercepted name on another port
+        // to its real address
+        let target = peer;
+        if (name) {
+          const [real] = await this.#upstream.resolve(name);
+          if (!real) throw refused(peer);
+          target = real.includes(":") ? `[${real}]:${port}` : `${real}:${port}`;
+        }
+        const d = await this.#upstream.connectTcp(local, target);
         const id = this.#nextSocket++;
         this.#sockets.set(id, { kind: "upstream", uid: d.id });
         this.#byUpstream.set(d.id, id);
@@ -167,21 +188,34 @@ export class InterceptBridge implements WasmerNetworkBridge {
       throw refused(peer);
     }
     const id = this.#nextSocket++;
-    let toServer!: ReadableStreamDefaultController<Uint8Array>;
-    const fromGuest = new ReadableStream<Uint8Array>({
-      start(c) {
-        toServer = c;
-      },
-    });
     const s: LocalSocket = {
       kind: "local",
       chunks: [],
       buffered: 0,
       ended: false,
-      toServer,
+      inbox: [],
+      inboxBytes: 0,
       closedByGuest: false,
       drained: [],
     };
+    // the guest's bytes, read by the server at its own pace: the guest's writes wait for it
+    const fromGuest = new ReadableStream<Uint8Array>(
+      {
+        pull: async (ctl) => {
+          while (!s.inbox.length && !s.closedByGuest)
+            await new Promise<void>((r) => {
+              s.arrived = r;
+            });
+          const chunk = s.inbox.shift();
+          if (!chunk) return ctl.close();
+          const wasFull = s.inboxBytes >= INBOX_MAX;
+          s.inboxBytes -= chunk.length;
+          if (wasFull && s.inboxBytes < INBOX_MAX) this.#emit(id, "writable");
+          ctl.enqueue(chunk);
+        },
+      },
+      { highWaterMark: 0 },
+    );
     this.#sockets.set(id, s);
     const toGuest = new WritableStream<Uint8Array>({
       write: async (chunk) => {
@@ -247,8 +281,14 @@ export class InterceptBridge implements WasmerNetworkBridge {
     if (!s) throw new Error("socket is closed");
     if (s.kind === "upstream") return this.#up().socketWrite(s.uid, bytes);
     if (s.closedByGuest) throw new Error("socket is closed");
-    s.toServer.enqueue(Uint8Array.from(bytes));
-    return bytes.byteLength;
+    // accept what fits: a full inbox takes nothing until the server reads (socketWritable says so)
+    const n = Math.min(bytes.byteLength, Math.max(0, INBOX_MAX - s.inboxBytes));
+    if (n === 0) return 0;
+    s.inbox.push(bytes.slice(0, n));
+    s.inboxBytes += n;
+    s.arrived?.();
+    s.arrived = undefined;
+    return n;
   }
 
   socketFlush(id: number): boolean {
@@ -267,9 +307,8 @@ export class InterceptBridge implements WasmerNetworkBridge {
       return;
     }
     s.closedByGuest = true;
-    try {
-      s.toServer.close();
-    } catch {}
+    s.arrived?.();
+    s.arrived = undefined;
     for (const r of s.drained.splice(0)) r();
   }
 
@@ -284,7 +323,9 @@ export class InterceptBridge implements WasmerNetworkBridge {
     const s = this.#socket(id);
     if (!s) return 0;
     if (s.kind === "upstream") return this.#up().socketWritable(s.uid);
-    return s.closedByGuest ? 0 : 64 * 1024;
+    if (s.closedByGuest) return 0;
+    const room = INBOX_MAX - s.inboxBytes;
+    return room > 0 ? Math.min(room, 64 * 1024) : -1; // -1: would block
   }
 
   socketSetNoDelay(id: number, enabled: boolean): void {
