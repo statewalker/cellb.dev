@@ -49,6 +49,8 @@ export function imageContainerEngine(
     get running() {
       return engine.running;
     },
+    // what the engine underneath mounts (FilesApi volumes) and intercepts, this one does too
+    ...(engine.volumes && { volumes: true }),
     close: () => engine.close(),
     checkIntercept: async (rule) => engine.checkIntercept?.(rule),
     async start(spec: ContainerSpec): Promise<ContainerHandle> {

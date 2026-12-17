@@ -196,11 +196,18 @@ export class InterceptTable {
     return this.#rules.size;
   }
 
-  /** The rule of `kind` that `d` hits (the first registered of those that cover it), or undefined. */
+  /**
+   * The rule of `kind` that `d` hits (the first registered of those that cover it), or undefined.
+   * `*` is the fallback: it takes `d` only when no other rule covers it, whenever it was registered.
+   */
   match(kind: InterceptKind, d: Destination): InterceptRule | undefined {
-    for (const r of this.#rules.values())
-      if (r.kind === kind && covers(r.matcher, d, DEFAULT_PORT[kind])) return r;
-    return undefined;
+    let fallback: InterceptRule | undefined;
+    for (const r of this.#rules.values()) {
+      if (r.kind !== kind || !covers(r.matcher, d, DEFAULT_PORT[kind])) continue;
+      if (r.matcher.type !== "all") return r;
+      fallback ??= r;
+    }
+    return fallback;
   }
 
   /**

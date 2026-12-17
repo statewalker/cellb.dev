@@ -169,8 +169,14 @@ export function createIsolatedPool(opts: IsolatedPoolOptions): IsolatedPool {
       get running() {
         return !destroyed && slot.handle.running;
       },
-      async start() {
-        live(); // started while warming
+      // started while warming, with the pool's image: a start cannot add capabilities
+      capabilities: [],
+      async start(options) {
+        live();
+        if (options?.capabilities !== undefined)
+          throw new Error(
+            "an isolated pool's containers start warm: they take no capabilities at start()",
+          );
       },
       monitor: () => live().monitor(),
       async destroy() {

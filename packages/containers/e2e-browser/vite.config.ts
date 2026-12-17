@@ -34,6 +34,7 @@ export default defineConfig({
       "index.html",
       "engine-worker.ts",
       "cellb-worker.ts",
+      "capabilities-cellb-worker.ts",
       "capacity-worker.ts",
       "isolated-wasmer-worker.ts",
       "isolated-lifo-worker.ts",

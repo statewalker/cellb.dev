@@ -97,6 +97,9 @@ on celld. CellB's `ctx.container` (`@statewalker/cellb/container`) implements:
 
 - `start()` with `entrypoint` and `env`. `enableInternet: true` is refused unless the engine
   allows egress (`egress: "host"`, for trusted build steps; not for a node's cells).
+- `start({ capabilities: { files, fetch, rpc } })`, not in Cloudflare's API: the light
+  container's capabilities ([Capabilities](#capabilities)). `capabilities` lists what this
+  container's engine can map; `"capabilities" in ctx.container` detects the feature.
 - `running`, and `monitor()`, which settles when the container exits.
 - `destroy()`, and `signal()` (15 terminates with a grace period, 9 kills).
 - `getTcpPort(port).fetch()` sends an HTTP request to a port; `getTcpPort(port).connect()` opens a
@@ -116,6 +119,35 @@ An image in `cellb.containers` is a set of WASIX packages from the Wasmer regist
 `/workspace` (inline, or `./` references to files of the project, which must stay inside it), an
 entrypoint (none for an exec-only container), a `workdir` and environment variables. Package bytes
 and host mounts are for code that calls `createContainer` or the pools directly.
+
+## Capabilities
+
+A container can get exactly what the light container (`@statewalker/webrun-light-container`) gets,
+in the same shape, and nothing else:
+
+```js
+await this.ctx.container.start({
+  capabilities: {
+    files: [{ path: "/data", files: this.files }, { path: "/lib", files: layer, readOnly: true }],
+    fetch: env.EGRESS, // the guest's HTTP and HTTPS, every host; absent: no network
+    rpc: { notes: env.NOTES }, // POST $CAPABILITIES_URL/notes/<method>, a JSON array of arguments
+  },
+});
+```
+
+- **`files`**: FilesApi mounts (`path`, `files`, `root`, `readOnly`). Every file operation of the
+  guest on the mount is a call to that FilesApi; a read-only mount refuses every change. The
+  engine must mount FilesApis (`volumeContainerEngine(engine, { mounts })` in
+  `@statewalker/cellb-containers`).
+- **`fetch`**: a Fetcher that gets all the guest's HTTP and HTTPS (the intercepts of `*`). Without
+  it there is no network: `enableInternet` is refused with capabilities.
+- **`rpc`**: services by name, at one intercepted hostname, `capabilities.internal`
+  (`CAPABILITIES_URL` in the guest's environment, HTTP or HTTPS): `POST /<name>/<method>` with a
+  JSON array of arguments answers `{ "result": … }`, or `{ "error": { "name", "message" } }` with
+  status 500. Only the services' own methods answer; anything else is 404, and `rpc` opens no
+  other host.
+- They hold for the container that `start()` starts. A capability the engine cannot map
+  (`ctx.container.capabilities`) fails the start.
 
 ## Running custom code
 

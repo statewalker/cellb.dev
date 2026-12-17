@@ -67,6 +67,16 @@ describe("intercept addresses", () => {
     expect(t.names("anything.example")).toBe(true);
   });
 
+  it("* is the fallback: a rule registered after it still takes what it covers", () => {
+    const t = new InterceptTable();
+    t.set({ kind: "http", addr: "*", fetcher: f("all") });
+    t.set({ kind: "http", addr: "a.test", fetcher: f("a") });
+    t.set({ kind: "http", addr: "10.0.0.0/8", fetcher: f("net") });
+    expect(nameOf(t, "http", { host: "a.test", port: 80 })).toBe("a");
+    expect(nameOf(t, "http", { ip: "10.1.1.1", port: 80 })).toBe("net");
+    expect(nameOf(t, "http", { host: "b.test", port: 80 })).toBe("all");
+  });
+
   it("only names a rule covers resolve; IP rules make no name resolve", () => {
     const t = new InterceptTable();
     t.set({ kind: "http", addr: "10.0.0.0/8", fetcher: f("cidr") });

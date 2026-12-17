@@ -14,6 +14,7 @@ import "./worker-pool.ts";
 import "./isolated.ts";
 import "./layers.ts";
 import "./outbound.ts";
+import "./capabilities.ts";
 
 const files = new MemFilesApi();
 const mounts = new HostMounts();
