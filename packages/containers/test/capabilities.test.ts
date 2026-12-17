@@ -125,6 +125,23 @@ for (const rt of runtimes) {
       }
     });
 
+    it("fetch is the fallback: an intercept the object registers after start() takes its host", async () => {
+      const gw = gateway();
+      const c = createContainer(engine, guest.image);
+      await c.start({ capabilities: { fetch: gw } });
+      try {
+        await c.interceptOutboundHttp("api.example.com", {
+          fetch: async () => new Response("own"),
+        });
+        expect(await out(c, guest.request("http://api.example.com/"))).toBe("200 own");
+        expect(await out(c, guest.request("http://example.org/"))).toBe(
+          "200 gateway saw GET http://example.org/",
+        );
+      } finally {
+        await c.destroy();
+      }
+    });
+
     it("without a fetch capability the guest has no network", async () => {
       const c = createContainer(engine, guest.image);
       await c.start({ capabilities: {} });

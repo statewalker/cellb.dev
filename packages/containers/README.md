@@ -367,7 +367,8 @@ await ctx.container.start(); // enableInternet: false: nothing else leaves
 - **Addresses**: a hostname, a glob (`*.example.com`), an IP, any of these with a port
   (`api.example.com:8080`, `10.0.0.1:8080`, `[fd00::1]:8080`), a CIDR, or `*`
   (`interceptAllOutboundHttp`). As in workerd, an address without a port covers port 80 only (443
-  for HTTPS), and when several intercepts match, the one registered first wins.
+  for HTTPS), and when several intercepts match, the one registered first wins; `*` takes only what
+  no other intercept covers, whenever it was registered.
 - **Lifetime**: register before or after `start()`. Registering an address again replaces its
   fetcher; an intercept cannot be removed, and it holds for the container's later starts too.
 - **What the fetcher gets**: the guest's request, with its method, headers and body. Its URL names
@@ -441,9 +442,11 @@ await this.ctx.container.start({
   arguments calls the service's method: `{ "result": … }`, or `{ "error": { "name", "message" } }`
   with 500. A name not in the map, a field, `Object.prototype`'s names and `then` answer 404;
   other methods 405, a body that is not a JSON array 400. Its intercepts go before the object's
-  own, `fetch`'s after them.
+  own; `fetch` is the fallback after them (an intercept the object registers later still takes its
+  host, and the object's own `interceptAllOutboundHttp` is kept over it).
 - **Per start**: the capabilities hold for the container that `start()` starts, not for its later
-  starts (unlike `interceptOutboundHttp`, which holds for them).
+  starts (unlike `interceptOutboundHttp`, which holds for them). A `start({ capabilities })` while
+  the container runs or starts is refused: it would get a container without them.
 - **Not mapped**: a capability the engine does not list fails the start. An isolated pool's
   containers start warm, so they take none.
 

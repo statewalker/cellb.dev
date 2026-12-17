@@ -175,6 +175,28 @@ describe("ctx.container capabilities: network", () => {
     await c.destroy();
   });
 
+  it("the object's own catch-all is kept: fetch does not replace it", async () => {
+    const { engine, starts } = engineWith();
+    const c = createContainer(engine, { packages: [] });
+    await c.interceptAllOutboundHttp(fetcher("own"));
+    await c.start({ capabilities: { fetch: fetcher("gw") } });
+    expect(named(starts[0].intercepts)).toEqual(["http * own", "https * gw"]);
+    await c.destroy();
+  });
+
+  it("capabilities go only to the start that starts the container: a running or starting one refuses them", async () => {
+    const { engine, starts } = engineWith();
+    const c = createContainer(engine, { packages: [] });
+    const first = c.start();
+    await expect(c.start({ capabilities: { fetch: fetcher("gw") } })).rejects.toThrow(/already/);
+    await first;
+    await expect(c.start({ capabilities: {} })).rejects.toThrow(/already/);
+    await c.start(); // without capabilities: as on Cloudflare, a running container is started
+    expect(starts).toHaveLength(1);
+    expect(starts[0].intercepts).toBeUndefined();
+    await c.destroy();
+  });
+
   it("a start's capabilities hold for that container only, not for the next start", async () => {
     const { engine, starts } = engineWith();
     const c = createContainer(engine, { packages: [] });

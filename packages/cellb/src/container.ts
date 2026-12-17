@@ -142,8 +142,9 @@ export interface StartOptions {
   enableInternet?: boolean;
   /**
    * What the guest may reach (cellb, not Cloudflare): files, fetch and rpc, as the light
-   * container takes them. They hold for the container this start starts. With capabilities the
-   * network is the `fetch` capability: `enableInternet` is refused.
+   * container takes them. They hold for the container this start starts; a start with them while
+   * the container runs or starts is refused. With capabilities the network is the `fetch`
+   * capability (the fallback after the object's own intercepts): `enableInternet` is refused.
    */
   capabilities?: ContainerCapabilities;
 }
@@ -402,13 +403,27 @@ export function createContainer(
     capabilities: supported,
     start(options = {}) {
       if (handle?.running) {
+        // a running container keeps what it was started with: capabilities cannot be added
+        if (options.capabilities !== undefined)
+          return Promise.reject(
+            new Error(
+              "the container is already running: capabilities go to the start() that starts it",
+            ),
+          );
         touch();
         return Promise.resolve();
       }
       const refused = opts.refuse?.();
       if (refused) return Promise.reject(new Error(`the container cannot start: ${refused}`));
+      // The capabilities hold for this start's container only: what the guest may reach. A start
+      // that joins one already starting would get that container, without them.
+      if (starting && options.capabilities !== undefined)
+        return Promise.reject(
+          new Error(
+            "the container is already starting: capabilities go to the start() that starts it",
+          ),
+        );
       if (starting) return starting;
-      // The capabilities hold for this start's container only: what the guest may reach.
       let caps: ReturnType<typeof mapCapabilities> | undefined;
       if (options.capabilities !== undefined) {
         if (options.enableInternet)
@@ -424,7 +439,13 @@ export function createContainer(
         }
       }
       // rpc's hostname before the object's own intercepts (the first match wins), fetch after
-      const rules = [...(caps?.first ?? []), ...intercepts.values(), ...(caps?.last ?? [])];
+      // them; the object's own catch-all of a kind is kept over fetch's (one rule per address)
+      const own = new Set([...intercepts.values()].map((r) => `${r.kind} ${r.addr.trim()}`));
+      const rules = [
+        ...(caps?.first ?? []),
+        ...intercepts.values(),
+        ...(caps?.last ?? []).filter((r) => !own.has(`${r.kind} ${r.addr}`)),
+      ];
       const volumes = caps?.volumes ?? [];
       const gen = generation;
       // Egress is the engine's decision: one without an egress policy refuses enableInternet.
