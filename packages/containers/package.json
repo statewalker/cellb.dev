@@ -27,6 +27,7 @@
     "test": "vitest run",
     "test:images": "vitest run test/image-",
     "test:oci": "vitest run test/oci-",
+    "test:outbound": "vitest run test/outbound-",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
     "build:demos": "vite build --config examples/browser-demos/vite.config.ts",

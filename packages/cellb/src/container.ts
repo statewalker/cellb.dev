@@ -1,6 +1,20 @@
 // ctx.container: Cloudflare's container API (as celld implements it) over a container engine.
 // The engine is a port: @statewalker/cellb-containers provides Wasmer and Lifo engines.
 
+/** Cloudflare's Fetcher, as far as an outbound intercept uses it. */
+export interface OutboundFetcher {
+  fetch(request: Request): Promise<Response>;
+}
+/**
+ * An outbound intercept: the container's HTTP (or HTTPS) to `addr` goes to `fetcher`. `addr` is a
+ * hostname, a glob ("*.example.com"), an IP, an IP and a port, a CIDR, or "*" (everything).
+ */
+export interface OutboundIntercept {
+  kind: "http" | "https";
+  addr: string;
+  fetcher: OutboundFetcher;
+}
+
 export interface ContainerSpec {
   /**
    * An app image to start from: the commit id of an image (ADR app-images-as-git-layers). An
@@ -17,6 +31,11 @@ export interface ContainerSpec {
   env?: Record<string, string>;
   enableInternet?: boolean;
   mounts?: { path: string; id: number; readOnly?: boolean }[];
+  /**
+   * The intercepts in force when the container starts. An engine that cannot intercept refuses a
+   * spec with any; one that can gives its handle `intercept()` for those registered later.
+   */
+  intercepts?: OutboundIntercept[];
   label?: string;
 }
 export interface ExecOptions {
@@ -50,9 +69,19 @@ export interface ContainerHandle {
   spawn?(argv: string[]): Promise<SpawnedProcess>;
   signal(signo: number): Promise<void>;
   destroy(): Promise<void>;
+  /**
+   * Adds an outbound intercept to the running container, or replaces the one with the same kind
+   * and address. Absent on an engine that cannot intercept.
+   */
+  intercept?(rule: OutboundIntercept): Promise<void>;
 }
 export interface ContainerEngine {
   readonly running: number;
+  /**
+   * Refuses an intercept this engine could not honour (a malformed address, HTTPS it cannot
+   * terminate) when it is registered, so a container never holds one that fails every start.
+   */
+  checkIntercept?(rule: Pick<OutboundIntercept, "kind" | "addr">): Promise<void>;
   start(spec: ContainerSpec): Promise<ContainerHandle>;
   close(): Promise<void>;
 }
@@ -75,6 +104,20 @@ export interface Container {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
     connect(): TcpSocket;
   };
+  /**
+   * The container's HTTP to `addr` goes to `fetcher` (Cloudflare's interceptOutboundHttp): a
+   * hostname, a glob, an IP, an IP and a port, or a CIDR. With `enableInternet: false`, only
+   * intercepted traffic leaves the container. Registering `addr` again replaces its fetcher; an
+   * intercept cannot be removed. It holds from now on, and for the container's later starts.
+   */
+  interceptOutboundHttp(addr: string, fetcher: OutboundFetcher): Promise<void>;
+  /** All of the container's HTTP goes to `fetcher`, unless a more specific intercept takes it. */
+  interceptAllOutboundHttp(fetcher: OutboundFetcher): Promise<void>;
+  /**
+   * The container's HTTPS to `addr` (a hostname, a glob or "*") goes to `fetcher`, TLS terminated
+   * by the engine (an engine that cannot terminate TLS refuses it).
+   */
+  interceptOutboundHttps(addr: string, fetcher: OutboundFetcher): Promise<void>;
 }
 
 /** Cloudflare's default: a container with no request for this long goes to sleep. */
@@ -97,6 +140,8 @@ export function createContainer(
   } = {},
 ): Container {
   let handle: ContainerHandle | undefined;
+  // the intercepts, by kind and address: they outlive a container, for its next start
+  const intercepts = new Map<string, OutboundIntercept>();
   let starting: Promise<void> | undefined;
   // bumped by destroy(): a start that finishes after it destroys what it started
   let generation = 0;
@@ -134,6 +179,22 @@ export function createContainer(
       touch();
     }
   };
+  const addIntercept = async (rule: OutboundIntercept) => {
+    if (typeof rule.addr !== "string" || !rule.addr.trim())
+      throw new TypeError("an intercept needs an address");
+    if (typeof rule.fetcher?.fetch !== "function")
+      throw new TypeError("an intercept needs a Fetcher (an object with fetch())");
+    await engine.checkIntercept?.({ kind: rule.kind, addr: rule.addr });
+    const key = `${rule.kind} ${rule.addr.trim().toLowerCase()}`;
+    // a starting container: its start carries what was registered before it began
+    if (starting) await starting.catch(() => {});
+    const h = handle;
+    if (h?.running) {
+      if (!h.intercept) throw new Error("this container engine cannot intercept outbound traffic");
+      await h.intercept(rule);
+    }
+    intercepts.set(key, rule);
+  };
   return {
     get running() {
       return !!handle?.running;
@@ -154,12 +215,18 @@ export function createContainer(
           env: { ...image.env, ...options.env },
           enableInternet: options.enableInternet ?? false,
           label: opts.label ?? image.label,
+          ...(intercepts.size > 0 && { intercepts: [...intercepts.values()] }),
         })
         .then(async (h) => {
           if (gen !== generation) {
             // destroyed (or closed) while starting: what started does not outlive that
             await h.destroy().catch(() => {});
             throw new Error("the container was destroyed while it started");
+          }
+          if (intercepts.size > 0 && !h.intercept) {
+            // an engine that ignored the intercepts would let their traffic past them
+            await h.destroy().catch(() => {});
+            throw new Error("this container engine cannot intercept outbound traffic");
           }
           handle = h;
           starting = undefined;
@@ -198,6 +265,9 @@ export function createContainer(
       }
     },
     waitForPort: async (port, timeoutMs) => (await need()).waitForPort(port, timeoutMs),
+    interceptOutboundHttp: (addr, fetcher) => addIntercept({ kind: "http", addr, fetcher }),
+    interceptAllOutboundHttp: (fetcher) => addIntercept({ kind: "http", addr: "*", fetcher }),
+    interceptOutboundHttps: (addr, fetcher) => addIntercept({ kind: "https", addr, fetcher }),
     setInactivityTimeout(ms) {
       idleMs = ms;
       touch();

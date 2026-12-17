@@ -144,6 +144,37 @@ jobs:
       - name: App image tests
         run: pnpm run test:images
 
+  # Outbound intercepts (packages/containers, statewalker/cellb.dev#239): ctx.container's
+  # interceptOutboundHttp / interceptAllOutboundHttp / interceptOutboundHttps on Wasmer and Lifo, in
+  # Node and in Chromium, and the conformance test against workerd's own containers (Docker and its
+  # egress sidecar): OUTBOUND_CONFORMANCE_WORKERD=1 makes the live workerd run required.
+  containers-outbound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OUTBOUND_CONFORMANCE_WORKERD: "1"
+    defaults:
+      run:
+        working-directory: packages/containers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - name: Lint
+        run: pnpm exec biome check src/outbound test/outbound-*.ts e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Outbound intercept tests (Node; workerd in Docker)
+        run: pnpm run test:outbound
+      - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
+      - name: Outbound intercept tests (Chromium)
+        run: pnpm exec playwright test e2e-browser/outbound.spec.ts --trace off
+
   # App images exported as OCI (packages/containers, statewalker/statewalker-root#817), checked by
   # the native tools: git (each layer tar against `git ls-tree -r`), GNU tar, skopeo (the layout
   # loads), Docker (the image runs with its entrypoint), and a real registry (pushOciImage over
@@ -237,7 +268,7 @@ jobs:
   # changes pnpm-lock.yaml alone (statewalker/statewalker-ci's merge-lockfile.yml;
   # statewalker-root docs/process/merging.md).
   lockfile:
-    needs: [cellb, platform, checks, containers-images, containers-oci]
+    needs: [cellb, platform, checks, containers-images, containers-oci, containers-outbound]
     # !cancelled(): also after a failed check job, so the pull request gets a comment saying why.
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.head_ref == 'deps/statewalker-lockfile' }}
     permissions:

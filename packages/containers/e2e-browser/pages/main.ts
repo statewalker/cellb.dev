@@ -13,6 +13,7 @@ import { connectEngine } from "../../src/rpc.ts";
 import "./worker-pool.ts";
 import "./isolated.ts";
 import "./layers.ts";
+import "./outbound.ts";
 
 const files = new MemFilesApi();
 const mounts = new HostMounts();

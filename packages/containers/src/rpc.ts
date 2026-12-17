@@ -14,6 +14,7 @@ import {
 } from "@statewalker/webrun-http-browser";
 import type { ContainerEngine, ContainerHandle, ContainerSpec, SpawnedProcess } from "./engine.ts";
 import { onMessage } from "./files/bridge.ts";
+import { interceptFromPort, interceptToPort, type PortIntercept } from "./outbound/fetcher-port.ts";
 
 export interface PortLike {
   postMessage(message: unknown, transfer?: any[]): void;
@@ -39,6 +40,8 @@ async function serializeRequest(req: Request): Promise<SerializedRequest> {
 export function serveEngine(port: PortLike, engine: ContainerEngine): void {
   const handles = new Map<number, ContainerHandle>();
   const processes = new Map<number, SpawnedProcess>();
+  // the fetcher ports of each container's intercepts, closed when it exits
+  const ports = new Map<number, { close(): void }[]>();
   let next = 1;
   const handle = (id: unknown) => {
     const h = handles.get(id as number);
@@ -46,15 +49,48 @@ export function serveEngine(port: PortLike, engine: ContainerEngine): void {
     return h;
   };
   const ops: Record<string, (a: any) => Promise<Reply>> = {
-    async start({ spec }: { spec: ContainerSpec }) {
-      const h = await engine.start(spec);
+    async start({
+      spec: { intercepts: ported, ...rest },
+    }: {
+      spec: Omit<ContainerSpec, "intercepts"> & { intercepts?: PortIntercept[] };
+    }) {
+      // the intercepts' fetchers came as ports: calls to them go back to the caller's thread
+      const intercepts = (ported ?? []).map(interceptFromPort);
+      const fetchers = intercepts.map((r) => r.fetcher);
+      const closeFetchers = () => {
+        for (const f of fetchers.splice(0)) f.close();
+      };
+      let h: ContainerHandle;
+      try {
+        h = await engine.start(intercepts.length ? { ...rest, intercepts } : rest);
+      } catch (e) {
+        closeFetchers();
+        throw e;
+      }
       const hid = next++;
       handles.set(hid, h);
+      ports.set(hid, fetchers);
       void h.monitor().then((result) => {
         handles.delete(hid);
+        ports.delete(hid);
+        closeFetchers();
         port.postMessage({ event: "exit", hid, result });
       });
       return { result: hid };
+    },
+    async intercept({ hid, rule }: { hid: number; rule: PortIntercept }) {
+      const r = interceptFromPort(rule);
+      try {
+        const h = handle(hid);
+        if (!h.intercept)
+          throw new Error("this container engine cannot intercept outbound traffic");
+        await h.intercept(r);
+      } catch (e) {
+        r.fetcher.close();
+        throw e;
+      }
+      ports.get(hid)?.push(r.fetcher);
+      return {};
     },
     async waitForPort({ hid, port: p, timeoutMs }) {
       await handle(hid).waitForPort(p, timeoutMs);
@@ -134,6 +170,10 @@ export function serveEngine(port: PortLike, engine: ContainerEngine): void {
       await handles.get(hid)?.destroy();
       return {};
     },
+    async checkIntercept({ rule }) {
+      await engine.checkIntercept?.(rule);
+      return {};
+    },
     async close() {
       await engine.close();
       return {};
@@ -185,8 +225,17 @@ export function connectEngine(port: PortLike): ContainerEngine {
     async close() {
       await call("close");
     },
-    async start(spec) {
-      const hid = await call<number>("start", { spec });
+    async checkIntercept(rule) {
+      await call("checkIntercept", { rule: { kind: rule.kind, addr: rule.addr } });
+    },
+    async start({ intercepts, ...rest }) {
+      // a fetcher cannot be cloned: each goes as a port it is served on (outbound/fetcher-port.ts)
+      const ported = intercepts?.map(interceptToPort);
+      const hid = await call<number>(
+        "start",
+        { spec: ported?.length ? { ...rest, intercepts: ported } : rest },
+        ported?.map((r) => r.fetcher) ?? [],
+      );
       live++;
       let running = true;
       const exited = new Promise<{ exitCode: number; reason: string }>((resolve) =>
@@ -237,6 +286,10 @@ export function connectEngine(port: PortLike): ContainerEngine {
           };
         },
         signal: (signo) => call("signal", { hid, signo }),
+        async intercept(rule) {
+          const r = interceptToPort(rule);
+          await call("intercept", { hid, rule: r }, [r.fetcher]);
+        },
         async destroy() {
           if (!running) return;
           await call("destroy", { hid });

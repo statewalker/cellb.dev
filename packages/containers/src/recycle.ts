@@ -66,6 +66,7 @@ export function recyclableEngine(spawn: () => EngineInstance): RecyclableEngine 
       for (const g of generations) n += g.live;
       return n;
     },
+    checkIntercept: async (rule) => currentGeneration().instance.engine.checkIntercept?.(rule),
     async start(spec) {
       const g = currentGeneration();
       const handle = await g.instance.engine.start(spec);

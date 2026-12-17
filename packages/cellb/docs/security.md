@@ -104,6 +104,24 @@ a registry ([OCI export](../../containers/README.md#oci-export)).
 | An exported image is the image commit's content | A manifest edited, or a ref moved, exports other files under the image's name | The image commit is checked against its manifest (`readImage`) before export; every blob is named by the SHA-256 of its bytes, and the registry checks each digest on upload | `test/oci-export.test.ts`, `crane validate` in `test/oci-tools.test.ts` |
 | Registry credentials stay out of the layout | A token written next to the image leaks with it | `pushOciImage` takes them as request `headers` and writes nothing | (by construction) |
 
+## Container egress: outbound intercepts
+
+`ctx.container.interceptOutboundHttp` / `interceptAllOutboundHttp` / `interceptOutboundHttps` route
+a container's outbound HTTP to a fetcher (an egress gateway, say)
+([Outbound intercepts](../../containers/README.md#outbound-intercepts)). On Wasmer this is a
+fence: the guest has no other way to the network. On Lifo it is a guard only: Lifo is not a
+security boundary, and guest JS can reach its realm's real `fetch`.
+
+| Property | Threat | What holds it | Tested by |
+|---|---|---|---|
+| Without `enableInternet`, only intercepted HTTP leaves a Wasmer container | A guest reaches a host no intercept names, by name or by IP | Every DNS lookup and TCP connect of the guest goes to the intercept bridge, which has no upstream: other names fail (`ENOTFOUND`), other connections are refused (`ECONNREFUSED`) | `packages/containers/test/outbound-intercepts.test.ts` (Node), `packages/containers/e2e-browser/outbound.spec.ts` (Chromium) |
+| DNS leaks nothing | A guest exfiltrates data in DNS queries for names of its choosing | A name resolves only when an intercept covers it, and then to a local address (198.18.0.0/15): no query leaves. Stricter than workerd, whose sidecar resolves every name | `test/outbound-intercepts.test.ts`, `test/outbound-conformance.test.ts` (the recorded divergence) |
+| Intercepts open no path to the host's network | Registering an intercept, or `enableInternet` with one, gives the guest the host's network | The bridge gets an upstream only for a container started with `enableInternet` on an engine with `egress: "host"` (unchanged). An engine without egress still refuses `enableInternet` | `test/outbound-intercepts.test.ts` ("an engine without egress…", "with enableInternet…") |
+| A fetcher sees where the guest connected | A guest connects to an intercepted host, then names another in its `Host` header or request target, steering a fetcher that routes by URL | The request's URL is built from the destination the intercept matched (the name the guest resolved, or the IP it dialled); `Host` and absolute targets are ignored | `test/outbound-rules.test.ts` ("the URL is where the guest connected…") |
+| HTTPS is never passed off as intercepted | A guest's TLS reaches an HTTP intercept and is mistaken for plaintext | A TLS ClientHello on an intercepted connection closes it. `interceptOutboundHttps` is refused on Wasmer until it terminates TLS ([#484](https://github.com/statewalker/cellb.dev/issues/484)) | `test/outbound-intercepts.test.ts` ("refuses interceptOutboundHttps…") |
+| An engine that cannot intercept does not run a container unfenced | An engine ignores the spec's intercepts, and their traffic goes to the real host | `createContainer` destroys a started container whose handle has no `intercept()` while intercepts are registered, and fails the start | `packages/cellb/test/p60-containers.test.ts` |
+| Lifo's intercepts are not a security boundary | Hostile guest JS calls the realm's real `fetch` and bypasses the intercepts and the guard | Nothing in Lifo: run code you do not trust in Wasmer | (documented) |
+
 ## What breaks
 
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with

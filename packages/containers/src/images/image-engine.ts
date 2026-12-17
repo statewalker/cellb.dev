@@ -50,6 +50,7 @@ export function imageContainerEngine(
       return engine.running;
     },
     close: () => engine.close(),
+    checkIntercept: async (rule) => engine.checkIntercept?.(rule),
     async start(spec: ContainerSpec): Promise<ContainerHandle> {
       const { image: commit, ...rest } = spec;
       if (commit === undefined) return engine.start(spec);

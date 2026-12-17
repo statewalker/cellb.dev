@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ContainerEngine, ContainerHandle, ContainerSpec } from "../src/container.js";
+import type {
+  ContainerEngine,
+  ContainerHandle,
+  ContainerSpec,
+  OutboundIntercept,
+} from "../src/container.js";
 import { createContainer } from "../src/container.js";
 import { createCellRuntime, DurableObject, filesApiChangeLog } from "../src/index.js";
 import { buildProject, loadNodeProject, nodeSqliteOpener } from "../src/node.js";
@@ -422,5 +427,100 @@ describe("ctx.container under ownership: the container lives with the cell's lea
     await (await runtime.fetch(new Request("http://x/?name=alpha"))).text();
     expect(starts).toHaveLength(1);
     expect(destroyed).toEqual([]);
+  });
+});
+
+describe("createContainer: outbound intercepts", () => {
+  /** fakeEngine's handles, with intercept() (recording what it gets) unless `canIntercept` is false. */
+  function interceptingEngine(canIntercept = true) {
+    const base = fakeEngine();
+    const live: string[] = [];
+    const engine: ContainerEngine = {
+      get running() {
+        return base.engine.running;
+      },
+      close: () => base.engine.close(),
+      async start(spec) {
+        const h = await base.engine.start(spec);
+        if (!canIntercept) return h;
+        return {
+          ...h,
+          running: h.running,
+          intercept: async (r) => void live.push(`${r.kind} ${r.addr}`),
+        } as ContainerHandle;
+      },
+    };
+    return { engine, starts: base.starts, destroyed: base.destroyed, live };
+  }
+  const fetcher = (name: string) => ({ name, fetch: async () => new Response(name) });
+
+  it("intercepts registered before start() go with the spec; later ones go to the running container", async () => {
+    const { engine, starts, live } = interceptingEngine();
+    const c = createContainer(engine, { packages: [] });
+    await c.interceptOutboundHttp("api.test", fetcher("one"));
+    await c.interceptOutboundHttp("API.test", fetcher("two")); // the same address: replaced
+    await c.interceptAllOutboundHttp(fetcher("all"));
+    await c.start();
+    expect(
+      starts[0].intercepts?.map((r) => [
+        r.kind,
+        r.addr,
+        (r.fetcher as unknown as { name: string }).name,
+      ]),
+    ).toEqual([
+      ["http", "API.test", "two"],
+      ["http", "*", "all"],
+    ]);
+    await c.interceptOutboundHttps("secure.test", fetcher("tls"));
+    expect(live).toEqual(["https secure.test"]);
+    // they hold for the container's next start too
+    await c.destroy();
+    await c.start();
+    expect(starts[1].intercepts?.map((r) => `${r.kind} ${r.addr}`)).toEqual([
+      "http API.test",
+      "http *",
+      "https secure.test",
+    ]);
+    await c.destroy();
+  });
+
+  it("an engine that cannot intercept fails the start, and its container does not keep running", async () => {
+    const { engine, destroyed } = interceptingEngine(false);
+    const c = createContainer(engine, { packages: [], label: "plain" });
+    await c.interceptOutboundHttp("api.test", fetcher("one"));
+    await expect(c.start()).rejects.toThrow(/cannot intercept/);
+    expect(destroyed).toEqual(["plain"]);
+    expect(c.running).toBe(false);
+    // without intercepts, the same engine starts it
+    const d = createContainer(engine, { packages: [] });
+    await d.start();
+    await expect(d.interceptOutboundHttp("api.test", fetcher("one"))).rejects.toThrow(
+      /cannot intercept/,
+    );
+    await d.destroy();
+  });
+
+  it("an intercept the engine refuses is refused when registered, and not kept", async () => {
+    const { engine, starts } = interceptingEngine();
+    const checked: OutboundIntercept[] = [];
+    engine.checkIntercept = async (rule) => {
+      checked.push(rule as OutboundIntercept);
+      if (rule.kind === "https") throw new Error("no TLS here");
+    };
+    const c = createContainer(engine, { packages: [] });
+    await expect(c.interceptOutboundHttps("api.test", fetcher("tls"))).rejects.toThrow(
+      "no TLS here",
+    );
+    await c.interceptOutboundHttp("api.test", fetcher("plain"));
+    await c.start();
+    expect(starts[0].intercepts?.map((r) => `${r.kind} ${r.addr}`)).toEqual(["http api.test"]);
+    expect(checked.map((r) => r.kind)).toEqual(["https", "http"]);
+    await c.destroy();
+  });
+
+  it("an intercept needs an address and a fetcher", async () => {
+    const c = createContainer(interceptingEngine().engine, { packages: [] });
+    await expect(c.interceptOutboundHttp("", fetcher("x"))).rejects.toThrow(TypeError);
+    await expect(c.interceptOutboundHttp("a.test", {} as never)).rejects.toThrow(TypeError);
   });
 });

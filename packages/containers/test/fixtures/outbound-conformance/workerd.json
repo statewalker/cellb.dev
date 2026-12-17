@@ -1,0 +1,100 @@
+{
+  "specific": {
+    "post": {
+      "url": "http://api.example.com/v1/items?q=1",
+      "method": "POST",
+      "probe": "yes",
+      "type": "text/plain",
+      "body": "hello body",
+      "from": "api"
+    },
+    "first": {
+      "url": "http://first.svc.test/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "first"
+    },
+    "glob": {
+      "url": "http://web.svc.test/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "glob"
+    },
+    "host": {
+      "url": "http://db.svc.test/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "glob"
+    },
+    "ip": {
+      "url": "http://10.1.2.3/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "ip"
+    },
+    "cidr": {
+      "url": "http://10.1.9.9/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "cidr"
+    },
+    "ipport": {
+      "url": "http://10.1.2.3:8080/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "ipport"
+    },
+    "ipport2": {
+      "url": "http://10.1.2.3:8081/x",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "ipport2"
+    },
+    "hostport": "ERR",
+    "cidrport": "ERR",
+    "other": "ERR",
+    "otherip": "ERR",
+    "dns": "resolved"
+  },
+  "all": {
+    "post": {
+      "url": "http://api.example.com/v1/items?q=1",
+      "method": "POST",
+      "probe": "yes",
+      "type": "text/plain",
+      "body": "hello body",
+      "from": "api"
+    },
+    "other": {
+      "url": "http://example.org/x",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "all"
+    },
+    "otherip": {
+      "url": "http://1.1.1.1/",
+      "method": "GET",
+      "probe": "yes",
+      "type": null,
+      "body": "",
+      "from": "all"
+    },
+    "otherport": "ERR"
+  }
+}
