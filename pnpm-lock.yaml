@@ -122,7 +122,7 @@ overrides:
 
 patchedDependencies:
   '@wasmer/sdk@0.19.1':
-    hash: 0932d73adc901b4872a84caf29b20966f66232c591d5abe61af0e2101979ac6a
+    hash: 495f5db2fa7f7911e1d58a443bf99b0e33313cef8285f9c3926ccc9bc6a209f6
     path: patches/@wasmer__sdk@0.19.1.patch
 
 importers:
@@ -363,7 +363,7 @@ importers:
         version: 2.3.1(@codemirror/autocomplete@6.20.4)(@codemirror/lint@6.9.8)(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)
       '@wasmer/sdk':
         specifier: 0.19.1
-        version: 0.19.1(patch_hash=0932d73adc901b4872a84caf29b20966f66232c591d5abe61af0e2101979ac6a)
+        version: 0.19.1(patch_hash=495f5db2fa7f7911e1d58a443bf99b0e33313cef8285f9c3926ccc9bc6a209f6)
       astro:
         specifier: ^7.4.14
         version: 7.4.14(@astrojs/markdown-remark@7.3.10)(@types/node@26.6.11)(aws4fetch@1.0.20)(esbuild@0.28.2)(idb-keyval@6.3.0)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -776,7 +776,7 @@ importers:
         version: 0.7.0
       '@wasmer/sdk':
         specifier: 0.19.1
-        version: 0.19.1(patch_hash=0932d73adc901b4872a84caf29b20966f66232c591d5abe61af0e2101979ac6a)
+        version: 0.19.1(patch_hash=495f5db2fa7f7911e1d58a443bf99b0e33313cef8285f9c3926ccc9bc6a209f6)
     devDependencies:
       '@lifo-sh/core':
         specifier: 0.10.37
@@ -9495,7 +9495,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@wasmer/sdk@0.19.1(patch_hash=0932d73adc901b4872a84caf29b20966f66232c591d5abe61af0e2101979ac6a)':
+  '@wasmer/sdk@0.19.1(patch_hash=495f5db2fa7f7911e1d58a443bf99b0e33313cef8285f9c3926ccc9bc6a209f6)':
     dependencies:
       '@mercuryworkshop/wisp-js': 0.4.1
     transitivePeerDependencies:

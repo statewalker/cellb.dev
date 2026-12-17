@@ -1,7 +1,12 @@
 // A pool of isolated containers: each in a worker of its own, prepared ahead of time, used once.
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { Container } from "./container.ts";
-import type { ContainerEngine, ContainerHandle, ContainerSpec } from "./engine.ts";
+import type {
+  ContainerEngine,
+  ContainerHandle,
+  ContainerSpec,
+  OutboundIntercept,
+} from "./engine.ts";
 import { HostMounts, serveHostFiles } from "./files/bridge.ts";
 import type { RunOptions, RunResult } from "./pool.ts";
 import type { PortLike } from "./rpc.ts";
@@ -150,6 +155,10 @@ export function createIsolatedPool(opts: IsolatedPoolOptions): IsolatedPool {
     { size: opts.size, maxCreating: opts.maxCreating, failAfter: opts.failAfter },
   );
 
+  const intercept = async (h: ContainerHandle, rule: OutboundIntercept) => {
+    if (!h.intercept) throw new Error("this container engine cannot intercept outbound traffic");
+    await h.intercept(rule);
+  };
   const containerOf = (slot: Slot): Container => {
     let destroyed = false;
     const live = () => {
@@ -178,6 +187,12 @@ export function createIsolatedPool(opts: IsolatedPoolOptions): IsolatedPool {
       },
       waitForPort: (port, timeoutMs) => live().waitForPort(port, timeoutMs),
       setInactivityTimeout() {},
+      // warm containers are running already: an intercept applies to the running one
+      interceptOutboundHttp: (addr, fetcher) => intercept(live(), { kind: "http", addr, fetcher }),
+      interceptAllOutboundHttp: (fetcher) =>
+        intercept(live(), { kind: "http", addr: "*", fetcher }),
+      interceptOutboundHttps: (addr, fetcher) =>
+        intercept(live(), { kind: "https", addr, fetcher }),
       getTcpPort(port) {
         return {
           // a Request as is: an upgrade request keeps its headers as an own property

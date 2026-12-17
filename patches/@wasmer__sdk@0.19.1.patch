@@ -1,5 +1,51 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 6b587efdc4483721ef2e7a627aed2f458dfeadd6..a6867056c18411b32d0ccdac92d2d6f3e323a4c4 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -57,6 +57,16 @@ export type NetworkPolicy = {
+     /** Omit to share localhost with this client; [] isolates, [sandbox] links explicitly. */
+     peers?: readonly Sandbox[];
+ }
++/** cellb-w1: TCP and DNS egress through a caller's network bridge, plus HTTP ingress. */
++ | {
++    mode: "bridge";
++    /** Omit to share localhost with this client; [] isolates, [sandbox] links explicitly. */
++    peers?: readonly Sandbox[];
++    /** The bridge: `id` (at least 0x40000000), `setWakeCallback`, `resolve`, `connectTcp` and the `socket*` calls. */
++    bridge: NetworkBridge;
++    /** "host" (Node): a host network bridge is handed to `bridge.setUpstream()` before the sandbox starts. */
++    upstream?: "host";
++}
+ /** Browser TCP/DNS egress over WISP, plus browser HTTP ingress. */
+  | {
+     mode: "wisp";
+@@ -68,6 +78,24 @@ export type NetworkPolicy = {
+     /** Supplies an endpoint when one is missing or the current endpoint fails. */
+     requestUrl?: WispUrlProvider;
+ };
++/** cellb-w1: what the "bridge" network mode calls (the shape of the WISP and Node bridges). */
++export interface NetworkBridge {
++    readonly id: number;
++    setWakeCallback(callback: (id: number, event: string) => boolean | void): void;
++    setUpstream?(upstream: NetworkBridge): void;
++    resolve(host: string): Promise<string[]>;
++    connectTcp(local: string, peer: string): Promise<{ id: number; local: string; peer: string }>;
++    socketRead(id: number, maximum: number): Uint8Array | null | undefined;
++    socketWrite(id: number, bytes: Uint8Array): number;
++    socketFlush(id: number): boolean;
++    socketClose(id: number): void;
++    socketReadable(id: number): number;
++    socketWritable(id: number): number;
++    socketSetNoDelay(id: number, enabled: boolean): void;
++    socketSetKeepAlive(id: number, enabled: boolean): void;
++    socketRefresh(id: number): void;
++    close?(): void;
++}
+ export type PackageLoadPhase = "resolving" | "downloading" | "loading" | "ready";
+ /** Decoded package bytes; cache hits and local sources add zero download bytes. */
+ export interface DownloadProgress {
 diff --git a/dist/index.js b/dist/index.js
-index fe8fd583f2af4a3d50ae26fe0048d36ce03f7136..9c95452caba4e88e573e0d7e778055fe09078c1e 100644
+index fe8fd583f2af4a3d50ae26fe0048d36ce03f7136..d0ad7351597072926693852f8308267255e64070 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -242,6 +242,11 @@ export class Wasmer {
@@ -14,7 +60,51 @@ index fe8fd583f2af4a3d50ae26fe0048d36ce03f7136..9c95452caba4e88e573e0d7e778055fe
          const network = options.network ?? { mode: "disabled" };
          let networkBridge;
          if (network.mode === "wisp") {
-@@ -488,6 +493,42 @@ export class Ports {
+@@ -254,11 +259,27 @@ export class Wasmer {
+             networkBridge = bridge;
+             builder.networkWisp(bridge);
+         }
++        else if (network.mode === "bridge") {
++            /* cellb-w1: a caller's network bridge (outbound intercepts) */
++            const bridge = network.bridge;
++            if (bridge === null || typeof bridge !== "object" || typeof bridge.id !== "number" || bridge.id < 0x40000000) {
++                throw new WasmerError("a network bridge needs a numeric id of at least 0x40000000", "INVALID_ARGUMENT");
++            }
++            const registry = (globalThis.__wasmerCustomNetworkBridges ??= new Map());
++            registry.set(bridge.id, bridge);
++            if (network.upstream === "host") {
++                const host = await this.createHostNetworkBridge();
++                bridge.setUpstream(host);
++            }
++            await this.installBridgeNetworkGlobals();
++            networkBridge = { close() { registry.delete(bridge.id); bridge.close?.(); } };
++            builder.networkWisp(bridge);
++        }
+         else {
+             builder.network(network.mode);
+         }
+         try {
+-            if ((network.mode === "http" || network.mode === "wisp") && network.peers !== undefined) {
++            if ((network.mode === "http" || network.mode === "wisp" || network.mode === "bridge") && network.peers !== undefined) {
+                 builder.restrictNetworkPeers();
+                 for (const peer of new Set(network.peers)) {
+                     if (peer.wasmer !== this) {
+@@ -275,6 +296,14 @@ export class Wasmer {
+             throw error;
+         }
+     }
++    /* cellb-w1: hooks of the "bridge" network mode; the Node client overrides them */
++    async createHostNetworkBridge() {
++        throw new WasmerError("the host network is only available from the Node entrypoint", "CAPABILITY_UNAVAILABLE");
++    }
++    async installBridgeNetworkGlobals() {
++        const wisp = await import("./wisp-network.js");
++        wisp.installWispNetworkGlobals();
++    }
+     /** Close the client and release its workers and runtime resources. */
+     async close() {
+         if (!this.#core)
+@@ -488,6 +517,42 @@ export class Ports {
      constructor(core) {
          this.#core = core;
      }
@@ -57,6 +147,20 @@ index fe8fd583f2af4a3d50ae26fe0048d36ce03f7136..9c95452caba4e88e573e0d7e778055fe
      /**
       * Wait until a guest TCP listener accepts connections on `port`.
       *
+diff --git a/dist/node-network.js b/dist/node-network.js
+index 3ebaf1c4bb6101d82ac8589dba5f5c22a2f3e4e1..78c074864e7063285aa73bda50ca2ca3cdb8d3a7 100644
+--- a/dist/node-network.js
++++ b/dist/node-network.js
+@@ -264,7 +264,8 @@ function isUnspecified(host) {
+     return host === "0.0.0.0" || host === "::" || host === "[::]";
+ }
+ function bridgeFor(id) {
+-    const bridge = bridges.get(id);
++    /* cellb-w1: a caller's bridge ("bridge" network mode) */
++    const bridge = globalThis.__wasmerCustomNetworkBridges?.get(id) ?? bridges.get(id);
+     if (!bridge)
+         throw new Error(`unknown or closed Node network bridge ${id}`);
+     return bridge;
 diff --git a/dist/node-worker.js b/dist/node-worker.js
 index b77c7d76f7a0f596c684a20a2b2913d7ecca6ca7..d9b3fb9143e7ca8ff73e5899414bca00b9423951 100644
 --- a/dist/node-worker.js
@@ -79,3 +183,33 @@ index b77c7d76f7a0f596c684a20a2b2913d7ecca6ca7..d9b3fb9143e7ca8ff73e5899414bca00
  let worker;
  const pendingMessages = [];
  let nextCacheRequestId = 1;
+diff --git a/dist/node.js b/dist/node.js
+index 3ff6ff8e91a976c02f84b6f07cd919c1e8e8e6d3..eaf1fafad3aafa6d96fe558a13e409478d7fa3ba 100644
+--- a/dist/node.js
++++ b/dist/node.js
+@@ -52,6 +52,11 @@ export class Wasmer extends BrowserWasmer {
+             throw error;
+         }
+     }
++    /* cellb-w1: the "bridge" network mode's host upstream, and its globals (already installed) */
++    async createHostNetworkBridge() {
++        return new NodeNetworkBridge();
++    }
++    async installBridgeNetworkGlobals() { }
+     async closeCore(client) {
+         try {
+             await super.closeCore(client);
+diff --git a/dist/wisp-network.js b/dist/wisp-network.js
+index dd6ff70383c3563eefaafdf7a6f35a650bf2f22c..40c1622b06addd60f7ef7420e8bc80efb2410a8d 100644
+--- a/dist/wisp-network.js
++++ b/dist/wisp-network.js
+@@ -429,7 +429,8 @@ function writeText(destination, value, truncate) {
+     return length;
+ }
+ function bridgeFor(id) {
+-    const bridge = bridges.get(id);
++    /* cellb-w1: a caller's bridge ("bridge" network mode) */
++    const bridge = globalThis.__wasmerCustomNetworkBridges?.get(id) ?? bridges.get(id);
+     if (!bridge)
+         throw new Error(`unknown or closed WISP network bridge ${id}`);
+     return bridge;

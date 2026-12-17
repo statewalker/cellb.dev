@@ -22,7 +22,7 @@ work the same on either; each runs in a worker of its own.
 | What it is | WASIX sandboxes ([`@wasmer/sdk`](https://docs.wasmer.io/runtime/js/)) | a Linux-like OS in TypeScript ([`@lifo-sh/core`](https://lifo.sh)) |
 | What runs | WASIX packages from the Wasmer registry: Python, PHP, bash, `wasmer/quickjs`, Node-compatible JS (`wasmer/edgejs`, needs JSPI), your own Rust or C | its shell and commands, Node-compatible JS (`node`, `npm`) |
 | Isolation | **a sandbox**: no system calls outside WASIX, no access to the page's or the process's JavaScript | **not a sandbox**: guest JS runs in the worker's realm; for code you trust |
-| Network | none (or the host's, for a build step, in Node: `egress: "host"`) | none unless `egress: "host"` and `enableInternet` (through the worker's `fetch`: the page's network in a browser) |
+| Network | none, but [outbound intercepts](#outbound-intercepts): HTTP to an intercepted address goes to its fetcher, other names do not resolve, other connections are refused (Node and Chromium); HTTPS intercepts are refused for now (no TLS termination, [#484](https://github.com/statewalker/cellb.dev/issues/484)). With `egress: "host"` and `enableInternet` (Node, a build step), the rest goes to the host's network, unfenced | none, but [outbound intercepts](#outbound-intercepts), HTTP and HTTPS (the guard sees URLs, not TLS); the rest only with `egress: "host"` and `enableInternet` (through the worker's `fetch`: the page's network in a browser). **The guard is not a security boundary**: guest JS can reach the realm's real `fetch` |
 | Files | FilesApi mounts (asynchronous host-filesystem bridge) | FilesApi mounts (synchronous client, `Atomics.wait`) |
 | Start | ~0.2 s for Python with its worker warm; 0.8–1.5 s for a new worker | ~0.1 s |
 | Memory | ~265 MB per Python container in its own worker | ~31 MB per box in its own worker |
@@ -47,7 +47,7 @@ both.
 | Module | What it does |
 | --- | --- |
 | `engine` | The `ContainerEngine` port and `wasmerContainerEngine(wasmer)`: containers with or without a main process, no egress, a localhost of their own, host mounts, `exec`, `spawn` with streamed stdio, `close()` destroying every container |
-| `container` | `createContainer(engine, image)` (re-exported from `@statewalker/cellb/container`, where `ctx.container` lives): Cloudflare's API (`start`, `running`, `monitor`, `destroy`, `signal`, `exec`, `getTcpPort(p).fetch()` / `.connect()`, `setInactivityTimeout`), plus `waitForPort`, `spawn`. `provideContainerEngine()` / `containerFor()` for objects outside a runtime with an engine |
+| `container` | `createContainer(engine, image)` (re-exported from `@statewalker/cellb/container`, where `ctx.container` lives): Cloudflare's API (`start`, `running`, `monitor`, `destroy`, `signal`, `exec`, `getTcpPort(p).fetch()` / `.connect()`, `setInactivityTimeout`, `interceptOutboundHttp`, `interceptAllOutboundHttp`, `interceptOutboundHttps`), plus `waitForPort`, `spawn`. `provideContainerEngine()` / `containerFor()` for objects outside a runtime with an engine |
 | `rpc` | `serveEngine(port, engine)` / `connectEngine(port)`: the engine in a worker, the cells holding a proxy with the same interface |
 | `files` | `FilesVolume`: Wasmer's host-filesystem protocol served by any `FilesApi`. `HostMounts` (`add`, `reserve`, `bind`, `remove`), `installHostFiles`, `forwardHostFiles`, `serveHostFiles`: route a guest's filesystem calls to the thread that owns the FilesApi |
 | `pool` | `createContainerPool(engine, mounts, { image, size })`: runs custom code, each run in a fresh sandbox with its own FilesApi, env and timeout. `provideContainerPool()` / `containerPool()` reach it from Durable Objects |
@@ -350,6 +350,56 @@ Checked by the native tools in CI (`containers-oci`): native git and GNU tar lis
 skopeo loads the layout, Docker runs the image with its entrypoint (and applies the whiteouts),
 and a real registry takes the push, which crane validates and Docker pulls and runs.
 
+## Outbound intercepts
+
+Cloudflare's outbound intercepts on `ctx.container` (and on any `createContainer`): a container's
+HTTP to an address goes to a `Fetcher` (a `WorkerEntrypoint`, a Durable Object stub, any object
+with `fetch(request)`) instead of the network.
+
+```js
+await ctx.container.interceptOutboundHttp("api.example.com", env.GATEWAY);
+await ctx.container.interceptOutboundHttp("10.0.0.0/8", ctx.exports.Internal({ props: { tenant } }));
+await ctx.container.interceptAllOutboundHttp(env.GATEWAY); // everything else on port 80
+await ctx.container.start(); // enableInternet: false: nothing else leaves
+```
+
+- **Addresses**: a hostname, a glob (`*.example.com`), an IP, any of these with a port
+  (`api.example.com:8080`, `10.0.0.1:8080`, `[fd00::1]:8080`), a CIDR, or `*`
+  (`interceptAllOutboundHttp`). As in workerd, an address without a port covers port 80 only (443
+  for HTTPS), and when several intercepts match, the one registered first wins.
+- **Lifetime**: register before or after `start()`. Registering an address again replaces its
+  fetcher; an intercept cannot be removed, and it holds for the container's later starts too.
+- **What the fetcher gets**: the guest's request, with its method, headers and body. Its URL names
+  where the guest connected: the name it resolved, or the IP it dialled. A guest's `Host` header
+  cannot point the URL elsewhere. The response streams back to the guest.
+- **Without `enableInternet`**, intercepted HTTP is all that leaves. A name no intercept covers does
+  not resolve, and a connection to any other address is refused. This is stricter than workerd,
+  whose sidecar still resolves every name. **With `enableInternet`**, what no intercept takes
+  follows the engine's `egress`: refused without one, the host's network with `egress: "host"`
+  (Node). Intercepts open no new path to the host's network.
+- **Across threads**: when the engine runs in a worker (`serveEngine` / `connectEngine`, the
+  isolated pool), each fetcher stays where it was registered. Its calls cross a `MessagePort`, and
+  response bodies stream back as transferred `ReadableStream`s (`src/outbound/fetcher-port.ts`).
+
+How each engine does it:
+
+- **Wasmer**: the guest's DNS lookups and TCP connects all go to a bridge in JavaScript
+  (`src/outbound/wasmer-bridge.ts`, the patched SDK's `network: { mode: "bridge" }`). An
+  intercepted name resolves to an address of its own (198.18.0.0/15). A connection to it, or to an
+  intercepted IP, is answered by an HTTP/1.1 server in the bridge (`src/outbound/http1.ts`), which
+  hands each request to the fetcher. A TLS handshake there is refused: `interceptOutboundHttps` is
+  refused on Wasmer until the engine terminates TLS
+  ([#484](https://github.com/statewalker/cellb.dev/issues/484)). The guest's own listeners and
+  loopback stay inside the sandbox, as before.
+- **Lifo**: the worker's guarded `fetch` sends a URL an intercept covers to its fetcher, HTTP or
+  HTTPS (Lifo's guests reach the network by URL, so there is no TLS to terminate). The realm cannot
+  tell two containers of one engine apart: give each container an engine (a worker) of its own, as
+  the isolated pool does. **This is a guard, not a fence**: guest JS that means to can reach the
+  realm's real `fetch` (see [Isolation](#isolation)).
+
+`test/outbound-conformance.test.ts` runs one scenario on cellb and on workerd's own containers
+(Docker and its egress sidecar). Both must agree on every outcome, except the DNS case above.
+
 ## Threads: where each part runs
 
 The Wasmer client's core (package download and compile, the virtual filesystem, the scheduler)
@@ -429,10 +479,12 @@ times are reported from `lastModified` and `setTimes` is accepted but not stored
 
 - **Code:** each container is a WASIX sandbox in Wasmer's workers. A guest has no system calls
   outside WASIX and no access to the page's or the process's JavaScript.
-- **Network:** `network: { mode: "http", peers: [] }`: a virtual localhost per container, no
-  egress, and two containers cannot reach each other (tested). `enableInternet: true` is refused
-  unless the engine was created with `egress: "host"`, which gives such a container the host's
-  network, unfenced (for trusted build steps; Wasmer: Node only). Lifo guests reach the network
+- **Network:** `network: { mode: "bridge", peers: [] }`: a virtual localhost per container, and
+  two containers cannot reach each other (tested). Nothing leaves but
+  [intercepted HTTP](#outbound-intercepts). Other names do not resolve and other connections are
+  refused (tested in Node and Chromium). `enableInternet: true` is refused unless the engine was
+  created with `egress: "host"`. That gives such a container the host's network, unfenced, for what
+  no intercept takes (for trusted build steps; Wasmer: Node only). Lifo guests reach the network
   through their worker's `fetch`: `lifoContainerEngine` guards it (and `WebSocket`,
   `XMLHttpRequest`, `EventSource`) unless a running container was started with
   `enableInternet` (tested in Node and Chromium).
@@ -522,7 +574,11 @@ its public API does not expose; each is a change to ask upstream for:
 - `sandbox.ports.fetch(port, request)` and `sandbox.ports.connect(port)` (core `handleHttpRequest`,
   `connectTcp`): `getTcpPort()` without a ServiceWorker or real host ports;
 - `mounts` (and `storage`) in `sandboxes.create()` (core `mountHost`, `storageHost`);
-- the host-filesystem bridge in Node pool workers, as browser workers have it.
+- the host-filesystem bridge in Node pool workers, as browser workers have it;
+- `network: { mode: "bridge", bridge, peers, upstream }`: the guest's DNS and TCP go to a caller's
+  bridge (the core's WISP path, `networkWisp`), in Node and in browsers, found by its id before the
+  SDK's own; `upstream: "host"` (Node) hands it a host network bridge for what it lets through
+  ([Outbound intercepts](#outbound-intercepts)).
 
 `scripts/patch-wasmer-sdk.mjs` regenerates it.
 
@@ -542,6 +598,12 @@ process); CI runs them on every pull request (`containers-images` in `.github/wo
 `OCI_REGISTRY`, a registry's URL) and are skipped without them, unless `OCI_TOOLS_REQUIRED=1`
 (CI's `containers-oci` job), where a missing tool fails the run.
 
+`test/outbound-*.test.ts` and `e2e-browser/outbound.spec.ts` test the outbound intercepts; CI runs
+them on every pull request (`containers-outbound`). That job also runs the conformance test live on
+workerd (`OUTBOUND_CONFORMANCE_WORKERD=1`: Docker required). Without Docker, cellb is compared with
+workerd's recorded outcomes (`test/fixtures/outbound-conformance/workerd.json`). `RECORD=1`
+rewrites the record from a live run.
+
 `test` runs in Node (the Node example is skipped without JSPI, that is before Node 24). `e2e` runs
 Chromium through Playwright; `PW_CHROMIUM` picks the binary. The first run downloads the WASIX
 packages into `.wasmer/`.
@@ -553,6 +615,7 @@ CONTAINERS_CAPACITY=1 CAPACITY_EXAMPLES=python pnpm vitest run test/capacity.tes
 CONTAINERS_CAPACITY=1 CAPACITY_MAX=200 CAPACITY_EXAMPLES=python pnpm e2e capacity
 ```
 
-Not covered yet: Firefox and Safari; egress for Wasmer containers in browsers (none exists);
+Not covered yet: Firefox and Safari; egress for Wasmer containers in browsers beyond the
+intercepts (none exists);
 recovery after `WORKER_FAILED`. Not implemented: `storage` (a FilesApi as `/workspace`), which the
 patched SDK supports.

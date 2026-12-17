@@ -20,6 +20,7 @@ import {
 } from "./engine.ts";
 import { type SyncFilesCall, syncHostFiles } from "./files/sync-client.ts";
 import { CHUNK_BYTES } from "./files/volume.ts";
+import { type InterceptRule, InterceptTable, parseIp } from "./outbound/rules.ts";
 import type { PortLike } from "./rpc.ts";
 
 // The parts of @lifo-sh/core this engine uses (it stays an optional peer dependency).
@@ -285,7 +286,11 @@ function asRealmWebSocket(Base: WebSocketClass): WebSocketClass {
  * engine's own (a dedicated worker), so its network is the engine's: with several containers in
  * one engine, the network is open while any running container was started with it.
  */
-function guardRealmNetwork(allowed: () => boolean, webSocket?: WebSocketClass): () => void {
+function guardRealmNetwork(
+  allowed: () => boolean,
+  webSocket?: WebSocketClass,
+  intercept: (url: URL) => InterceptRule | undefined = () => undefined,
+): () => void {
   const g = globalThis as Record<string, unknown>;
   const saved = {
     fetch: g.fetch,
@@ -298,6 +303,19 @@ function guardRealmNetwork(allowed: () => boolean, webSocket?: WebSocketClass): 
   const realFetch = saved.fetch as typeof fetch | undefined;
   g.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(url);
+    } catch {}
+    // an intercepted URL goes to its fetcher, HTTP or HTTPS (this engine sees URLs, not TLS)
+    const rule = parsed && intercept(parsed);
+    if (rule) {
+      try {
+        return rule.fetcher.fetch(new Request(input, init));
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
     if (realFetch && (allowed() || LIFO_RUNTIME_URLS.test(url))) return realFetch(input, init);
     return Promise.reject(refuse(url));
   };
@@ -323,7 +341,26 @@ export function lifoContainerEngine(
 ): ContainerEngine {
   const handles = new Set<ContainerHandle>();
   const online = new Set<object>(); // containers started with enableInternet
-  const unguard = guardRealmNetwork(() => online.size > 0, opts.webSocket);
+  // each running container's intercepts; the realm's fetch cannot tell containers apart, so a
+  // URL goes to the first that intercepts it (one container per engine: its own)
+  const intercepts = new Map<object, InterceptTable>();
+  const unguard = guardRealmNetwork(
+    () => online.size > 0,
+    opts.webSocket,
+    (url) => {
+      const kind =
+        url.protocol === "https:" ? "https" : url.protocol === "http:" ? "http" : undefined;
+      if (!kind || intercepts.size === 0) return undefined;
+      const host = url.hostname.replace(/^\[|\]$/g, "");
+      const port = Number(url.port) || (kind === "https" ? 443 : 80);
+      const dest = parseIp(host) ? { ip: host, port } : { host, port };
+      for (const table of intercepts.values()) {
+        const rule = table.match(kind, dest);
+        if (rule) return rule;
+      }
+      return undefined;
+    },
+  );
   return {
     get running() {
       return handles.size;
@@ -350,6 +387,8 @@ export function lifoContainerEngine(
         files,
       })) as LifoSandbox;
       const id = {};
+      const table = new InterceptTable();
+      for (const rule of spec.intercepts ?? []) table.set(rule);
       try {
         await box.fs.mkdir("/workspace", { recursive: true });
         for (const m of spec.mounts ?? []) {
@@ -357,6 +396,7 @@ export function lifoContainerEngine(
           box.kernel.vfs.mount(m.path, lifoMount(syncHostFiles(opts.files, m.id), lifo.VFSError));
         }
         if (spec.enableInternet) online.add(id);
+        intercepts.set(id, table);
         if (spec.entrypoint?.length)
           await box.commands.run(`${quote(spec.entrypoint)} &`, {
             cwd: spec.workdir ?? "/workspace",
@@ -364,6 +404,7 @@ export function lifoContainerEngine(
       } catch (e) {
         // a container that did not start: neither its box nor its network outlives it
         online.delete(id);
+        intercepts.delete(id);
         box.destroy();
         throw e;
       }
@@ -377,6 +418,7 @@ export function lifoContainerEngine(
         running = false;
         handles.delete(handle);
         online.delete(id);
+        intercepts.delete(id);
         box.destroy();
         exit({ exitCode: 137, reason: "terminated" });
       };
@@ -406,6 +448,9 @@ export function lifoContainerEngine(
           box.commands.run(quote(argv), { cwd: o.cwd ?? spec.workdir ?? "/workspace", env: o.env }),
         signal: stop,
         destroy: stop,
+        async intercept(rule) {
+          table.set(rule);
+        },
       };
       handles.add(handle);
       return handle;

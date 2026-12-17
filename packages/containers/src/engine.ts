@@ -1,4 +1,6 @@
 import { forwardHostFiles, installHostFiles } from "./files/bridge.ts";
+import { InterceptTable } from "./outbound/rules.ts";
+import { InterceptBridge } from "./outbound/wasmer-bridge.ts";
 import type { PortLike } from "./rpc.ts";
 // The ContainerEngine port and its Wasmer implementation.
 
@@ -8,6 +10,7 @@ import type {
   ContainerEngine,
   ContainerHandle,
   ContainerSpec,
+  OutboundIntercept,
   SpawnedProcess,
   TcpSocket,
 } from "@statewalker/cellb/container";
@@ -18,6 +21,8 @@ export type {
   ContainerSpec,
   ExecOptions,
   ExecResult,
+  OutboundFetcher,
+  OutboundIntercept,
   SpawnedProcess,
   TcpSocket,
 } from "@statewalker/cellb/container";
@@ -115,16 +120,26 @@ export function wasmerContainerEngine(
         throw new Error(
           'enableInternet: true needs an egress policy: wasmerContainerEngine(wasmer, { egress: "host" }) for trusted build steps',
         );
+      const intercepts = new InterceptTable();
+      for (const rule of spec.intercepts ?? []) intercepts.set(checkIntercept(rule));
       const t0 = performance.now();
       const pkgs = await Promise.all(spec.packages.map(load));
+      // Every DNS lookup and TCP connect of the guest goes to this bridge (outbound/wasmer-bridge.ts):
+      // intercepted HTTP to its fetcher; the rest refused (no egress), or with egress (a trusted
+      // build step, Node: enableInternet and egress "host") to the host's network, unfenced. A
+      // virtual localhost of its own: two containers cannot reach each other.
+      const bridge = new InterceptBridge({ intercepts, log });
       const sandbox = (await wasmer.sandboxes.create({
         packages: pkgs,
         files: spec.files,
         env: spec.env,
         mounts: spec.mounts,
-        // No egress, and a virtual localhost of its own: two containers cannot reach each other.
-        // With egress (a trusted build step, Node): the host's network, unfenced.
-        network: spec.enableInternet ? { mode: "host" } : { mode: "http", peers: [] },
+        network: {
+          mode: "bridge",
+          bridge,
+          peers: [],
+          ...(spec.enableInternet && { upstream: "host" }),
+        },
       })) as WasmerSandbox;
       live++;
       let running = true;
@@ -180,6 +195,9 @@ export function wasmerContainerEngine(
           return { exitCode: out.exitCode, stdout: out.stdout.text(), stderr: out.stderr.text() };
         },
         spawn: spawnOf(sandbox),
+        async intercept(rule) {
+          intercepts.set(checkIntercept(rule));
+        },
         async signal(signo) {
           if (!main) return void stopIdle?.();
           if (signo === 9) await main.kill();
@@ -205,6 +223,15 @@ export function wasmerContainerEngine(
 export function wasmerWorkerEngine(wasmer: WasmerLike, files: PortLike): ContainerEngine {
   installHostFiles(forwardHostFiles(files));
   return wasmerContainerEngine(wasmer);
+}
+
+/** An intercept this engine can honour: HTTP only (it does not terminate TLS). */
+function checkIntercept(rule: OutboundIntercept): OutboundIntercept {
+  if (rule.kind === "https")
+    throw new Error(
+      "interceptOutboundHttps is not supported by the Wasmer engine: it does not terminate TLS",
+    );
+  return rule;
 }
 
 /** What an engine that does not open images answers a spec with an `image`. */
