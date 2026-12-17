@@ -1,5 +1,11 @@
 # @statewalker/cellb
 
+## 0.28.0
+
+### Minor Changes
+
+- 9ca4d68: `ctx.container` gets Cloudflare's outbound intercepts: `interceptOutboundHttp(addr, fetcher)`, `interceptAllOutboundHttp(fetcher)` and `interceptOutboundHttps(addr, fetcher)`. The container engine port carries them, as `ContainerSpec.intercepts` and `ContainerHandle.intercept()`. A container whose engine cannot intercept fails to start while intercepts are registered, instead of running unfenced. The engines are in `@statewalker/cellb-containers` (statewalker/cellb.dev#239).
+
 ## 0.27.0
 
 ### Minor Changes
