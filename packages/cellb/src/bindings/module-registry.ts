@@ -59,13 +59,20 @@ export function analyzeModule(
 }
 
 /**
+ * Text that may hold an `import(spec)` call: the word `import`, then `(` or a comment, after
+ * optional blanks. A module without it has none, and is not parsed: a parse costs a fresh realm
+ * (an isolate) tens of ms, most of it acorn's first use (#483).
+ */
+const MAY_CALL_IMPORT = /\bimport\s*(?:\(|\/[/*])/;
+
+/**
  * `source` (an ES module named `name`) with each `import(spec)` that the bundler cannot link (a
  * computed specifier, or a literal that is not a relative path) calling `__cellbImportFrom(spec,
  * name)`. Returns `undefined` when there is none (or the module does not parse: the loader then
  * reports its syntax error).
  */
 export function routeDynamicImports(source: string, name: string): string | undefined {
-  if (!source.includes("import")) return undefined;
+  if (!MAY_CALL_IMPORT.test(source)) return undefined;
   return analyzeModule(source, name)?.routed;
 }
 
