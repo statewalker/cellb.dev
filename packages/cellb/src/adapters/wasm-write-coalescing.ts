@@ -15,7 +15,8 @@
  * a sync, a truncate, its size, a lock, a file control, an open, a delete, a close) first writes
  * what is kept, and so does a microtask once the calling code yields: writes reach the files in
  * the order SQLite made them, before anything reads them or syncs them, and before control
- * returns to the event loop. A kept write that fails fails the next call on its file. No new VFS
+ * returns to the event loop. A kept write that fails fails every later call on its file until it
+ * closes. No new VFS
  * is registered; the page hook (wasm-page-hook.ts), installed on a database later, still sees
  * every write SQLite makes.
  */
@@ -58,38 +59,45 @@ export function coalesceWrites(sqlite3: Sqlite3, vfsName: string): (() => number
   const vfs = new capi.sqlite3_vfs(pVfs);
 
   let pending: { pFile: number; at: number; chunks: Uint8Array[]; length: number } | undefined;
-  /** A kept write that failed: the next call on its file answers its code. */
-  let failed: { pFile: number; rc: number } | undefined;
+  /**
+   * The files whose kept write failed, with its code: every later call on such a file answers it,
+   * until the file closes. SQLite ignores what some calls answer (a size hint, an unlock), so a
+   * code answered once could be lost; and each file keeps its own.
+   */
+  const failed = new Map<number, number>();
+  const NOMEM: number = capi.SQLITE_IOERR_NOMEM ?? 3082;
   let scheduled = false;
   let write: Call | undefined;
   const offset = (n: number) => (wasm.bigIntEnabled ? BigInt(n) : n);
 
+  /** Writes what is kept; answers its code. Never throws: SQLite's C frames are below it. */
   const flush = (): number => {
     const p = pending;
     if (!p || !write) return 0;
     pending = undefined;
-    const ptr = wasm.alloc(p.length);
+    let rc: number;
+    let ptr = 0;
     try {
+      ptr = wasm.alloc(p.length);
       const heap = wasm.heap8u();
       let at = ptr;
       for (const chunk of p.chunks) {
         heap.set(chunk, at);
         at += chunk.byteLength;
       }
-      const rc = write(p.pFile, ptr, p.length, offset(p.at));
-      if (rc !== 0) failed = { pFile: p.pFile, rc };
-      return rc;
+      rc = write(p.pFile, ptr, p.length, offset(p.at));
+    } catch {
+      rc = NOMEM; // the heap could not grow for the kept bytes
     } finally {
-      wasm.dealloc(ptr);
+      if (ptr) wasm.dealloc(ptr);
     }
+    if (rc !== 0) failed.set(p.pFile, rc);
+    return rc;
   };
   /** Writes what is kept; answers the code of a kept write of `pFile` that failed, if any. */
   const settle = (pFile: number): number => {
     flush();
-    if (failed?.pFile !== pFile) return 0;
-    const { rc } = failed;
-    failed = undefined;
-    return rc;
+    return failed.get(pFile) ?? 0;
   };
 
   // The io methods of the VFS's files, made from the first file it opens.
@@ -114,7 +122,7 @@ export function coalesceWrites(sqlite3: Sqlite3, vfsName: string): (() => number
           p.pFile === pFile &&
           p.at + p.length === at &&
           p.length + n <= MAX_PENDING &&
-          failed?.pFile !== pFile
+          !failed.has(pFile)
         ) {
           p.chunks.push(wasm.heap8u().slice(pBuf, pBuf + n));
           p.length += n;
@@ -142,7 +150,11 @@ export function coalesceWrites(sqlite3: Sqlite3, vfsName: string): (() => number
       methods[`$${m}`] = wasm.installFunction(signature, (pFile: number, ...rest: unknown[]) => {
         const rc = settle(pFile);
         // A file closes whatever its last write met, and says what that was.
-        if (m === "xClose") return call(pFile) || rc;
+        if (m === "xClose") {
+          const closed = call(pFile);
+          failed.delete(pFile);
+          return closed || rc;
+        }
         return rc !== 0 ? rc : call(pFile, ...rest);
       });
     }
