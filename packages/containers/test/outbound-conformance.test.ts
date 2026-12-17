@@ -199,7 +199,14 @@ async function runWorkerd(scenario: Scenario): Promise<Outcomes> {
   execFileSync("docker", ["build", "-q", "-t", IMAGE, "."], { cwd: FIXTURE, stdio: "pipe" });
   // miniflare is cellb's dev dependency (its workerd has the container intercepts)
   const require = createRequire(new URL("../../cellb/package.json", import.meta.url));
-  const { Miniflare } = (await import(require.resolve("miniflare"))) as {
+  const entry = require.resolve("miniflare");
+  // workerd does not pull its egress sidecar itself (wrangler does): pull the one miniflare names
+  const sidecar = /DEFAULT_CONTAINER_EGRESS_INTERCEPTOR_IMAGE = "([^"]+)"/.exec(
+    readFileSync(entry, "utf8"),
+  )?.[1];
+  if (!sidecar) throw new Error("miniflare names no container egress image");
+  execFileSync("docker", ["pull", "-q", sidecar], { stdio: "pipe" });
+  const { Miniflare } = (await import(entry)) as {
     Miniflare: new (
       o: unknown,
     ) => {
