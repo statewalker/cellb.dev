@@ -1,0 +1,19 @@
+{
+  "name": "capabilities-project",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [{ "name": "PY", "class_name": "PyCaps" }, { "name": "JS", "class_name": "JsCaps" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PyCaps", "JsCaps"] }],
+  "containers": [
+    { "class_name": "PyCaps", "image": "./Dockerfile" },
+    { "class_name": "JsCaps", "image": "./Dockerfile" }
+  ],
+  "cellb": {
+    "containers": {
+      "PyCaps": { "packages": ["python/python"] },
+      "JsCaps": { "packages": [] }
+    }
+  }
+}

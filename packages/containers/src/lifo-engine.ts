@@ -22,6 +22,7 @@ import { type SyncFilesCall, syncHostFiles } from "./files/sync-client.ts";
 import { CHUNK_BYTES } from "./files/volume.ts";
 import { type InterceptRule, InterceptTable, parseAddr, parseIp } from "./outbound/rules.ts";
 import type { PortLike } from "./rpc.ts";
+import { volumesRefused } from "./volumes.ts";
 
 // The parts of @lifo-sh/core this engine uses (it stays an optional peer dependency).
 interface LifoStat {
@@ -374,6 +375,7 @@ export function lifoContainerEngine(
     },
     async start(spec) {
       if (spec.image !== undefined) throw imageRefused();
+      if (spec.volumes?.length) throw volumesRefused();
       if (spec.enableInternet && opts.egress !== "host")
         throw new Error(
           'enableInternet: true is refused: this engine has no egress (lifoContainerEngine(lifo, { egress: "host" }))',

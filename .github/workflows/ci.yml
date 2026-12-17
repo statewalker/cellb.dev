@@ -147,7 +147,9 @@ jobs:
   # Outbound intercepts (packages/containers, statewalker/cellb.dev#239): ctx.container's
   # interceptOutboundHttp / interceptAllOutboundHttp / interceptOutboundHttps on Wasmer and Lifo, in
   # Node and in Chromium, and the conformance test against workerd's own containers (Docker and its
-  # egress sidecar): OUTBOUND_CONFORMANCE_WORKERD=1 makes the live workerd run required.
+  # egress sidecar): OUTBOUND_CONFORMANCE_WORKERD=1 makes the live workerd run required. Then
+  # ctx.container's capabilities (statewalker/statewalker-root#424), built on those intercepts and
+  # on FilesApi mounts: files, fetch and rpc on Wasmer and Lifo, in Node and in Chromium.
   containers-outbound:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -166,14 +168,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - name: Lint
-        run: pnpm exec biome check src/outbound test/outbound-*.ts e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts
+        run: pnpm exec biome check src/outbound src/volumes.ts test/outbound-*.ts test/capabilities.test.ts test/volumes.test.ts test/fixtures/capability-guests.ts test/fixtures/capabilities-project e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts e2e-browser/capabilities.spec.ts e2e-browser/pages/capabilities.ts e2e-browser/pages/capabilities-cellb-worker.ts
       - name: Typecheck
         run: pnpm run typecheck
       - name: Outbound intercept tests (Node; workerd in Docker)
         run: pnpm run test:outbound
       - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
-      - name: Outbound intercept tests (Chromium)
-        run: pnpm exec playwright test e2e-browser/outbound.spec.ts --trace off
+      - name: Capabilities tests (Node)
+        run: pnpm run test:capabilities
+      - name: Outbound intercept and capabilities tests (Chromium)
+        run: pnpm exec playwright test e2e-browser/outbound.spec.ts e2e-browser/capabilities.spec.ts --trace off
 
   # App images exported as OCI (packages/containers, statewalker/statewalker-root#817), checked by
   # the native tools: git (each layer tar against `git ls-tree -r`), GNU tar, skopeo (the layout

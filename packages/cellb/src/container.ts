@@ -1,5 +1,6 @@
 // ctx.container: Cloudflare's container API (as celld implements it) over a container engine.
 // The engine is a port: @statewalker/cellb-containers provides Wasmer and Lifo engines.
+import type { FilesApi } from "@statewalker/webrun-files";
 
 /** Cloudflare's Fetcher, as far as an outbound intercept uses it. */
 export interface OutboundFetcher {
@@ -14,6 +15,48 @@ export interface OutboundIntercept {
   addr: string;
   fetcher: OutboundFetcher;
 }
+
+/**
+ * A FilesApi mounted into a container: the `files` capability's entries, the light container's
+ * `Mount` (@statewalker/webrun-light-container), as the engine gets them.
+ */
+export interface FilesMount {
+  /** Where the guest sees it (absolute). */
+  path: string;
+  /** The capability: every operation the guest makes on the mount is a call to it. */
+  files: FilesApi;
+  /** The folder of `files` mounted (default `/`). */
+  root?: string;
+  /** A layer: readable, every change refused (`EROFS`). */
+  readOnly?: boolean;
+}
+
+/**
+ * What a container's guest may reach, and nothing else: the light container's `capabilities`
+ * (statewalker/statewalker-root#424). Not Cloudflare's API: feature-detect it with
+ * `container.capabilities`.
+ */
+export interface ContainerCapabilities {
+  /** FilesApi mounts: the engine mounts each one, and the guest's file operations reach it. */
+  files?: FilesMount[];
+  /** The guest's outbound HTTP and HTTPS, every host (a Fetcher). Absent: no network. */
+  fetch?: OutboundFetcher;
+  /**
+   * Services the guest calls by name at {@link CAPABILITIES_HOST}: `POST /<name>/<method>` with a
+   * JSON array of arguments answers `{ result }` (or `{ error: { name, message } }`). Each value is
+   * an object whose methods are called (a Workers RPC stub, a plain object).
+   */
+  rpc?: Record<string, object>;
+}
+
+/** What `capabilities` can carry, as `Container.capabilities` lists them. */
+export type CapabilityName = keyof ContainerCapabilities;
+
+/**
+ * The hostname a container's guest reaches its `rpc` capabilities at, over HTTP or HTTPS. The
+ * container's environment names it too: `CAPABILITIES_URL` (`http://capabilities.internal`).
+ */
+export const CAPABILITIES_HOST = "capabilities.internal";
 
 export interface ContainerSpec {
   /**
@@ -31,6 +74,12 @@ export interface ContainerSpec {
   env?: Record<string, string>;
   enableInternet?: boolean;
   mounts?: { path: string; id: number; readOnly?: boolean }[];
+  /**
+   * FilesApi mounts (the `files` capability). An engine that mounts them says so
+   * (`ContainerEngine.volumes`: `volumeContainerEngine` in @statewalker/cellb-containers); the
+   * others refuse a spec with any.
+   */
+  volumes?: FilesMount[];
   /**
    * The intercepts in force when the container starts. An engine that cannot intercept refuses a
    * spec with any; one that can gives its handle `intercept()` for those registered later.
@@ -77,6 +126,8 @@ export interface ContainerHandle {
 }
 export interface ContainerEngine {
   readonly running: number;
+  /** The engine mounts `ContainerSpec.volumes` (FilesApi mounts): the `files` capability. */
+  readonly volumes?: boolean;
   /**
    * Refuses an intercept this engine could not honour (a malformed address, HTTPS it cannot
    * terminate) when it is registered, so a container never holds one that fails every start.
@@ -89,9 +140,21 @@ export interface StartOptions {
   entrypoint?: string[];
   env?: Record<string, string>;
   enableInternet?: boolean;
+  /**
+   * What the guest may reach (cellb, not Cloudflare): files, fetch and rpc, as the light
+   * container takes them. They hold for the container this start starts. With capabilities the
+   * network is the `fetch` capability: `enableInternet` is refused.
+   */
+  capabilities?: ContainerCapabilities;
 }
 export interface Container {
   readonly running: boolean;
+  /**
+   * The capabilities `start({ capabilities })` can map on this container's engine (cellb only:
+   * absent on Cloudflare, so `"capabilities" in ctx.container` detects the feature). `files`
+   * needs an engine that mounts FilesApis, `fetch` and `rpc` one that intercepts.
+   */
+  readonly capabilities: readonly CapabilityName[];
   start(options?: StartOptions): Promise<void>;
   monitor(): Promise<{ exitCode: number; reason: string }>;
   destroy(): Promise<void>;
@@ -118,6 +181,142 @@ export interface Container {
    * by the engine (an engine that cannot terminate TLS refuses it).
    */
   interceptOutboundHttps(addr: string, fetcher: OutboundFetcher): Promise<void>;
+}
+
+/** A service or method name of the rpc capability: a plain identifier. */
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
+/** The capabilities `engine` can map (Container.capabilities). */
+function capabilitiesOf(engine: ContainerEngine): CapabilityName[] {
+  const out: CapabilityName[] = [];
+  if (engine.volumes === true) out.push("files");
+  // an engine that checks intercepts is one that takes them
+  if (typeof engine.checkIntercept === "function") out.push("fetch", "rpc");
+  return out;
+}
+
+const isFilesApi = (files: unknown): files is FilesApi =>
+  typeof (files as FilesApi | undefined)?.read === "function" &&
+  typeof (files as FilesApi).stats === "function" &&
+  typeof (files as FilesApi).list === "function";
+
+/**
+ * A start's capabilities as parts of its spec: the volumes, the intercepts that go before the
+ * object's own (rpc's hostname) and after them (fetch's catch-all), and the environment.
+ */
+function mapCapabilities(
+  caps: ContainerCapabilities,
+  supported: readonly CapabilityName[],
+): {
+  volumes: FilesMount[];
+  first: OutboundIntercept[];
+  last: OutboundIntercept[];
+  env: Record<string, string>;
+} {
+  if (caps === null || typeof caps !== "object")
+    throw new TypeError("capabilities: an object of files, fetch and rpc");
+  for (const [name, value] of Object.entries(caps)) {
+    if (value === undefined) continue;
+    if (name !== "files" && name !== "fetch" && name !== "rpc")
+      throw new TypeError(`capabilities: unknown capability ${JSON.stringify(name)}`);
+    if (!supported.includes(name))
+      throw new Error(
+        `capabilities: this container engine cannot map the ${name} capability (it maps: ${supported.join(", ") || "none"})`,
+      );
+  }
+  const volumes: FilesMount[] = [];
+  for (const mount of caps.files ?? []) {
+    if (typeof mount?.path !== "string" || !mount.path.startsWith("/"))
+      throw new TypeError("capabilities.files: each mount needs an absolute path");
+    if (!isFilesApi(mount.files))
+      throw new TypeError(`capabilities.files: the mount at ${mount.path} needs a FilesApi`);
+    if (mount.root !== undefined && typeof mount.root !== "string")
+      throw new TypeError(`capabilities.files: the root of ${mount.path} is a path`);
+    volumes.push({
+      path: mount.path,
+      files: mount.files,
+      ...(mount.root !== undefined && { root: mount.root }),
+      ...(mount.readOnly && { readOnly: true }),
+    });
+  }
+  const first: OutboundIntercept[] = [];
+  const last: OutboundIntercept[] = [];
+  const env: Record<string, string> = {};
+  if (caps.rpc !== undefined) {
+    if (caps.rpc === null || typeof caps.rpc !== "object")
+      throw new TypeError("capabilities.rpc: an object of services by name");
+    const services = new Map<string, object>();
+    for (const [name, service] of Object.entries(caps.rpc)) {
+      if (!IDENTIFIER.test(name))
+        throw new TypeError(`capabilities.rpc: ${JSON.stringify(name)} is not a plain identifier`);
+      if (service === null || (typeof service !== "object" && typeof service !== "function"))
+        throw new TypeError(`capabilities.rpc: ${name} is not an object`);
+      services.set(name, service);
+    }
+    const fetcher = rpcFetcher(services);
+    first.push(
+      { kind: "http", addr: CAPABILITIES_HOST, fetcher },
+      { kind: "https", addr: CAPABILITIES_HOST, fetcher },
+    );
+    env.CAPABILITIES_URL = `http://${CAPABILITIES_HOST}`;
+  }
+  if (caps.fetch !== undefined) {
+    if (typeof caps.fetch?.fetch !== "function")
+      throw new TypeError("capabilities.fetch: a Fetcher (an object with fetch())");
+    last.push(
+      { kind: "http", addr: "*", fetcher: caps.fetch },
+      { kind: "https", addr: "*", fetcher: caps.fetch },
+    );
+  }
+  return { volumes, first, last, env };
+}
+
+const answer = (status: number, body: unknown) => Response.json(body, { status });
+const refusal = (status: number, name: string, message: string) =>
+  answer(status, { error: { name, message } });
+
+/**
+ * The rpc capability's hostname: `POST /<service>/<method>`, a JSON array of arguments in the
+ * body, calls `service[method](...args)`. Only the services' methods are reachable: a name the
+ * map does not hold, a field, and Object.prototype's names (`constructor`, `toString`,
+ * `__proto__`, …) and `then` are not found.
+ */
+function rpcFetcher(services: Map<string, object>): OutboundFetcher {
+  return {
+    async fetch(request) {
+      const parts = new URL(request.url).pathname.split("/").slice(1);
+      const [name = "", method = ""] = parts;
+      const service = parts.length === 2 ? services.get(name) : undefined;
+      const fn =
+        service && IDENTIFIER.test(method) && !(method in Object.prototype) && method !== "then"
+          ? (service as Record<string, unknown>)[method]
+          : undefined;
+      if (typeof fn !== "function")
+        return refusal(404, "NotFound", `no method ${name}.${method}: POST /<service>/<method>`);
+      if (request.method !== "POST")
+        return refusal(405, "MethodNotAllowed", "call a method with POST");
+      let args: unknown;
+      try {
+        const text = await request.text();
+        args = text.trim() === "" ? [] : JSON.parse(text);
+      } catch {
+        return refusal(400, "BadRequest", "the body is not JSON");
+      }
+      if (!Array.isArray(args))
+        return refusal(400, "BadRequest", "the body is a JSON array of the arguments");
+      try {
+        const result = await (fn as (...a: unknown[]) => unknown).apply(service, args);
+        return answer(200, { result: result ?? null });
+      } catch (e) {
+        const err = e as { name?: unknown; message?: unknown } | undefined;
+        return refusal(
+          500,
+          typeof err?.name === "string" ? err.name : "Error",
+          typeof err?.message === "string" ? err.message : String(e),
+        );
+      }
+    },
+  };
 }
 
 /** Cloudflare's default: a container with no request for this long goes to sleep. */
@@ -195,10 +394,12 @@ export function createContainer(
     }
     intercepts.set(key, rule);
   };
+  const supported = Object.freeze(capabilitiesOf(engine));
   return {
     get running() {
       return !!handle?.running;
     },
+    capabilities: supported,
     start(options = {}) {
       if (handle?.running) {
         touch();
@@ -206,16 +407,36 @@ export function createContainer(
       }
       const refused = opts.refuse?.();
       if (refused) return Promise.reject(new Error(`the container cannot start: ${refused}`));
+      if (starting) return starting;
+      // The capabilities hold for this start's container only: what the guest may reach.
+      let caps: ReturnType<typeof mapCapabilities> | undefined;
+      if (options.capabilities !== undefined) {
+        if (options.enableInternet)
+          return Promise.reject(
+            new Error(
+              "enableInternet and capabilities do not go together: the network is the fetch capability",
+            ),
+          );
+        try {
+          caps = mapCapabilities(options.capabilities, supported);
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      }
+      // rpc's hostname before the object's own intercepts (the first match wins), fetch after
+      const rules = [...(caps?.first ?? []), ...intercepts.values(), ...(caps?.last ?? [])];
+      const volumes = caps?.volumes ?? [];
       const gen = generation;
       // Egress is the engine's decision: one without an egress policy refuses enableInternet.
-      starting ??= engine
+      starting = engine
         .start({
           ...image,
           entrypoint: options.entrypoint ?? image.entrypoint,
-          env: { ...image.env, ...options.env },
+          env: { ...image.env, ...options.env, ...caps?.env },
           enableInternet: options.enableInternet ?? false,
           label: opts.label ?? image.label,
-          ...(intercepts.size > 0 && { intercepts: [...intercepts.values()] }),
+          ...(rules.length > 0 && { intercepts: rules }),
+          ...(volumes.length > 0 && { volumes }),
         })
         .then(async (h) => {
           if (gen !== generation) {
@@ -223,7 +444,7 @@ export function createContainer(
             await h.destroy().catch(() => {});
             throw new Error("the container was destroyed while it started");
           }
-          if (intercepts.size > 0 && !h.intercept) {
+          if (rules.length > 0 && !h.intercept) {
             // an engine that ignored the intercepts would let their traffic past them
             await h.destroy().catch(() => {});
             throw new Error("this container engine cannot intercept outbound traffic");

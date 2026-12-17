@@ -122,6 +122,24 @@ security boundary, and guest JS can reach its realm's real `fetch`.
 | An engine that cannot intercept does not run a container unfenced | An engine ignores the spec's intercepts, and their traffic goes to the real host | `createContainer` destroys a started container whose handle has no `intercept()` while intercepts are registered, and fails the start | `packages/cellb/test/p60-containers.test.ts` |
 | Lifo's intercepts are not a security boundary | Hostile guest JS calls the realm's real `fetch` and bypasses the intercepts and the guard | Nothing in Lifo: run code you do not trust in Wasmer | (documented) |
 
+## Container capabilities: files, fetch and rpc
+
+`ctx.container.start({ capabilities: { files, fetch, rpc } })` gives a container's guest what the
+light container's capabilities give it, and nothing else
+([Capabilities](../../containers/README.md#capabilities)): `files` are FilesApi mounts, `fetch` and
+`rpc` are outbound intercepts. The policy is in the capability objects the caller passes. The
+fences are the intercepts' and the mounts' (above): on Wasmer they hold against hostile code, on
+Lifo they are a guard only.
+
+| Property | Threat | What holds it | Tested by |
+|---|---|---|---|
+| Without a `fetch` capability the guest has no network | A guest given capabilities (or none) reaches a host over HTTP, HTTPS or by name | With `capabilities`, `enableInternet` is refused, and only the capabilities' intercepts are added: with neither `fetch` nor `rpc`, none; other names do not resolve and other connections are refused | `packages/cellb/test/p60-container-capabilities.test.ts` ("without fetch or rpc…", "capabilities and enableInternet…"), `packages/containers/test/capabilities.test.ts` ("without a fetch capability…", Wasmer and Lifo), `packages/containers/e2e-browser/capabilities.spec.ts` (Chromium) |
+| With `fetch`, every HTTP and HTTPS request goes to it | A guest's request bypasses the gateway the caller passed | `fetch` is the intercept of `*` for HTTP and HTTPS (HTTPS terminated in the engine on Wasmer); nothing else gives a container an upstream | `test/capabilities.test.ts` ("fetch: the guest's HTTP and HTTPS…"), `e2e-browser/capabilities.spec.ts` |
+| An `rpc` capability is reachable at its hostname, and nothing else is | A guest calls a method the service did not mean to expose (`constructor`, `toString`, `__proto__`, `then`, a field), another service, or reaches the network through `rpc` | One intercepted hostname (`capabilities.internal`) answers `POST /<service>/<method>` only for a service in the map and a function on it that is not an `Object.prototype` name or `then`; everything else is 404. `rpc` adds no other intercept | `packages/cellb/test/p60-container-capabilities.test.ts` ("nothing but the services' own methods…"), `test/capabilities.test.ts` ("rpc: a service is reachable…"), `e2e-browser/capabilities.spec.ts` |
+| A start's capabilities do not outlive its container | A later start, or another caller of the object, inherits a gateway or a service it was not given | The capabilities' intercepts and volumes go with one start's spec, not with the object's registered intercepts | `packages/cellb/test/p60-container-capabilities.test.ts` ("a start's capabilities hold for that container only…") |
+| A `files` mount reaches only its FilesApi, and a read-only one changes nothing | The guest reads or writes outside the mount, above its `root`, or into a read-only layer | Each mount is registered in the host's mounts as its own volume (paths that climb out answer `EACCES`, a `root` is enforced by `rootedFilesApi`), read-only ones refuse every change before the FilesApi sees it; the volume is released with the container | `packages/containers/test/volumes.test.ts`, `test/capabilities.test.ts` ("files: …"), `e2e-browser/capabilities.spec.ts`, `test/files-volume.test.ts` |
+| An engine that cannot map a capability does not run without it | A capability is silently dropped (files missing, or traffic meant for a gateway sent elsewhere) | `start` refuses a capability the engine does not list in `container.capabilities`; engines that cannot mount FilesApis refuse `volumes`; a handle without `intercept()` is destroyed while capabilities' intercepts are in force | `packages/cellb/test/p60-container-capabilities.test.ts` ("refuses a capability…", "an engine whose handle cannot intercept…"), `packages/containers/test/volumes.test.ts` |
+
 ## What breaks
 
 - **A public endpoint mounted on `cellsHttpHandler` lets clients address any object directly** with

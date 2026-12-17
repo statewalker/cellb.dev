@@ -15,6 +15,7 @@ import {
 import type { ContainerEngine, ContainerHandle, ContainerSpec, SpawnedProcess } from "./engine.ts";
 import { onMessage } from "./files/bridge.ts";
 import { interceptFromPort, interceptToPort, type PortIntercept } from "./outbound/fetcher-port.ts";
+import { volumesRefused } from "./volumes.ts";
 
 export interface PortLike {
   postMessage(message: unknown, transfer?: any[]): void;
@@ -229,6 +230,8 @@ export function connectEngine(port: PortLike): ContainerEngine {
       await call("checkIntercept", { rule: { kind: rule.kind, addr: rule.addr } });
     },
     async start({ intercepts, ...rest }) {
+      // a FilesApi cannot cross a port: mount volumes on this side (volumeContainerEngine)
+      if (rest.volumes?.length) throw volumesRefused();
       // a fetcher cannot be cloned: each goes as a port it is served on (outbound/fetcher-port.ts)
       const ported = intercepts?.map(interceptToPort);
       const hid = await call<number>(

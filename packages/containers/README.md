@@ -58,6 +58,7 @@ both.
 | `lifo` | `lifoContainerEngine(lifo, { files, egress, webSocket })`: containers on [Lifo](https://lifo.sh) (shell, `npm`, Node-compatible JS) with no network unless `egress: "host"` and `enableInternet`; WebSockets into the box through `getTcpPort().fetch()`; `webSocket`: the WHATWG class the box's own sockets use; `syncHostFiles` mounts a FilesApi through synchronous hooks. For trusted code only: Lifo is not a security boundary (see Isolation) |
 | `images` | App images (layers as git commits): `imageContainerEngine(engine, { images, mounts })` starts a spec's `image` (a commit id) with the image's files read-only at its `mountPath` and its config as the spec; `gitImages(history)`, `remoteImages(port)` / `serveImages(port, images)` (an image held by another thread or process), `messagePortOverBytes(duplex)`, `imageContainerSpec(config, mountId)` ([App images](#app-images)) |
 | `oci` | App images as OCI: `exportImageOci(history, imageCommit, layout)` writes an OCI image layout on a FilesApi (one gzip tar per layer, written by `git archive`'s tar writer; reproducible digests), `pushOciImage(layout, { registry, repository })` pushes it with the OCI distribution API over `fetch` ([OCI export](#oci-export)) |
+| `volumes` | `volumeContainerEngine(engine, { mounts })`: an engine that mounts a spec's `volumes` (FilesApis: the `files` capability of `ctx.container.start({ capabilities })`), each registered in `mounts` while its container runs; `rootedFilesApi(files, root)` ([Capabilities](#capabilities)) |
 | `websocket` | `containerWebSocket(container, port)`: a WHATWG `WebSocket` class whose sockets reach a container's server (an upgrade through `getTcpPort(port).fetch()`, answered with 101 and a `MessagePort`, as in `@statewalker/webrun-http-browser`); the Lifo engine supports it |
 
 ```js
@@ -404,6 +405,51 @@ How each engine does it:
 `test/outbound-conformance.test.ts` runs one scenario on cellb and on workerd's own containers
 (Docker and its egress sidecar). Both must agree on every outcome, except the DNS case above.
 
+## Capabilities
+
+`ctx.container.start({ capabilities })` takes the light container's init shape
+(`@statewalker/webrun-light-container`), `{ files, fetch, rpc }`, and maps it onto the container
+(statewalker/statewalker-root#424): a guest reaches what it is given and nothing else. Not in
+Cloudflare's API: `ctx.container.capabilities` lists what this engine can map (`"capabilities" in
+ctx.container` detects the feature).
+
+```js
+const mounts = new HostMounts();
+installHostFiles(mounts); // or serveHostFiles(port, mounts) for an engine in a worker
+const project = await loadProject(dir, { containers: volumeContainerEngine(engine, { mounts }) });
+
+// in the Durable Object
+await this.ctx.container.start({
+  capabilities: {
+    files: [{ path: "/data", files: this.files }, { path: "/lib", files: layer, root: "/pkg", readOnly: true }],
+    fetch: env.EGRESS,
+    rpc: { notes: env.NOTES },
+  },
+});
+```
+
+- **`files`**: `volumeContainerEngine(engine, { mounts })` registers each FilesApi in `mounts` while
+  its container runs (rooted at `root`, read-only where asked) and mounts it at `path`: every file
+  operation of the guest is a call to that FilesApi, on the thread that holds `mounts`, through the
+  host-filesystem bridge ([FilesApi in containers](#filesapi-in-containers)). Put the wrapper on
+  the thread that holds the FilesApis (the cells'): a FilesApi does not cross a port, so
+  `connectEngine` and the engines themselves refuse `volumes`.
+- **`fetch`**: the intercepts of `*` for HTTP and HTTPS ([Outbound intercepts](#outbound-intercepts)).
+  Without it, no network: `enableInternet` is refused with capabilities.
+- **`rpc`**: one intercepted hostname, `capabilities.internal`, for HTTP and HTTPS, named in the
+  guest's environment as `CAPABILITIES_URL`. `POST /<service>/<method>` with a JSON array of
+  arguments calls the service's method: `{ "result": … }`, or `{ "error": { "name", "message" } }`
+  with 500. A name not in the map, a field, `Object.prototype`'s names and `then` answer 404;
+  other methods 405, a body that is not a JSON array 400. Its intercepts go before the object's
+  own, `fetch`'s after them.
+- **Per start**: the capabilities hold for the container that `start()` starts, not for its later
+  starts (unlike `interceptOutboundHttp`, which holds for them).
+- **Not mapped**: a capability the engine does not list fails the start. An isolated pool's
+  containers start warm, so they take none.
+
+Tested on Wasmer and Lifo, in Node (`test/capabilities.test.ts`, a Durable Object included) and in
+Chromium (`e2e-browser/capabilities.spec.ts`).
+
 ## Threads: where each part runs
 
 The Wasmer client's core (package download and compile, the virtual filesystem, the scheduler)
@@ -593,6 +639,7 @@ pnpm --filter @statewalker/cellb-containers test
 pnpm --filter @statewalker/cellb-containers e2e
 pnpm --filter @statewalker/cellb-containers test:images
 pnpm --filter @statewalker/cellb-containers test:oci
+pnpm --filter @statewalker/cellb-containers test:capabilities
 ```
 
 `test:images` runs the app-image tests alone (Wasmer and Lifo, an image served from another Node

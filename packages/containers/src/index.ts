@@ -5,6 +5,7 @@ export * from "./isolated-pool.ts";
 export * from "./pool.ts";
 export * from "./recycle.ts";
 export * from "./rpc.ts";
+export * from "./volumes.ts";
 export * from "./warm-pool.ts";
 export * from "./websocket.ts";
 export * from "./worker.ts";

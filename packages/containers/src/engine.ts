@@ -3,6 +3,7 @@ import { InterceptTable, parseAddr } from "./outbound/rules.ts";
 import { createInterceptCa, type InterceptCa } from "./outbound/tls/ca.ts";
 import { InterceptBridge } from "./outbound/wasmer-bridge.ts";
 import type { PortLike } from "./rpc.ts";
+import { volumesRefused } from "./volumes.ts";
 // The ContainerEngine port and its Wasmer implementation.
 
 // The engine port and its types are cellb's (@statewalker/cellb/container): one definition of
@@ -17,11 +18,13 @@ import type {
 } from "@statewalker/cellb/container";
 
 export type {
+  ContainerCapabilities,
   ContainerEngine,
   ContainerHandle,
   ContainerSpec,
   ExecOptions,
   ExecResult,
+  FilesMount,
   OutboundFetcher,
   OutboundIntercept,
   SpawnedProcess,
@@ -129,6 +132,7 @@ export function wasmerContainerEngine(
     },
     async start(spec) {
       if (spec.image !== undefined) throw imageRefused();
+      if (spec.volumes?.length) throw volumesRefused();
       if (spec.enableInternet && opts.egress !== "host")
         throw new Error(
           'enableInternet: true needs an egress policy: wasmerContainerEngine(wasmer, { egress: "host" }) for trusted build steps',
