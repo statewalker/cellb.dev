@@ -15,6 +15,8 @@
 
 import { type ByteDuplex, ByteReader, serveHttp1 } from "./http1.ts";
 import { type Destination, type InterceptTable, isHostname, parseIp } from "./rules.ts";
+import type { InterceptCa } from "./tls/ca.ts";
+import { acceptTls } from "./tls/server.ts";
 
 type Wake = (id: number, event: string) => boolean | undefined;
 
@@ -89,6 +91,8 @@ export interface InterceptBridgeOptions {
   intercepts: InterceptTable;
   /** What answers an intercepted connection (HTTP; HTTPS sniffs and terminates TLS first). */
   serve?: (conn: ByteDuplex, dest: Destination & { host: string }) => Promise<void>;
+  /** The CA that signs HTTPS intercepts' certificates; without it, TLS is refused. */
+  ca?: () => Promise<InterceptCa>;
   log?: (event: string, data?: Record<string, unknown>) => void;
 }
 
@@ -111,7 +115,8 @@ export class InterceptBridge implements WasmerNetworkBridge {
   constructor(opts: InterceptBridgeOptions) {
     this.#intercepts = opts.intercepts;
     this.#log = opts.log ?? (() => {});
-    this.#serve = opts.serve ?? ((conn, dest) => serveIntercepted(conn, dest, this.#intercepts));
+    this.#serve =
+      opts.serve ?? ((conn, dest) => serveIntercepted(conn, dest, this.#intercepts, opts.ca));
   }
 
   /** The host's network for traffic no intercept takes: given only when egress is allowed. */
@@ -363,34 +368,41 @@ export class InterceptBridge implements WasmerNetworkBridge {
 }
 
 /**
- * An intercepted connection: HTTP to the matching `http` rule's fetcher. A TLS ClientHello on it
- * is refused here (HTTPS intercepts terminate TLS in their own server).
+ * An intercepted connection: HTTP to the matching `http` rule's fetcher, or, when it opens with a
+ * TLS ClientHello, TLS terminated with a certificate the CA issues for the dialled host, then
+ * HTTPS to the matching `https` rule's fetcher. Either kind with no rule for it is closed.
  */
 export async function serveIntercepted(
   conn: ByteDuplex,
   dest: Destination & { host: string },
   intercepts: InterceptTable,
+  ca?: () => Promise<InterceptCa>,
 ): Promise<void> {
   const reader = new ByteReader(conn.readable);
   const first = await reader.peek();
   if (first === undefined) return;
-  if (first === 0x16) {
-    // a TLS ClientHello: no HTTPS intercept terminates it on this engine
+  const kind = first === 0x16 ? "https" : "http";
+  const rule = intercepts.match(kind, dest);
+  if (!rule || (kind === "https" && !ca)) {
     reader.cancel();
-    await conn.writable.abort(new Error("TLS to an HTTP intercept")).catch(() => {});
+    await conn.writable.abort(new Error(`no ${kind.toUpperCase()} intercept`)).catch(() => {});
     return;
   }
-  const rule = intercepts.match("http", dest);
-  if (!rule) {
-    reader.cancel();
-    await conn.writable.abort(new Error("no HTTP intercept")).catch(() => {});
-    return;
+  let target: ByteDuplex = conn;
+  let http1Reader: ByteReader | undefined = reader;
+  if (kind === "https" && ca) {
+    // the certificate names the host the guest dialled (the name it resolved, or the IP), as
+    // the URLs do: a client that asked for another name (SNI) rejects it
+    const authority = await ca();
+    const tls = await acceptTls(conn, reader, () => authority.leaf(dest.host));
+    target = tls.plain;
+    http1Reader = undefined;
   }
   // the rule is read per request: a re-registered address takes the next one
-  await serveHttp1(conn, (req) => (intercepts.match("http", dest) ?? rule).fetcher.fetch(req), {
-    scheme: "http",
+  await serveHttp1(target, (req) => (intercepts.match(kind, dest) ?? rule).fetcher.fetch(req), {
+    scheme: kind,
     host: dest.host,
     port: dest.port,
-    reader,
+    reader: http1Reader,
   });
 }
