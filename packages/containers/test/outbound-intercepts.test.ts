@@ -243,21 +243,69 @@ print(r.read().decode(), flush=True)
     }
   });
 
-  it("refuses interceptOutboundHttps when it is registered, before or after start()", async () => {
+  it("refuses a malformed address when it is registered, and keeps nothing", async () => {
     const early = createContainer(engine, IMAGE);
-    await expect(early.interceptOutboundHttps("api.example.com", echo("tls"))).rejects.toThrow(
-      /does not terminate TLS/,
-    );
     await expect(early.interceptOutboundHttp("http://bad", echo("bad"))).rejects.toThrow(TypeError);
-    // nothing was kept: the container still starts
     await early.start();
     await early.destroy();
+  });
+
+  it("interceptOutboundHttps: TLS terminated with the engine's CA, the request intact", async () => {
     const c = createContainer(engine, IMAGE);
+    const api = echo("tls");
+    await c.interceptOutboundHttps("api.example.com", api);
+    await c.interceptOutboundHttp("plain.test", echo("plain"));
     await c.start();
     try {
-      await expect(c.interceptOutboundHttps("api.example.com", echo("tls"))).rejects.toThrow(
-        /does not terminate TLS/,
+      const out = await run(
+        c,
+        "/workspace/client.py",
+        "https://api.example.com/v1/items?q=1",
+        "POST",
+        "secret body",
       );
+      expect(out).toMatch(/^200 tls /);
+      expect(JSON.parse(out.replace(/^200 tls /, ""))).toEqual({
+        url: "https://api.example.com/v1/items?q=1",
+        method: "POST",
+        probe: "yes",
+        type: "text/plain",
+        body: "secret body",
+      });
+      // HTTPS to a host only an HTTP intercept names, and HTTP to an HTTPS-only one: refused
+      expect(await run(c, "/workspace/client.py", "https://plain.test/", "GET")).toMatch(/^ERR/);
+      expect(await run(c, "/workspace/client.py", "http://api.example.com/", "GET")).toMatch(
+        /^ERR/,
+      );
+      // a large response streams back through the TLS records
+      await c.interceptOutboundHttps("big.test", {
+        fetch: async () => new Response("x".repeat(200_000)),
+      });
+      const big = await c.exec([
+        "python",
+        "-c",
+        "import urllib.request; print(len(urllib.request.urlopen('https://big.test/', timeout=30).read()))",
+      ]);
+      expect(big.stdout.trim()).toBe("200000");
+    } finally {
+      await c.destroy();
+    }
+  });
+
+  it("a guest that does not trust the CA gets no decrypted connection", async () => {
+    const c = createContainer(engine, {
+      ...IMAGE,
+      files: { ...IMAGE.files, "other.crt": "" },
+      env: { SSL_CERT_FILE: "/workspace/other.crt" },
+    });
+    const api = echo("tls");
+    await c.interceptOutboundHttps("api.example.com", api);
+    await c.start();
+    try {
+      expect(await run(c, "/workspace/client.py", "https://api.example.com/", "GET")).toMatch(
+        /^ERR URLError .*CERTIFICATE_VERIFY_FAILED/,
+      );
+      expect(api.seen).toHaveLength(0);
     } finally {
       await c.destroy();
     }

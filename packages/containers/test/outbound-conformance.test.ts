@@ -21,7 +21,8 @@ const RECORD = new URL("workerd.json", FIXTURE);
 const IMAGE = "cellb-outbound-conformance:1";
 
 /**
- * The scenarios: the intercepts (address -> the fetcher's name, in registration order) and the
+ * The scenarios: the intercepts (address -> the fetcher's name, in registration order; "https:"
+ * before an address makes it an HTTPS intercept) and the
  * probes (name -> URL; a name starting with "post" POSTs "hello body"; "dns" resolves a name).
  */
 const SCENARIOS = {
@@ -35,9 +36,13 @@ const SCENARIOS = {
       ["10.1.0.0/16", "cidr"],
       ["10.1.2.3:8080", "ipport"],
       ["10.1.2.3:8081", "ipport2"],
+      ["https:secure.test", "tls"],
     ],
     probes: {
       post: "http://api.example.com/v1/items?q=1",
+      posttls: "https://secure.test/s?x=1",
+      tlsplain: "http://secure.test/",
+      tlsonhttp: "https://api.example.com/",
       first: "http://first.svc.test/",
       glob: "http://web.svc.test/",
       host: "http://db.svc.test/",
@@ -136,6 +141,7 @@ async function runCellb(engine: ContainerEngine, scenario: Scenario): Promise<Ou
   });
   for (const [addr, name] of intercepts)
     if (addr === "*") await c.interceptAllOutboundHttp(echo(name));
+    else if (addr.startsWith("https:")) await c.interceptOutboundHttps(addr.slice(6), echo(name));
     else await c.interceptOutboundHttp(addr, echo(name));
   await c.start({ enableInternet: false });
   try {
@@ -178,6 +184,7 @@ export class Runner extends DurableObject {
     for (const [addr, name] of intercepts) {
       const echo = this.ctx.exports.Echo({ props: { name } });
       if (addr === "*") await c.interceptAllOutboundHttp(echo);
+      else if (addr.startsWith("https:")) await c.interceptOutboundHttps(addr.slice(6), echo);
       else await c.interceptOutboundHttp(addr, echo);
     }
     c.start({ enableInternet: false, env: { PROBES: Object.entries(probes).map(([n, u]) => n + "=" + u).join(" ") } });
@@ -238,7 +245,10 @@ async function runWorkerd(scenario: Scenario): Promise<Outcomes> {
         string,
         string
       >;
-      if (reports.done) return normalize(reports);
+      if (reports.done) {
+        if (process.env.DEBUG_PROBES) console.log(reports);
+        return normalize(reports);
+      }
       if (Date.now() > deadline)
         throw new Error(`workerd's probes did not finish: ${JSON.stringify(reports)}`);
       await new Promise((r) => setTimeout(r, 1000));

@@ -1,5 +1,6 @@
 import { forwardHostFiles, installHostFiles } from "./files/bridge.ts";
 import { InterceptTable, parseAddr } from "./outbound/rules.ts";
+import { createInterceptCa, type InterceptCa } from "./outbound/tls/ca.ts";
 import { InterceptBridge } from "./outbound/wasmer-bridge.ts";
 import type { PortLike } from "./rpc.ts";
 // The ContainerEngine port and its Wasmer implementation.
@@ -89,6 +90,15 @@ export function wasmerContainerEngine(
   };
   const handles = new Set<ContainerHandle>();
   let live = 0;
+  // the engine's CA for HTTPS intercepts: created at the first start, its key kept in this realm
+  let caPromise: Promise<InterceptCa> | undefined;
+  const ca = () => {
+    caPromise ??= createInterceptCa();
+    caPromise.catch(() => {
+      caPromise = undefined;
+    });
+    return caPromise;
+  };
 
   const spawnOf =
     (sandbox: WasmerSandbox) =>
@@ -124,18 +134,21 @@ export function wasmerContainerEngine(
           'enableInternet: true needs an egress policy: wasmerContainerEngine(wasmer, { egress: "host" }) for trusted build steps',
         );
       const intercepts = new InterceptTable();
-      for (const rule of spec.intercepts ?? []) intercepts.set(checkIntercept(rule));
+      for (const rule of spec.intercepts ?? []) intercepts.set(rule);
+      // HTTPS intercepts terminate TLS with certificates from the engine's CA, which every
+      // container trusts through a file (whether it has HTTPS intercepts now or gets them later)
+      const authority = await ca();
       const t0 = performance.now();
       const pkgs = await Promise.all(spec.packages.map(load));
       // Every DNS lookup and TCP connect of the guest goes to this bridge (outbound/wasmer-bridge.ts):
       // intercepted HTTP to its fetcher; the rest refused (no egress), or with egress (a trusted
       // build step, Node: enableInternet and egress "host") to the host's network, unfenced. A
       // virtual localhost of its own: two containers cannot reach each other.
-      const bridge = new InterceptBridge({ intercepts, log });
+      const bridge = new InterceptBridge({ intercepts, log, ca });
       const sandbox = (await wasmer.sandboxes.create({
         packages: pkgs,
-        files: spec.files,
-        env: spec.env,
+        files: { ...spec.files, [INTERCEPT_CA_PATH.slice("/workspace/".length)]: authority.pem },
+        env: caEnv(spec),
         mounts: spec.mounts,
         network: {
           mode: "bridge",
@@ -199,7 +212,7 @@ export function wasmerContainerEngine(
         },
         spawn: spawnOf(sandbox),
         async intercept(rule) {
-          intercepts.set(checkIntercept(rule));
+          intercepts.set(rule);
         },
         async signal(signo) {
           if (!main) return void stopIdle?.();
@@ -228,14 +241,28 @@ export function wasmerWorkerEngine(wasmer: WasmerLike, files: PortLike): Contain
   return wasmerContainerEngine(wasmer);
 }
 
-/** An intercept this engine can honour: HTTP only (it does not terminate TLS). */
+/** An intercept this engine can honour: any well-formed address, HTTP or HTTPS. */
 function checkIntercept(rule: OutboundIntercept): OutboundIntercept {
   parseAddr(rule.addr); // a TypeError for a malformed address
-  if (rule.kind === "https")
-    throw new Error(
-      "interceptOutboundHttps is not supported by the Wasmer engine: it does not terminate TLS",
-    );
   return rule;
+}
+
+/** Where a Wasmer container finds the CA of its HTTPS intercepts (sandbox files live in /workspace). */
+export const INTERCEPT_CA_PATH = "/workspace/.cellb/intercept-ca.crt";
+
+/**
+ * The container's environment, with the intercept CA: `CELLB_INTERCEPT_CA` names its file, and
+ * `NODE_EXTRA_CA_CERTS` adds it for Node-compatible runtimes. Without egress the CA is the only
+ * one a container needs, so `SSL_CERT_FILE` (OpenSSL: Python, curl) points at it too, unless the
+ * spec sets it; with egress the container keeps its own bundle and trusts the CA only if told to.
+ */
+function caEnv(spec: ContainerSpec): Record<string, string> {
+  const env: Record<string, string> = {
+    CELLB_INTERCEPT_CA: INTERCEPT_CA_PATH,
+    NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH,
+  };
+  if (!spec.enableInternet) env.SSL_CERT_FILE = INTERCEPT_CA_PATH;
+  return { ...env, ...spec.env };
 }
 
 /** What an engine that does not open images answers a spec with an `image`. */

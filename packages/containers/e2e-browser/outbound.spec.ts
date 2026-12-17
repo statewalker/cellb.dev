@@ -9,7 +9,7 @@ async function open(page: Page) {
 
 const json = (line: string, prefix: RegExp) => JSON.parse(line.replace(prefix, ""));
 
-test("Wasmer: intercepted HTTP reaches the page's fetcher; nothing else leaves", async ({
+test("Wasmer: intercepted HTTP and HTTPS reach the page's fetcher; nothing else leaves", async ({
   page,
 }) => {
   await open(page);
@@ -25,7 +25,13 @@ test("Wasmer: intercepted HTTP reaches the page's fetcher; nothing else leaves",
   expect(r.other).toMatch(/^ERR URLError/);
   expect(r.dns).toMatch(/^ERR gaierror/);
   expect(r.late).toMatch(/^200 late /);
-  expect(r.https).toMatch(/does not terminate TLS/);
+  // TLS terminated in the worker (WebCrypto), the CA trusted by the guest
+  expect(json(r.https, /^200 tls /)).toEqual({
+    url: "https://secure.test/s?x=1",
+    method: "POST",
+    probe: "yes",
+    body: "tls",
+  });
 });
 
 test("Lifo: HTTP and HTTPS intercepts reach the page's fetcher; nothing else leaves", async ({

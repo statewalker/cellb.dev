@@ -8,6 +8,16 @@
       "body": "hello body",
       "from": "api"
     },
+    "posttls": {
+      "url": "https://secure.test/s?x=1",
+      "method": "POST",
+      "probe": "yes",
+      "type": "text/plain",
+      "body": "hello body",
+      "from": "tls"
+    },
+    "tlsplain": "ERR",
+    "tlsonhttp": "ERR",
     "first": {
       "url": "http://first.svc.test/",
       "method": "GET",

@@ -61,10 +61,8 @@ Object.assign(window, {
       const dns = await py("/workspace/resolve.py", "example.org");
       await c.interceptOutboundHttp("late.test", echo("late"));
       const late = await py("/workspace/client.py", "http://late.test/", "GET");
-      const https = await c.interceptOutboundHttps("api.example.com", echo("tls")).then(
-        () => "accepted",
-        (e: Error) => e.message,
-      );
+      await c.interceptOutboundHttps("secure.test", echo("tls"));
+      const https = await py("/workspace/client.py", "https://secure.test/s?x=1", "POST", "tls");
       return { post, cidr, other, dns, late, https };
     } finally {
       await c.destroy().catch(() => {});

@@ -22,7 +22,7 @@ work the same on either; each runs in a worker of its own.
 | What it is | WASIX sandboxes ([`@wasmer/sdk`](https://docs.wasmer.io/runtime/js/)) | a Linux-like OS in TypeScript ([`@lifo-sh/core`](https://lifo.sh)) |
 | What runs | WASIX packages from the Wasmer registry: Python, PHP, bash, `wasmer/quickjs`, Node-compatible JS (`wasmer/edgejs`, needs JSPI), your own Rust or C | its shell and commands, Node-compatible JS (`node`, `npm`) |
 | Isolation | **a sandbox**: no system calls outside WASIX, no access to the page's or the process's JavaScript | **not a sandbox**: guest JS runs in the worker's realm; for code you trust |
-| Network | none, but [outbound intercepts](#outbound-intercepts): HTTP to an intercepted address goes to its fetcher, other names do not resolve, other connections are refused (Node and Chromium); HTTPS intercepts are refused for now (no TLS termination, [#484](https://github.com/statewalker/cellb.dev/issues/484)). With `egress: "host"` and `enableInternet` (Node, a build step), the rest goes to the host's network, unfenced | none, but [outbound intercepts](#outbound-intercepts), HTTP and HTTPS (the guard sees URLs, not TLS); the rest only with `egress: "host"` and `enableInternet` (through the worker's `fetch`: the page's network in a browser). **The guard is not a security boundary**: guest JS can reach the realm's real `fetch` |
+| Network | none, but [outbound intercepts](#outbound-intercepts): HTTP and HTTPS to an intercepted address go to its fetcher (HTTPS: TLS terminated in the engine with its own CA, which the container trusts through `SSL_CERT_FILE`); other names do not resolve, other connections are refused (Node and Chromium). With `egress: "host"` and `enableInternet` (Node, a build step), the rest goes to the host's network, unfenced | none, but [outbound intercepts](#outbound-intercepts), HTTP and HTTPS (the guard sees URLs, not TLS); the rest only with `egress: "host"` and `enableInternet` (through the worker's `fetch`: the page's network in a browser). **The guard is not a security boundary**: guest JS can reach the realm's real `fetch` |
 | Files | FilesApi mounts (asynchronous host-filesystem bridge) | FilesApi mounts (synchronous client, `Atomics.wait`) |
 | Start | ~0.2 s for Python with its worker warm; 0.8–1.5 s for a new worker | ~0.1 s |
 | Memory | ~265 MB per Python container in its own worker | ~31 MB per box in its own worker |
@@ -387,9 +387,13 @@ How each engine does it:
   (`src/outbound/wasmer-bridge.ts`, the patched SDK's `network: { mode: "bridge" }`). An
   intercepted name resolves to an address of its own (198.18.0.0/15). A connection to it, or to an
   intercepted IP, is answered by an HTTP/1.1 server in the bridge (`src/outbound/http1.ts`), which
-  hands each request to the fetcher. A TLS handshake there is refused: `interceptOutboundHttps` is
-  refused on Wasmer until the engine terminates TLS
-  ([#484](https://github.com/statewalker/cellb.dev/issues/484)). The guest's own listeners and
+  hands each request to the fetcher. A connection that opens with a TLS ClientHello and that an
+  HTTPS intercept covers is terminated in the bridge (`src/outbound/tls/`: TLS 1.3, AES-128-GCM,
+  X25519 or P-256, WebCrypto only). Its certificate is issued for the host the guest dialled, by a
+  CA the engine creates in memory: its key never leaves the engine's thread. The container trusts
+  the CA through a file, `/workspace/.cellb/intercept-ca.crt` (`CELLB_INTERCEPT_CA`,
+  `NODE_EXTRA_CA_CERTS`, and `SSL_CERT_FILE` without `enableInternet`), as workerd's containers
+  trust the CA it injects. A guest that does not trust it gets no decrypted connection. The guest's own listeners and
   loopback stay inside the sandbox, as before.
 - **Lifo**: the worker's guarded `fetch` sends a URL an intercept covers to its fetcher, HTTP or
   HTTPS (Lifo's guests reach the network by URL, so there is no TLS to terminate). The realm cannot
