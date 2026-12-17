@@ -2,6 +2,7 @@ import { splitSqlStatements } from "../core/sql-split.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { type DirtyPages, installPageHook } from "./wasm-page-hook.js";
 import { type WasmSqlite3, wasmSessionCapture } from "./wasm-session.js";
+import { coalesceWrites } from "./wasm-write-coalescing.js";
 
 /** Minimal slice of the @sqlite.org/sqlite-wasm `oo1.DB` API we rely on. */
 export interface Oo1Db {
@@ -322,6 +323,9 @@ export async function sahpoolOpener(
     ?.sqlite3_vfs_find;
   if (pool.isPaused && !pool.isPaused() && find && !find(name)) pool.pauseVfs?.();
   if (pool.isPaused?.()) await pool.unpauseVfs?.();
+  // Adjacent writes reach the pool's files as one write each: a call to an OPFS access handle
+  // costs 0.4–1 ms in a private window or a test browser's context (wasm-write-coalescing.ts).
+  const flushWrites = coalesceWrites(sqlite3 as never, name);
   // A full pool fails the open (`SAH pool is full`), and opening is synchronous while growing
   // the pool is not. Each new slot is an OPFS file with a sync access handle, made one at a time,
   // and once the worker is busy each one takes seconds (about 5 s with 32 Flue conversations in
@@ -561,13 +565,15 @@ export async function sahpoolOpener(
      */
     exportFiles:
       pool.getFileNames && pool.exportFile
-        ? () =>
-            (pool.getFileNames?.() ?? [])
+        ? () => {
+            flushWrites?.();
+            return (pool.getFileNames?.() ?? [])
               .filter((name) => name.endsWith(".sqlite"))
               .map((name): [string, Uint8Array] => [
                 name.replace(/^\/+/, ""),
                 pool.exportFile?.(name) as Uint8Array,
-              ])
+              ]);
+          }
         : undefined,
     /**
      * Writes exported cell databases into the pool (#199): `exportFiles()`' names, or a Node data
@@ -609,6 +615,7 @@ export async function sahpoolOpener(
               await pool.reserveMinimumCapacity(after + SLOTS_PER_CELL * 4);
             if (after > pool.getCapacity())
               throw new Error(`the pool has room for ${pool.getCapacity()} files, not ${after}`);
+            flushWrites?.();
             for (const n of held) pool.unlink?.(n);
             for (const [name, bytes] of files) pool.importDb?.(`/${name}`, bytes);
             return names;

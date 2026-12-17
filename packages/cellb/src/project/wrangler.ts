@@ -646,7 +646,7 @@ export function createProjectRuntime(
     if (config.assets.binding) env[config.assets.binding] = assets.binding;
     const workerFetch = runtime.fetch.bind(runtime);
     runtime.fetch = async (req) =>
-      assets.route(req) ??
+      (await assets.route(req)) ??
       (hasWorker ? workerFetch(req) : new Response("Not found", { status: 404 }));
   }
   for (const w of config.workflows ?? []) env[w.binding] = workflows!.binding(w.name);

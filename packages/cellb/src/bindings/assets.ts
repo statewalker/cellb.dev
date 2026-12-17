@@ -98,6 +98,17 @@ function parseHeaderRules(text: string | undefined): { re: RegExp; headers: [str
 
 const decoder = new TextDecoder();
 
+/**
+ * The hex SHA-256 of `bytes`: WebCrypto's, native (a few ms for an app's MB bundle, where noble's
+ * JS took 40–50 ms in a fresh worker, statewalker/cellb.dev#483), or noble's where a realm has no
+ * `crypto.subtle` (a page served over plain HTTP).
+ */
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return bytesToHex(sha256(bytes));
+  return bytesToHex(new Uint8Array(await subtle.digest("SHA-256", bytes as BufferSource)));
+}
+
 export function createAssets(files: AssetFiles, config: AssetsConfig, hasWorker: boolean) {
   const redirects = parseRedirects(
     files.has("/_redirects") ? decoder.decode(files.get("/_redirects")) : undefined,
@@ -105,11 +116,13 @@ export function createAssets(files: AssetFiles, config: AssetsConfig, hasWorker:
   const headerRules = parseHeaderRules(
     files.has("/_headers") ? decoder.decode(files.get("/_headers")) : undefined,
   );
-  const etags = new Map<string, string>();
+  // Each file's, once, on its first request: a new runtime (a restart, a tab's shard) hashes
+  // its app's bundles again.
+  const etags = new Map<string, Promise<string>>();
   const etagOf = (path: string) => {
     let e = etags.get(path);
     if (!e) {
-      e = `"${bytesToHex(sha256(files.get(path)!))}"`;
+      e = sha256Hex(files.get(path)!).then((hex) => `"${hex}"`);
       etags.set(path, e);
     }
     return e;
@@ -182,9 +195,9 @@ export function createAssets(files: AssetFiles, config: AssetsConfig, hasWorker:
     return mode === "drop-trailing-slash" ? { file } : { redirect: `${path}/` };
   };
 
-  const serve = (req: Request, file: string, status = 200): Response => {
+  const serve = async (req: Request, file: string, status = 200): Promise<Response> => {
     const bytes = files.get(file)!;
-    const etag = etagOf(file);
+    const etag = await etagOf(file);
     const headers = new Headers();
     const ext = file.split(".").pop()?.toLowerCase() ?? "";
     for (const rule of headerRules)
@@ -228,7 +241,7 @@ export function createAssets(files: AssetFiles, config: AssetsConfig, hasWorker:
     new Response(null, { status, headers: { location, "content-length": "0" } });
 
   /** The asset router. `undefined` = not an asset: hand the request to the Worker. */
-  const route = (req: Request, viaBinding = false): Response | undefined => {
+  const route = async (req: Request, viaBinding = false): Promise<Response | undefined> => {
     if (req.method !== "GET" && req.method !== "HEAD") return undefined;
     const url = new URL(req.url);
     let path = decodeURIComponent(url.pathname);
@@ -275,7 +288,7 @@ export function createAssets(files: AssetFiles, config: AssetsConfig, hasWorker:
     /** The `env.ASSETS` binding. */
     binding: {
       fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
-        route(new Request(input, init), true)!,
+        (await route(new Request(input, init), true))!,
     },
   };
 }
