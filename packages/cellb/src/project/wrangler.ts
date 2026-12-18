@@ -233,15 +233,15 @@ export interface ProjectHost
 
 /**
  * The implementations of the bindings a project declares, loaded on demand: a project with
- * Durable Objects only loads none of them (Miniflare's D1 simulator, celld's KV, queue and
- * workflow code, R2, assets, cron and Worker Loaders), and a browser bundle keeps them in chunks
- * of their own.
+ * Durable Objects only loads none of them (Miniflare's D1 simulator, celld's KV and queue code,
+ * workerd's Workflows engine, R2, assets, cron and Worker Loaders), and a browser bundle keeps
+ * them in chunks of their own.
  */
 export interface ProjectBindings {
   kv?: typeof import("../bindings/celld-kv.js");
   d1?: typeof import("../miniflare-compat/vendored.js");
   queues?: typeof import("../bindings/celld-queues.js");
-  workflows?: typeof import("../bindings/celld-workflows.js");
+  workflows?: typeof import("../bindings/workflows.js");
   r2?: typeof import("../bindings/r2.js");
   r2Celld?: typeof import("../bindings/r2-celld.js");
   cron?: typeof import("../bindings/cron.js");
@@ -260,7 +260,7 @@ export async function loadProjectBindings(config: WranglerConfig): Promise<Proje
       config.queues?.producers?.length || config.queues?.consumers?.length,
       () => import("../bindings/celld-queues.js"),
     ),
-    when(config.workflows?.length, () => import("../bindings/celld-workflows.js")),
+    when(config.workflows?.length, () => import("../bindings/workflows.js")),
     when(config.r2_buckets?.length, () => import("../bindings/r2.js")),
     when(config.r2_buckets?.length, () => import("../bindings/r2-celld.js")),
     when(config.triggers?.crons?.length, () => import("../bindings/cron.js")),
@@ -308,7 +308,8 @@ export function loadTimeEnv(
 const KV_OBJECTS = "__CELLS_KV_OBJECTS";
 const D1_OBJECTS = "__CELLS_D1_OBJECTS";
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
-const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS";
+/** Prefix of the bindings of a Workflow's instances (the engine's, removed from the Worker's env). */
+const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS:";
 /**
  * workerd's `version_metadata` binding: each load of a project is a deploy of its own, with a new
  * version id and the time it was loaded; CellB has no version tags.
@@ -452,21 +453,38 @@ export function createProjectRuntime(
     worker.__Queue = queues.QueueCell as never;
     durableObjects[QUEUE_OBJECTS] = { className: "__Queue" };
   }
-  // Workflows: every instance is a cell of a runtime-supplied class (as on celld).
-  // celld's own workflow code (vendor/celld/workflows.js): its instance cell and binding.
+  // Workflows: workerd's own engine (vendor/workerd-workflows), as `workerd serve` runs it: a
+  // service of its own whose Durable Objects are the instances, one namespace per Workflow
+  // (bindings/workflows.ts).
   let workflows:
-    | ReturnType<NonNullable<ProjectBindings["workflows"]>["celldWorkflows"]>
+    | ReturnType<NonNullable<ProjectBindings["workflows"]>["workerdWorkflows"]>
     | undefined;
+  const workflowProps = new Map<string, Record<string, unknown>>();
   if (config.workflows?.length) {
-    workflows = binding(host, "workflows", "workflows").celldWorkflows({
-      script: config.name ?? "worker",
-      workflows: Object.fromEntries(config.workflows.map((w) => [w.name, w.class_name])),
-      exports: () => module as Record<string, unknown>,
-      env: () => runtime.env,
-      namespace: () => runtime.env[WORKFLOW_OBJECTS],
+    const impl = binding(host, "workflows", "workflows");
+    const script = config.name ?? "worker";
+    const usable = config.workflows.filter((w) => {
+      const refused =
+        impl.refusal(w, script) ??
+        (typeof module[w.class_name] === "function"
+          ? undefined
+          : `workflows[${w.binding}]: class "${w.class_name}" is not exported`);
+      if (refused) unsupported.push(refused);
+      return !refused;
     });
-    worker[workflows.className] = workflows.WorkflowCell as never;
-    durableObjects[WORKFLOW_OBJECTS] = { className: workflows.className };
+    workflows = impl.workerdWorkflows({
+      workflows: usable,
+      compatibilityDate: config.compatibility_date,
+      compatibilityFlags: config.compatibility_flags,
+    });
+    for (const w of usable) {
+      const className = workflows.namespaceClass(w.name);
+      // `workflowClass` is set once the runtime is (a loopback stub of the class).
+      const props = workflows.props(w, undefined);
+      workflowProps.set(w.name, props);
+      worker[className] = workflows.Engine as never;
+      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+    }
   }
   if (config.ai && !support.ai.supported)
     unsupported.push(`ai[${config.ai.binding}] (Workers AI: ${reasonOf("ai")})`);
@@ -649,7 +667,22 @@ export function createProjectRuntime(
       (await assets.route(req)) ??
       (hasWorker ? workerFetch(req) : new Response("Not found", { status: 404 }));
   }
-  for (const w of config.workflows ?? []) env[w.binding] = workflows!.binding(w.name);
+  for (const w of config.workflows ?? []) {
+    const props = workflowProps.get(w.name);
+    if (!workflows || !props) continue;
+    // The engine reaches the instances as `workflow:<name>`; the Worker does not.
+    const key = `${WORKFLOW_OBJECTS}${w.name}`;
+    workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
+      env[key] as never,
+    );
+    delete env[key];
+    props.workflowClass = workflows.workflowClassAcross(
+      entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
+    );
+    env[w.binding] = workflows.binding(
+      entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+    );
+  }
   // Service bindings to this script's own entrypoints (a celld fleet runs one application):
   // default export or a named WorkerEntrypoint, with fetch() and JS RPC.
   for (const s of config.services ?? []) {
