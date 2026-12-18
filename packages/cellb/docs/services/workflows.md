@@ -114,6 +114,15 @@ checks that the vendored file is that release's, unchanged.
 
 An instance's records are workerd's, not celld's: instances do not move between celld and CellB.
 
+### Upgrading from an earlier CellB
+
+Earlier CellB versions kept a Workflow instance as a celld cell (`__Workflow.<script>:<workflow>/<id>`
+with `__wf.*` records); this engine keeps it as workerd's records (`meta`, `s:…`, `e:…`, `l:…`) in
+its own Durable Object, and does not read the old ones. Before upgrading, let running or sleeping
+instances finish, or terminate them; an instance left unfinished is not continued. To roll back,
+return to the previous `@statewalker/cellb` release: its engine still reads the old cells, but not
+instances started by this one.
+
 ## How it is checked
 
 Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node and in Chromium:
