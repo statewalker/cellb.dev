@@ -259,10 +259,13 @@ export class ObjectHost {
     state.attachDispatcher((fn) => this.deliver(fn));
     // ctx.abort(reason) (workerd, celld): the object resets — a fresh instance on the same
     // database serves the next event; the calling event fails with the reason. Writes the event
-    // already made still commit (celld: celld's workflow cell aborts after its delete commit).
+    // already made still commit (workerd's Workflows engine aborts an instance after its delete).
+    // workerd's reason is a string, which the event fails with as an Error's message.
     (state as unknown as { abort(reason?: unknown): never }).abort = (reason?: unknown): never => {
       queueMicrotask(() => this.restart());
-      throw reason ?? new Error("Durable Object reset because its code calls abort()");
+      if (reason === undefined)
+        throw new Error("Durable Object reset because its code calls abort()");
+      throw reason instanceof Error ? reason : new Error(String(reason));
     };
     state.exports = opts.exports ?? {};
     // ctx.restore(params): a persistent stub of the target [restore](params) returns. An object
