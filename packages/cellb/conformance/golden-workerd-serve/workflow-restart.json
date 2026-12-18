@@ -1,0 +1,136 @@
+{
+  "workerd": "workerd 2026-12-07",
+  "transcript": [
+    {
+      "request": "GET /create?id=r&kind=restart",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "r"
+      }
+    },
+    {
+      "request": "GET /status?id=r",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "a": 1,
+          "b": 2
+        }
+      }
+    },
+    {
+      "request": "GET /events?id=r",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "restart"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "a-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 6,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 7,
+          "stepName": "a-1",
+          "output": 1
+        },
+        {
+          "type": "sleep_started",
+          "eventId": 8,
+          "stepName": "nap-1",
+          "durationMs": 2000
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 9
+        },
+        {
+          "type": "sleep_completed",
+          "eventId": 10,
+          "stepName": "nap-1"
+        },
+        {
+          "type": "step_started",
+          "eventId": 11,
+          "stepName": "b-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 12,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 13
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 14,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 15,
+          "stepName": "b-1",
+          "output": 2
+        },
+        {
+          "type": "workflow_completed",
+          "eventId": 16,
+          "output": {
+            "a": 1,
+            "b": 2
+          }
+        }
+      ]
+    }
+  ]
+}

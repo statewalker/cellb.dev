@@ -55,8 +55,28 @@ async function serve(source: string) {
   // From a copy: workerd's bundler writes .wrangler/ next to the config.
   const dir = mkdtempSync(join(tmpdir(), "workerd-project-"));
   cpSync(source, dir, { recursive: true });
-  const port = await freePort();
   const data = mkdtempSync(join(tmpdir(), "workerd-serve-"));
+  let proc = await start(dir, data);
+  const server = {
+    origin: proc.origin,
+    output: () => proc.output(),
+    // A `restart` step: the process stops (SIGINT) and starts again on the same data directory.
+    restart: async () => {
+      await proc.stop();
+      proc = await start(dir, data);
+      server.origin = proc.origin;
+    },
+    stop: async () => {
+      await proc.stop();
+      rmSync(data, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+  return server;
+}
+
+async function start(dir: string, data: string) {
+  const port = await freePort();
   const proc = spawn(
     bin,
     [
@@ -82,14 +102,13 @@ async function serve(source: string) {
     setTimeout(() => rej(new Error(`workerd did not start: ${output.trim()}`)), 30_000);
   });
   await ready;
+  proc.removeAllListeners("exit");
   return {
     origin: `http://127.0.0.1:${port}`,
     output: () => output,
     stop: async () => {
       proc.kill("SIGINT");
       await new Promise((r) => proc.once("exit", r));
-      rmSync(data, { recursive: true, force: true });
-      rmSync(dir, { recursive: true, force: true });
     },
   };
 }
@@ -108,13 +127,14 @@ for (const name of names) {
   let server: Awaited<ReturnType<typeof serve>> | undefined;
   try {
     server = await serve(projectDir(name));
+    const s = server;
+    const target = httpTarget(s.origin, ref ? `ws://127.0.0.1:${ref.port}` : undefined);
+    target.restart = async () => {
+      await s.restart();
+      target.origin = s.origin;
+    };
     const transcript = JSON.parse(
-      JSON.stringify(
-        await runScenario(
-          httpTarget(server.origin, ref ? `ws://127.0.0.1:${ref.port}` : undefined),
-          scenario,
-        ),
-      )
+      JSON.stringify(await runScenario(target, scenario))
         .split(root)
         .join("{root}"),
     );
