@@ -361,11 +361,18 @@ const mutants = [
     "test/p09-celld-conformance.test.ts -t assets-api",
   ],
   [
-    "workflows: steps not memoized (celld's vendored code)",
-    "vendor/celld/workflows.js",
-    'const record = __wfKindCheck(await storage.get(key), "do", name);\n      if (record !== undefined && record.status === "completed") {',
-    'const record = __wfKindCheck(await storage.get(key), "do", name);\n      if (false) {',
-    "test/p09-celld-conformance.test.ts -t workflow-api",
+    "workflows: a completed step runs again when run() runs again (workerd's vendored engine)",
+    "vendor/workerd-workflows/workflows.js",
+    "if (record.done) return record.value;\n    if (record.error) throw error(record.error.name, record.error.message);\n    if (record.attempts === undefined) {",
+    "if (false) return record.value;\n    if (record.error) throw error(record.error.name, record.error.message);\n    if (record.attempts === undefined) {",
+    "test/p73-workerd-serve-conformance.test.ts -t workflow-restart",
+  ],
+  [
+    "workflows: errors cross the engine's RPC boundaries unchanged",
+    "src/bindings/workflows.ts",
+    'if (typeof name !== "string" || OWN_TYPES.has(name)) return e;',
+    "return e;",
+    "test/p73-workerd-serve-conformance.test.ts -t workflow-engine",
   ],
   [
     "d1: exec splits on newlines",
