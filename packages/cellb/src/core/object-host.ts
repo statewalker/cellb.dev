@@ -163,7 +163,7 @@ export class ObjectHost {
     exportName?: string;
     /** Maps a storage name to its class's current name in `ctx.exports` (renamed classes). */
     classOf?: (storage: string) => string;
-    /** `ctx.props` of a facet started from a class handle with `{ props }`. */
+    /** `ctx.props`: a facet's, from its class handle's `{ props }`; else its namespace's. */
     props?: unknown;
     /** SQLite extensions to load into every cell database (e.g. "sqlite_vec"). */
     sqlExtensions?: string[];
