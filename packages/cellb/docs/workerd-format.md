@@ -155,7 +155,8 @@ Tests:
 ## What differs from workerd
 
 - **Behaviour, not storage.** In the workerd format CellB still answers as celld where celld and
-  workerd disagree (error wording, KV, D1, Queues, Workflows, static assets, R2).
+  workerd disagree (error wording, KV, D1, Queues, static assets, R2); Workflows run workerd's own
+  engine.
   `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
   against its recording (`conformance/record-workerd-serve.ts`): 33 of 60 agree, and the rest are
   pinned there with their reasons ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).

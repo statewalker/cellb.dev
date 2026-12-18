@@ -42,7 +42,7 @@ many answer as workerd does.
 | Queues | experimental | yes (celld's code) | yes | `queues`, `queues-api` |
 | D1 | experimental | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
 | R2 | experimental | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
-| Workflows | experimental | yes (celld's engine) | yes | `workflow`, `workflow-api` |
+| Workflows | experimental | yes (workerd's engine, vendored unchanged) | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | experimental | yes | yes | `cron` |
 | Static assets | experimental | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | experimental, config.capnp only | yes, a worker thread each | yes, a Dedicated Worker each | `dynamic-worker-tails`, the Worker Loader scenarios |
