@@ -1,0 +1,9 @@
+cloudflare/workerd v1.20261207.1
+commit  39a8328857fc2ae9eee64e9f8301861d4098cab8
+file    src/workerd/server/workflows/workflows.js
+sha256  7c2cf50fe5745f95d4a9da02ad2e2e3f78dee6448671435a1be14969aab01056
+license Apache-2.0 (LICENSE, workerd's own)
+
+workflows.js is that file, unchanged, wrapped by scripts/vendor-workerd-workflows.mjs as
+workflowsEngine(cloudflareWorkers). test/p99-workerd-workflows-vendor.test.ts unwraps it and
+checks the hash above.
