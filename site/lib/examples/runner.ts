@@ -61,15 +61,21 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     const sqlite3 = config.compatibility_flags?.includes("sqlite_vec")
       ? await ((await import(/* @vite-ignore */ VEC_MODULE)).default as () => Promise<unknown>)()
       : undefined;
-    const host = await loadProject(url, { data: run, sqlite3 });
-    const { runtime } = host;
-    const WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
+    let host = await loadProject(url, { data: run, sqlite3 });
+    let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {
       origin: "http://127.0.0.1:18701",
       wsServer: REFERENCE_SERVER,
       fetch: async (req) => {
         post({ type: "request", label: `${req.method} ${new URL(req.url).pathname}` });
-        return withContentLength(req, await runtime.fetch(req));
+        return withContentLength(req, await host.runtime.fetch(req));
+      },
+      // A `restart` step: the project is loaded again on the same OPFS data.
+      restart: async () => {
+        post({ type: "request", label: "restart" });
+        await host.close();
+        host = await loadProject(url, { data: run, sqlite3 });
+        WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
       },
       websocket: (url) =>
         new Promise((resolve, reject) => {
