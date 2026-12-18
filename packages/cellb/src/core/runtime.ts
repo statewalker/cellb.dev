@@ -89,6 +89,13 @@ export interface CellRuntimeOptions {
        * workerd): the namespace is not put in `env`; the binding name only routes calls.
        */
       exportsOnly?: boolean;
+      /**
+       * `ctx.props` of every object of the namespace, as workerd gives an actor class's
+       * (a Workflows engine's instances: the Workflow they run).
+       */
+      props?: unknown;
+      /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
+      env?: Record<string, unknown>;
     }
   >;
   /**
@@ -443,9 +450,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   /** Cells last reached on another node, and how: the next call goes there directly. */
   const routes = new Map<string, { ep: ObjectEndpoint; until: number }>();
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
-  for (const [binding, { className, storageName, exportsOnly }] of Object.entries(
-    opts.durableObjects ?? {},
-  )) {
+  for (const [
+    binding,
+    { className, storageName, exportsOnly, props, env: ownEnv },
+  ] of Object.entries(opts.durableObjects ?? {})) {
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
     const storage = storageName ?? className;
@@ -465,7 +473,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           cellKey,
           id: opts.ctxIdOf?.(cellKey) ?? id,
           cls,
-          env,
+          env: ownEnv ?? env,
+          props,
           openSql: opts.openSql,
           durability,
           codec: storageCodec,
