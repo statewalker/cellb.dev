@@ -15,8 +15,6 @@ export const differs: Record<string, string> = {
   "kv-details": CELLD("celld's KV code where workerd serve has its own KV"),
   "queues-api": CELLD("celld's queue code where workerd serve has its own queues"),
   "queues-details": CELLD("celld's queue code where workerd serve has its own queues"),
-  workflow: CELLD("celld's workflow engine where workerd serve has its own"),
-  "workflow-api": CELLD("celld's workflow engine where workerd serve has its own"),
   "static-assets": CELLD("celld's static assets where workerd serve has its own"),
   "assets-api": CELLD("celld's static assets where workerd serve has its own"),
   "assets-force": CELLD("celld's static assets where workerd serve has its own"),

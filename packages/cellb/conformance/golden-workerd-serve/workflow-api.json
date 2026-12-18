@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-07",
   "transcript": [
     {
       "request": "GET /create?id=s1&kind=steps",

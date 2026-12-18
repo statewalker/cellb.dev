@@ -1,0 +1,1103 @@
+{
+  "workerd": "workerd 2026-12-07",
+  "transcript": [
+    {
+      "request": "GET /create?id=backoff&kind=backoff",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "backoff"
+      }
+    },
+    {
+      "request": "GET /create?id=linear&kind=linear",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "linear"
+      }
+    },
+    {
+      "request": "GET /create?id=durations&kind=durations",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "durations"
+      }
+    },
+    {
+      "request": "GET /create?id=timeout&kind=timeout",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "timeout"
+      }
+    },
+    {
+      "request": "GET /create?id=fatal&kind=fatal",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "fatal"
+      }
+    },
+    {
+      "request": "GET /create?id=rollback&kind=rollback",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "rollback"
+      }
+    },
+    {
+      "request": "GET /create?id=terminate-rollback&kind=terminate-rollback",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "terminate-rollback"
+      }
+    },
+    {
+      "request": "GET /create?id=sensitive&kind=sensitive",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "sensitive"
+      }
+    },
+    {
+      "request": "GET /create?id=stream&kind=stream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "stream"
+      }
+    },
+    {
+      "request": "GET /status?id=backoff",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "fail 3"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=linear",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "attempt": 3,
+          "config": {
+            "retries": {
+              "limit": 2,
+              "delay": 250,
+              "backoff": "linear"
+            },
+            "timeout": "10 minutes"
+          },
+          "step": {
+            "name": "flaky",
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=durations",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "ms": "ok",
+          "number": "ok",
+          "compact": "TypeError: Invalid duration \"250ms\"",
+          "second": "ok",
+          "past": "Error: You can't sleep until a time in the past, time-traveler",
+          "unit": "TypeError: Invalid duration \"1 fortnight\"",
+          "timeout": "Error: WorkflowFatalError: Step config for \"timeout\" is in a invalid format. See https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/",
+          "config": "Error: WorkflowFatalError: Step config for \"config\" is in a invalid format. See https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/",
+          "unknown": "Error: WorkflowFatalError: Step config for \"unknown\" is in a invalid format. See https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=timeout",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "WorkflowTimeoutError: Execution timed out after 300ms"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=fatal",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "NonRetryableError",
+          "message": "stop here"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=rollback",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "boom"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=sensitive",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "secret": "s3cr3t",
+          "open": "visible"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=stream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "text": "hello stream"
+        }
+      }
+    },
+    {
+      "request": "GET /terminate?id=terminate-rollback&rollback=1",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "terminated"
+      }
+    },
+    {
+      "request": "GET /events?id=backoff",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "backoff"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "flaky-1",
+          "config": {
+            "retries": {
+              "limit": 2,
+              "delay": "1 second",
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "flaky-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 6,
+          "stepName": "flaky-1",
+          "attempt": 1,
+          "retryDelayMs": 1000,
+          "error": {
+            "name": "Error",
+            "message": "fail 1"
+          }
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 7
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 8,
+          "stepName": "flaky-1",
+          "attempt": 2
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 9
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 10,
+          "stepName": "flaky-1",
+          "attempt": 2,
+          "retryDelayMs": 2000,
+          "error": {
+            "name": "Error",
+            "message": "fail 2"
+          }
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 11
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 12,
+          "stepName": "flaky-1",
+          "attempt": 3
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 13
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 14,
+          "stepName": "flaky-1",
+          "attempt": 3,
+          "error": {
+            "name": "Error",
+            "message": "fail 3"
+          }
+        },
+        {
+          "type": "step_errored",
+          "eventId": 15,
+          "stepName": "flaky-1"
+        },
+        {
+          "type": "workflow_errored",
+          "eventId": 16,
+          "error": {
+            "name": "Error",
+            "message": "fail 3"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=linear",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "linear"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "flaky-1",
+          "config": {
+            "retries": {
+              "limit": 2,
+              "delay": 250,
+              "backoff": "linear"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "flaky-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 6,
+          "stepName": "flaky-1",
+          "attempt": 1,
+          "retryDelayMs": 250,
+          "error": {
+            "name": "Error",
+            "message": "fail 1"
+          }
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 7
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 8,
+          "stepName": "flaky-1",
+          "attempt": 2
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 9
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 10,
+          "stepName": "flaky-1",
+          "attempt": 2,
+          "retryDelayMs": 500,
+          "error": {
+            "name": "Error",
+            "message": "fail 2"
+          }
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 11
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 12,
+          "stepName": "flaky-1",
+          "attempt": 3
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 13
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 14,
+          "stepName": "flaky-1",
+          "attempt": 3
+        },
+        {
+          "type": "step_completed",
+          "eventId": 15,
+          "stepName": "flaky-1",
+          "output": {
+            "attempt": 3,
+            "config": {
+              "retries": {
+                "limit": 2,
+                "delay": 250,
+                "backoff": "linear"
+              },
+              "timeout": "10 minutes"
+            },
+            "step": {
+              "name": "flaky",
+              "count": 1
+            }
+          }
+        },
+        {
+          "type": "workflow_completed",
+          "eventId": 16,
+          "output": {
+            "attempt": 3,
+            "config": {
+              "retries": {
+                "limit": 2,
+                "delay": 250,
+                "backoff": "linear"
+              },
+              "timeout": "10 minutes"
+            },
+            "step": {
+              "name": "flaky",
+              "count": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=timeout",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "timeout"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "slow-1",
+          "config": {
+            "retries": {
+              "limit": 0,
+              "delay": 0,
+              "backoff": "exponential"
+            },
+            "timeout": "300 milliseconds"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "slow-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 6,
+          "stepName": "slow-1",
+          "attempt": 1,
+          "error": {
+            "name": "WorkflowTimeoutError",
+            "message": "Execution timed out after 300ms"
+          }
+        },
+        {
+          "type": "step_errored",
+          "eventId": 7,
+          "stepName": "slow-1"
+        },
+        {
+          "type": "workflow_errored",
+          "eventId": 8,
+          "error": {
+            "name": "Error",
+            "message": "WorkflowTimeoutError: Execution timed out after 300ms"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=fatal",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "fatal"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "x-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "x-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 6,
+          "stepName": "x-1",
+          "attempt": 1,
+          "error": {
+            "name": "NonRetryableError",
+            "message": "stop here"
+          }
+        },
+        {
+          "type": "step_errored",
+          "eventId": 7,
+          "stepName": "x-1"
+        },
+        {
+          "type": "workflow_errored",
+          "eventId": 8,
+          "error": {
+            "name": "NonRetryableError",
+            "message": "stop here"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=rollback",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "rollback"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "a-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 6,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 7,
+          "stepName": "a-1",
+          "output": "A"
+        },
+        {
+          "type": "step_started",
+          "eventId": 8,
+          "stepName": "b-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 9,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 10,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 11,
+          "stepName": "b-1",
+          "output": "B"
+        },
+        {
+          "type": "step_started",
+          "eventId": 12,
+          "stepName": "c-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 13,
+          "stepName": "c-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 14,
+          "stepName": "c-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 15,
+          "stepName": "c-1",
+          "output": "C"
+        },
+        {
+          "type": "rollback_started",
+          "eventId": 16
+        },
+        {
+          "type": "rollback_step_started",
+          "eventId": 17,
+          "stepName": "b-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "rollback_attempt_started",
+          "eventId": 18,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_attempt_completed",
+          "eventId": 19,
+          "stepName": "b-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_step_completed",
+          "eventId": 20,
+          "stepName": "b-1"
+        },
+        {
+          "type": "rollback_step_started",
+          "eventId": 21,
+          "stepName": "a-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "rollback_attempt_started",
+          "eventId": 22,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_attempt_completed",
+          "eventId": 23,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_step_completed",
+          "eventId": 24,
+          "stepName": "a-1"
+        },
+        {
+          "type": "rollback_completed",
+          "eventId": 25
+        },
+        {
+          "type": "workflow_errored",
+          "eventId": 26,
+          "error": {
+            "name": "Error",
+            "message": "boom"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=terminate-rollback",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "terminate-rollback"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "a-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 6,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 7,
+          "stepName": "a-1",
+          "output": "A"
+        },
+        {
+          "type": "sleep_started",
+          "eventId": 8,
+          "stepName": "nap-1",
+          "durationMs": 3600000
+        },
+        {
+          "type": "workflow_waiting",
+          "eventId": 9
+        },
+        {
+          "type": "rollback_started",
+          "eventId": 10
+        },
+        {
+          "type": "rollback_step_started",
+          "eventId": 11,
+          "stepName": "a-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "rollback_attempt_started",
+          "eventId": 12,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_attempt_completed",
+          "eventId": 13,
+          "stepName": "a-1",
+          "attempt": 1
+        },
+        {
+          "type": "rollback_step_completed",
+          "eventId": 14,
+          "stepName": "a-1"
+        },
+        {
+          "type": "rollback_completed",
+          "eventId": 15
+        },
+        {
+          "type": "workflow_terminated",
+          "eventId": 16
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=sensitive",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "sensitive"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "secret-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes",
+            "sensitive": "output"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "secret-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 6,
+          "stepName": "secret-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 7,
+          "stepName": "secret-1",
+          "output": "[REDACTED]"
+        },
+        {
+          "type": "step_started",
+          "eventId": 8,
+          "stepName": "open-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 9,
+          "stepName": "open-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 10,
+          "stepName": "open-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 11,
+          "stepName": "open-1",
+          "output": "visible"
+        },
+        {
+          "type": "workflow_completed",
+          "eventId": 12,
+          "output": {
+            "secret": "s3cr3t",
+            "open": "visible"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=stream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "workflow_queued",
+          "eventId": 1
+        },
+        {
+          "type": "workflow_started",
+          "eventId": 2,
+          "params": {
+            "kind": "stream"
+          }
+        },
+        {
+          "type": "workflow_running",
+          "eventId": 3
+        },
+        {
+          "type": "step_started",
+          "eventId": 4,
+          "stepName": "s-1",
+          "config": {
+            "retries": {
+              "limit": 5,
+              "delay": 10000,
+              "backoff": "exponential"
+            },
+            "timeout": "10 minutes"
+          }
+        },
+        {
+          "type": "attempt_started",
+          "eventId": 5,
+          "stepName": "s-1",
+          "attempt": 1
+        },
+        {
+          "type": "attempt_completed",
+          "eventId": 6,
+          "stepName": "s-1",
+          "attempt": 1
+        },
+        {
+          "type": "step_completed",
+          "eventId": 7,
+          "stepName": "s-1",
+          "output": "stream: hello stream"
+        },
+        {
+          "type": "workflow_completed",
+          "eventId": 8,
+          "output": {
+            "text": "hello stream"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=backoff&filter=attempt_errored,workflow_errored",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "attempt_errored",
+          "eventId": 6,
+          "stepName": "flaky-1",
+          "attempt": 1,
+          "retryDelayMs": 1000,
+          "error": {
+            "name": "Error",
+            "message": "fail 1"
+          }
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 10,
+          "stepName": "flaky-1",
+          "attempt": 2,
+          "retryDelayMs": 2000,
+          "error": {
+            "name": "Error",
+            "message": "fail 2"
+          }
+        },
+        {
+          "type": "attempt_errored",
+          "eventId": 14,
+          "stepName": "flaky-1",
+          "attempt": 3,
+          "error": {
+            "name": "Error",
+            "message": "fail 3"
+          }
+        },
+        {
+          "type": "workflow_errored",
+          "eventId": 16,
+          "error": {
+            "name": "Error",
+            "message": "fail 3"
+          }
+        }
+      ]
+    },
+    {
+      "request": "GET /events?id=rollback&cursor=15&filter=rollback_step_completed",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        {
+          "type": "rollback_step_completed",
+          "eventId": 20,
+          "stepName": "b-1"
+        },
+        {
+          "type": "rollback_step_completed",
+          "eventId": 24,
+          "stepName": "a-1"
+        }
+      ]
+    },
+    {
+      "request": "GET /subscribe-errors?id=backoff",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cursor": "Error: Invalid Workflow subscription options",
+        "filter": "Error: Invalid Workflow subscription options",
+        "extra": "Error: Invalid Workflow subscription options"
+      }
+    }
+  ]
+}

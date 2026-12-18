@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it, vi } from "vitest";
 import { projectDir } from "../conformance/projects.js";
 import {
@@ -9,11 +8,9 @@ import {
   runScenario,
   scenarios,
   type Target,
-  withContentLength,
 } from "../conformance/scenarios.js";
 import { differs } from "../conformance/workerd-serve-differs.js";
-import { createWebSocketClass } from "../src/index.js";
-import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { nodeScenarioTarget, restarts } from "./node-scenario-target.js";
 import { startReferenceServer } from "./ws-reference-server.js";
 
 // CellB in workerd's storage format (workerd's ids and tables) must answer as the real workerd
@@ -28,32 +25,10 @@ const golden = (name: string) =>
 export { differs };
 
 async function target(name: string): Promise<Target> {
-  const { runtime } = await loadNodeProject(projectDir(name), {
-    openSql: nodeSqliteOpener(),
-    files: new MemFilesApi(),
+  return nodeScenarioTarget(projectDir(name), "http://127.0.0.1:18702", {
     format: "workerd",
+    restartable: restarts(scenarios[name]),
   });
-  const WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
-  return {
-    origin: "http://127.0.0.1:18702",
-    fetch: async (req) => withContentLength(req, await runtime.fetch(req)),
-    websocket: (url) =>
-      new Promise((resolve, reject) => {
-        const ws = new WS(url);
-        const queue: unknown[] = [];
-        const waiters: ((v: unknown) => void)[] = [];
-        ws.onmessage = (e: MessageEvent) =>
-          waiters.length ? (waiters.shift() as (v: unknown) => void)(e.data) : queue.push(e.data);
-        ws.onerror = () => reject(new Error("websocket error"));
-        ws.onopen = () =>
-          resolve({
-            send: (m: string) => ws.send(m),
-            next: () =>
-              queue.length ? Promise.resolve(queue.shift()) : new Promise((r) => waiters.push(r)),
-            close: () => ws.close(),
-          });
-      }),
-  };
 }
 
 vi.setConfig({ maxConcurrency: 4 });

@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { projectDir } from "../conformance/projects.js";
 import {
@@ -12,10 +11,9 @@ import {
   runScenario,
   scenarios,
   type Target,
-  withContentLength,
 } from "../conformance/scenarios.js";
-import { createWebSocketClass, memoryObjectStore, type ObjectStore } from "../src/index.js";
-import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { memoryObjectStore, type ObjectStore } from "../src/index.js";
+import { nodeScenarioTarget, restarts } from "./node-scenario-target.js";
 import { startReferenceServer } from "./ws-reference-server.js";
 
 // celld's own examples, unchanged, from their own wrangler.jsonc, must answer exactly as
@@ -30,36 +28,13 @@ async function target(
   name: string,
   bucketStore?: ObjectStore,
 ): Promise<Target & { unsupported: string[] }> {
-  const { runtime, unsupported } = await loadNodeProject(projectDir(name), {
-    openSql: nodeSqliteOpener(),
-    files: new MemFilesApi(),
+  return nodeScenarioTarget(projectDir(name), "http://127.0.0.1:18701", {
     storage: { objects: bucketStore },
     // Judged by celld's recordings: celld's ids and tables, whatever the run's default format.
     // P73 runs the workerd format against workerd's (statewalker/cellb.dev#269).
     format: "celld",
+    restartable: restarts(scenarios[name]),
   });
-  const WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
-  return {
-    unsupported,
-    origin: "http://127.0.0.1:18701",
-    fetch: async (req) => withContentLength(req, await runtime.fetch(req)),
-    websocket: (url) =>
-      new Promise((resolve, reject) => {
-        const ws = new WS(url);
-        const queue: unknown[] = [];
-        const waiters: ((v: unknown) => void)[] = [];
-        ws.onmessage = (e: MessageEvent) =>
-          waiters.length ? waiters.shift()!(e.data) : queue.push(e.data);
-        ws.onerror = () => reject(new Error("websocket error"));
-        ws.onopen = () =>
-          resolve({
-            send: (m: string) => ws.send(m),
-            next: () =>
-              queue.length ? Promise.resolve(queue.shift()) : new Promise((r) => waiters.push(r)),
-            close: () => ws.close(),
-          });
-      }),
-  };
 }
 
 // The scenarios run 4 at a time, so cron's 65 s overlaps the rest. Each has its own runtime

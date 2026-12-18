@@ -15,7 +15,12 @@ export type Step =
       ifNoneMatchPrevious?: boolean;
     }
   | { waitMs: number }
-  | { ws: string; send: string[]; receive: number };
+  | { ws: string; send: string[]; receive: number }
+  /**
+   * Stops the runtime and starts it again on the same storage, as a process that restarts
+   * (`Target.restart`); the next requests reach the new one.
+   */
+  | { restart: true };
 
 export interface Scenario {
   steps: Step[];
@@ -44,17 +49,23 @@ export interface Scenario {
   /** Why workerd (conformance/record-workerd.ts) answers differently from celld's golden. */
   workerdDiffers?: string;
   /**
-   * Whose recording cellb must match: celld's (`golden/`, the default) or workerd's
-   * (`golden-workerd/`), where cellb follows workerd on purpose (stubs by reference).
+   * Whose recording cellb must match: celld's (`golden/`, the default), workerd's through
+   * Miniflare (`golden-workerd/`, where cellb follows workerd on purpose: stubs by reference),
+   * or the real `workerd serve`'s (`golden-workerd-serve/`, record-workerd-serve.ts), for the
+   * services cellb runs as workerd does (Workflows: workerd's own engine).
    */
-  judge?: "workerd";
+  judge?: "workerd" | "workerd-serve";
   /** Keep each distinct log line once (periodic events whose count depends on timing). */
   uniqueLogs?: boolean;
 }
 
-/** The recordings a scenario is compared with: celld's, or workerd's for `judge: "workerd"`. */
+/** The recordings a scenario is compared with: celld's, or workerd's (`judge`). */
 export const goldenDir = (name: string) =>
-  scenarios[name].judge === "workerd" ? "golden-workerd" : "golden";
+  scenarios[name].judge === "workerd"
+    ? "golden-workerd"
+    : scenarios[name].judge === "workerd-serve"
+      ? "golden-workerd-serve"
+      : "golden";
 
 /** Formats console arguments as celld prints them: strings raw, other values as JSON. */
 export function formatLog(args: unknown[]): string {
@@ -153,14 +164,17 @@ export const scenarios: Record<string, Scenario> = {
     logMask: [['"createdAt":"[^"]+"', '"createdAt":"<date>"']],
   },
   "dynamic-worker-tails": { steps: [{ path: "/" }, { path: "/again" }], logs: true },
+  // workerd serve refuses a fetch to a private address (the reference server), so the step's
+  // fetch fails on every runtime the same way: a host that does not resolve. The instance then
+  // waits for the step's first retry (10 s by default).
   workflow: {
     steps: [
-      { path: "/create?url={httpserver}/text/3" },
+      { path: "/create?url=http://unresolved.invalid/text/3" },
       { waitMs: 3000 },
       { path: "/status?id={prev.id}" },
     ],
-    wsServer: true,
     mask: ["id"],
+    judge: "workerd-serve",
   },
   vectordb: {
     steps: [
@@ -277,6 +291,64 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/create?id=d2&kind=long" },
       { path: "/delete-batch?ids=d1,d2" },
     ],
+    judge: "workerd-serve",
+  },
+  // workerd's engine beyond workflow-api: backoff, durations, timeouts, NonRetryableError,
+  // rollbacks, `sensitive`, stream results and subscribe().
+  "workflow-engine": {
+    steps: [
+      ...[
+        "backoff",
+        "linear",
+        "durations",
+        "timeout",
+        "fatal",
+        "rollback",
+        "terminate-rollback",
+        "sensitive",
+        "stream",
+      ].map((k) => ({ path: `/create?id=${k}&kind=${k}` })),
+      { waitMs: 5000 },
+      ...[
+        "backoff",
+        "linear",
+        "durations",
+        "timeout",
+        "fatal",
+        "rollback",
+        "sensitive",
+        "stream",
+      ].map((k) => ({ path: `/status?id=${k}` })),
+      { path: "/terminate?id=terminate-rollback&rollback=1" },
+      ...[
+        "backoff",
+        "linear",
+        "timeout",
+        "fatal",
+        "rollback",
+        "terminate-rollback",
+        "sensitive",
+        "stream",
+      ].map((k) => ({ path: `/events?id=${k}` })),
+      { path: "/events?id=backoff&filter=attempt_errored,workflow_errored" },
+      { path: "/events?id=rollback&cursor=15&filter=rollback_step_completed" },
+      { path: "/subscribe-errors?id=backoff" },
+    ],
+    judge: "workerd-serve",
+  },
+  // An instance sleeping in the middle of its run when the runtime stops: started again on the
+  // same storage, its alarm wakes it, and the step it completed is not run again.
+  "workflow-restart": {
+    project: "workflow-engine",
+    steps: [
+      { path: "/create?id=r&kind=restart" },
+      { waitMs: 500 },
+      { restart: true },
+      { waitMs: 4000 },
+      { path: "/status?id=r" },
+      { path: "/events?id=r" },
+    ],
+    judge: "workerd-serve",
   },
   "facets-api": {
     steps: [
@@ -679,6 +751,8 @@ export interface Target {
   websocket(
     url: string,
   ): Promise<{ send(m: string): void; next(): Promise<unknown>; close(): void }>;
+  /** Stops the runtime and starts it again on the same storage (a `restart` step). */
+  restart?(): Promise<void>;
 }
 
 /** Runs one scenario against a target and returns the normalized transcript. */
@@ -687,6 +761,11 @@ export async function runScenario(target: Target, s: Scenario): Promise<Exchange
   let lastEtag: string | undefined;
   let lastJson: unknown;
   for (const step of s.steps) {
+    if ("restart" in step) {
+      if (!target.restart) throw new Error("this target cannot restart its runtime");
+      await target.restart();
+      continue;
+    }
     if ("waitMs" in step) {
       await new Promise((r) => setTimeout(r, step.waitMs));
       continue;
