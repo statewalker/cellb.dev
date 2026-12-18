@@ -119,35 +119,38 @@ export async function runProject(job: {
     job.assets.map(([p, b64]) => [p, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))] as const),
   );
   const b = job.bucket;
-  const host = await browserProjectRuntime({
-    config: job.config,
-    code: job.code,
-    isolateScript: job.isolateScript,
-    sqlite3,
-    pool: job.pool ?? `cells-${run}`,
-    filesDir: `files-${run}`,
-    assetFiles,
-    bucket: !b
-      ? undefined
-      : "idb" in b
-        ? { idb: b.idb, node: b.node, leaseTtlMs: 3_000, format: b.format }
-        : "opfs" in b
-          ? { opfs: b.opfs, node: b.node, leaseTtlMs: 3_000, format: b.format }
-          : {
-              s3: {
-                endpoint: b.endpoint,
-                signAs: b.signAs,
-                bucket: b.bucket,
-                prefix: b.prefix,
-                accessKeyId: b.accessKeyId,
-                secretAccessKey: b.secretAccessKey,
+  // Started again by a scenario's `restart` step: on the same OPFS pool and files.
+  const start = () =>
+    browserProjectRuntime({
+      config: job.config,
+      code: job.code,
+      isolateScript: job.isolateScript,
+      sqlite3,
+      pool: job.pool ?? `cells-${run}`,
+      filesDir: `files-${run}`,
+      assetFiles,
+      bucket: !b
+        ? undefined
+        : "idb" in b
+          ? { idb: b.idb, node: b.node, leaseTtlMs: 3_000, format: b.format }
+          : "opfs" in b
+            ? { opfs: b.opfs, node: b.node, leaseTtlMs: 3_000, format: b.format }
+            : {
+                s3: {
+                  endpoint: b.endpoint,
+                  signAs: b.signAs,
+                  bucket: b.bucket,
+                  prefix: b.prefix,
+                  accessKeyId: b.accessKeyId,
+                  secretAccessKey: b.secretAccessKey,
+                },
+                node: b.node,
+                leaseTtlMs: 3_000,
+                format: b.format,
+                cluster: b.cluster,
               },
-              node: b.node,
-              leaseTtlMs: 3_000,
-              format: b.format,
-              cluster: b.cluster,
-            },
-  });
+    });
+  let host = await start();
   const { runtime, unsupported } = host;
   if (job.paths) {
     const answers: string[] = [];
@@ -167,11 +170,16 @@ export async function runProject(job: {
     await host.close();
     return { answers };
   }
-  const WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
+  let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
   const target: Target = {
     origin: "http://127.0.0.1:18701",
     wsServer: job.wsServer,
-    fetch: async (req) => withContentLength(req, await runtime.fetch(req)),
+    fetch: async (req) => withContentLength(req, await host.runtime.fetch(req)),
+    restart: async () => {
+      await host.close();
+      host = await start();
+      WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
+    },
     websocket: (url) =>
       new Promise((resolve, reject) => {
         const ws = new WS(url);
