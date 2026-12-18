@@ -17,7 +17,7 @@ Cloudflare documents, in Node and in a browser. Configuration CellB does not run
 | D1 | yes (Miniflare's simulator) | yes | [D1](/services/d1/) |
 | R2 | yes, celld's bucket layout | yes | [R2](/services/r2/) |
 | Queues | yes (celld's code) | yes | [Queues](/services/queues/) |
-| Workflows | yes (celld's engine) | yes | [Workflows](/services/workflows/) |
+| Workflows | yes (workerd's engine) | yes | [Workflows](/services/workflows/) |
 | Cron Triggers | yes | yes | [Cron Triggers](/services/cron-triggers/) |
 | Static assets | yes | yes | [Static assets](/services/static-assets/) |
 | Dynamic Workers (Worker Loader) | yes, a worker thread each | yes, a Dedicated Worker each | [Dynamic Workers](/services/dynamic-workers/) |

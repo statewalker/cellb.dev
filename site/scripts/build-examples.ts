@@ -129,6 +129,7 @@ function headerComment(text: string): string {
 }
 
 function describeStep(step: Step): string {
+  if ("restart" in step) return "restart the runtime on the same storage";
   if ("waitMs" in step) return `wait ${step.waitMs / 1000} s`;
   if ("ws" in step)
     return `WebSocket ${step.ws}: send ${step.send.map((m) => JSON.stringify(m)).join(", ")}, receive ${step.receive}`;
@@ -199,7 +200,8 @@ for (const [name, s] of Object.entries(scenarios)) {
     seconds: runSeconds(s),
     logs: !!s.logs,
     needsServer: !!s.wsServer,
-    judge: s.judge === "workerd" ? "workerd" : "celld",
+    // Judged by a workerd recording: through Miniflare (golden-workerd) or `workerd serve`.
+    judge: s.judge ? "workerd" : "celld",
     // The example pages run in a tab: a browser-only gap is a known difference there.
     knownGap: prose(s.knownGap ?? (s.browserGap ? `in a browser, ${s.browserGap}` : undefined)),
     workerdDiffers: prose(s.workerdDiffers),
