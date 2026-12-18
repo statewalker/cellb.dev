@@ -121,6 +121,9 @@ export async function bundleWorkerForBrowser(
           b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
             path: ownModule(import.meta.dirname, "cloudflare-sockets"),
           }));
+          b.onResolve({ filter: /^cloudflare:workflows$/ }, () => ({
+            path: ownModule(import.meta.dirname, "cloudflare-workflows"),
+          }));
           b.onResolve({ filter: /^cloudflare:workers$|^cells:globals$/ }, (a) => ({
             path: a.path,
             namespace: "cells",

@@ -393,6 +393,10 @@ export async function bundleWorker(
             path: ownModule(import.meta.dirname, "cloudflare-sockets"),
             external: true,
           }));
+          b.onResolve({ filter: /^cloudflare:workflows$/ }, () => ({
+            path: ownModule(import.meta.dirname, "cloudflare-workflows"),
+            external: true,
+          }));
           b.onResolve({ filter: /^cellb:ws$/ }, () => ({
             path: ownModule(import.meta.dirname, "workers-globals-module"),
             external: true,
@@ -619,6 +623,9 @@ export function nodeIsolatedLoader(
               }));
               b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
                 path: ownModule(import.meta.dirname, "cloudflare-sockets"),
+              }));
+              b.onResolve({ filter: /^cloudflare:workflows$/ }, () => ({
+                path: ownModule(import.meta.dirname, "cloudflare-workflows"),
               }));
               b.onResolve({ filter: /^memory:/ }, (a) => ({
                 path: a.path.slice(7),

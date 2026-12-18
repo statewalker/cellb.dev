@@ -343,6 +343,7 @@ async function importWorkerCode(
       loadedPrefix: `${code.site}loaded/`,
       emailModule: await import("./cloudflare-email.js"),
       socketsModule: await import("./cloudflare-sockets.js"),
+      workflowsModule: await import("./cloudflare-workflows.js"),
       ...globals,
       // Loaded on demand, after installNodeGlobals(): the npm `util` polyfill reads `process`
       // when it is imported.

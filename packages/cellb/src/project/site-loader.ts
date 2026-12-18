@@ -43,6 +43,7 @@ export function workersHostRegistry(entries: {
   loadedPrefix?: string;
   emailModule?: unknown;
   socketsModule?: unknown;
+  workflowsModule?: unknown;
   Request: unknown;
   Response: unknown;
   WebSocketPair: unknown;
@@ -55,6 +56,7 @@ export function workersHostRegistry(entries: {
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],
     ["cloudflare:email", entries.emailModule],
     ["cloudflare:sockets", entries.socketsModule],
+    ["cloudflare:workflows", entries.workflowsModule],
     ...WORKERS_GLOBAL_NAMES.map((n) => [n, entries[n]] as const),
     ...Object.entries(entries.node ?? {}),
   ]);
