@@ -47,8 +47,16 @@ celld transcript is recorded too, so the difference stays on file, and it carrie
 
 Every other scenario is still judged by celld. A scenario moves to workerd's judgement once CellB
 answers as workerd serve does: the ADR above is the reason. For scenarios that only
-`workerd serve` records (KV, D1, R2, Queues, Workflows, static assets), the judge must first read
+`workerd serve` records (KV, D1, R2, Queues, static assets), the judge must first read
 `conformance/golden-workerd-serve/` ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
+
+Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): CellB runs workerd's own
+engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
+`conformance/golden-workerd-serve/` in Node and in Chromium.
+
+A scenario may restart its runtime (a `{ restart: true }` step): `record-workerd-serve.ts` stops
+`workerd serve` and starts it again on the same data directory, and CellB's runners close the
+runtime and load the project again on the same cells (files in Node, the OPFS pool in Chromium).
 
 ## How a project is compared
 

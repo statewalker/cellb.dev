@@ -1,9 +1,10 @@
 # Workflows
 
 A Workflow is a `WorkflowEntrypoint` class whose `run(event, step)` is made of durable steps
-(`step.do`, `step.sleep`, `step.waitForEvent`), plus a binding to create and inspect instances.
-CellB runs celld's own workflow engine, vendored unchanged, so an instance's state has celld's
-format and a running or sleeping instance can move between celld and CellB.
+(`step.do`, `step.sleep`, `step.sleepUntil`, `step.waitForEvent`), plus a binding to create and
+inspect instances. CellB runs workerd's own Workflows engine (`/workerd/workflows.js`, which
+`workerd serve --experimental` runs), vendored unchanged, so a Workflow answers on CellB, in Node
+and in browsers, as it does on `workerd serve`.
 
 ```jsonc
 {
@@ -62,17 +63,66 @@ export default {
 This is celld's `workflow` example ([conformance/celld-examples/workflow](../../conformance/celld-examples/workflow/index.js)),
 copied unchanged and run by the conformance suite on Node and in Chromium.
 
-## An instance is a cell with an alarm
+## What the engine does
 
-Each instance is a cell `__Workflow.<script>:<id>` holding celld's records (`__wf.meta`, one record
-per completed step, V8-serialized) and an alarm that wakes it for its next step. A completed step's
-result is stored, so a resumed instance does not run it again.
+Everything workerd's engine does, since it is the same code:
 
-`e2e/p11f-celld-one-bucket.test.ts` takes one instance across three nodes through one bucket.
-Its first step runs on celld, the step after its sleep runs on CellB, and the step after its event
-runs on celld again. No step runs twice.
+- **Steps** `step.do(name, [config], callback, [{ rollback, rollbackConfig }])`: a completed step
+  returns its stored result when `run()` runs again. `config` is `retries` (`limit`, `delay` as a
+  duration or a function, `backoff` `constant`, `linear` or `exponential`), `timeout` and
+  `sensitive: "output"`. The defaults are 5 retries from 10 s, exponential, and a 10-minute
+  timeout; a `retries` without `backoff` is exponential. A step that throws `NonRetryableError`
+  (from `cloudflare:workflows`) is not retried. Durations go from `millisecond` to `year`.
+- **Waits** `step.sleep`, `step.sleepUntil` and `step.waitForEvent` (events sent before the wait
+  are kept until it takes them). A wait of up to 60 s waits in memory; a longer one ends `run()`,
+  and the instance's alarm runs it again at its deadline or when the event comes.
+- **Rollbacks**: when `run()` fails, or on `terminate({ rollback: true })`, the rollbacks of the
+  steps that registered one run, newest first, with retries of their own.
+- **Results**: a step may return a `ReadableStream`, stored in rows of 256 KiB and given back as a
+  stream; `sensitive` steps show `[REDACTED]` in the instance's events.
+- **The instance API**: `create`, `createBatch`, `get`, `deleteBatch`, and on an instance `status`,
+  `pause`, `resume`, `terminate`, `restart`, `sendEvent`, `delete` and `subscribe({ cursor,
+  filter })`, a feed of the instance's events (steps, attempts with their retry delays, waits,
+  rollbacks, the instance's own) that a client resumes from a cursor.
+- **Configuration**: wrangler's `limits.steps` (default 10,000) and `default_retention` (default 30
+  days). Like `workerd serve`, CellB refuses `script_name` naming another Worker and `schedules`,
+  and ignores `concurrency` and `jurisdiction`; it reports refused entries in `unsupported`.
+
+## How CellB hosts it
+
+As `workerd serve` does for a wrangler project (`cli/wrangler.rs`):
+
+- The engine is a service of its own, with its own `env` of `cloudflare:workers` (`WORKFLOWS`,
+  each Workflow's settings) and its own compatibility flags
+  (`workflows_preserve_non_retryable_error_message` from the compatibility date 2026-05-14).
+- Each instance is a Durable Object of the engine's class `Engine`, in a namespace
+  `miniflare-workflows-<name>` named by the instance's id, which the engine reaches as
+  `workflow:<name>`. Its `ctx.props` names the Workflow and holds a loopback stub of the Worker's
+  `WorkflowEntrypoint` class, whose `run(event, step)` the engine calls. The instance's state is
+  workerd's records (`meta`, one record per step it reached, its pending events and its history)
+  in its cell, with its alarm, so it survives a restart of the runtime.
+- The binding is workerd's `cloudflare-internal:workflows-api` over the engine's `WorkflowBinding`
+  entrypoint.
+- Errors cross between the Worker, the binding, the instances and `run()` as across workerd's
+  RPC: an error keeps its type if it is one of JavaScript's own, and any other arrives as an
+  `Error` whose message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
+  `Error: WorkflowFatalError: …`).
+
+`scripts/vendor-workerd-workflows.mjs` takes the engine from the workerd release cellb records its
+conformance with (`vendor/workerd-workflows/PROVENANCE`); `test/p99-workerd-workflows-vendor.test.ts`
+checks that the vendored file is that release's, unchanged.
+
+An instance's records are workerd's, not celld's: instances do not move between celld and CellB.
 
 ## How it is checked
 
-celld's `workflow` example and CellB's `workflow-api` project, on Node and in Chromium, and the
-round trip through celld and CellB described above.
+Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node and in Chromium:
+
+- `workflow`: celld's example;
+- `workflow-api`: replayed steps, sleeps, events sent before and after the wait, retries, errors,
+  pause, resume, terminate and deletes;
+- `workflow-engine`: retries with the default and a linear backoff, durations and invalid configs,
+  a step timeout, `NonRetryableError`, rollbacks on failure and on terminate, `sensitive`, a stream
+  result, and `subscribe()` with a cursor and a filter;
+- `workflow-restart`: the runtime stops while an instance sleeps and starts again on the same
+  storage; the instance completes, and the step it had completed does not run again.

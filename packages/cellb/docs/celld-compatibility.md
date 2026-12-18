@@ -16,7 +16,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
 | D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
-| Workflows | supported | yes (celld's engine) | yes | `workflow`, `workflow-api` |
+| Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
 | Static assets | supported | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
@@ -96,18 +96,19 @@ bugs would hide in the converter.
 | D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | Miniflare's D1 simulator and workerd's D1 client, vendored |
 | KV | a cell `__KvNamespace:<id>`; values above 1 MiB in a FilesApi through celld's blob protocol | celld's `services/kv.js`, vendored unchanged apart from an added export |
 | Queues | a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript |
-| Workflows | a cell `__Workflow.<script>:<id>`, KV records under `__wf.` plus the instance's alarm | celld's workflow engine from `harness.js`, vendored unchanged |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
 
 `e2e/p11f-celld-one-bucket.test.ts` moves each binding's data celld → CellB → celld through one
-bucket. A single Workflow instance takes the whole trip: its first step runs on celld, the step after
-its sleep on CellB, the step after its event on celld again, and none runs twice. R2 objects written
-by `put` and by multipart upload cross both ways with their metadata.
+bucket. R2 objects written by `put` and by multipart upload cross both ways with their metadata.
+
+Workflows are the exception: CellB runs workerd's engine, not celld's, so a Workflow instance keeps
+workerd's records (an object of `miniflare-workflows-<name>`) and does not move between celld and
+CellB ([Workflows](services/workflows.md)).
 
 Without a fleet bucket, R2 keeps its objects in the project's FilesApi. Queues default
 `max_concurrency` to celld's ceiling, 250.
 
-The vendored code is not rewritten, so that a queue, a workflow instance or a KV namespace that
+The vendored code is not rewritten, so that a queue or a KV namespace that
 celld wrote continues on CellB, and back. Miniflare's simulators differ from celld in error
 messages, limits and listing, and store nothing in celld's layout. Its D1 simulator is the
 exception: celld's D1 cell has the same layout, so CellB uses it.

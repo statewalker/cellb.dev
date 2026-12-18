@@ -522,7 +522,7 @@ src/peer            celld's peer protocol, server and client (Node)
 src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
-vendor/             celld's KV, Queues and Workflows code; Miniflare's D1; html-rewriter-wasm
+vendor/             celld's KV and Queues code; workerd's Workflows engine; Miniflare's D1; html-rewriter-wasm
 conformance/        celld examples, our projects, workerd's tests, recorded goldens
 test/               unit tests (vitest, Node)
 e2e/                tests against a real celld and RustFS (vitest; skipped without CELLD_BIN)
@@ -540,8 +540,9 @@ docs/               topic pages
   (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
-- **KV, Queues and Workflows run celld's own JavaScript**, vendored unchanged, so a queue, workflow
-  instance or KV namespace written by celld continues on CellB, and back.
+- **KV and Queues run celld's own JavaScript**, vendored unchanged, so a queue or KV namespace
+  written by celld continues on CellB, and back. **Workflows run workerd's own engine**, vendored
+  unchanged (`scripts/vendor-workerd-workflows.mjs`), so they answer as `workerd serve` does.
 - **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
   P73 replays the real `workerd serve`, and each scenario where CellB still answers as celld did is
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
