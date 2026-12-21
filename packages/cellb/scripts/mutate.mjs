@@ -326,6 +326,20 @@ const mutants = [
     "test/p09-celld-conformance.test.ts -t do-ids",
   ],
   [
+    "kv: metadata sent as its text, not its UTF-8",
+    "src/bindings/kv-workerd.ts",
+    'utf8Bytes(JSON.stringify(o.metadata) ?? "undefined")',
+    'JSON.stringify(o.metadata) ?? "undefined"',
+    "test/p08h-workerd-kv-queue-storage.test.ts",
+  ],
+  [
+    "kv: the service reads header bytes as text",
+    "src/bindings/workerd-services.ts",
+    "engine.default.fetch(serviceRequest(request), env, ctxWith({ namespace }))",
+    "engine.default.fetch(request, env, ctxWith({ namespace }))",
+    "test/p08h-workerd-kv-queue-storage.test.ts",
+  ],
+  [
     "queues: a throwing queue() handler acks its batch",
     "src/bindings/workerd-services.ts",
     'return settle("exception");',
