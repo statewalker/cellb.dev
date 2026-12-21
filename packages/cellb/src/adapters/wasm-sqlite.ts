@@ -577,10 +577,15 @@ export async function sahpoolOpener(
           namespace(
             storage: string,
             uniqueKey: string,
-            o: { dir?: string; formerStorages?: readonly string[]; adopt?: boolean } = {},
+            o: {
+              dir?: string;
+              formerStorages?: readonly string[];
+              adopt?: boolean;
+              cluster?: boolean;
+            } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
-            if (!layout.place(storage, uniqueKey, o.dir)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
             if (o.adopt) return true;
             flushWrites?.();
             const former = [storage, ...(o.formerStorages ?? [])];

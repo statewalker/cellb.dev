@@ -570,9 +570,14 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     // workerd's layout: the namespace's directory, before any of its cells opens (objects in
     // workerd's format only: celld's keep celld's names).
     if (placing && objectFormat === "workerd" && !placed.has(storage)) {
+      // A node of workerd's cluster keeps its objects as `workerd serve --cluster-addr` does,
+      // in `<data>/do/<uniqueKey>/`; workerd's bundled services keep their own directories.
+      const objectsDir = opts.storage?.objectsDirectory;
+      const cluster = !workerdState && objectsDir !== undefined;
       const own = placing.namespace?.(storage, nsKey, {
-        dir: workerdState?.dir,
+        dir: workerdState?.dir ?? (cluster ? `${objectsDir}/${nsKey}` : undefined),
         formerStorages: workerdState?.formerStorages,
+        ...(cluster ? { cluster } : {}),
       });
       // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
       if (own) placed.add(storage);

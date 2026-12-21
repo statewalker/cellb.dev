@@ -124,6 +124,11 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
       formerStorages?: readonly string[];
       /** Placed already by another opener of the same store: nothing moved in. */
       adopt?: boolean;
+      /**
+       * A namespace of workerd's cluster (`workerd serve --cluster-addr`): its directory is
+       * marked as the cluster's, with an empty `.cluster` file.
+       */
+      cluster?: boolean;
     },
   ): boolean;
   /**
@@ -268,6 +273,13 @@ export interface CellBackup {
 export interface CellStorage {
   /** The objects' format this storage holds (celldBucket: celld, workerdBucket: workerd). */
   format?: "celld" | "workerd";
+  /**
+   * Where a local store laid out as workerd's data directory keeps this storage's Durable
+   * Object namespaces, relative to it: workerdBucket's `do`, as a node of workerd's cluster
+   * keeps them (`workerd serve --cluster-addr`: `<data>/do/<uniqueKey>/`). Without it, the
+   * namespaces are where `workerd serve` keeps them.
+   */
+  objectsDirectory?: string;
   durability?: CellDurability;
   backup?: CellBackup;
   /** Per-cell ownership: each object takes this lease before it opens (fencing epoch → log). */
