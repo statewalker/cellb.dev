@@ -31,30 +31,47 @@ export interface StoredMeta {
   uploaded: number;
   httpMetadata: R2HTTPMetadata;
   customMetadata: Record<string, string>;
+  /** The checksums R2 answers, in hex by name (`md5`, `sha1`…); without it, the MD5 above. */
+  checksums?: Partial<Record<ChecksumName, string>>;
+  storageClass?: string;
 }
+
+const CHECKSUM_NAMES = ["md5", "sha1", "sha256", "sha384", "sha512"] as const;
+type ChecksumName = (typeof CHECKSUM_NAMES)[number];
+
+const unhex = (h: string) =>
+  new Uint8Array(h.match(/../g)?.map((b) => Number.parseInt(b, 16)) ?? []).buffer;
 
 export class R2Object {
   // Declared, and serialized, in the order workerd's own R2Object lists its properties.
-  readonly storageClass = "Standard";
+  readonly storageClass: string;
   readonly range?: { offset: number; length: number };
   readonly customMetadata: Record<string, string>;
   readonly httpMetadata: R2HTTPMetadata;
   readonly uploaded: Date;
-  readonly checksums: { md5?: ArrayBuffer };
+  readonly checksums: Partial<Record<ChecksumName, ArrayBuffer>>;
   readonly httpEtag: string;
   readonly etag: string;
   readonly size: number;
   readonly version: string;
   readonly key: string;
   constructor(m: StoredMeta, range?: { offset: number; length: number }) {
+    this.storageClass = m.storageClass ?? "Standard";
     if (range) this.range = range;
     this.customMetadata = { ...m.customMetadata };
     this.httpMetadata = { ...m.httpMetadata };
     this.uploaded = new Date(m.uploaded);
     // The MD5 of the bytes: recorded separately when the etag is not it (celld's bucket), and
     // "" when the object has none (a multipart object).
-    const bytes = (m.md5 ?? m.etag).match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [];
-    this.checksums = bytes.length ? { md5: new Uint8Array(bytes).buffer } : {};
+    const checksums: Partial<Record<ChecksumName, ArrayBuffer>> = {};
+    if (m.checksums) {
+      for (const name of CHECKSUM_NAMES)
+        if (m.checksums[name]) checksums[name] = unhex(m.checksums[name]);
+    } else {
+      const md5 = m.md5 ?? m.etag;
+      if (md5) checksums.md5 = unhex(md5);
+    }
+    this.checksums = checksums;
     this.httpEtag = `"${m.etag}"`;
     this.etag = m.etag;
     this.size = m.size;
@@ -63,16 +80,18 @@ export class R2Object {
   }
   /** The JSON form workerd gives an R2Object (r2-details project): checksums as hex. */
   toJSON() {
-    const md5 = this.checksums.md5
-      ? [...new Uint8Array(this.checksums.md5)].map((b) => b.toString(16).padStart(2, "0")).join("")
-      : undefined;
+    const checksums: Partial<Record<ChecksumName, string>> = {};
+    for (const name of CHECKSUM_NAMES) {
+      const c = this.checksums[name];
+      if (c) checksums[name] = bytesToHex(new Uint8Array(c));
+    }
     return {
       storageClass: this.storageClass,
       ...(this.range ? { range: this.range } : {}),
       customMetadata: this.customMetadata,
       httpMetadata: this.httpMetadata,
       uploaded: this.uploaded.toISOString(),
-      checksums: md5 ? { md5 } : {},
+      checksums,
       httpEtag: this.httpEtag,
       etag: this.etag,
       size: this.size,
@@ -160,7 +179,7 @@ async function readAll(files: FilesApi, path: string): Promise<Uint8Array | unde
   return out;
 }
 
-async function toBytes(value: R2PutValue): Promise<Uint8Array> {
+export async function toBytes(value: R2PutValue): Promise<Uint8Array> {
   if (value === null) return new Uint8Array();
   if (typeof value === "string") return new TextEncoder().encode(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
@@ -171,7 +190,7 @@ async function toBytes(value: R2PutValue): Promise<Uint8Array> {
   return new Uint8Array(await new Response(value as BodyInit).arrayBuffer());
 }
 
-function httpMetadataOf(input: R2HTTPMetadata | Headers | undefined): R2HTTPMetadata {
+export function httpMetadataOf(input: R2HTTPMetadata | Headers | undefined): R2HTTPMetadata {
   if (!input) return {};
   if (input instanceof Headers) {
     const m: R2HTTPMetadata = {};
@@ -202,8 +221,8 @@ export interface R2Conditional {
   secondsGranularity?: boolean;
 }
 
-type Etag = { type: "wildcard" } | { type: "strong" | "weak"; value: string };
-interface Condition {
+export type Etag = { type: "wildcard" } | { type: "strong" | "weak"; value: string };
+export interface Condition {
   etagMatches?: Etag[];
   etagDoesNotMatch?: Etag[];
   uploadedBefore?: number;
@@ -253,7 +272,7 @@ function parseEtagHeader(header: string): Etag[] {
 }
 
 /** An onlyIf, as workerd's binding unwraps it (an object or the equivalent HTTP headers). */
-function conditionOf(onlyIf: R2Conditional | Headers | undefined): Condition | undefined {
+export function conditionOf(onlyIf: R2Conditional | Headers | undefined): Condition | undefined {
   if (!onlyIf) return undefined;
   if (onlyIf instanceof Headers) {
     const c: Condition = { secondsGranularity: true };

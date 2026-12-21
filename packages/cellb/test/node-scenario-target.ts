@@ -2,10 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { fixedTimeAssets } from "../conformance/asset-times.js";
 import type { Target } from "../conformance/scenarios.js";
 import { withContentLength } from "../conformance/scenarios.js";
 import { createWebSocketClass } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { readWranglerConfig } from "../src/project/node-project.js";
 
 type LoadOptions = Omit<Parameters<typeof loadNodeProject>[1], "openSql" | "files">;
 
@@ -22,8 +24,12 @@ export async function nodeScenarioTarget(
   const { restartable, ...load } = options;
   const cells = restartable ? mkdtempSync(join(tmpdir(), "cellb-scenario-")) : undefined;
   const files = new MemFilesApi();
+  const { assets } = readWranglerConfig(dir);
+  // Every asset with one mtime, as record-workerd-serve.ts gives workerd serve's copy.
+  const assetFiles = assets?.directory ? fixedTimeAssets(dir, assets.directory) : undefined;
   const start = () =>
     loadNodeProject(dir, {
+      ...(assetFiles ? { assetFiles } : {}),
       ...load,
       openSql: nodeSqliteOpener(cells),
       files,

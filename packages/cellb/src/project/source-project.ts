@@ -8,7 +8,7 @@
  */
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles } from "../bindings/assets.js";
-import { filesApiReader, readJson } from "./built-project.js";
+import { filesApiReader, readAsset, readJson } from "./built-project.js";
 import {
   checkRunnableConfig,
   containerFileText,
@@ -72,8 +72,8 @@ export async function readSourceProject(files: FilesApi): Promise<SourceProject 
   const assets: AssetFiles = new Map();
   await Promise.all(
     paths.map(async (path) => {
-      const bytes = await reader.bytes(`${dir}${path}`);
-      if (bytes) assets.set(path, bytes);
+      const file = await readAsset(reader, `${dir}${path}`);
+      if (file) assets.set(path, file);
     }),
   );
   return { config, assets };

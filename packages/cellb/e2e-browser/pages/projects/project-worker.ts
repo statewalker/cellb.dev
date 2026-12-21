@@ -29,7 +29,7 @@ scope.onmessage = async (e) => {
         name: string;
         config: WranglerConfig;
         code: string | null;
-        assets: [string, string][];
+        assets: [string, string, string?][];
       };
       scenario: string;
       pool: string;
@@ -58,7 +58,7 @@ scope.onmessage = async (e) => {
       name: string;
       config: WranglerConfig;
       code: string | null;
-      assets: [string, string][];
+      assets: [string, string, string?][];
     };
     scenario: string;
     wsServer?: string;
