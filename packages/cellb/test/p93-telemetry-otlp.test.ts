@@ -325,6 +325,7 @@ describe("P93 telemetry: OTLP traces and logs as workerd exports them", () => {
         },
       } as Json,
       telemetry: t?.telemetry,
+      openSql: nodeSqliteOpener(),
       onUnhandledRejection: () => {},
     });
     closers.push(() => rt.close());
