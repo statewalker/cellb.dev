@@ -112,6 +112,13 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_fetch_redirect_error",
   "strip_authorization_on_cross_origin_redirect",
   "retain_authorization_on_cross_origin_redirect",
+  // Errors cross structuredClone(), storage, queues, attachments and RPC in workerd's own
+  // encoding (on from 2026-04-21; enhancedErrorSerialization), else V8's.
+  "enhanced_error_serialization",
+  "legacy_error_serialization",
+  // A RequestInit's `cache` is taken (on from 2024-11-11; cacheOptionEnabled), else refused.
+  "cache_option_enabled",
+  "cache_option_disabled",
 ] as const;
 
 export type BindingSupport =

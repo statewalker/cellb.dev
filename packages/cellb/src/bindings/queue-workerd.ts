@@ -1,3 +1,4 @@
+import { enhancedErrorSerialization } from "../project/compat-flags.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { jsgInt, statusTextOf } from "./kv-workerd.js";
 
@@ -37,7 +38,10 @@ export function queueCompat(date = "2024-03-18", flags: string[] = []): QueueCom
   return {
     jsonMessages: on("queues_json_messages", "no_queues_json_messages", "2024-03-18"),
     exposeErrorCodes: on("queue_expose_error_codes", "no_queue_expose_error_codes", "2026-03-12"),
-    enhancedErrors: on("enhanced_error_serialization", "legacy_error_serialization", "2026-04-21"),
+    enhancedErrors: enhancedErrorSerialization({
+      compatibility_date: date,
+      compatibility_flags: flags,
+    }),
   };
 }
 

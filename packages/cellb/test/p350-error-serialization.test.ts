@@ -9,7 +9,12 @@ import {
   workersDOMException,
 } from "../src/core/error-serialization.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
-import { enhancedErrorSerialization } from "../src/project/compat-flags.js";
+import {
+  cacheOptionEnabled,
+  enhancedErrorSerialization,
+  nodeCompatGlobals,
+  nodeCompatModules,
+} from "../src/project/compat-flags.js";
 import { deserialize, serialize } from "../src/v8/serialize.js";
 
 // Errors as workerd serializes them, in the mode a Worker's compatibility settings choose:
@@ -272,29 +277,58 @@ describe("P350 Worker Loader: the loaded code's own compatibility settings", () 
           export default class extends WorkerEntrypoint {
             node() { return typeof process !== "undefined"; }
             cache() { try { new Request("https://foo", { cache: "no-store" }); return true; } catch { return false; } }
+            fetchCache() { return fetch("https://foo", { cache: "no-store" }).then(() => "fetched", (x) => x.message); }
             fail() { throw Object.assign(new RangeError("r"), { code: 1 }); }
           }\` },
       }));
       const e = w.getEntrypoint();
       const thrown = await e.fail().then(() => null, (x) => ({ name: x.name, code: x.code ?? null }));
-      return Response.json({ node: await e.node(), cache: await e.cache(), thrown });
+      // A fetch that takes \`cache\` would go to the network: asked only where it is refused.
+      const cache = await e.cache();
+      const fetchCache = cache ? null : await e.fetchCache();
+      return Response.json({ node: await e.node(), cache, fetchCache, thrown });
     } };`;
   const config = { worker_loaders: [{ binding: "LOADER" }] };
+
+  it("are compiled as workerd compiles them: dates, implied flags and disable flags", () => {
+    const at = (compatibility_date: string, ...compatibility_flags: string[]) => ({
+      compatibility_date,
+      compatibility_flags,
+    });
+    // nodejs_compat implies nodejs_compat_v2 (the globals) from 2024-09-23.
+    expect(nodeCompatGlobals(at("2024-09-22", "nodejs_compat"))).toBe(false);
+    expect(nodeCompatGlobals(at("2024-09-23", "nodejs_compat"))).toBe(true);
+    expect(nodeCompatGlobals(at("2025-01-01", "nodejs_compat", "no_nodejs_compat_v2"))).toBe(false);
+    expect(nodeCompatModules(at("2025-01-01", "nodejs_compat", "no_nodejs_compat_v2"))).toBe(true);
+    // From 2026-08-04 both are on by date: turning the modules off takes both disable flags.
+    expect(nodeCompatModules(at("2026-08-04"))).toBe(true);
+    expect(nodeCompatModules(at("2026-08-04", "no_nodejs_compat"))).toBe(true);
+    expect(nodeCompatModules(at("2026-08-04", "no_nodejs_compat", "no_nodejs_compat_v2"))).toBe(
+      false,
+    );
+    expect(cacheOptionEnabled(at("2024-11-10"))).toBe(false);
+    expect(cacheOptionEnabled(at("2024-11-11"))).toBe(true);
+    expect(cacheOptionEnabled(at("2025-01-01", "cache_option_disabled"))).toBe(false);
+    expect(cacheOptionEnabled(at("2024-01-01", "cache_option_enabled"))).toBe(true);
+  });
 
   it("decide nodejs_compat_v2, cache_option_enabled and enhanced_error_serialization", async () => {
     expect(await run(LOADER("2023-01-01", ["nodejs_compat", "nodejs_compat_v2"]), config)).toEqual({
       node: true,
       cache: false,
+      fetchCache: "The 'cache' field on 'RequestInitializerDict' is not implemented.",
       thrown: { name: "RangeError", code: null },
     });
     expect(await run(LOADER("2025-01-01", []), config)).toEqual({
       node: false,
       cache: true,
+      fetchCache: null,
       thrown: { name: "RangeError", code: null },
     });
     expect(await run(LOADER("2025-01-01", ["enhanced_error_serialization"]), config)).toEqual({
       node: false,
       cache: true,
+      fetchCache: null,
       thrown: { name: "RangeError", code: 1 },
     });
   }, 60_000);

@@ -29,6 +29,7 @@ import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import {
+  cachelessFetch,
   type RedirectPolicy,
   redirectPolicyOf,
   sentResponse,
@@ -1273,6 +1274,14 @@ export function requestGlobalOf<T>(classes: WorkersRequestClasses<T>, config: Wr
     : cache
       ? classes.WorkersRequest
       : classes.CachelessWorkersRequest;
+}
+
+/**
+ * A project's global `fetch()` as workerd's: without `cache_option_enabled` a RequestInit's
+ * `cache` is refused, as its `Request` refuses it (requestGlobalOf).
+ */
+export function fetchGlobalOf(fetch: typeof globalThis.fetch, config: WranglerConfig) {
+  return cacheOptionEnabled(config) ? fetch : cachelessFetch(fetch);
 }
 
 /**

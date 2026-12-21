@@ -54,6 +54,7 @@ import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   createProjectRuntime,
   enhancedErrorSerialization,
+  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -231,9 +232,9 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
-  const fetch = workersFetch(
-    host.workerFetch ?? nodeWorkerFetch(host.network),
-    redirectsOf(config),
+  const fetch = fetchGlobalOf(
+    workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
+    config,
   );
   g.__cellsGlobals = {
     ...workersGlobals,

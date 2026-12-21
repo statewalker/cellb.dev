@@ -684,6 +684,14 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // A RequestInit's `cache` by cache_option_enabled (2024-11-11): refused by `new Request()` and
+  // `fetch()` without it, by date or by cache_option_disabled.
+  ...Object.fromEntries(
+    ["", "-on", "-off"].map((variant) => [
+      `cache-option${variant}`,
+      { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
+    ]),
+  ),
   // The same through a Workflow (workerd's engine is a service of its own, dated 2026-01-01): a
   // step's result and thrown error as run() gets them, and run()'s error as the status reports it.
   ...Object.fromEntries(

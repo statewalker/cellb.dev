@@ -88,6 +88,14 @@ from a date), and gives these flags both ways:
 - `websocket_standard_binary_type` (from 2026-03-17): a WebSocketPair's ends and `new
   WebSocket()` clients start with `binaryType` `blob`, else `arraybuffer`.
 - `delete_all_deletes_alarm` (from 2026-02-24): `storage.deleteAll()` also deletes the alarm.
+- `enhanced_error_serialization` (from 2026-04-21, `legacy_error_serialization` turns it off):
+  errors cross `structuredClone()`, storage, queues, attachments and RPC in workerd's own encoding
+  (custom names and own properties kept), else V8's
+  ([Conformance](../conformance.md#errors-as-workerd-serializes-them)).
+- `cache_option_enabled` (from 2024-11-11): a `RequestInit` may give `cache`; without it
+  `new Request()` and the global `fetch()` refuse the field (`The 'cache' field on
+  'RequestInitializerDict' is not implemented.`), as the `cache-option` projects check against
+  workerd. A Fetcher's `fetch(url, init)` (a binding, a stub) still takes it.
 
 `createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
 and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The

@@ -53,6 +53,7 @@ import {
   bundlesNodePolyfills,
   createProjectRuntime,
   enhancedErrorSerialization,
+  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -500,7 +501,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
+  const workerFetch = fetchGlobalOf(
+    workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config)),
+    opts.config,
+  );
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

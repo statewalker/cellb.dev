@@ -37,7 +37,7 @@ import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { cachelessFetch, workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -281,10 +281,12 @@ export async function bundleWorker(
   {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
-    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
-      outbound ?? nodeWorkerFetch(opts.network),
-      { redirectError: opts.redirectError },
-    );
+    const bundleFetch = workersFetch(outbound ?? nodeWorkerFetch(opts.network), {
+      redirectError: opts.redirectError,
+    });
+    // Without cache_option_enabled its RequestInit's `cache` is refused, as its Request's is.
+    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] =
+      opts.cacheOption === false ? cachelessFetch(bundleFetch) : bundleFetch;
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
     // …its `navigator`, whose beacons go through that `fetch`.
@@ -692,10 +694,11 @@ let isolateEntry: Promise<string> | undefined;
 const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
 /**
  * The module of those globals for code whose `cache_option_enabled` is `cacheOption`: without it,
- * a `Request` that refuses a RequestInit's `cache` (cachelessRequest).
+ * a `Request` and a `fetch()` that refuse a RequestInit's `cache` (cachelessRequest,
+ * cachelessFetch).
  */
 const isolateGlobalsModule = (cacheOption: boolean) =>
-  `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${n === "Request" && !cacheOption ? "CachelessRequest" : n}`).join(", ")};`;
+  `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${(n === "Request" || n === "fetch") && !cacheOption ? `cacheless${n[0].toUpperCase()}${n.slice(1)}` : n}`).join(", ")};`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],

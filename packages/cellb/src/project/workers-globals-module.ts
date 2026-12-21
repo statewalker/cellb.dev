@@ -42,6 +42,7 @@ export { CellsRequest } from "../ws/upgrade.js";
 export {
   CachelessRedirectErrorWorkersRequest,
   CachelessWorkersRequest,
+  cachelessFetch,
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   WorkersRequest,
