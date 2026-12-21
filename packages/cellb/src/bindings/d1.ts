@@ -28,14 +28,17 @@ export { makeD1Binding };
 
 const engine = d1Engine({ DurableObject, WorkerEntrypoint }) as {
   D1Database: new (ctx: DurableObjectState, env: unknown) => object;
-  default: typeof WorkerEntrypoint;
+  default: D1EntrypointClass;
 };
+
+/** The shape of workerd's D1 Worker entrypoint class (a `WorkerEntrypoint` subclass). */
+export type D1EntrypointClass = new (ctx: unknown, env: unknown) => object;
 
 /** The class name workerd's D1 namespace has, and so its `uniqueKey`. */
 export const D1_UNIQUE_KEY = "D1Database";
 
 /** workerd's D1 Worker's default entrypoint (props `{ database }`, env `{ DATABASE }`). */
-export const D1Entrypoint = engine.default;
+export const D1Entrypoint: D1EntrypointClass = engine.default;
 
 /**
  * The `Fetcher` d1-api.ts gets in workerd serve: the D1 Worker's entrypoint with props
