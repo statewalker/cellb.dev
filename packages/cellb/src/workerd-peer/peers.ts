@@ -19,6 +19,7 @@
  * they are between CellB nodes.
  */
 
+import * as $ from "capnp-es";
 import { type ObjectEndpoint, runInDurableObject } from "../core/namespace.js";
 import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
@@ -117,7 +118,7 @@ export function workerdPeers(
     link() {
       throw new Error("workerd peers are reached through endpoint()");
     },
-    async endpoint(owner, cellKey) {
+    async endpoint(owner, cellKey, name) {
       const address = await bucket.nodeAddress(owner);
       if (!address) throw new DurableObjectRoutingError(cellKey, { ownerGone: true });
       const [className, actorId] = cellKey.split("/");
@@ -133,6 +134,8 @@ export function workerdPeers(
             p.service = service;
             p.entrypoint = className;
             p.actorId = actorId;
+            // As workerd's cluster peers: the name `idFromName()` was given, empty included.
+            if (name !== undefined) p.actorName = name;
           })
           .getActor()
           .startEvent((p) => {
@@ -177,8 +180,17 @@ export function workerdPeers(
   };
 }
 
-/** The local stub of an object this node holds (undefined: a class this runtime does not host). */
-function stubOf(runtime: CellRuntime, className: string, actorId: string) {
+/**
+ * The local stub of an object this node holds (undefined: a class this runtime does not host),
+ * named by `actorName` only if hashing it gives `actorId` (workerd's `peer_actor_id`: a peer
+ * with a bug cannot rename the object).
+ */
+function stubOf(
+  runtime: CellRuntime,
+  className: string,
+  actorId: string,
+  actorName: string | undefined,
+) {
   const binding = Object.entries(runtime.durableObjectBindings).find(
     ([, c]) => c === className,
   )?.[0];
@@ -186,11 +198,13 @@ function stubOf(runtime: CellRuntime, className: string, actorId: string) {
   // This node's object only: never forwarded again (as workerd answers `moved`).
   const ns = (runtime.localNamespace?.(binding) ?? runtime.env[binding]) as {
     idFromString(s: string): unknown;
+    idFromName(s: string): { toString(): string };
     get(id: unknown): Record<string, (...a: unknown[]) => Promise<unknown>> & {
       fetch(r: Request): Promise<Response>;
     };
   };
-  return ns.get(ns.idFromString(actorId));
+  const named = actorName === undefined ? undefined : ns.idFromName(actorName);
+  return ns.get(named?.toString() === actorId ? named : ns.idFromString(actorId));
 }
 
 /** A refusal because this node does not hold the object (the caller asks the bucket again). */
@@ -257,7 +271,7 @@ export function workerdDebugPort(
   o: { scriptName?: string } = {},
 ): () => Client {
   const service = o.scriptName;
-  const actor = (className: string, actorId: string) => {
+  const actor = (className: string, actorId: string, actorName: string | undefined) => {
     const cellKey = `${className}/${actorId}`;
     return new WorkerdBootstrap$Client(
       new WorkerdBootstrap$Server({
@@ -267,7 +281,7 @@ export function workerdDebugPort(
               async getHttpService(_q, r) {
                 r.http = new HttpService$Client(
                   httpService(async (req) => {
-                    const stub = stubOf(runtime, className, actorId);
+                    const stub = stubOf(runtime, className, actorId, actorName);
                     if (!stub) throw new RpcError(`no class ${className} here`);
                     try {
                       return await stub.fetch(req);
@@ -283,7 +297,7 @@ export function workerdDebugPort(
                     (globalThis as { process?: { env?: Record<string, string> } }).process?.env
                       ?.CELLB_PEER_DEBUG && console.error(`cellb jsrpc ${cellKey}: ${m}`);
                   dbg("call");
-                  const stub = stubOf(runtime, className, actorId);
+                  const stub = stubOf(runtime, className, actorId, actorName);
                   if (!stub) throw new RpcError(`no class ${className} here`);
                   const method = params._isMethodName
                     ? params.methodName
@@ -312,7 +326,7 @@ export function workerdDebugPort(
               async runAlarm(_q, r) {
                 // workerd fires an object's alarm on its owner: open it here, with no event of
                 // its own; its stored alarm, scheduled as it opens, runs when due.
-                const stub = stubOf(runtime, className, actorId);
+                const stub = stubOf(runtime, className, actorId, actorName);
                 try {
                   if (stub) await runInDurableObject(stub as never, async () => {});
                 } catch (e) {
@@ -332,6 +346,8 @@ export function workerdDebugPort(
               restoreService: notImplemented("restoreService"),
               restoreRpcStub: notImplemented("restoreRpcStub"),
               udpConnect: notImplemented("udpConnect"),
+              onHibernate: notImplemented("onHibernate"),
+              openUdp: notImplemented("openUdp"),
             }),
           );
         },
@@ -343,7 +359,12 @@ export function workerdDebugPort(
       async getActor(params, results) {
         if (service && params.service !== service)
           throw new RpcError(`no service ${params.service} here`);
-        results.actor = actor(params.entrypoint, params.actorId);
+        // The name `idFromName()` was given, empty included, when the peer sent one (a set Text:
+        // `actorName` is pointer 3).
+        const name = $.utils.isNull($.utils.getPointer(3, params as never))
+          ? undefined
+          : params.actorName;
+        results.actor = actor(params.entrypoint, params.actorId, name);
       },
       getEntrypoint: notImplemented("getEntrypoint (deployments)"),
     }) as unknown as Client;
