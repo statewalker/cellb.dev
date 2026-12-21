@@ -22,9 +22,8 @@ import {
   gatedSetTimeout,
   gatedWithResolvers,
   PedanticWebSocket,
-  PedanticWorkersResponse,
   requestClassOf,
-  WorkersResponse,
+  responseClassOf,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
   workersWebSocketWithin,
@@ -50,9 +49,10 @@ export const Request = requestClassOf(requestPolicy);
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
- * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase.
+ * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase; its
+ * bodies read by the project's flags (`requestPolicy`: iterables, statewalker/cellb.dev#274).
  */
-export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
+export const Response = responseClassOf(requestPolicy, pedanticWpt);
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its

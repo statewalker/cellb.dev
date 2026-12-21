@@ -1,7 +1,8 @@
 // workerd's compatibility flags of `Request` and `fetch()` (statewalker/cellb.dev#274): the
 // methods a Request takes (upper_case_all_http_methods), its `cache` modes (cache_option_enabled,
 // cache_no_cache_enabled, cache_reload_enabled), and what a Fetcher sends for them: the headers a
-// cache mode adds and the `cf` the far side reads (cache_option_preserves_cache_control). The same
+// cache mode adds and the `cf` the far side reads (cache_option_preserves_cache_control); and the
+// bodies it reads as iterables (fetch_iterable_type_support and its override adjustment). The same
 // code runs under each project's date and flags (request-flags*).
 
 /** What `f` gives, or the error it throws, as text. */
@@ -41,6 +42,104 @@ const CACHES = [
   "no-store", "no-cache", "reload", "default", "force-cache", "only-if-cached", "NO-STORE",
   "bogus", null, "",
 ];
+
+/** The text of the body `f()` gives (a Response or a Request, or a promise of one), or why not. */
+async function text(f) {
+  try {
+    return await (await f()).text();
+  } catch (e) {
+    return `${e.name}: ${e.message}`;
+  }
+}
+
+const enc = new TextEncoder();
+const u8 = (s) => enc.encode(s);
+class Base {
+  toString() {
+    return "inherited toString";
+  }
+}
+class Sub extends Base {
+  *[Symbol.iterator]() {
+    yield u8("ignored");
+  }
+}
+class Own {
+  *[Symbol.iterator]() {
+    yield u8("ignored");
+  }
+  toString() {
+    return "class toString";
+  }
+}
+
+/**
+ * Bodies workerd reads as iterables under fetch_iterable_type_support (each value a chunk), and
+ * as text without it; an object (not an Array) with its own `toString` or `Symbol.toPrimitive` is
+ * text whatever its iterator under fetch_iterable_type_support_override_adjustment, unless it is
+ * async iterable (fetch-test.js's fetchGen).
+ */
+const BODIES = {
+  asyncGenerator: () =>
+    (async function* () {
+      yield u8("Hello ");
+      yield u8("World!");
+    })(),
+  syncGenerator: () =>
+    (function* () {
+      yield u8("sync ");
+      yield Promise.resolve(u8("promised"));
+    })(),
+  array: () => [u8("Hello "), u8("World!")],
+  emptyArray: () => [],
+  set: () => new Set([u8("set")]),
+  emptyMap: () => new Map(),
+  iterator: () => ({
+    *[Symbol.iterator]() {
+      yield u8("iterator");
+    },
+  }),
+  asyncIterator: () => ({
+    async *[Symbol.asyncIterator]() {
+      yield u8("async iterator");
+    },
+  }),
+  toString: () => ({
+    *[Symbol.iterator]() {
+      yield u8("ignored");
+    },
+    toString() {
+      return "own toString";
+    },
+  }),
+  classToString: () => new Own(),
+  inherited: () => new Sub(),
+  toPrimitive: () => ({
+    *[Symbol.iterator]() {
+      yield u8("ignored");
+    },
+    [Symbol.toPrimitive]() {
+      return "toPrimitive";
+    },
+  }),
+  asyncWithToString: () => ({
+    async *[Symbol.asyncIterator]() {
+      yield u8("async wins");
+    },
+    toString() {
+      return "ignored";
+    },
+  }),
+  arrayWithToString: () =>
+    Object.assign([u8("array wins")], {
+      toString() {
+        return "array toString";
+      },
+    }),
+  boxedString: () => new String("boxed"),
+  object: () => ({ a: 1 }),
+  string: () => "plain",
+};
 
 /** What the callee of `ctx.exports.default.fetch()` saw (`/echo`), or why the call failed. */
 async function sent(ctx, input, init) {
@@ -159,6 +258,40 @@ export default {
           request: outcome(() => new Request(URL_, { method: "trace" }).method),
           sent: await sent(ctx, "http://x/echo", { method: "TRACE" }),
         });
+      case "/echo-body":
+        return new Response(`${request.method} ${await request.text()}`);
+      case "/to307":
+        return new Response(null, { status: 307, headers: { location: "/echo-body" } });
+      case "/bodies": {
+        const out = {};
+        for (const [name, body] of Object.entries(BODIES)) {
+          out[name] = {
+            response: await text(() => new Response(body())),
+            type: outcome(() => new Response(body()).headers.get("content-type")),
+            request: await text(() => new Request(URL_, { method: "POST", body: body() })),
+            sent: await text(() =>
+              ctx.exports.default.fetch("http://x/echo-body", { method: "POST", body: body() }),
+            ),
+          };
+        }
+        // A body read as a stream is sent once: a redirect that must send it again fails.
+        out.redirected = {
+          generator: await text(() =>
+            ctx.exports.default.fetch("http://x/to307", { method: "POST", body: BODIES.asyncGenerator() }),
+          ),
+          array: await text(() =>
+            ctx.exports.default.fetch("http://x/to307", { method: "POST", body: BODIES.array() }),
+          ),
+        };
+        // A stream's chunks are the values the iterator gives, promises awaited.
+        const reader = new Response(BODIES.syncGenerator()).body?.getReader();
+        out.chunks = reader
+          ? [await reader.read(), await reader.read(), await reader.read()].map((r) =>
+              r.done ? "done" : r.value instanceof Uint8Array ? `bytes ${r.value.length}` : typeof r.value,
+            )
+          : null;
+        return Response.json(out);
+      }
     }
     return new Response("not found", { status: 404 });
   },

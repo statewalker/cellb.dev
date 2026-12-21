@@ -751,6 +751,19 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // The bodies a Request, a Response and a Fetcher read as iterables (fetch_iterable_type_support,
+  // on from 2026-02-19) or as text, and the objects its override adjustment keeps as text: by
+  // date, turned off by flag, by date before, and the flag alone (no adjustment before 2026-01-15).
+  ...Object.fromEntries(
+    ["", "-off", "-2025", "-early-on"].map((variant) => [
+      `request-bodies${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/bodies" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   // A TRACE request, which workerd takes and the host's Request refuses (pinned in
   // workerd-serve-differs.ts).
   "request-flags-trace": {

@@ -427,11 +427,13 @@ async function importWorkerCode(
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, reading the project's flags: methods, `cache` modes, `redirect: "error"`.
+    // workerd's Request and Response, reading the project's flags: methods, `cache` modes,
+    // `redirect: "error"`, bodies (iterables), status texts (`pedantic_wpt`).
     Request: workersGlobals.requestClassOf(redirectsOf(config)),
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response: workersGlobals.responseClassOf(
+      redirectsOf(config),
+      webSocketFlagsOf(config).pedanticWpt,
+    ),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,

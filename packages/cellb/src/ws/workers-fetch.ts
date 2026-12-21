@@ -362,6 +362,113 @@ function redirectValue(value: unknown, acceptsError: boolean): RequestRedirect {
   throw new TypeError('Invalid redirect value, must be one of "follow", "manual", or "error".');
 }
 
+/**
+ * Whether `value` is a String object (V8's `IsStringObject`), which workerd takes as its text:
+ * `String.prototype.valueOf` reads only those.
+ */
+function isStringObject(value: object): boolean {
+  try {
+    String.prototype.valueOf.call(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the host and workerd take `body` as it is (Body::Initializer's types before its
+ * iterables): a stream, a buffer, a Blob, FormData, URLSearchParams.
+ */
+const hostBody = (body: object): boolean =>
+  body instanceof ReadableStream ||
+  body instanceof ArrayBuffer ||
+  ArrayBuffer.isView(body) ||
+  body instanceof Blob ||
+  body instanceof FormData ||
+  body instanceof URLSearchParams;
+
+const objectToString = Object.prototype.toString;
+const objectToPrimitive = (Object.prototype as { [Symbol.toPrimitive]?: unknown })[
+  Symbol.toPrimitive
+];
+
+type BodyMembers = {
+  [Symbol.iterator]?: unknown;
+  [Symbol.toPrimitive]?: unknown;
+  toString?: unknown;
+};
+
+/**
+ * The iterator workerd reads a body from (`AsyncGeneratorIgnoringStrings`): the one its
+ * `Symbol.asyncIterator` method (`asyncMethod`) gives, else its `Symbol.iterator`'s, unless
+ * `override` (fetch_iterable_type_support_override_adjustment) takes an object that is not an
+ * Array, with a `toString` or `Symbol.toPrimitive` that is not Object.prototype's, as its text.
+ * None when the method gives no object.
+ */
+function bodyIterator(
+  body: object,
+  asyncMethod: unknown,
+  override: boolean,
+): Iterator<unknown> | AsyncIterator<unknown> | undefined {
+  const members = body as BodyMembers;
+  let method = asyncMethod;
+  if (method === undefined || method === null) {
+    if (
+      override &&
+      !Array.isArray(body) &&
+      (members.toString !== objectToString || members[Symbol.toPrimitive] !== objectToPrimitive)
+    )
+      return undefined;
+    method = members[Symbol.iterator];
+  }
+  if (typeof method !== "function") return undefined;
+  const iterator: unknown = method.call(body);
+  return (typeof iterator === "object" && iterator !== null) || typeof iterator === "function"
+    ? (iterator as Iterator<unknown>)
+    : undefined;
+}
+
+/**
+ * The stream workerd reads an iterable body from (`JsReadableStream::from`): one `next()` per
+ * read, none before the first (a high-water mark of 0); a value that is a promise is awaited, then
+ * enqueued as it is (bytes are what a body's reader takes); cancelling the stream calls the
+ * iterator's `return()` with the reason.
+ */
+function iterableStream(iterator: Iterator<unknown> | AsyncIterator<unknown>): ReadableStream {
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        const next = await iterator.next();
+        if (next.done) controller.close();
+        else controller.enqueue(await next.value);
+      },
+      async cancel(reason) {
+        await iterator.return?.(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/**
+ * A body as workerd's Request and Response read it under the project's flags (`policy`), for the
+ * host: under `fetch_iterable_type_support` an iterable or async iterable is a stream of its
+ * values (`bodyIterator`, `iterableStream`); an object the host would read as an async iterable
+ * (Node does) and workerd does not is its text. Anything else is the host's to read as workerd
+ * reads it: a string, a buffer, a stream, a Blob, FormData or URLSearchParams as it is, another
+ * value as its text (Arrays included, without the flag).
+ */
+export function bodyValue(body: unknown, policy: RedirectPolicy = {}): unknown {
+  if (body === null || (typeof body !== "object" && typeof body !== "function")) return body;
+  if (hostBody(body) || isStringObject(body)) return body;
+  const asyncMethod = (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
+  if (policy.iterableBodies !== false) {
+    const iterator = bodyIterator(body, asyncMethod, policy.iterableOverride !== false);
+    if (iterator) return iterableStream(iterator);
+  }
+  return asyncMethod === undefined || asyncMethod === null ? body : String(body);
+}
+
 /** A RequestInit read as workerd's Request reads it. */
 interface CheckedInit {
   /** The init as the host's Request takes it. */
@@ -383,7 +490,9 @@ interface CheckedInit {
  * one gives its members read one by one, as the host reads a dictionary; a Request given as the
  * init is copied unchecked, its host redirect mode (`hostRedirectOf`: Worker code reads the copy's
  * own, `requestTraits`). A host Headers goes as it is, so an init converted once is not converted
- * again.
+ * again. The body, read first as workerd's dictionary reads it, is the host's as workerd reads it
+ * (`bodyValue`), with `duplex: "half"` when that is a stream: workerd takes a stream without it,
+ * the host's Request and fetch() (Node's) refuse one.
  */
 export function hostRequestInit(
   init?: RequestInit | null,
@@ -394,6 +503,10 @@ export function hostRequestInit(
   const proto = Object.getPrototypeOf(init);
   const plain = proto === Object.prototype || proto === null;
   const request = !plain && init instanceof HostRequest;
+  const givenBody = request ? undefined : init.body;
+  const body = givenBody === undefined ? undefined : (bodyValue(givenBody, policy) as BodyInit);
+  const duplex =
+    body instanceof ReadableStream && (init as { duplex?: unknown }).duplex === undefined;
   const givenCache = request ? undefined : init.cache;
   const cache = givenCache === undefined ? undefined : cacheValue(givenCache, policy);
   const givenCf = request ? undefined : (init as { cf?: unknown }).cf;
@@ -417,11 +530,17 @@ export function hostRequestInit(
   // `cache` workerd's.
   const same = request
     ? redirect === redirectModeOf(init as Request) && !cacheModes.has(init as Request)
-    : redirect === given && method === givenMethod && givenCache === undefined;
+    : redirect === given &&
+      method === givenMethod &&
+      givenCache === undefined &&
+      body === givenBody &&
+      !duplex;
   if (bytes === headers && same) return { host: init, ...checked };
   if (plain) {
     const out: RequestInit = { ...init };
     delete out.cache;
+    if (body !== undefined) out.body = body;
+    if (duplex) (out as { duplex?: string }).duplex = "half";
     if (method !== undefined) out.method = method;
     if (bytes !== undefined) out.headers = bytes;
     if (redirect !== undefined) out.redirect = redirect;
@@ -429,10 +548,12 @@ export function hostRequestInit(
   }
   const dict: Record<string, unknown> = {};
   for (const k of REQUEST_INIT) {
-    if (k === "headers" || k === "redirect" || k === "cache") continue;
+    if (k === "headers" || k === "redirect" || k === "cache" || k === "body") continue;
     const v = (init as Record<string, unknown>)[k];
     if (v !== undefined) dict[k] = v;
   }
+  if (body !== undefined) dict.body = body;
+  if (duplex) dict.duplex = "half";
   if (method !== undefined) dict.method = method;
   if (bytes !== undefined) dict.headers = bytes;
   if (redirect !== undefined) dict.redirect = redirect;
@@ -606,16 +727,21 @@ function hostResponseInit(
 /**
  * workerd's `Response`: its status text and headers hold any text (a status text no control
  * character but a tab), kept as UTF-8, as the host holds bytes; `{ status: 101, webSocket }` as
- * CellsResponse takes it. Any host Response is one (`instanceof Response`).
+ * CellsResponse takes it; its body read by the compatibility flags of its class (`policy`: the
+ * project's, `responseClassOf`). Any host Response is one (`instanceof Response`).
  */
 export class WorkersResponse extends CellsResponse {
   /** `pedantic_wpt`: a status text is the Fetch standard's reason phrase. */
   static readonly pedanticStatusText: boolean = false;
+  /** The compatibility flags its constructor reads (`responseClassOf`): a new project's. */
+  static readonly policy: RedirectPolicy = {};
 
   constructor(body?: BodyInit | null, init?: WorkersResponseInit | Response) {
-    const pedantic = (new.target as typeof WorkersResponse | undefined)?.pedanticStatusText;
-    const host = hostResponseInit(init, pedantic === true);
-    super(body, host.init);
+    const Self = new.target as typeof WorkersResponse | undefined;
+    // The body first: workerd reads its arguments in order.
+    const taken = bodyValue(body, Self?.policy) as BodyInit | null | undefined;
+    const host = hostResponseInit(init, Self?.pedanticStatusText === true);
+    super(taken, host.init);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
     // A browser's response keeps its headers as its own (CellsResponse): they present text too.
@@ -704,6 +830,38 @@ export class WorkersResponse extends CellsResponse {
 /** workerd's `Response` under `pedantic_wpt`. */
 export class PedanticWorkersResponse extends WorkersResponse {
   static override readonly pedanticStatusText: boolean = true;
+}
+
+/** The flags of `policy` a body is read by, each as a new project's when not given. */
+const bodyPolicy = (policy: RedirectPolicy = {}) => ({
+  iterableBodies: policy.iterableBodies !== false,
+  iterableOverride: policy.iterableOverride !== false,
+});
+
+/** The Response classes made for each `pedantic_wpt` and set of body flags (`responseClassOf`). */
+const responseClasses = new Map<string, typeof WorkersResponse>([
+  [JSON.stringify([false, bodyPolicy()]), WorkersResponse],
+  [JSON.stringify([true, bodyPolicy()]), PedanticWorkersResponse],
+]);
+
+/**
+ * The project's `Response` (the class of its global): workerd's, reading the project's flags: the
+ * bodies it reads as iterables (`policy`: `fetch_iterable_type_support` and its override
+ * adjustment) and its status texts (`pedantic`: `pedantic_wpt`). One class per set of flags, made
+ * once.
+ */
+export function responseClassOf(policy?: RedirectPolicy, pedantic = false): typeof WorkersResponse {
+  const flags = bodyPolicy(policy);
+  const key = JSON.stringify([pedantic, flags]);
+  let Self = responseClasses.get(key);
+  if (!Self) {
+    const Base = pedantic ? PedanticWorkersResponse : WorkersResponse;
+    Self = class ProjectWorkersResponse extends Base {
+      static override readonly policy: RedirectPolicy = flags;
+    };
+    responseClasses.set(key, Self);
+  }
+  return Self;
 }
 
 // A response the host made (a `fetch()` result) has no WebSocket of its own: null, as on workerd.
@@ -1007,6 +1165,17 @@ export interface RedirectPolicy {
    * Fetcher sends without `cacheControl`; else "no-store" and "no-cache" set it. Default: on.
    */
   readonly cacheControlPreserved?: boolean;
+  /**
+   * `fetch_iterable_type_support` (on from 2026-02-19): a body may be an iterable or an async
+   * iterable, read as a stream of its values; else such an object is its text. Default: on.
+   */
+  readonly iterableBodies?: boolean;
+  /**
+   * `fetch_iterable_type_support_override_adjustment` (implied by `fetch_iterable_type_support`
+   * from 2026-01-15): an iterable that is not an Array, with its own `toString` or
+   * `Symbol.toPrimitive`, is its text, unless it is async iterable. Default: on.
+   */
+  readonly iterableOverride?: boolean;
 }
 
 /**
@@ -1038,6 +1207,7 @@ const constructorPolicy = (policy: RedirectPolicy = {}) => ({
   cacheOption: policy.cacheOption !== false,
   cacheNoCache: policy.cacheNoCache !== false,
   cacheReload: policy.cacheReload === true,
+  ...bodyPolicy(policy),
 });
 
 /** The Request classes made for each set of the constructor's flags (`requestClassOf`). */

@@ -125,6 +125,12 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "cache_reload_disabled",
   "cache_option_preserves_cache_control",
   "cache_option_overrides_cache_control",
+  // Bodies read as iterables (from 2026-02-19), and objects with their own `toString` kept as text
+  // (implied by it from 2026-01-15).
+  "fetch_iterable_type_support",
+  "no_fetch_iterable_type_support",
+  "fetch_iterable_type_support_override_adjustment",
+  "no_fetch_iterable_type_support_override_adjustment",
 ] as const;
 
 export type BindingSupport =

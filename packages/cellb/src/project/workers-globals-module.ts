@@ -35,6 +35,7 @@ export {
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   requestClassOf,
+  responseClassOf,
   WorkersRequest,
   WorkersResponse,
   workersFetch,

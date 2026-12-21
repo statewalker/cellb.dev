@@ -1,5 +1,7 @@
 {
   // The same date, with the flags that turn them on before their dates (statewalker/cellb.dev#274).
+  // fetch_iterable_type_support without its override adjustment, which it implies only from
+  // 2026-01-15: an iterable with its own `toString` is still read as an iterable.
   "name": "request-flags-early-on",
   "main": "index.js",
   "compatibility_date": "2024-01-01",
@@ -8,6 +10,7 @@
     "upper_case_all_http_methods",
     "cache_option_enabled",
     "cache_no_cache_enabled",
-    "cache_option_preserves_cache_control"
+    "cache_option_preserves_cache_control",
+    "fetch_iterable_type_support"
   ]
 }

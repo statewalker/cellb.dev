@@ -1203,11 +1203,13 @@ export const redirectsOf = (config: WranglerConfig): RedirectPolicy => ({
 });
 
 /**
- * The compatibility flags a project's `Request` and `fetch()` read methods and cache modes by
- * (statewalker/cellb.dev#274), as workerd compiles the date and flags:
+ * The compatibility flags a project's `Request`, `Response` and `fetch()` read methods, cache
+ * modes and bodies by (statewalker/cellb.dev#274), as workerd compiles the date and flags:
  * `upper_case_all_http_methods` (on from 2024-10-14), `cache_option_enabled` (2024-11-11),
- * `cache_no_cache_enabled` (implied by it from 2025-08-07), `cache_reload_enabled` (experimental)
- * and `cache_option_preserves_cache_control` (2026-11-17).
+ * `cache_no_cache_enabled` (implied by it from 2025-08-07), `cache_reload_enabled` (experimental),
+ * `cache_option_preserves_cache_control` (2026-11-17), `fetch_iterable_type_support`
+ * (2026-02-19) and `fetch_iterable_type_support_override_adjustment` (implied by it from
+ * 2026-01-15).
  */
 export function requestFlagsOf(config: WranglerConfig): RedirectPolicy {
   const on = (flag: string) => compatibilityFlagOn(config, flag);
@@ -1217,6 +1219,8 @@ export function requestFlagsOf(config: WranglerConfig): RedirectPolicy {
     cacheNoCache: on("cache_no_cache_enabled"),
     cacheReload: on("cache_reload_enabled"),
     cacheControlPreserved: on("cache_option_preserves_cache_control"),
+    iterableBodies: on("fetch_iterable_type_support"),
+    iterableOverride: on("fetch_iterable_type_support_override_adjustment"),
   };
 }
 

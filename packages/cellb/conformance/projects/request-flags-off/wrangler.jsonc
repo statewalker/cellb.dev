@@ -1,7 +1,7 @@
 {
   // The same date, with the flags that turn those off (and `cache: "reload"` on): only the six
   // methods of the Fetch standard upper-cased, `"no-cache"` refused, the cache option setting
-  // `cf.cacheControl` (statewalker/cellb.dev#274).
+  // `cf.cacheControl`, iterables taken as text (statewalker/cellb.dev#274).
   "name": "request-flags-off",
   "main": "index.js",
   "compatibility_date": "2026-12-17",
@@ -9,6 +9,7 @@
     "no_upper_case_all_http_methods",
     "cache_no_cache_disabled",
     "cache_option_overrides_cache_control",
-    "cache_reload_enabled"
+    "cache_reload_enabled",
+    "no_fetch_iterable_type_support"
   ]
 }
