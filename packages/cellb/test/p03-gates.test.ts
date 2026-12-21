@@ -238,3 +238,11 @@ describe("P03 output gate", () => {
     expect(seen).toBe(true);
   });
 });
+
+describe("P03 gated timers", () => {
+  it("util.promisify(setTimeout) of the gated setTimeout resolves with its value", async () => {
+    const { promisify } = await import("node:util");
+    const { gatedSetTimeout } = await import("../src/core/critical-sections.js");
+    expect(await promisify(gatedSetTimeout as typeof setTimeout)(1, "v")).toBe("v");
+  });
+});

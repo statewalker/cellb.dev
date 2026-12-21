@@ -248,6 +248,14 @@ export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[
   return handle;
 }
 
+// Node's `util.promisify(setTimeout)` reads this: the promise resolves as the gated timer fires.
+const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
+if ((globalThis.setTimeout as unknown as Record<symbol, unknown>)[PROMISIFY])
+  Object.defineProperty(gatedSetTimeout, PROMISIFY, {
+    value: <T>(ms?: number, value?: T) =>
+      new Promise<T | undefined>((resolve) => gatedSetTimeout(resolve, ms, value)),
+  });
+
 /**
  * workerd's `setInterval`, gated as setTimeout(): ticks while a callback is held are one tick, as
  * workerd schedules the next run of an interval once the last has run.
