@@ -58,4 +58,97 @@ describe("P08c static assets", () => {
     expect([r.status, r.headers.get("location")]).toEqual([307, "/about"]);
     expect((await a.route(get("/docs/")))!.headers.get("location")).toBe("/docs");
   });
+
+  // workerd serve's router (src/rust/assets-router), beyond the conformance scenarios.
+  it("a Range request gets the whole file, 200, and no Cache-Control (workerd)", async () => {
+    const a = createAssets(files, {}, false);
+    const r = (await a.route(get("/", { range: "bytes=1-2" })))!;
+    expect([r.status, await r.text(), r.headers.get("cache-control")]).toEqual([200, "root", null]);
+  });
+
+  it("a method other than GET/HEAD on an asset is 405; a miss is an empty 404", async () => {
+    const a = createAssets(files, {}, false);
+    expect((await a.route(new Request("http://x/", { method: "POST" })))!.status).toBe(405);
+    const miss = (await a.route(get("/nope")))!;
+    expect([miss.status, miss.headers.get("content-type"), await miss.text()]).toEqual([
+      404,
+      null,
+      "",
+    ]);
+  });
+
+  it("the ASSETS binding ignores run_worker_first and answers a miss with an empty 404", async () => {
+    const a = createAssets(files, { run_worker_first: true }, true);
+    const r = await a.binding.fetch("http://x/");
+    expect([r.status, await r.text()]).toEqual([200, "root"]);
+    const miss = await a.binding.fetch("http://x/nope");
+    expect([miss.status, await miss.text()]).toEqual([404, ""]);
+  });
+
+  it("_headers apply to redirects and 404s too, `! name` unsets", async () => {
+    const f = new Map([
+      ...files,
+      ["/_headers", enc("/*\n  X-All: yes\n/docs/*\n  ! X-All\n  X-Docs: :splat\n")],
+      ["/_redirects", enc("/old / 301\n")],
+    ]);
+    const a = createAssets(f, {}, false);
+    const old = (await a.route(get("/old")))!;
+    expect([old.status, old.headers.get("location"), old.headers.get("x-all")]).toEqual([
+      301,
+      "/",
+      "yes",
+    ]);
+    expect((await a.route(get("/nope")))!.headers.get("x-all")).toBe("yes");
+    const docs = (await a.route(get("/docs/")))!;
+    expect([docs.headers.get("x-all"), docs.headers.get("x-docs")]).toEqual([null, ""]);
+    expect((await a.route(get("/_headers")))!.status).toBe(404);
+  });
+
+  it(".assetsignore hides files (and itself)", async () => {
+    const f = new Map([
+      ...files,
+      ["/.assetsignore", enc("secret/\n*.bak\n")],
+      ["/secret/a.txt", enc("s")],
+      ["/x.bak", enc("b")],
+    ]);
+    const a = createAssets(f, {}, false);
+    for (const p of ["/secret/a.txt", "/x.bak", "/.assetsignore"])
+      expect((await a.route(get(p)))!.status, p).toBe(404);
+  });
+
+  it("base_path serves the directory below it", async () => {
+    const a = createAssets(files, { base_path: "/app" }, false);
+    expect((await a.route(get("/app")))!.headers.get("location")).toBe("/app/");
+    const r = (await a.route(get("/app/docs/")))!;
+    expect([r.status, await r.text()]).toEqual([200, "docs"]);
+    expect((await a.route(get("/docs/")))!.status).toBe(404);
+  });
+
+  it("run_worker_first rules: negations, and workerd's startup errors", async () => {
+    const a = createAssets(files, { run_worker_first: ["/api/*", "!/api/docs/*"] }, true);
+    expect(await a.route(get("/api/x"))).toBeUndefined();
+    expect((await a.route(get("/api/docs/x")))!.status).toBe(404);
+    expect(() => createAssets(files, { run_worker_first: ["!/x"] }, true)).toThrow(
+      "Only negative `run_worker_first` rules were provided; must provide at least 1 non-negative rule",
+    );
+    expect(() => createAssets(files, { run_worker_first: ["api"] }, true)).toThrow(
+      "Invalid routes in `run_worker_first`:\n'api': rules must start with '/' or '!/'",
+    );
+  });
+
+  it("with static routing, not_found_handling answers before the Worker (no navigation needed)", async () => {
+    const a = createAssets(
+      files,
+      { not_found_handling: "404-page", run_worker_first: ["/api/*"] },
+      true,
+    );
+    const r = (await a.route(get("/nope")))!;
+    expect([r.status, await r.text()]).toEqual([404, "missing"]);
+  });
+
+  it("If-None-Match matches a weak form of the ETag too", async () => {
+    const a = createAssets(files, {}, false);
+    const etag = (await a.route(get("/")))!.headers.get("etag")!;
+    expect((await a.route(get("/", { "if-none-match": `W/${etag}` })))!.status).toBe(304);
+  });
 });

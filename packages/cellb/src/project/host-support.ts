@@ -64,6 +64,8 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "allow_irrevocable_stub_storage",
   // Accepted, not enforced: fetch reaches private addresses, as in local development (#388).
   "global_fetch_strictly_public",
+  "assets_navigation_prefers_asset_serving",
+  "assets_navigation_has_no_effect",
 ] as const;
 
 export type BindingSupport =

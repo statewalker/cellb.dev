@@ -520,6 +520,11 @@ export function createProjectRuntime(
       continue; // ctx.exports stubs are stored either way; ctx.restore() is not provided
     else if (f === "global_fetch_strictly_public")
       continue; // accepted, not enforced: fetch reaches private addresses, as in local development
+    else if (
+      f === "assets_navigation_prefers_asset_serving" ||
+      f === "assets_navigation_has_no_effect"
+    )
+      continue; // the static assets read it (navigationPrefersAssetServing)
     else unsupported.push(`compatibility_flags: ${f}`);
   }
 
@@ -652,20 +657,15 @@ export function createProjectRuntime(
   // Static assets: routed before the Worker; `assets.binding` exposes env.ASSETS.
   if (config.assets) {
     const hasWorker = defaultHandler(module.default, "fetch") !== undefined;
-    if (host.assetFiles?.has("/.assetsignore"))
-      throw new Error(
-        `${config.assets.directory ?? "assets"}/.assetsignore is not supported by celld; remove it`,
-      );
     const assets = binding(host, "assets", "assets").createAssets(
       host.assetFiles ?? new Map(),
       config.assets,
       hasWorker,
+      { navigationPrefersAssetServing: navigationPrefersAssetServing(config), warn: console.warn },
     );
     if (config.assets.binding) env[config.assets.binding] = assets.binding;
     const workerFetch = runtime.fetch.bind(runtime);
-    runtime.fetch = async (req) =>
-      (await assets.route(req)) ??
-      (hasWorker ? workerFetch(req) : new Response("Not found", { status: 404 }));
+    runtime.fetch = (req) => assets.fetch(req, workerFetch);
   }
   for (const w of config.workflows ?? []) {
     const props = workflowProps.get(w.name);
@@ -879,6 +879,18 @@ export function hasNodeCompat(config: WranglerConfig): boolean {
 
 /** The configuration files of a project folder, in the order celld reads them. */
 export const WRANGLER_FILES = ["wrangler.jsonc", "wrangler.json"];
+
+/**
+ * workerd's `assets_navigation_prefers_asset_serving` (on from compatibility date 2025-04-01,
+ * off with `assets_navigation_has_no_effect`): with a Worker and no static routing,
+ * `not_found_handling` answers a navigation request.
+ */
+export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
+  const flags = config.compatibility_flags ?? [];
+  if (flags.includes("assets_navigation_has_no_effect")) return false;
+  if (flags.includes("assets_navigation_prefers_asset_serving")) return true;
+  return (config.compatibility_date ?? "") >= "2025-04-01";
+}
 
 /**
  * workerd fills `process.env` with the project's text `vars` under nodejs_compat from

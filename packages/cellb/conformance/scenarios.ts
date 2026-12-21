@@ -231,6 +231,7 @@ export const scenarios: Record<string, Scenario> = {
       { method: "HEAD", path: "/" },
     ],
     headers: ["x-served-by", "location", "cache-control", "content-length", "etag"],
+    judge: "workerd-serve",
   },
   "assets-api": {
     steps: [
@@ -263,6 +264,7 @@ export const scenarios: Record<string, Scenario> = {
       "content-range",
       "etag",
     ],
+    judge: "workerd-serve",
   },
   "workflow-api": {
     steps: [
@@ -399,6 +401,7 @@ export const scenarios: Record<string, Scenario> = {
         "/nope",
       ].map((path) => ({ path })),
     headers: ["location"],
+    judge: "workerd-serve",
   },
   "assets-drop": {
     steps: // "/about/" and "/docs/" omitted: celld 0.6.2–0.6.3 answer 404 for every path ending in "/"
@@ -415,6 +418,7 @@ export const scenarios: Record<string, Scenario> = {
         "/nope",
       ].map((path) => ({ path })),
     headers: ["location"],
+    judge: "workerd-serve",
   },
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
@@ -432,7 +436,11 @@ export const scenarios: Record<string, Scenario> = {
     mask: ["oldestMessageTimestamp"],
   },
   // etag/version are celld dev-mode store generations; uploaded is a clock reading
-  "r2-details": { steps: [{ path: "/" }], mask: ["etag", "httpEtag", "version", "uploaded"] },
+  "r2-details": {
+    steps: [{ path: "/" }],
+    mask: ["etag", "httpEtag", "version", "uploaded"],
+    judge: "workerd-serve",
+  },
   "worker-details": {
     steps: ["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
       (path) => ({ path }),
@@ -478,6 +486,7 @@ export const scenarios: Record<string, Scenario> = {
     })),
     // celld's ETag (dev mode: a store generation number, "16") is not R2's MD5: compared by type only.
     mask: ["etag", "httpEtag"],
+    judge: "workerd-serve",
   },
 };
 
@@ -824,8 +833,12 @@ export async function runScenario(target: Target, s: Scenario): Promise<Exchange
 /** Volatile header values (ETag digests, absolute Location) normalized like bodies. */
 function normalizeHeader(name: string, value: string | null, origin: string): string | null {
   if (value === null) return null;
+  // An asset's ETag: celld's and CellB's hash the bytes (SHA-256), workerd's the path, size
+  // and modification time (`"<hash>-<size>-<mtime ns>"`, in hex): both strong, never compared.
   if (name === "etag")
-    return /^(W\/)?"[0-9a-f]{64}"$/.test(value) ? "<sha256-etag>" : `<etag:${value}>`;
+    return /^(W\/)?"([0-9a-f]{64}|[0-9a-f]{1,16}-[0-9a-f]+-[0-9a-f]+)"$/.test(value)
+      ? "<etag>"
+      : `<etag:${value}>`;
   return value.split(origin).join("{origin}");
 }
 
