@@ -24,10 +24,12 @@ import {
 } from "../core/network.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
+import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals } from "../node-compat/install.js";
+import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
@@ -54,9 +56,10 @@ export { populatesProcessEnv, processEnvOf };
 
 /**
  * Where a browser-hosted project keeps its cells when they must outlive the page or move to
- * other nodes: a celld fleet bucket. Cells, facets and alarms are then exactly celld's
- * (ownership in `own.json`, LTX logs, wake index) and R2 objects live in it too, so the same
- * cells can be served by this browser, by other browsers and by celld nodes, in turn.
+ * other nodes: a workerd cluster's bucket (`format`), or a celld fleet's (deprecated). Cells,
+ * facets and alarms are then exactly as that format keeps them, and R2 objects live in it too,
+ * so the same cells can be served by this browser, by other browsers and by workerd (or celld)
+ * nodes, in turn.
  *
  * - `s3`: an S3-compatible bucket, reached directly (the bucket must allow CORS for the page's
  *   origin: methods GET/PUT/DELETE/HEAD, request headers `authorization`, `content-type`,
@@ -69,9 +72,11 @@ export { populatesProcessEnv, processEnvOf };
  */
 export type BrowserBucket = BucketKind & {
   /**
-   * How cells are kept in the bucket: celld's layout (default) or workerd's cluster layout
-   * (`workerdBucket`: snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto), so
-   * a bucket workerd instances share. Not for an `ltx` directory, which is celld's LTX.
+   * How cells are kept in the bucket: workerd's cluster layout (`workerdBucket`: snapshots and
+   * per-commit batches of SQLite pages, gzipped Cap'n Proto), so a bucket workerd instances
+   * share, or celld's layout (deprecated). Default: the one the bucket holds (a celld fleet's is
+   * kept, with a deprecation warning: its conversion is to come, statewalker/cellb.dev#326), else
+   * the OPFS pool's, else workerd's. Not for an `ltx` directory, which is celld's LTX.
    */
   format?: StorageFormat;
   /**
@@ -151,7 +156,11 @@ export interface BrowserProjectOptions {
   log?: (message: string) => void;
   /** On `close()`, how long (ms) work in flight may finish (`CellRuntimeOptions.closeGraceMs`). */
   closeGraceMs?: number;
-  /** The objects' format when `bucket` names none (default celld's): ids and tables. */
+  /**
+   * The objects' format when `bucket` names none: ids and tables. Default: the one the bucket,
+   * else the OPFS pool, holds already (celld's, deprecated, is kept with a warning through
+   * `log`), else workerd's; an `ltx` directory's, celld's (core/storage-format.ts).
+   */
   format?: StorageFormat;
   /** Cells to write into the OPFS pool before the runtime opens any (#199). */
   importCells?: { files: readonly [string, Uint8Array][]; overwrite?: boolean };
@@ -224,6 +233,39 @@ async function localCopiesOf(pool: string): Promise<ObjectStore> {
       rootHandle: await root.getDirectoryHandle(`${pool}-copies`, { create: true }),
     }),
     "",
+  );
+}
+
+/** A bucket as messages name it. */
+function bucketName(b: BrowserBucket): string {
+  if ("s3" in b)
+    return `bucket s3://${b.s3.bucket}${b.s3.prefix ? `/${b.s3.prefix}` : ""} at ${b.s3.endpoint}`;
+  if ("opfs" in b) return `OPFS bucket "${b.opfs}"`;
+  if ("idb" in b) return `IndexedDB bucket "${b.idb}"`;
+  return "the project's bucket";
+}
+
+/**
+ * The format of a browser runtime: named (the bucket's, or the project's), else an `ltx`
+ * directory's (celld's: its layout is celld's LTX), else the one the bucket holds, else the one
+ * the OPFS pool holds, else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
+ */
+async function browserFormatOf(
+  opts: BrowserProjectOptions,
+  store: ObjectStore | undefined,
+  openSql: OpenCellSql,
+): Promise<StorageFormat> {
+  const named = opts.bucket?.format ?? opts.format;
+  if (named) return named;
+  if (opts.bucket && "ltx" in opts.bucket) return "celld";
+  const held = store && opts.bucket ? await bucketFormatOf(store) : undefined;
+  return chooseStorageFormat(
+    undefined,
+    () =>
+      held && opts.bucket
+        ? { format: held, name: bucketName(opts.bucket) }
+        : openSql.storedData?.(opts.config.name ?? "worker"),
+    opts.log,
   );
 }
 
@@ -464,9 +506,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   });
   // An `ltx` directory is the cells' own storage (the VFS), not a fleet bucket.
   const store = opts.bucket && !("ltx" in opts.bucket) ? await bucketStore(opts.bucket) : undefined;
+  const format = await browserFormatOf(opts, store, openSql);
   const shared =
     opts.bucket && store
-      ? (opts.bucket.format ?? opts.format) === "workerd"
+      ? format === "workerd"
         ? workerdBucket(store, {
             node: opts.bucket.node,
             leaseTtlMs: opts.bucket.leaseTtlMs,
@@ -488,7 +531,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     closeGraceMs: opts.closeGraceMs,
     log: opts.log,
     peers: cluster?.peers,
-    format: opts.bucket?.format ?? opts.format,
+    format,
     bindings: await loadProjectBindings(opts.config),
     openSql,
     files,

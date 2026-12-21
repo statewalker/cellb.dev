@@ -1,4 +1,5 @@
 import { splitSqlStatements } from "../core/sql-split.js";
+import { type StoredData, storedFormatOf } from "../core/storage-format.js";
 import {
   DataDirLayout,
   FACET_INDEX_MAGIC,
@@ -560,6 +561,15 @@ export async function sahpoolOpener(
     room,
     openPath: openFile,
     has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey, false)),
+    // What the pool holds already, for the format of a runtime that names none.
+    ...(pool.getFileNames
+      ? {
+          storedData: (scriptName: string): StoredData => ({
+            name: `OPFS pool "${name}"`,
+            format: storedFormatOf((pool.getFileNames?.() ?? []).map(layoutPath), scriptName),
+          }),
+        }
+      : {}),
     removeOwn: (cellKey: string) => {
       if (!cellKey.startsWith("__cellb/") || !pool.unlink) return;
       flushWrites?.();

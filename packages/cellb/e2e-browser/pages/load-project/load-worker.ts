@@ -60,6 +60,8 @@ scope.addEventListener("message", async (e) => {
   };
   try {
     const out: { status: number; type: string | null; etag: string | null; body: string }[][] = [];
+    // The host's own messages (the deprecation warning of a pool in celld's format), every run's.
+    const log: string[] = [];
     let name = "";
     let unsupported: string[] = [];
     let exported: [string, string][] | undefined;
@@ -83,8 +85,15 @@ scope.addEventListener("message", async (e) => {
             importCells: cells,
             format,
             network,
+            log: (m) => log.push(m),
           })
-        : await loadProject(url as string, { data, importCells: cells, format, network });
+        : await loadProject(url as string, {
+            data,
+            importCells: cells,
+            format,
+            network,
+            log: (m) => log.push(m),
+          });
       name = project.config.name ?? "";
       unsupported = project.unsupported;
       const responses = [];
@@ -105,7 +114,7 @@ scope.addEventListener("message", async (e) => {
       await project.close();
       out.push(responses);
     }
-    reply({ ok: true, name, unsupported, out, exported });
+    reply({ ok: true, name, unsupported, out, exported, log });
   } catch (err) {
     reply({ ok: false, error: String((err as Error)?.stack ?? err) });
   }
