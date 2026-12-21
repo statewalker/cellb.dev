@@ -111,6 +111,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * gives a short one (#459).
    */
   closeGraceMs?: number;
+  /**
+   * The host's own log: what `workerd serve` prints about the config (the assets service's
+   * warnings about `_redirects` and `_headers`), never the Worker's console. Default: stderr on
+   * Node, `console.warn` in a browser.
+   */
+  log?: (message: string) => void;
 }
 
 /** A running project. */

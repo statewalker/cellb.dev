@@ -79,6 +79,11 @@ export function readWranglerConfig(dir: string): WranglerConfig {
 }
 
 /** A bare Node.js built-in specifier ("path", "fs/promises"), not one of a package. */
+/** The Node host's log (`ProjectHost.log`): stderr, where workerd serve prints its diagnostics. */
+export const writeStderr = (message: string) => {
+  process.stderr.write(`${message}\n`);
+};
+
 const nodeBuiltinName = new RegExp(
   `^(${builtinModules
     .filter((m) => !m.startsWith("_") && !m.includes(":"))
@@ -516,6 +521,9 @@ export async function loadNodeProject(
     // own realm, as celld; facets logged like the root's
     isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles,
+    // The host's diagnostics go to stderr, as workerd serve prints them (not the console a
+    // Worker's logs go through).
+    log: writeStderr,
     ...host,
   });
   scope.bind(project.runtime);
