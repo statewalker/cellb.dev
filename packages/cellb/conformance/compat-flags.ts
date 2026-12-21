@@ -617,7 +617,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   fetch_iterable_type_support: differs(
     true,
-    'A body is the host\'s: an async iterable is read (as with the flag), an Array is stringified (as without it: `new Response(["a", "b"])` is `a,b`). workerd with the flag reads a sync iterable too (and refuses a string chunk: `TypeError: This ReadableStream did not return bytes.`), without it takes an async iterable as text (`[object AsyncGenerator]`).',
+    'A body is the host\'s: on Node an async iterable is read (as with the flag), in Chromium it is taken as text (`[object AsyncGenerator]`, as without it); both take a sync iterable, an Array included, as text (`new Response(["a", "b"])` is `a,b`), as without the flag. workerd with the flag reads a sync iterable too (and refuses a string chunk: `TypeError: This ReadableStream did not return bytes.`), without it takes an async iterable as text.',
   ),
   env_module_nullable_support: differs(
     false,
