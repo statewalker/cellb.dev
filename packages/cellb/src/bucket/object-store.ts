@@ -39,13 +39,14 @@ export interface PutConditions {
  * `NoSuchUpload`, `InvalidPart`, `EntityTooSmall`…), which a `bucket` service answers as is.
  */
 export class ObjectStoreRefusal extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
+  readonly status: number;
+  readonly code: string;
+  // No parameter properties: the sources also run under Node's type stripping (test/p40).
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = "ObjectStoreRefusal";
+    this.status = status;
+    this.code = code;
   }
 }
 

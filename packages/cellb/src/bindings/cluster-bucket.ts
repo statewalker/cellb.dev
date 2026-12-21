@@ -43,12 +43,14 @@ export class ObjectStoreBucket implements BucketStore {
   /** Where uploads are kept on a store without S3's: beside `prefix`, `<path>.uploads/`. */
   readonly uploads: string;
 
-  constructor(
-    readonly store: ObjectStore,
-    /** The directory of the bucket the objects are in: `<services>/<path>/`. */
-    readonly prefix: string,
-  ) {
+  readonly store: ObjectStore;
+  /** The directory of the bucket the objects are in: `<services>/<path>/`. */
+  readonly prefix: string;
+
+  constructor(store: ObjectStore, prefix: string) {
     if (!prefix.endsWith("/")) throw new Error(`${prefix}: not a directory`);
+    this.store = store;
+    this.prefix = prefix;
     this.partSize = store.uploads ? undefined : Number.POSITIVE_INFINITY;
     this.uploads = `${prefix.slice(0, -1)}.uploads/`;
   }
