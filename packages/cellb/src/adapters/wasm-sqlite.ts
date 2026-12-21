@@ -1,4 +1,5 @@
 import { splitSqlStatements } from "../core/sql-split.js";
+import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { type DirtyPages, installPageHook } from "./wasm-page-hook.js";
 import { type WasmSqlite3, wasmSessionCapture } from "./wasm-session.js";
@@ -246,7 +247,8 @@ export function tuneCellConnection(sqlite3: unknown, db: Oo1Db): void {
 
 let memdbCounter = 0;
 /** The runtime's own databases (alarm index, cron state): no log takes their pages. */
-const ownDatabase = (cellKey: string) => cellKey.startsWith("__cellb/");
+const ownDatabase = (cellKey: string) =>
+  cellKey.startsWith("__cellb/") || isWorkerdAlarmIndex(cellKey);
 
 export function wasmMemoryOpener(sqlite3: {
   oo1: { DB: new (path: string, mode?: string) => Oo1Db };
@@ -478,8 +480,13 @@ export async function sahpoolOpener(
     db.exec("PRAGMA journal_mode=PERSIST; PRAGMA locking_mode=EXCLUSIVE");
     return db;
   };
+  // Objects of workerd serve's bundled services: at workerd serve's paths, as on Node.
+  const pathOf = (cellKey: string) => {
+    const statePath = workerdStatePath(cellKey);
+    return statePath ? `/${statePath}` : `/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+  };
   const open: OpenCellSql = (cellKey) => {
-    const path = `/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+    const path = pathOf(cellKey);
     reserved.delete(cellKey);
     // Counted from now on, with its journal until it has one; no longer once it is closed.
     const entry = { path };
@@ -516,6 +523,7 @@ export async function sahpoolOpener(
   };
   return Object.assign(open, {
     room,
+    has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey)),
     reserve: (n: number) => pool.reserveMinimumCapacity(n),
     /**
      * Gives the pool's OPFS files back once every database is closed, so that another worker
@@ -592,7 +600,9 @@ export async function sahpoolOpener(
             // database (SQLite's header, as importDb checks it), and room for all of them.
             const header = "SQLite format 3\0";
             const names = files.map(([name, bytes]) => {
-              if (!/^[\w.-]+\.sqlite$/.test(name) || name.startsWith("."))
+              // workerd serve's services keep theirs in directories (`kv/KVNamespace/<id>.sqlite`).
+              const segments = name.split("/");
+              if (!/\.sqlite$/.test(name) || segments.some((g) => !/^[\w-][\w.-]*$/.test(g)))
                 throw new Error(`"${name}" is not a cell's database (<name>.sqlite)`);
               if (
                 bytes.byteLength % 512 !== 0 ||

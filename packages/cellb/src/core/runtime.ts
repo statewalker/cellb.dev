@@ -35,6 +35,7 @@ import {
   ObjectHost,
 } from "./object-host.js";
 import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
+import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
@@ -96,6 +97,12 @@ export interface CellRuntimeOptions {
       props?: unknown;
       /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
       env?: Record<string, unknown>;
+      /**
+       * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
+       * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
+       * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
+       */
+      workerdState?: { dir: string; uniqueKey: string };
     }
   >;
   /**
@@ -452,11 +459,16 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
   for (const [
     binding,
-    { className, storageName, exportsOnly, props, env: ownEnv },
+    { className, storageName, exportsOnly, props, env: ownEnv, workerdState },
   ] of Object.entries(opts.durableObjects ?? {})) {
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
-    const storage = storageName ?? className;
+    const storage =
+      storageName ?? (workerdState ? workerdStateStorage(workerdState.dir) : className);
+    const objectFormat = workerdState ? "workerd" : format;
+    const alarmIndex = workerdState
+      ? workerdAlarmIndex(() => opts.openSql(`${storage}/metadata`))
+      : undefined;
     classOfStorage.set(storage, className);
     const cls = opts.worker[className] as DurableObjectClass | undefined;
     if (typeof cls !== "function")
@@ -480,8 +492,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           codec: storageCodec,
           waitUntil,
           backup,
-          onAlarmChange: (at) =>
-            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
+          onAlarmChange: (at) => {
+            alarmIndex?.(id, at);
+            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at);
+          },
           exports: exportsObj,
           exportName: className,
           classOf,
@@ -495,7 +509,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
-          format,
+          format: objectFormat,
+          recordName: !workerdState,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
@@ -506,7 +521,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     hostsByClass.set(storage, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
+      workerdState?.uniqueKey ??
+      opts.namespaceKeys?.[storage] ??
+      namespaceKey(opts.scriptName ?? "worker", storage, format);
     const namespace = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
@@ -640,16 +657,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     bindingClasses[binding] = storage;
     localNamespaces.set(
       binding,
-      new DurableObjectNamespace(
-        opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format),
-        (id) => {
-          const cellKey = `${storage}/${id.toString()}`;
-          return localEndpoint(
-            () => hostFor(id),
-            () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
-          );
-        },
-      ),
+      new DurableObjectNamespace(nsKey, (id) => {
+        const cellKey = `${storage}/${id.toString()}`;
+        return localEndpoint(
+          () => hostFor(id),
+          () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
+        );
+      }),
     );
     // ctx.exports.<Class> of a class with a namespace is also that namespace, as in workerd
     // (`ctx.exports.MyActor.getByName("a")`); it stays usable as a facet class handle.

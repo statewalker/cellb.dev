@@ -105,6 +105,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * cell of the class open. A store without it keeps them, and the migration reports it.
    */
   dropClass?(storageName: string): void;
+  /**
+   * Whether the store holds a database for `cellKey`, without opening (and so creating) it:
+   * how a project finds data an older layout left (celld's KV and queue cells). A store
+   * without it is taken to hold none.
+   */
+  has?(cellKey: string): boolean;
 };
 
 /**

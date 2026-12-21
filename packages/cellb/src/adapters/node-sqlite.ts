@@ -1,6 +1,7 @@
 import {
   closeSync,
   existsSync,
+  mkdirSync,
   fstatSync,
   mkdtempSync,
   openSync,
@@ -18,6 +19,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
 
@@ -413,9 +415,18 @@ export function nodeSqliteOpener(
   let opened = 0;
   const open = (cellKey: string) => {
     const name = cellKey.replace(/[^\w.-]/g, "_");
-    // The runtime's own databases (alarms index, cron state) log no pages: never captured.
-    const capture = !!opts.pageCapture && !cellKey.startsWith("__cellb/");
+    // The runtime's own databases (alarms index, cron state) log no pages: never captured, nor
+    // are workerd's alarm indexes.
+    const capture =
+      !!opts.pageCapture && !cellKey.startsWith("__cellb/") && !isWorkerdAlarmIndex(cellKey);
     const o = { ...opts, pageCapture: capture };
+    // Objects of workerd serve's bundled services: where workerd serve keeps them.
+    const statePath = workerdStatePath(cellKey);
+    if (dir && statePath) {
+      const file = join(dir, statePath);
+      mkdirSync(dirname(file), { recursive: true });
+      return new NodeSqliteDriver(file, o);
+    }
     if (dir) return new NodeSqliteDriver(`${dir}/${name}.sqlite`, o);
     if (!capture) return new NodeSqliteDriver(":memory:", o);
     if (!temp || !existsSync(temp)) {
@@ -430,6 +441,13 @@ export function nodeSqliteOpener(
     });
   };
   return Object.assign(open, {
+    has(cellKey: string) {
+      if (!dir) return false;
+      const statePath = workerdStatePath(cellKey);
+      return existsSync(
+        statePath ? join(dir, statePath) : `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`,
+      );
+    },
     // A deleted class's files, with their WAL and journal, its objects' facets' among them
     // (`<Class>_<id>_facets_<segment>…`, own and loaded classes alike); in memory there is
     // nothing to delete.

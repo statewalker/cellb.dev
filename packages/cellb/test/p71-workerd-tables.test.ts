@@ -78,7 +78,11 @@ describe("P71 objects in workerd's format", () => {
     const { db, rows } = tables(join(dir, file as string));
     // workerd's statements (util/sqlite-kv.c++, util/sqlite-metadata.c++), no celld tables.
     expect(rows.map((r) => r.name)).toEqual(["_cf_KV", "_cf_METADATA"]);
-    expect(rows[0].sql).toContain("key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID");
+    // As SQLite keeps their text, spacing included (sqlite_master is part of the file).
+    expect(rows.map((r) => r.sql)).toEqual([
+      "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+      "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+    ]);
     const kv = db.prepare("SELECT key, value FROM _cf_KV ORDER BY key").all() as {
       key: string;
       value: Uint8Array;

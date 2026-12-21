@@ -72,8 +72,16 @@ export interface ObjectTables {
   rescope(exec: Exec): void;
 }
 
-export function objectTables(format: StorageFormat, scope: string): ObjectTables {
-  return format === "workerd" ? new WorkerdTables() : new CelldTables(scope);
+/**
+ * `recordName: false` keeps workerd's tables exactly as workerd writes them (no name beside the
+ * alarm): for objects whose names are kept elsewhere, as a bundled service's alarm index does.
+ */
+export function objectTables(
+  format: StorageFormat,
+  scope: string,
+  { recordName = true }: { recordName?: boolean } = {},
+): ObjectTables {
+  return format === "workerd" ? new WorkerdTables(recordName) : new CelldTables(scope);
 }
 
 const bytes = (v: unknown) => new Uint8Array(v as ArrayBuffer);
@@ -191,10 +199,20 @@ const ALARM_KEY = 1;
  */
 const NAME_KEY = 0x63656c6c; // "cell"
 
-const KV_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID";
-const METADATA_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_METADATA (key INTEGER PRIMARY KEY, value BLOB)";
+// workerd's statements as written (util/sqlite-kv.c++, util/sqlite-metadata.c++): SQLite keeps
+// a table's text in `sqlite_master`, so its spacing is part of the stored format.
+const KV_TABLE = `
+      CREATE TABLE IF NOT EXISTS _cf_KV (
+        key TEXT PRIMARY KEY,
+        value BLOB
+      ) WITHOUT ROWID;
+    `;
+const METADATA_TABLE = `
+      CREATE TABLE IF NOT EXISTS _cf_METADATA (
+        key INTEGER PRIMARY KEY,
+        value BLOB
+      );
+    `;
 
 /** Whether a statement failed because a table it names does not exist (yet). */
 const noTable = (e: unknown) => /no such table/i.test(String((e as Error)?.message ?? e));
@@ -220,8 +238,12 @@ class WorkerdTables implements ObjectTables {
   #retry = { retry: 0, counted: 0, generation: 0 };
   /** The name the object was addressed by: recorded with its alarm (the only reader of it). */
   #name: string | undefined;
+  readonly #recordName: boolean;
+  constructor(recordName = true) {
+    this.#recordName = recordName;
+  }
   init(_exec: Exec, actorName?: string): void {
-    if (actorName !== undefined) this.#name = actorName;
+    if (actorName !== undefined && this.#recordName) this.#name = actorName;
   }
   /** Runs a write, creating the table it needs first if it does not exist yet. */
   #write<T>(exec: Exec, ddl: string, write: () => T): T {
