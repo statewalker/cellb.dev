@@ -42,7 +42,7 @@ The runtime instance that loads the project schedules its triggers, as celld doe
 
 ## In workerd's storage format
 
-With `format: "workerd"` the triggers run on workerd's own cron service: its `cron.js` (vendored
+In workerd's format (new data's) the triggers run on workerd's own cron service: its `cron.js` (vendored
 unchanged in `vendor/workerd-services/`, as KV's and Queues') on CellB's Durable Objects. Each
 Worker's schedule is a `Schedule` object (`idFromName(<Worker name>)`) in the data directory's
 `cron/Schedule/` (OPFS: the pool's), which keeps `name`, `at` (the next occurrence), `owed` (what

@@ -428,7 +428,7 @@ await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
 - `exportData(id, { handOver })` reads every shard's pool of the fragment, whichever tab runs the
   shard, in a worker of its own started with `spawn(-1)`. It refuses while any open tab has the
   fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names
-  (with `joinFragmentShards({ format: "workerd" })`, workerd's layout's paths). Each shard keeps
+  (workerd's layout's paths, or celld's flat names in a pool kept in celld's format). Each shard keeps
   its own alarm index (CellB's `__cellb_alarms.sqlite`, or in workerd's format each namespace's
   `metadata.sqlite`); the export holds one with every shard's rows, as a single runtime keeps it.
   An empty database is left out.

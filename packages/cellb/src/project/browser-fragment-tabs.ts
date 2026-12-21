@@ -75,9 +75,10 @@ export interface FragmentTabsOptions
    */
   ingress?: string;
   /**
-   * The fragments' storage format (default celld's): ids and tables, and in workerd's each
-   * shard's OPFS pool laid out as `workerd serve --data-dir` (statewalker/cellb.dev#274). Every
-   * tab of the pool must give the same.
+   * The fragments' storage format: ids and tables, and in workerd's each shard's OPFS pool laid
+   * out as `workerd serve --data-dir` (statewalker/cellb.dev#274). Every tab of the pool must give
+   * the same. Default: the one a fragment's shard pool holds (celld's, deprecated, for data an
+   * older CellB kept so, with a warning), else workerd's.
    */
   format?: "celld" | "workerd";
   /**
