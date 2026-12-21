@@ -1,0 +1,982 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /construct",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "headersText": {
+          "ok": "€ 東京"
+        },
+        "headersLatin1": {
+          "ok": "é"
+        },
+        "headersPairs": {
+          "ok": "€"
+        },
+        "emoji": {
+          "ok": "😀"
+        },
+        "loneSurrogate": {
+          "ok": "61 fffd fffd fffd 62"
+        },
+        "bom": {
+          "ok": "feff 78"
+        },
+        "nel": {
+          "ok": "61 85 62"
+        },
+        "nbsp": {
+          "ok": "a0 61 a0"
+        },
+        "number": {
+          "ok": "12"
+        },
+        "request": {
+          "ok": "€"
+        },
+        "requestLatin1": {
+          "ok": "é"
+        },
+        "response": {
+          "ok": "€"
+        },
+        "responseLatin1": {
+          "ok": "é"
+        },
+        "entries": {
+          "ok": [
+            [
+              "a",
+              "é"
+            ],
+            [
+              "b",
+              "€"
+            ],
+            [
+              "c",
+              "x"
+            ]
+          ]
+        },
+        "keys": {
+          "ok": [
+            "a",
+            "b"
+          ]
+        },
+        "values": {
+          "ok": [
+            "é",
+            "€"
+          ]
+        },
+        "forEach": {
+          "ok": [
+            [
+              "a",
+              "é",
+              true
+            ],
+            [
+              "b",
+              "€",
+              true
+            ]
+          ]
+        },
+        "append": {
+          "ok": [
+            "€, é, 東京",
+            [
+              [
+                "x",
+                "€, é, 東京"
+              ]
+            ]
+          ]
+        },
+        "set": {
+          "ok": [
+            "€",
+            true,
+            false
+          ]
+        },
+        "delete": {
+          "ok": [
+            [
+              "y",
+              "é"
+            ]
+          ]
+        },
+        "setCookie": {
+          "ok": {
+            "get": "a=€, b=é, c=d",
+            "list": [
+              "a=€",
+              "b=é",
+              "c=d"
+            ],
+            "entries": [
+              [
+                "set-cookie",
+                "a=€"
+              ],
+              [
+                "set-cookie",
+                "b=é"
+              ],
+              [
+                "set-cookie",
+                "c=d"
+              ]
+            ]
+          }
+        },
+        "getAll": {
+          "ok": [
+            [
+              "a=€",
+              "b=é"
+            ],
+            {
+              "error": "TypeError: getAll() can only be used with the header name \"Set-Cookie\"."
+            }
+          ]
+        },
+        "copyHeaders": {
+          "ok": {
+            "b": [
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ],
+              [
+                "z",
+                "東京"
+              ]
+            ],
+            "a": [
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ]
+          }
+        },
+        "copyRecord": {
+          "ok": [
+            [
+              "x",
+              "€"
+            ],
+            [
+              "y",
+              "é"
+            ]
+          ]
+        },
+        "copyPairs": {
+          "ok": [
+            [
+              "x",
+              "€"
+            ],
+            [
+              "y",
+              "é"
+            ]
+          ]
+        },
+        "requestFromHeaders": {
+          "ok": [
+            [
+              "x",
+              "€"
+            ]
+          ]
+        },
+        "requestCopy": {
+          "ok": {
+            "copy": [
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ],
+            "clone": [
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ],
+            "init": [
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ]
+          }
+        },
+        "requestCopyOverride": {
+          "ok": [
+            [
+              "y",
+              "é"
+            ]
+          ]
+        },
+        "responseCopy": {
+          "ok": {
+            "status": 400,
+            "statusText": "€ é",
+            "headers": [
+              [
+                "content-type",
+                "text/plain;charset=UTF-8"
+              ],
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ],
+            "clone": [
+              "€ é",
+              [
+                [
+                  "content-type",
+                  "text/plain;charset=UTF-8"
+                ],
+                [
+                  "x",
+                  "€"
+                ],
+                [
+                  "y",
+                  "é"
+                ]
+              ]
+            ]
+          }
+        },
+        "responseJson": {
+          "ok": {
+            "status": 201,
+            "statusText": "€",
+            "headers": [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x",
+                "€"
+              ],
+              [
+                "y",
+                "é"
+              ]
+            ]
+          }
+        },
+        "responseJsonHeaders": {
+          "ok": [
+            [
+              "content-type",
+              "application/json"
+            ],
+            [
+              "x",
+              "€"
+            ]
+          ]
+        },
+        "redirect": {
+          "ok": {
+            "status": 301,
+            "statusText": "",
+            "headers": [
+              [
+                "location",
+                "http://x/%E2%82%AC?q=%C3%A9"
+              ]
+            ]
+          }
+        },
+        "error": {
+          "ok": {
+            "status": 0,
+            "statusText": "",
+            "type": "error",
+            "headers": []
+          }
+        },
+        "mutateResponseHeaders": {
+          "ok": [
+            [
+              "content-type",
+              "text/plain;charset=UTF-8"
+            ],
+            [
+              "x",
+              "€"
+            ],
+            [
+              "y",
+              "é"
+            ]
+          ]
+        },
+        "instanceofs": {
+          "ok": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ]
+        }
+      }
+    },
+    {
+      "request": "GET /status",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "euro": {
+          "ok": "20ac"
+        },
+        "latin1": {
+          "ok": "e9"
+        },
+        "tab": {
+          "ok": "61 9 62"
+        },
+        "del": {
+          "ok": "61 7f 62"
+        },
+        "ctl01": {
+          "error": "TypeError: Invalid statusText"
+        },
+        "nul": {
+          "error": "TypeError: Invalid statusText"
+        },
+        "lf": {
+          "error": "TypeError: Invalid statusText"
+        },
+        "cr": {
+          "error": "TypeError: Invalid statusText"
+        },
+        "space": {
+          "ok": "20 61 20"
+        },
+        "lone": {
+          "ok": "61 fffd fffd fffd 62"
+        },
+        "emoji": {
+          "ok": "1f600"
+        },
+        "c1": {
+          "ok": "61 85 62"
+        },
+        "empty": {
+          "ok": ""
+        },
+        "nullBody": {
+          "ok": "€"
+        },
+        "clone": {
+          "ok": "€"
+        },
+        "defaults": {
+          "ok": [
+            "",
+            "",
+            ""
+          ]
+        },
+        "number": {
+          "ok": "12"
+        }
+      }
+    },
+    {
+      "request": "GET /names",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "space": {
+          "construct": {
+            "error": "TypeError: Invalid header name."
+          },
+          "append": {
+            "error": "TypeError: Invalid header name."
+          },
+          "get": {
+            "error": "TypeError: Invalid header name."
+          },
+          "has": {
+            "error": "TypeError: Invalid header name."
+          },
+          "delete": {
+            "error": "TypeError: Invalid header name."
+          },
+          "response": {
+            "error": "TypeError: Invalid header name."
+          }
+        },
+        "colon": {
+          "construct": {
+            "error": "TypeError: Invalid header name."
+          },
+          "append": {
+            "error": "TypeError: Invalid header name."
+          },
+          "get": {
+            "error": "TypeError: Invalid header name."
+          },
+          "has": {
+            "error": "TypeError: Invalid header name."
+          },
+          "delete": {
+            "error": "TypeError: Invalid header name."
+          },
+          "response": {
+            "error": "TypeError: Invalid header name."
+          }
+        },
+        "upper": {
+          "construct": {
+            "ok": [
+              [
+                "x-up",
+                "v"
+              ]
+            ]
+          },
+          "append": {
+            "ok": [
+              "v",
+              true,
+              [
+                [
+                  "x-up",
+                  "v"
+                ]
+              ]
+            ]
+          },
+          "get": {
+            "ok": null
+          },
+          "has": {
+            "ok": false
+          },
+          "delete": {
+            "ok": "<undefined>"
+          },
+          "response": {
+            "ok": [
+              [
+                "content-type",
+                "text/plain;charset=UTF-8"
+              ],
+              [
+                "x-up",
+                "v"
+              ]
+            ]
+          }
+        },
+        "del": {
+          "construct": {
+            "error": "TypeError: Invalid header name."
+          },
+          "append": {
+            "error": "TypeError: Invalid header name."
+          },
+          "get": {
+            "error": "TypeError: Invalid header name."
+          },
+          "has": {
+            "error": "TypeError: Invalid header name."
+          },
+          "delete": {
+            "error": "TypeError: Invalid header name."
+          },
+          "response": {
+            "error": "TypeError: Invalid header name."
+          }
+        },
+        "ctl": {
+          "construct": {
+            "error": "TypeError: Invalid header name."
+          },
+          "append": {
+            "error": "TypeError: Invalid header name."
+          },
+          "get": {
+            "error": "TypeError: Invalid header name."
+          },
+          "has": {
+            "error": "TypeError: Invalid header name."
+          },
+          "delete": {
+            "error": "TypeError: Invalid header name."
+          },
+          "response": {
+            "error": "TypeError: Invalid header name."
+          }
+        },
+        "nul": {
+          "construct": {
+            "error": "TypeError: Invalid header name."
+          },
+          "append": {
+            "error": "TypeError: Invalid header name."
+          },
+          "get": {
+            "error": "TypeError: Invalid header name."
+          },
+          "has": {
+            "error": "TypeError: Invalid header name."
+          },
+          "delete": {
+            "error": "TypeError: Invalid header name."
+          },
+          "response": {
+            "error": "TypeError: Invalid header name."
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /values",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "nul": {
+          "construct": {
+            "error": "TypeError: Invalid header value."
+          },
+          "set": {
+            "error": "TypeError: Invalid header value."
+          },
+          "response": {
+            "error": "TypeError: Invalid header value."
+          }
+        },
+        "cr": {
+          "construct": {
+            "error": "TypeError: Invalid header value."
+          },
+          "set": {
+            "error": "TypeError: Invalid header value."
+          },
+          "response": {
+            "error": "TypeError: Invalid header value."
+          }
+        },
+        "lf": {
+          "construct": {
+            "error": "TypeError: Invalid header value."
+          },
+          "set": {
+            "error": "TypeError: Invalid header value."
+          },
+          "response": {
+            "error": "TypeError: Invalid header value."
+          }
+        },
+        "crlf": {
+          "construct": {
+            "error": "TypeError: Invalid header value."
+          },
+          "set": {
+            "error": "TypeError: Invalid header value."
+          },
+          "response": {
+            "error": "TypeError: Invalid header value."
+          }
+        },
+        "ctl01": {
+          "construct": {
+            "ok": "61 1 62"
+          },
+          "set": {
+            "ok": "61 1 62"
+          },
+          "response": {
+            "ok": "61 1 62"
+          }
+        },
+        "del": {
+          "construct": {
+            "ok": "61 7f 62"
+          },
+          "set": {
+            "ok": "61 7f 62"
+          },
+          "response": {
+            "ok": "61 7f 62"
+          }
+        },
+        "tab": {
+          "construct": {
+            "ok": "61 9 62"
+          },
+          "set": {
+            "ok": "61 9 62"
+          },
+          "response": {
+            "ok": "61 9 62"
+          }
+        },
+        "leading": {
+          "construct": {
+            "ok": "61"
+          },
+          "set": {
+            "ok": "61"
+          },
+          "response": {
+            "ok": "61"
+          }
+        },
+        "trailing": {
+          "construct": {
+            "ok": "61"
+          },
+          "set": {
+            "ok": "61"
+          },
+          "response": {
+            "ok": "61"
+          }
+        },
+        "tabs": {
+          "construct": {
+            "ok": "61"
+          },
+          "set": {
+            "ok": "61"
+          },
+          "response": {
+            "ok": "61"
+          }
+        },
+        "crlfEdges": {
+          "construct": {
+            "ok": "61"
+          },
+          "set": {
+            "ok": "61"
+          },
+          "response": {
+            "ok": "61"
+          }
+        },
+        "onlySpace": {
+          "construct": {
+            "ok": ""
+          },
+          "set": {
+            "ok": ""
+          },
+          "response": {
+            "ok": ""
+          }
+        },
+        "empty": {
+          "construct": {
+            "ok": ""
+          },
+          "set": {
+            "ok": ""
+          },
+          "response": {
+            "ok": ""
+          }
+        },
+        "vt": {
+          "construct": {
+            "ok": "b 61 c"
+          },
+          "set": {
+            "ok": "b 61 c"
+          },
+          "response": {
+            "ok": "b 61 c"
+          }
+        },
+        "nbspEdges": {
+          "construct": {
+            "ok": "a0 61 a0"
+          },
+          "set": {
+            "ok": "a0 61 a0"
+          },
+          "response": {
+            "ok": "a0 61 a0"
+          }
+        },
+        "textEdges": {
+          "construct": {
+            "ok": "20ac"
+          },
+          "set": {
+            "ok": "20ac"
+          },
+          "response": {
+            "ok": "20ac"
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /echo",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "x-invalid": {
+          "v": "���",
+          "codes": "fffd fffd fffd"
+        },
+        "x-latin1": {
+          "v": "é",
+          "codes": "e9"
+        },
+        "x-lone": {
+          "v": "�",
+          "codes": "fffd"
+        },
+        "x-text": {
+          "v": "€",
+          "codes": "20ac"
+        },
+        "copied": {
+          "ok": "€"
+        },
+        "requestCopy": {
+          "ok": "€"
+        },
+        "requestClone": {
+          "ok": "€"
+        },
+        "responseCopy": {
+          "ok": "€"
+        }
+      }
+    },
+    {
+      "request": "GET /wire",
+      "headers": {
+        "x-text": "â¬",
+        "x-latin1": "Ã©",
+        "x-tokyo": "æ±äº¬",
+        "x-in": null
+      },
+      "status": 299,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "w"
+    },
+    {
+      "request": "GET /wire-copy",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": "ï¿½ â¬"
+      },
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "w"
+    },
+    {
+      "request": "GET /wire-json",
+      "headers": {
+        "x-text": "â¬",
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "a": 1
+      }
+    },
+    {
+      "request": "GET /binding",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "ok": {
+          "status": 299,
+          "statusText": "€ é",
+          "headers": [
+            [
+              "x-latin1",
+              "é"
+            ],
+            [
+              "x-text",
+              "€"
+            ],
+            [
+              "x-tokyo",
+              "東京"
+            ]
+          ],
+          "echo": {
+            "x-latin1": {
+              "v": "é",
+              "codes": "e9"
+            },
+            "x-text": {
+              "v": "€",
+              "codes": "20ac"
+            },
+            "x-tokyo": {
+              "v": "東京",
+              "codes": "6771 4eac"
+            },
+            "copied": {
+              "ok": "€"
+            },
+            "requestCopy": {
+              "ok": "€"
+            },
+            "requestClone": {
+              "ok": "€"
+            },
+            "responseCopy": {
+              "ok": "€"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /binding?via=do",
+      "headers": {
+        "x-text": null,
+        "x-latin1": null,
+        "x-tokyo": null,
+        "x-in": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "ok": {
+          "status": 299,
+          "statusText": "€ é",
+          "headers": [
+            [
+              "x-latin1",
+              "é"
+            ],
+            [
+              "x-text",
+              "€"
+            ],
+            [
+              "x-tokyo",
+              "東京"
+            ]
+          ],
+          "echo": {
+            "x-latin1": {
+              "v": "é",
+              "codes": "e9"
+            },
+            "x-text": {
+              "v": "€",
+              "codes": "20ac"
+            },
+            "x-tokyo": {
+              "v": "東京",
+              "codes": "6771 4eac"
+            },
+            "copied": {
+              "ok": "€"
+            },
+            "requestCopy": {
+              "ok": "€"
+            },
+            "requestClone": {
+              "ok": "€"
+            },
+            "responseCopy": {
+              "ok": "€"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
