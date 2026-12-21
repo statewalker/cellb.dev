@@ -1,4 +1,4 @@
-// Queue producer validation and message shapes as celld implements them.
+// Queue producer validation and message shapes (workerd serve is the judge).
 import { DurableObject } from "cloudflare:workers";
 
 export class Log extends DurableObject {
@@ -25,16 +25,19 @@ export default {
     if (op === "validate")
       return Response.json({
         bigMessage: await tryIt(() => env.Q.send("x".repeat(130_000))),
-        negativeDelay: await tryIt(() => env.Q.send(1, { delaySeconds: -1 })),
         hugeDelay: await tryIt(() => env.Q.send(1, { delaySeconds: 43_201 })),
         maxDelay: await tryIt(() => env.Q.send(1, { delaySeconds: 43_200 })),
         badType: await tryIt(() => env.Q.send(1, { contentType: "yaml" })),
-        fn: await tryIt(() => env.Q.send(() => 1)),
+        // Delayed: a JSON body of "undefined" fails every delivery of the batch holding it,
+        // and which other messages share that batch is a race (in workerd serve too).
+        fn: await tryIt(() => env.Q.send(() => 1, { delaySeconds: 43_200 })),
         jsonUndefined: await tryIt(() => env.Q.send(undefined)),
         emptyBatch: await tryIt(() => env.Q.sendBatch([])),
         batch101: await tryIt(() => env.Q.sendBatch(Array.from({ length: 101 }, (_, i) => ({ body: i })))),
         batchBytes: await tryIt(() => env.Q.sendBatch(Array.from({ length: 3 }, () => ({ body: "y".repeat(100_000) })))),
         sendResult: await tryIt(async () => typeof (await env.Q.send("r"))),
+        // Last: a past delay makes its batch (with "r") due at once.
+        negativeDelay: await tryIt(() => env.Q.send(1, { delaySeconds: -1 })),
       });
     if (op === "send") {
       await env.Q.send({ k: "json", d: new Date(0).toISOString() });
