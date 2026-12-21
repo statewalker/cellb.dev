@@ -245,6 +245,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
   CellB's own links and workerd's cluster protocol keep it empty.
+- **The Cache API keeps nothing.** On `workerd serve`, `caches.default` and `caches.open(name)`
+  keep what `put()` stores: a response put with `Cache-Control: max-age=600` matches right after,
+  and the response `match()` gives has headers Worker code cannot change (`Can't modify immutable
+  headers.`, its `clone()`'s too), as every response it receives. CellB's Cache API always misses
+  ([services/workers.md](services/workers.md)), so it gives no such response.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set
