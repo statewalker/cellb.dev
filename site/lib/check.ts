@@ -30,10 +30,20 @@ const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
   },
 };
 
+/**
+ * An exception that failed a request (d1's `exec()` of a statement split over lines,
+ * worker-details' throwing handlers): workerd serve logs it on its stderr and answers 500, and
+ * CellB logs the same line on the console (`reportUncaught`, in
+ * packages/cellb/src/core/worker-rejections.ts). The 500 is one of the answers compared, so the
+ * line is expected on every conformance page.
+ */
+const UNCAUGHT = /^\[cellb\] \S+: Uncaught /;
+
 export default async function check({ page, path, expect }: CheckContext) {
   if (path === "/") return checkCounterDemo(page);
   const example = examples.get(/^\/compatibility\/conformance\/([^/]+)\/$/.exec(path)?.[1] ?? "");
   if (!example) return;
+  expect("console", UNCAUGHT);
   for (const message of EXPECTED[example.name]?.console ?? []) expect("console", message);
   for (const message of EXPECTED[example.name]?.pageError ?? []) expect("page-error", message);
   await page.click(".cr-button");
