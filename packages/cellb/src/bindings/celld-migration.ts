@@ -4,8 +4,9 @@ import type { OpenCellSql, SyncSqlDriver } from "../ports.js";
 import { deserialize } from "../v8/serialize.js";
 
 /**
- * Moves the KV entries and queued messages that CellB kept in celld's layout (before it ran
- * workerd's own services) into workerd's services, once, when a project first opens them:
+ * In workerd's storage format, moves the KV entries and queued messages that CellB kept in
+ * celld's layout (as it still does in celld's format, where those cells are the live data and
+ * nothing moves) into workerd's services, once, when a project first opens them:
  *
  * - a KV namespace was the cell `__KvNamespace/<idFromName("cells:v1:kv:__KvNamespace",
  *   "<id>/0")>`, rows in `__kv` (values over the inline limit in `<files>/kv-blobs/<cell id>/`);

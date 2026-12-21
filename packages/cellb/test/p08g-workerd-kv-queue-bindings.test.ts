@@ -3,9 +3,10 @@ import { queueCompat } from "../src/bindings/queue-workerd.js";
 
 // The KV and Queue bindings answer as workerd serve's: workerd's bindings (src/workerd/api/kv.c++
 // and queue.c++) in front of its own services (src/workerd/server/kv/kv.js and queues/queues.js,
-// vendored in vendor/workerd-services/).
+// vendored in vendor/workerd-services/) in workerd's storage format, and in front of the same
+// service protocol over celld's namespace and queue cells in celld's (the default).
 
-/** A project with KV `KV` and the producer `Q` of `jobs`, on workerd's own services. */
+/** A project with KV `KV` and the producer `Q` of `jobs`, in the default storage format. */
 async function project(compatibilityDate = "2026-01-01") {
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -212,4 +213,72 @@ describe("P08g Queue consumer as workerd serve's", () => {
       console.error = original;
     }
   }, 30_000);
+
+  // queues.js's #deliver: a handler that throws is the outcome "exception", which retries every
+  // message of the batch it did not ack; its error is logged. In both storage formats: workerd
+  // serve's own queue service, and celld's queue cell settled as it settles.
+  for (const format of ["celld", "workerd"] as const)
+    it(`a queue() that throws retries its batch but what it acked (${format}'s format)`, async () => {
+      const { mkdtempSync, writeFileSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const { MemFilesApi } = await import("@statewalker/webrun-files-mem");
+      const { loadNodeProject, nodeSqliteOpener } = await import("../src/node.js");
+      const dir = mkdtempSync(join(tmpdir(), "qthrow-"));
+      writeFileSync(
+        join(dir, "wrangler.jsonc"),
+        JSON.stringify({
+          name: "q",
+          main: "index.js",
+          compatibility_date: "2026-01-01",
+          queues: {
+            producers: [{ binding: "Q", queue: "jobs" }],
+            consumers: [{ queue: "jobs", max_batch_size: 10, max_batch_timeout: 0 }],
+          },
+        }),
+      );
+      const seen = `__thrown_${format}`;
+      writeFileSync(
+        join(dir, "index.js"),
+        `globalThis.${seen} = [];
+         export default {
+           async fetch(req, env) {
+             await env.Q.sendBatch([{ body: "a" }, { body: "b" }]);
+             return new Response("ok");
+           },
+           async queue(batch) {
+             for (const m of batch.messages) globalThis.${seen}.push([m.body, m.attempts]);
+             if (batch.messages[0].attempts === 1) {
+               batch.messages.find((m) => m.body === "a").ack();
+               throw new Error("boom");
+             }
+             for (const m of batch.messages) m.ack();
+           },
+         };`,
+      );
+      const errors: string[] = [];
+      const original = console.error;
+      console.error = (...a: unknown[]) => errors.push(a.map(String).join(" "));
+      try {
+        const g = globalThis as any;
+        const { runtime } = await loadNodeProject(dir, {
+          openSql: nodeSqliteOpener(),
+          files: new MemFilesApi(),
+          format,
+        });
+        await runtime.fetch(new Request("http://q/"));
+        for (let i = 0; i < 300 && g[seen].length < 3; i++)
+          await new Promise((r) => setTimeout(r, 10));
+        await new Promise((r) => setTimeout(r, 300));
+        expect(g[seen]).toEqual([
+          ["a", 1],
+          ["b", 1],
+          ["b", 2],
+        ]);
+        expect(errors.filter((e) => e.includes("boom"))).toHaveLength(1);
+        await runtime.close();
+      } finally {
+        console.error = original;
+      }
+    }, 30_000);
 });
