@@ -75,6 +75,12 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_websocket_close_reason_byte_limit",
   // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
   "web_socket_auto_reply_to_close",
+  // A Fetcher's redirects: `redirect: "error"` taken (on from compatibility date 2026-12-22), and
+  // `Authorization` dropped on a redirect to another origin (on from 2025-09-01).
+  "fetch_redirect_error",
+  "no_fetch_redirect_error",
+  "strip_authorization_on_cross_origin_redirect",
+  "retain_authorization_on_cross_origin_redirect",
 ] as const;
 
 export type BindingSupport =

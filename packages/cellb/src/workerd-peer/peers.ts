@@ -25,6 +25,7 @@ import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/obje
 import type { CellRuntime } from "../core/runtime.js";
 import { currentSpanContext, type SpanContext, withRemoteParent } from "../telemetry/tracer.js";
 import { deserialize, serialize } from "../v8/serialize.js";
+import { incomingRequest } from "../ws/workers-fetch.js";
 import { fetchVia, httpService } from "./http.js";
 import { type Client, PromisedCap, type RpcConnection, RpcError } from "./rpc.js";
 import { HttpService$Client } from "./schema/capnp/compat/http-over-capnp.js";
@@ -328,7 +329,9 @@ export function workerdDebugPort(
                     const stub = stubOf(runtime, className, actorId, actorName);
                     if (!stub) throw new RpcError(`no class ${className} here`);
                     try {
-                      return await traced(() => stub.fetch(req));
+                      // A request that arrived: the stub hands a redirect back
+                      // (statewalker/cellb.dev#532).
+                      return await traced(() => stub.fetch(incomingRequest(req)));
                     } catch (e) {
                       throw asRpcError(cellKey, e);
                     }

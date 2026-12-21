@@ -65,6 +65,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   readContainerFiles,
+  redirectsOf,
   WRANGLER_FILES,
   type WranglerConfig,
   webSocketFlagsOf,
@@ -216,6 +217,8 @@ export async function bundleWorker(
     crossRequestPromises?: boolean;
     /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
     closeReasonByteLimit?: boolean;
+    /** `fetch_redirect_error`: the bundle's `Request` and `fetch` take `redirect: "error"`. */
+    redirectError?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -254,6 +257,7 @@ export async function bundleWorker(
     g.__cellsOutbound ??= {};
     (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
       outbound ?? nodeWorkerFetch(opts.network),
+      { redirectError: opts.redirectError },
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
@@ -388,7 +392,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -537,6 +541,7 @@ export async function loadNodeProject(
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
+        redirectError: redirectsOf(config).redirectError,
         scope,
         rules: config.rules,
         network: host.network,

@@ -231,16 +231,19 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
     `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
     loads, have workerd's.
-- **A Fetcher hands a redirect back.** On workerd, `fetch()` through a Fetcher
-  (`ctx.exports.X.fetch()`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`)
-  follows a redirect the other Worker answers, as a request's `redirect: "follow"` (the default)
-  asks: an entrypoint or an object answering `301` or `308` with a `Location` gives its caller the
-  `200 OK` of the request sent again, and `env.ASSETS.fetch("http://x/dir")` the `200` of
-  `/dir/` (`redirected: true`). CellB gives the caller the `3xx` itself. What crosses otherwise is
-  workerd's ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274), the
-  conformance project `worker-api-texts`): the reason phrase the answer was sent with
-  (`404 Not Found` for one without a status text, "" for one set to ""), the request's URL, no
-  `cf`, and headers Worker code cannot change.
+- **A Worker's global `fetch()` follows the redirects of a request that arrived.** On workerd a
+  request the Worker received (and a copy of it, `new Request(url, request)`) has
+  `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a
+  redirect the origin answers is handed back. CellB's host `fetch()` follows it (a browser's
+  `"manual"` gives an opaque redirect, status 0, not the redirect). A Fetcher follows workerd's
+  rules ([Workers](services/workers.md)).
+- **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
+  workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
+  (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
+  date (`fetch_standard_url`).
+- **A container port's `fetch()` hands a redirect back.** `ctx.container.getTcpPort(port).fetch()`
+  gives the caller the `3xx` the container answered; workerd's Fetcher follows it, as the other
+  Fetchers do.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.

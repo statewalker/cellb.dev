@@ -678,6 +678,33 @@ export const scenarios: Record<string, Scenario> = {
     statusText: true,
     judge: "workerd-serve",
   },
+  // A Fetcher follows the redirects the other side answers, as the request's `redirect` mode
+  // asks (statewalker/cellb.dev#532): `ctx.exports`, a Durable Object's stub, the assets binding;
+  // a service binding in fetcher-redirects-services.
+  "fetcher-redirects": {
+    steps: [
+      ...["hop", "default", "object"].map((via) => ({ path: `/run?via=${via}` })),
+      ...["/assets", "/requests", "/incoming", "/pass?status=302&to=/echo", "/pass-object"].map(
+        (path) => ({ path }),
+      ),
+    ],
+    headers: ["location"],
+    judge: "workerd-serve",
+  },
+  "fetcher-redirects-services": {
+    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo"].map((path) => ({ path })),
+    headers: ["location"],
+    judge: "workerd",
+  },
+  // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
+  "fetcher-redirect-flags": {
+    steps: [
+      ...["hop", "default", "object"].map((via) => ({ path: `/run?via=${via}` })),
+      { path: "/requests" },
+      { path: "/assets" },
+    ],
+    judge: "workerd-serve",
+  },
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {

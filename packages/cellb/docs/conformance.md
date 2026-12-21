@@ -109,6 +109,14 @@ cases, `do-cross-request-promises-executor`, are pinned) and `headers-text` (hea
 status texts of any text, kept as their UTF-8:
 [cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530)).
 
+A Fetcher's redirects are judged by workerd
+([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)): `fetcher-redirects`
+(`ctx.exports`, a Durable Object's stub, the assets binding: statuses, methods and bodies, headers,
+the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
+`fetcher-redirect-flags` (the same under `fetch_redirect_error` and
+`retain_authorization_on_cross_origin_redirect`) by `workerd serve`, `fetcher-redirects-services`
+(service bindings) by Miniflare.
+
 `worker-api-texts` is judged by `workerd serve` as well
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): the reason phrase of a
 response without a status text, in its status line (`299 Successful`, `404 Not Found`, an empty

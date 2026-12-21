@@ -28,7 +28,12 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import { sentResponse, workersFetch } from "../ws/workers-fetch.js";
+import {
+  type RedirectPolicy,
+  redirectPolicyOf,
+  sentResponse,
+  workersFetch,
+} from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
@@ -643,6 +648,8 @@ export function createProjectRuntime(
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
   // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
   enableCompatibilityFlags(config.compatibility_flags ?? []);
+  // How the project's Fetchers follow redirects (statewalker/cellb.dev#532).
+  const redirects = redirectsOf(config);
   const sqlExtensions: string[] = [];
   let deleteAllPreservesAlarm = false;
   for (const f of config.compatibility_flags ?? []) {
@@ -681,6 +688,13 @@ export function createProjectRuntime(
       f === "assets_navigation_has_no_effect"
     )
       continue; // the static assets read it (navigationPrefersAssetServing)
+    else if (
+      f === "fetch_redirect_error" ||
+      f === "no_fetch_redirect_error" ||
+      f === "strip_authorization_on_cross_origin_redirect" ||
+      f === "retain_authorization_on_cross_origin_redirect"
+    )
+      continue; // the project's Fetchers and Request read them (redirects)
     else unsupported.push(`compatibility_flags: ${f}`);
   }
 
@@ -689,6 +703,7 @@ export function createProjectRuntime(
     // ctx.exports: the Worker's own exports, not the classes of the services added to `worker`.
     exportedModule: module,
     workflowExports,
+    redirects,
     durableObjects,
     vars: {
       ...config.vars,
@@ -799,8 +814,8 @@ export function createProjectRuntime(
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
-      : workerLoader(withInternet(host.loadModules, internet));
+      ? workerLoader(withInternet(host.isolatedModules, internet), { redirects }) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet), { redirects });
   }
   const runScheduled = (c: unknown, x: unknown) =>
     runtime.runTracedEvent(
@@ -865,6 +880,7 @@ export function createProjectRuntime(
       hasWorker,
       {
         navigationPrefersAssetServing: navigationPrefersAssetServing(config),
+        redirects,
         // As workerd serve's `service_warning`: its assets service is `<name>-assets`.
         warn: (message) =>
           (host.log ?? console.warn)(`service ${config.name ?? "worker"}-assets: ${message}`),
@@ -896,13 +912,13 @@ export function createProjectRuntime(
   for (const s of config.services ?? []) {
     if (s.service !== config.name) {
       // Another project: wherever the host places it at each call.
-      if (host.services) env[s.binding] = serviceBinding(s, host.services);
+      if (host.services) env[s.binding] = serviceBinding(s, host.services, redirects);
       continue;
     }
     const target = s.entrypoint ? module[s.entrypoint] : module.default;
     if (!target)
       unsupported.push(`services[${s.binding}].entrypoint "${s.entrypoint}" is not exported`);
-    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports);
+    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports, redirects);
   }
   // R2 objects live directly in the host's store, as celld keeps them in the fleet bucket.
   // With a celld fleet bucket, R2 objects live in it as celld keeps them; else in the FilesApi.
@@ -1095,6 +1111,13 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
   if (flags.includes("assets_navigation_prefers_asset_serving")) return true;
   return (config.compatibility_date ?? "") >= "2025-04-01";
 }
+
+/**
+ * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
+ * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`).
+ */
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
+  redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`,

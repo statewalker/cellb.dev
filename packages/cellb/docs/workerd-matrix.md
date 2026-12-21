@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**82 of 84** scenarios `workerd serve` records get the same answers from CellB.
-17 more cannot be recorded by `workerd serve` (it refuses a field of their
+**84 of 86** scenarios `workerd serve` records get the same answers from CellB.
+18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -36,7 +36,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 8 | 8 | 8 | 0 | 0 |
+| Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
 
 ## By scenario
 
@@ -143,3 +143,6 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |

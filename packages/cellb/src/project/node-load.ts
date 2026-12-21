@@ -58,6 +58,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  redirectsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -229,7 +230,10 @@ async function runBuilt(
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    Request: workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
+    Request: redirectsOf(config).redirectError
+      ? workersGlobals.RedirectErrorWorkersRequest
+      : workersGlobals.WorkersRequest,
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
@@ -238,7 +242,7 @@ async function runBuilt(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,
     ),
-    fetch: workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network)),
+    fetch: workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
     // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
     // without handle_cross_request_promise_resolution.
     gatedWithResolvers: handlesCrossRequestPromises(config)
