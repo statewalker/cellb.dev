@@ -32,6 +32,8 @@ import {
 } from "cellb:ws";
 
 export {
+  AbortController,
+  AbortSignal,
   CloseEvent,
   caches,
   HTMLRewriter,

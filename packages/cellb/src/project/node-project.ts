@@ -652,9 +652,16 @@ let isolateEntry: Promise<string> | undefined;
 /**
  * The Workers globals a loaded Worker's bundle reads from its isolate's thread (node-entry.ts):
  * workerd's Headers, Request, Response and fetch() (statewalker/cellb.dev#530), substituted for
- * the thread's own, which keep the host's bytes.
+ * the thread's own, which keep the host's bytes, and its AbortController and AbortSignal.
  */
-const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
+const ISOLATE_GLOBALS = [
+  "Headers",
+  "Request",
+  "Response",
+  "fetch",
+  "AbortController",
+  "AbortSignal",
+] as const;
 const ISOLATE_GLOBALS_MODULE = `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")};`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [

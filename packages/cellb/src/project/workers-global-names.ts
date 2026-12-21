@@ -13,6 +13,9 @@ export const WORKERS_GLOBAL_NAMES = [
   "WebSocketRequestResponsePair",
   "WebSocket",
   "CloseEvent",
+  // workerd's: a signal aborted without a reason holds workerd's (workers-abort.ts).
+  "AbortController",
+  "AbortSignal",
   // The internet service's fetch (core/network.ts): by default public addresses only.
   "fetch",
 ] as const;

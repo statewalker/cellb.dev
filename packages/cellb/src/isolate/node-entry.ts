@@ -5,6 +5,8 @@ import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
 import {
+  AbortController as WorkersAbortController,
+  AbortSignal as WorkersAbortSignal,
   CellsRequest,
   CellsResponse,
   CloseEvent,
@@ -78,6 +80,8 @@ Object.assign(globalThis, {
   Response: WorkersResponse,
   // The realm's fetch() as serveIsolate sets it for the load (a Fetcher, blocked, or the host's).
   fetch: workersFetch((input, init) => globalThis.fetch(input, init)),
+  AbortController: WorkersAbortController,
+  AbortSignal: WorkersAbortSignal,
 };
 
 serveIsolate(
