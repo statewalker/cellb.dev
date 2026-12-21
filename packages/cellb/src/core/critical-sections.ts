@@ -1,58 +1,180 @@
 import { asyncSlot } from "./async-context.js";
 import { currentStorage, type DurableObjectStorage } from "./storage.js";
 
-/** The innermost blockConcurrencyWhile() section the running code belongs to. */
+/** The innermost blockConcurrencyWhile() section the running code belongs to (Node, AsyncContext). */
 const sectionSlot = asyncSlot("cellb.critical-section");
 const byStorage = new WeakMap<DurableObjectStorage, CriticalSections>();
+
+// ---- Context without AsyncLocalStorage or AsyncContext (browsers today) -------------------------
+//
+// Two sources tell where the running code comes from there:
+//
+// - the node:async_hooks polyfill's frames, once `installAsyncContext()` made continuations carry
+//   them (nodejs_compat, whose awaits are lowered): cellb keeps its own keys in them;
+// - V8's async stack traces, for native awaits: a section's callback (and an event's handler)
+//   runs inside an async function of a unique name, which stays in the async stack of everything
+//   the callback awaits. Other engines' stacks have no async frames: a probe turns this off there.
+//
+// Neither sees through everything (a callback not awaited, a continuation of cellb's own code), so
+// in a browser a section waits for its siblings only where the code is known to be this object's
+// event and outside its open sections; when nothing is known it runs as called, as before.
+
+const POLYFILL_STATE = Symbol.for("cellb.asyncContext.state");
+type PolyfillState = { current: ReadonlyMap<unknown, unknown>; propagate: boolean };
+const polyfill = (): PolyfillState | undefined => {
+  const s = (globalThis as Record<symbol, PolyfillState | undefined>)[POLYFILL_STATE];
+  return s?.propagate ? s : undefined;
+};
+const SECTION_KEY = { name: "cellb.critical-section" };
+const OBJECT_KEY = { name: "cellb.critical-sections.object" };
+function polyfillGet(key: object): unknown {
+  return polyfill()?.current.get(key);
+}
+function polyfillRun<R>(key: object, value: unknown, fn: () => R): R {
+  const s = polyfill();
+  if (!s) return fn();
+  const prev = s.current;
+  s.current = new Map(s.current).set(key, value);
+  try {
+    return fn();
+  } finally {
+    s.current = prev;
+  }
+}
+
+const SECTION_FRAME = "__cellbSection";
+const EVENT_FRAME = "__cellbEvent";
+const PROBE_FRAME = "__cellbProbe";
+/** Calls `fn` inside an async function named `<prefix><id>__`, which its awaits keep in the stack. */
+function framed<R>(prefix: string, id: number, fn: () => R): Promise<Awaited<R>> {
+  const name = `${prefix}${id}__`;
+  const frames = {
+    async [name]() {
+      return await fn();
+    },
+  };
+  return frames[name]() as Promise<Awaited<R>>;
+}
+function stackFrames(prefix: string): number[] {
+  const E = Error as { stackTraceLimit?: number };
+  const limit = E.stackTraceLimit;
+  let stack: string;
+  try {
+    E.stackTraceLimit = Number.POSITIVE_INFINITY;
+    stack = new Error().stack ?? "";
+  } catch {
+    return [];
+  } finally {
+    E.stackTraceLimit = limit;
+  }
+  const ids: number[] = [];
+  for (const m of stack.matchAll(new RegExp(`${prefix}(\\d+)__`, "g"))) ids.push(Number(m[1]));
+  return ids;
+}
+/** Whether the engine's stacks hold async frames (V8): probed once, where there is no slot. */
+let asyncStacks = false;
+if (!sectionSlot)
+  void framed(PROBE_FRAME, 0, async () => {
+    await null;
+    return stackFrames(PROBE_FRAME).includes(0);
+  }).then(
+    (works) => {
+      asyncStacks = works;
+    },
+    () => {},
+  );
+
+let nextToken = 0;
+/** Objects by number, for the event frames of stacks. */
+const byNumber = new Map<number, WeakRef<CriticalSections>>();
+
+/** Where code running now comes from: its object's sections and the sections it is inside. */
+interface Origin {
+  sections?: CriticalSections;
+  tokens: readonly unknown[];
+}
+function origin(): Origin {
+  if (sectionSlot) {
+    const storage = currentStorage();
+    return { sections: storage && byStorage.get(storage), tokens: [sectionSlot.get()] };
+  }
+  const tokens: unknown[] = [polyfillGet(SECTION_KEY)];
+  let sections = polyfillGet(OBJECT_KEY) as CriticalSections | undefined;
+  if (asyncStacks) {
+    tokens.push(...stackFrames(SECTION_FRAME));
+    if (!sections)
+      for (const n of stackFrames(EVENT_FRAME)) {
+        sections = byNumber.get(n)?.deref();
+        if (sections) break;
+        byNumber.delete(n);
+      }
+  }
+  return { sections, tokens };
+}
 
 /**
  * An object's blockConcurrencyWhile() sections, as workerd's input lock holds them
  * (io/io-gate.c++): sibling sections run one after another in call order, a section started from
  * inside another's callback runs inside it at once, and a timer set outside every open section
- * fires only once they have ended. Telling a nested call from a sibling needs async context
- * (AsyncLocalStorage, AsyncContext); without it sections run as they are called.
+ * fires only once they have ended. Telling a nested call from a sibling needs to know where the
+ * call comes from: async context on Node, polyfill frames and async stacks in a browser (above).
  */
 export class CriticalSections {
   /** Sections running now (their tokens), the nested ones with their parents. */
-  readonly #open = new Set<object>();
+  readonly #open = new Set<unknown>();
   /** The last outermost section queued: the next one starts once it has settled. */
   #tail: Promise<unknown> = Promise.resolve();
-  /** Timer callbacks waiting for the open sections to end. */
+  /** Callbacks waiting for the open sections to end. */
   #held: (() => void)[] = [];
+  readonly #number = ++nextToken;
 
   constructor(storage: DurableObjectStorage) {
     byStorage.set(storage, this);
+    if (!sectionSlot) byNumber.set(this.#number, new WeakRef(this));
+  }
+
+  /**
+   * Runs an event's handler so that the sections can tell its code (in a browser; on Node the
+   * storage's own async context does).
+   */
+  event<R>(fn: () => R): R | Promise<Awaited<R>> {
+    if (sectionSlot) return fn();
+    return polyfillRun(OBJECT_KEY, this, () =>
+      asyncStacks ? framed(EVENT_FRAME, this.#number, fn) : fn(),
+    );
   }
 
   /** Runs `fn` as a section: at once when nested in an open one, else after the ones queued. */
   run<T>(fn: () => Promise<T>): Promise<T> {
-    if (!sectionSlot) return fn();
-    const token = {};
+    const here = origin();
+    const token = ++nextToken;
     const start = (): Promise<T> => {
       this.#open.add(token);
       let done: Promise<T>;
       try {
-        done = Promise.resolve(sectionSlot.run(token, fn));
+        done = Promise.resolve(this.#enter(token, fn));
       } catch (e) {
         done = Promise.reject(e);
       }
       return done.finally(() => this.#end(token));
     };
-    const parent = sectionSlot.get();
-    if (parent !== undefined && this.#open.has(parent as object)) return start();
+    if (here.tokens.some((t) => this.#open.has(t))) return start();
+    // In a browser, code not known to be this object's event (its context lost) runs as called:
+    // queueing a nested call behind its own parent would deadlock.
+    if (!sectionSlot && here.sections !== this) return start();
     const run = this.#tail.then(start);
     this.#tail = run.catch(() => {});
     return run;
   }
 
-  /** Whether code running now must wait for the open sections (it belongs to none of them). */
-  #outside(): boolean {
-    if (this.#open.size === 0) return false;
-    const token = sectionSlot?.get();
-    return token === undefined || !this.#open.has(token as object);
+  #enter<T>(token: number, fn: () => Promise<T>): Promise<T> {
+    if (sectionSlot) return sectionSlot.run(token, fn);
+    return polyfillRun(SECTION_KEY, token, () =>
+      asyncStacks ? framed(SECTION_FRAME, token, fn) : fn(),
+    ) as Promise<T>;
   }
 
-  #end(token: object): void {
+  #end(token: number): void {
     this.#open.delete(token);
     if (this.#open.size > 0) return;
     const held = this.#held;
@@ -60,11 +182,28 @@ export class CriticalSections {
     for (const cb of held) cb();
   }
 
-  /** Runs `cb` now, or once the open sections end when it was set outside them. */
-  deliver(cb: () => void): void {
-    if (this.#outside()) this.#held.push(cb);
+  /** Whether code from `from` must wait for the open sections (it belongs to none of them). */
+  holds(from: Origin): boolean {
+    return this.#open.size > 0 && !from.tokens.some((t) => this.#open.has(t));
+  }
+
+  /** Runs `cb` now, or once the open sections end when `from` is outside them. */
+  deliver(from: Origin, cb: () => void): void {
+    if (this.holds(from)) this.#held.push(cb);
     else cb();
   }
+}
+
+/**
+ * Runs an event's handler of the object whose storage is `storage` so that its sections can tell
+ * the handler's code (in a browser; on Node the storage's own async context does).
+ */
+export function inObjectEvent<R>(
+  storage: DurableObjectStorage,
+  fn: () => R,
+): R | Promise<Awaited<R>> {
+  const sections = byStorage.get(storage);
+  return sections ? sections.event(fn) : fn();
 }
 
 /**
@@ -73,8 +212,74 @@ export class CriticalSections {
  * workerd's timers wait for the input lock.
  */
 export function gatedTimerCallback(cb: () => void): () => void {
-  const storage = currentStorage();
-  const sections = storage && byStorage.get(storage);
-  // The callback runs in the context the timer was set in, and so with its section.
-  return sections ? () => sections.deliver(cb) : cb;
+  const from = origin();
+  const sections = from.sections;
+  return sections ? () => sections.deliver(from, cb) : cb;
+}
+
+type TimerHandler = (...args: unknown[]) => void;
+type Handle = ReturnType<typeof setTimeout>;
+/** Gated timers not run yet, so that clearTimeout() also drops a held callback. */
+const cleared = new Map<unknown, { cleared: boolean }>();
+// The realm's timers when called (a browser's async_hooks polyfill wraps them after this loads).
+const realSetTimeout = (h: TimerHandler, ms?: number, ...a: unknown[]): Handle =>
+  globalThis.setTimeout(h, ms, ...a);
+const realSetInterval = (h: TimerHandler, ms?: number, ...a: unknown[]): Handle =>
+  globalThis.setInterval(h, ms, ...a);
+const realClearTimeout = (h?: Handle) => globalThis.clearTimeout(h);
+const realClearInterval = (h?: Handle) => globalThis.clearInterval(h);
+
+/**
+ * workerd's `setTimeout`: in a Durable Object, a callback set outside its open
+ * blockConcurrencyWhile() sections fires once they have ended (statewalker/cellb.dev#518).
+ */
+export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[]): Handle {
+  const from = typeof handler === "function" ? origin() : undefined;
+  const sections = from?.sections;
+  if (!sections || !from) return realSetTimeout(handler as TimerHandler, ms, ...args);
+  const state = { cleared: false };
+  const handle = realSetTimeout(() => {
+    cleared.delete(handle);
+    sections.deliver(from, () => {
+      if (!state.cleared) (handler as TimerHandler)(...args);
+    });
+  }, ms);
+  cleared.set(handle, state);
+  return handle;
+}
+
+/**
+ * workerd's `setInterval`, gated as setTimeout(): ticks while a callback is held are one tick, as
+ * workerd schedules the next run of an interval once the last has run.
+ */
+export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown[]): Handle {
+  const from = typeof handler === "function" ? origin() : undefined;
+  const sections = from?.sections;
+  if (!sections || !from) return realSetInterval(handler as TimerHandler, ms, ...args);
+  const state = { cleared: false };
+  let pending = false;
+  const handle = realSetInterval(() => {
+    if (pending) return;
+    pending = true;
+    sections.deliver(from, () => {
+      pending = false;
+      if (!state.cleared) (handler as TimerHandler)(...args);
+    });
+  }, ms);
+  cleared.set(handle, state);
+  return handle;
+}
+
+/** clearTimeout()/clearInterval() of a gated timer: also drops its held callback. */
+export function gatedClearTimer(handle?: Handle): void {
+  const state = cleared.get(handle);
+  if (state) {
+    state.cleared = true;
+    cleared.delete(handle);
+  }
+  realClearTimeout(handle);
+}
+export function gatedClearInterval(handle?: Handle): void {
+  gatedClearTimer(handle);
+  realClearInterval(handle);
 }

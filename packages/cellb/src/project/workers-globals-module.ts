@@ -10,7 +10,13 @@ import "./suppressed-error.js";
 
 export { cellsCaches as caches } from "../bindings/cache.js";
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
-export { gatedTimerCallback } from "../core/critical-sections.js";
+export {
+  gatedClearInterval,
+  gatedClearTimer,
+  gatedSetInterval,
+  gatedSetTimeout,
+  gatedTimerCallback,
+} from "../core/critical-sections.js";
 export {
   CellsResponse,
   PedanticWorkersWebSocket as PedanticWebSocket,

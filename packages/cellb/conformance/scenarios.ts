@@ -594,11 +594,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     knownGap:
       "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
   },
-  "wd-actor-block-concurrency-timer": {
-    judge: "workerd-serve",
-    browserGap:
-      "a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet)",
-  },
+  "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },
   "wd-websocket-send-before-open-legacy": { judge: "workerd-serve" },

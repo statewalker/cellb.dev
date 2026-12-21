@@ -16,6 +16,7 @@ import { CellsResponse } from "../ws/server.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
+import { inObjectEvent } from "./critical-sections.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
@@ -474,7 +475,11 @@ export class ObjectHost {
         this.#active++;
         try {
           started = Promise.resolve(
-            this.#root(() => this.state.storage.runEvent(() => fn(this.#instance, this.state))),
+            this.#root(() =>
+              this.state.storage.runEvent(() =>
+                inObjectEvent(this.state.storage, () => fn(this.#instance, this.state)),
+              ),
+            ),
           );
         } catch (e) {
           started = Promise.reject(e);

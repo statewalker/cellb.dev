@@ -7,7 +7,10 @@
  */
 import { pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
-  gatedTimerCallback,
+  gatedClearInterval,
+  gatedClearTimer,
+  gatedSetInterval,
+  gatedSetTimeout,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
@@ -37,8 +40,18 @@ export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-chann
  * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
  */
 export const scheduler = {
-  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(gatedTimerCallback(resolve), ms)),
+  wait: (ms: number) => new Promise<void>((resolve) => gatedSetTimeout(resolve, ms)),
 };
+
+/**
+ * workerd's timers wait for the input lock: in a Durable Object, a `setTimeout`/`setInterval`
+ * callback set outside its open blockConcurrencyWhile() sections fires once they have ended
+ * (statewalker/cellb.dev#518).
+ */
+export const setTimeout = gatedSetTimeout;
+export const setInterval = gatedSetInterval;
+export const clearTimeout = gatedClearTimer;
+export const clearInterval = gatedClearInterval;
 
 /**
  * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's
