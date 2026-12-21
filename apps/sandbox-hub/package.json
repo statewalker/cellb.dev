@@ -25,7 +25,7 @@
     "@libp2p/identify": "^4.1.14",
     "@libp2p/interface": "^3.4.0",
     "@libp2p/tcp": "^11.0.28",
-    "@libp2p/webrtc": "^7.0.2",
+    "@libp2p/webrtc": "^8.0.2",
     "@libp2p/websockets": "^10.1.21",
     "@statewalker/cellb": "workspace:*",
     "@statewalker/httpeers-access": "^0.1.4",

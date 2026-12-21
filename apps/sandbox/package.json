@@ -42,7 +42,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@libp2p/circuit-relay-v2": "^4.2.13",
     "@libp2p/identify": "^4.1.14",
-    "@libp2p/webrtc": "^7.0.2",
+    "@libp2p/webrtc": "^8.0.2",
     "@libp2p/websockets": "^10.1.21",
     "@radix-ui/react-slot": "^1.5.0",
     "@radix-ui/react-tabs": "^1.2.1",
