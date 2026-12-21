@@ -144,7 +144,10 @@ test("a built project importing .wasm, Text and Data files", async ({ page }) =>
 test("Worker Loader code runs in the package's own isolate worker", async ({ page }) => {
   const url = await build(page, "isolation-api", "conformance/projects/isolation-api");
   const golden = JSON.parse(
-    readFileSync(join(PKG, "conformance/golden/isolation-api.json"), "utf8"),
+    readFileSync(
+      join(PKG, "conformance", goldenDir("isolation-api"), "isolation-api.json"),
+      "utf8",
+    ),
   ).transcript;
   const r = await load(page, url, [["/"]]);
   expect(r.out[0][0].status).toBe(200);

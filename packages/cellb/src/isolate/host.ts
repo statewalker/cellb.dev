@@ -25,6 +25,12 @@ export function isolatedModuleLoader(opts: {
    * named by the parent's facet key as the project's own facets are. None: temporary files.
    */
   dataDir?: string;
+  /**
+   * The isolates keep the facets of loaded code in a store of their own (a browser's OPFS pool
+   * per loaded Worker), whose files the host cannot remove: a deleted facet is emptied in its
+   * isolate instead (`IsolatedClass.delete`), as where the host keeps a log of it.
+   */
+  ownFacetFiles?: boolean;
   /** `terminate()` may answer once the isolate has ended (a Node worker thread's exit). */
   spawn(id: string): { port: PortLike; terminate(): void | Promise<unknown> };
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
@@ -192,7 +198,10 @@ export function isolatedModuleLoader(opts: {
         call({ type: "object", op: "call", className, cellKey, method, args }),
       restart: (cellKey) => call({ type: "object", op: "restart", className, cellKey }),
       delete: (cellKey) => call({ type: "object", op: "delete", className, cellKey }),
-      end: (cellKey) => call({ type: "object", op: "end", className, cellKey }),
+      // Ended for good before the host removes the facet's files: only where the host keeps them.
+      ...(opts.ownFacetFiles
+        ? {}
+        : { end: (cellKey: string) => call({ type: "object", op: "end", className, cellKey }) }),
       attach: (cellKey, epoch, idName, options) =>
         call({
           type: "object",

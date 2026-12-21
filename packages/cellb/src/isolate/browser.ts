@@ -33,6 +33,8 @@ export function browserIsolatedLoader(opts: {
       : undefined;
   return isolatedModuleLoader({
     storage: opts.storage,
+    // Each isolate keeps its facets in an OPFS pool of its own (isolate-worker.ts).
+    ownFacetFiles: true,
     spawn: () => {
       const script = opts.isolateScript;
       const w = typeof script === "function" ? script() : new Worker(script, { type: "module" });
