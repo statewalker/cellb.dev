@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+**96 of 99** scenarios `workerd serve` records get the same answers from CellB.
 18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 6 | 6 | 6 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
+| Workers (stateless handlers) | 18 | 17 | 16 | 1 | 1 |
 
 ## By scenario
 
@@ -153,6 +153,13 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-off` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-2025-09` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-2025` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-early` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-early-on` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-trace` | differs: workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request | workerd serve |
 
 ## Compatibility flags
 
@@ -167,14 +174,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 14 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 19 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 135 | a Worker can tell CellB from workerd |
+| differs | 130 | a Worker can tell CellB from workerd |
 
-Of the 135 that differ, **33** differ for a new project (no flags, the
-release's date 2026-12-17); the other 102 only for an older date or a flag named in
+Of the 130 that differ, **29** differ for a new project (no flags, the
+release's date 2026-12-17); the other 101 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -231,7 +238,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `nodejs_compat_v2` | `no_nodejs_compat_v2` | 2026-08-04 | `nodejs_compat` from 2024-09-23 |  | on | differs (old dates, flags) | Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. |
 | `global_fetch_strictly_public` | `global_fetch_private_origin` |  |  |  | off | not-applicable | No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's. |
 | `new_module_registry` | `legacy_module_registry` | 2026-11-17 |  |  | on | **differs** (new projects too) | CellB bundles a Worker with esbuild: `import.meta.url` is the bundle's file (`file:///tmp/…/worker.mjs` on Node) and `import.meta.main` false. workerd with the flag gives `file:///bundle/<module>` and `main` true, without it no `import.meta.url`. |
-| `cache_option_enabled` | `cache_option_disabled` | 2024-11-11 |  |  | on | **differs** (new projects too) | A `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`); before 2024-11-11 it refuses the field (`The 'cache' field on 'RequestInitializerDict' is not implemented.`). |
+| `cache_option_enabled` | `cache_option_disabled` | 2024-11-11 |  |  | on | honoured | By date and flags, as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too. Code: `src/project/wrangler.ts#requestFlagsOf`, `src/ws/workers-fetch.ts#cacheValue`. |
 | `kv_direct_binding` |  |  |  | yes | off | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `allow_custom_ports` | `ignore_custom_ports` | 2024-09-02 |  |  | on | not-applicable | Read by Cloudflare's front line (`$neededByFl`), not by workerd: no effect outside Cloudflare. |
 | `increase_websocket_message_size` |  |  |  | yes | off | **differs** (new projects too) | CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag). |
@@ -242,12 +249,12 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `enable_d1_with_sessions_api` |  |  |  | yes | off | not-applicable | Obsolete: workerd gives D1's `withSession()` to every Worker. (CellB's D1 binding has no `withSession()`, whatever the flag.) |
 | `handle_cross_request_promise_resolution` | `no_handle_cross_request_promise_resolution` | 2024-10-14 |  |  | on | honoured | By date and flags: a Durable Object's promise settled from another request runs its continuations once the object's open `blockConcurrencyWhile()` sections end. Code: `src/project/wrangler.ts#handlesCrossRequestPromises`. |
 | `set_tostring_tag` | `do_not_set_tostring_tag` | 2024-09-26 |  |  | on | differs (old dates, flags) | CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`) (the host's, Node's and Chromium's). workerd without the flag: `[object Object]`. |
-| `upper_case_all_http_methods` | `no_upper_case_all_http_methods` | 2024-10-14 |  |  | on | **differs** (new projects too) | A `Request`'s method is the host's: only `get`, `post`, `put`, `delete`, `head` and `options` are upper-cased (`patch` stays `patch`), and any token is taken. workerd with the flag upper-cases every method it knows (`PATCH`); with or without it, it refuses a method it does not know (`TypeError: Invalid HTTP method string: <method>`), and without it a lower-case `patch` too. |
+| `upper_case_all_http_methods` | `no_upper_case_all_http_methods` | 2024-10-14 |  |  | on | honoured | By date and flags, as workerd's `Request` reads a method: from 2024-10-14 (or with the flag) every method kj knows is taken in any case and upper-cased (`patch` is `PATCH`); before, only `get`, `post`, `put`, `delete`, `head` and `options` are, and a lower-case `patch` is refused. Either way a method kj does not know, `CONNECT` in any case, is refused (`TypeError: Invalid HTTP method string: <method>`). Whatever the flag, `TRACE`, which kj knows, is refused by the host's `Request` CellB's is built on (Node: `'TRACE' HTTP method is unsupported.`; scenario `request-flags-trace`, docs/gaps.md). Code: `src/project/wrangler.ts#requestFlagsOf`, `src/ws/workers-fetch.ts#methodValue`. |
 | `python_external_packages` |  |  |  |  | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `disable_top_level_await_in_require` | `enable_top_level_await_in_require` | 2024-12-02 |  |  | on | differs (old dates, flags) | CellB's bundler (esbuild) refuses top-level await in a module that is `require()`d; workerd without the flag runs it. |
 | `fixup-transform-stream-backpressure` | `original-transform-stream-backpressure` | 2024-12-16 |  |  | on | differs (old dates, flags) | CellB: `TransformStream` applies backpressure as the standard says (the host's, Node's and Chromium's). workerd without the flag: the original backpressure bug. |
 | `tail_worker_user_spans` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
-| `cache_no_cache_enabled` | `cache_no_cache_disabled` |  | `cache_option_enabled` from 2025-08-07 |  | on | **differs** (new projects too) | A `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`); before 2024-11-11 it refuses the field (`The 'cache' field on 'RequestInitializerDict' is not implemented.`). |
+| `cache_no_cache_enabled` | `cache_no_cache_disabled` |  | `cache_option_enabled` from 2025-08-07 |  | on | honoured | By date and flags, as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too. Code: `src/project/wrangler.ts#requestFlagsOf`, `src/ws/workers-fetch.ts#cacheValue`. |
 | `python_workers_20250116` | `no_python_workers_20250116` |  | `python_workers` from 2025-09-29 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `request_cf_overrides_cache_rules` | `no_request_cf_overrides_cache_rules` | 2025-04-02 |  |  | on | not-applicable | Read by Cloudflare's front line (`$neededByFl`), not by workerd: no effect outside Cloudflare. |
 | `memory_cache_delete` |  |  |  | yes | off | not-applicable | workerd's memory cache binding is not in CellB (Wrangler cannot configure one). |
@@ -319,7 +326,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `enable_ctx_exports` | `disable_ctx_exports` | 2025-11-17 |  |  | on | differs (old dates, flags) | `ctx.exports` (and a Durable Object's `ctx.exports`) is always there (core/runtime.ts); workerd without the flag has none. |
 | `enable_python_external_sdk` | `disable_python_external_sdk` | 2026-04-21 |  |  | on | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `enable_fast_jsg_struct` | `disable_fast_jsg_struct` | 2025-12-03 |  |  | on | differs (old dates, flags) | CellB's API results are its own objects: whether an absent optional field is omitted or `undefined` follows each implementation, not this flag. |
-| `cache_reload_enabled` | `cache_reload_disabled` |  |  | yes | off | **differs** (new projects too) | A `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`); before 2024-11-11 it refuses the field (`The 'cache' field on 'RequestInitializerDict' is not implemented.`). |
+| `cache_reload_enabled` | `cache_reload_disabled` |  |  | yes | off | honoured | By date and flags, as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too. Code: `src/project/wrangler.ts#requestFlagsOf`, `src/ws/workers-fetch.ts#cacheValue`. |
 | `enable_streams_nodejs_v24_compat` | `disable_streams_nodejs_v24_compat` |  |  |  | off | **differs** (new projects too) | On Node `node:stream` is the host's own whatever the flag: Node.js 22's, without the v24 changes (as without the flag), or Node.js 24's, with them (as with it, which no date turns on in workerd); in Chromium it is what CellB's browser bundler resolves. |
 | `python_check_rng_state` | `disable_python_check_rng_state` |  | `python_workers` from 2025-12-16 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `immutable_api_prototypes` | `mutable_api_prototypes` |  |  |  | off | differs (old dates, flags) | The API classes' prototypes stay mutable; workerd with the flag makes them immutable. |
@@ -371,7 +378,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `webcrypto_modern_algorithms` |  |  |  |  | off | **differs** (new projects too) | Web Crypto is the host's whatever the flag, which no date turns on in workerd: Node.js 22's has none of ML-KEM, ML-DSA, ChaCha20-Poly1305, the SHA-3 digests or `SubtleCrypto.supports()` (as without the flag), but Chromium's (158) has ML-KEM, ML-DSA, ChaCha20-Poly1305 and `SubtleCrypto.supports()` (no SHA-3 digest), and Node.js 24.7 and later add them (its changelog; not probed). |
 | `wasm_esm_integration_builtins` |  |  |  |  | off | differs (old dates, flags) | A Wasm module is compiled without the js-string builtins. |
 | `pipe_to_backward_propagation` | `no_pipe_to_backward_propagation` | 2026-11-17 |  |  | on | differs (old dates, flags) | CellB: `pipeTo()`/`pipeThrough()` propagate the destination's errors and closure backward (the host's, Node's and Chromium's). workerd without the flag: a pipe can resolve, or never settle, when the destination errors. |
-| `cache_option_preserves_cache_control` | `cache_option_overrides_cache_control` | 2026-11-17 |  |  | on | differs (old dates, flags) | CellB: `cache` never sets `cf.cacheControl` (the host's, Node's and Chromium's). workerd without the flag: `no-cache`/`no-store` also set it. |
+| `cache_option_preserves_cache_control` | `cache_option_overrides_cache_control` | 2026-11-17 |  |  | on | honoured | By date and flag: from 2026-11-17 a request's `cache` mode leaves the `cf` a Fetcher's far side reads without `cacheControl`; before (or with `cache_option_overrides_cache_control`) `no-store` and `no-cache` set it to the mode, unless the `cf` has one. (`fetch()` to the internet sends no `cf` in CellB, nor does `workerd serve`'s internet service read one.) Code: `src/project/wrangler.ts#requestFlagsOf`, `src/ws/workers-fetch.ts#cfBlobOf`. |
 | `durable_object_snapshots` |  |  |  | yes | off | not-applicable | `storage.snapshot()` and `onNextSessionRestore()` are not in CellB. |
 | `connect_handler_starttls` |  |  |  | yes | off | not-applicable | `connect()` handlers (inbound sockets) are not in CellB. |
 | `offpeak_location_hint` |  |  |  | yes | off | **differs** (new projects too) | A Durable Object's `locationHint` is taken whatever it is (CellB places objects nowhere); workerd without the flag refuses `offpeak`. |

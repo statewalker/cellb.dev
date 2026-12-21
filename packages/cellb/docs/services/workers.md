@@ -73,6 +73,20 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   (`redirect: "manual"`), so a request it passes on is followed once, by the first caller. The
   conformance projects `fetcher-redirects`, `fetcher-redirects-services` and
   `fetcher-redirect-flags` check this against workerd.
+- A `Request` reads its method and `cache` as workerd's, by the project's compatibility date and
+  flags ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). A method kj does
+  not know is refused, `CONNECT` in any case (`TypeError: Invalid HTTP method string: <method>`);
+  from 2024-10-14 (`upper_case_all_http_methods`) every method it knows is upper-cased (`patch`
+  is `PATCH`), before only the Fetch standard's six. `cache` is refused before 2024-11-11
+  (`cache_option_enabled`); after, it takes `no-store`, `no-cache` (from 2025-08-07,
+  `cache_no_cache_enabled`) and `reload` (`cache_reload_enabled`), and refuses any other
+  (`TypeError: Unsupported cache mode: <mode>`). A request with a mode goes with `Cache-Control`
+  and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's `no-store`,
+  which adds them, a browser without a CORS preflight), and through a Fetcher with the `cf`
+  workerd makes of it (`cacheTtl`, `cacheLevel`, `cacheForceRevalidate`; `cacheControl` too before
+  2026-11-17, `cache_option_preserves_cache_control`). The global `fetch()` refuses a redirect
+  under `redirect: "error"` with workerd's error. The `request-flags` projects check this
+  against workerd.
 
 ## The compatibility date and flags
 

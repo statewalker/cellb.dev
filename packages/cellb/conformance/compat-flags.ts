@@ -217,9 +217,10 @@ const standard = (cellb: string, workerdOff: string) =>
     "enabled",
     `CellB: ${cellb} (the host's, Node's and Chromium's). workerd without the flag: ${workerdOff}.`,
   );
-const CACHE_MODES = differs(
-  true,
-  "A `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`); before 2024-11-11 it refuses the field (`The 'cache' field on 'RequestInitializerDict' is not implemented.`).",
+/** `cache_option_enabled`, `cache_no_cache_enabled`, `cache_reload_enabled` (statewalker/cellb.dev#274). */
+const CACHE_MODES = honoured(
+  ["src/project/wrangler.ts#requestFlagsOf", "src/ws/workers-fetch.ts#cacheValue"],
+  "By date and flags, as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too.",
 );
 const EVAL = differsAs(
   "enabled",
@@ -435,9 +436,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "API objects have their `Symbol.toStringTag` (`[object Headers]`)",
     "`[object Object]`",
   ),
-  upper_case_all_http_methods: differs(
-    true,
-    "A `Request`'s method is the host's: only `get`, `post`, `put`, `delete`, `head` and `options` are upper-cased (`patch` stays `patch`), and any token is taken. workerd with the flag upper-cases every method it knows (`PATCH`); with or without it, it refuses a method it does not know (`TypeError: Invalid HTTP method string: <method>`), and without it a lower-case `patch` too.",
+  upper_case_all_http_methods: honoured(
+    ["src/project/wrangler.ts#requestFlagsOf", "src/ws/workers-fetch.ts#methodValue"],
+    "By date and flags, as workerd's `Request` reads a method: from 2024-10-14 (or with the flag) every method kj knows is taken in any case and upper-cased (`patch` is `PATCH`); before, only `get`, `post`, `put`, `delete`, `head` and `options` are, and a lower-case `patch` is refused. Either way a method kj does not know, `CONNECT` in any case, is refused (`TypeError: Invalid HTTP method string: <method>`). Whatever the flag, `TRACE`, which kj knows, is refused by the host's `Request` CellB's is built on (Node: `'TRACE' HTTP method is unsupported.`; scenario `request-flags-trace`, docs/gaps.md).",
   ),
   python_external_packages: OBSOLETE,
   disable_top_level_await_in_require: differsAs(
@@ -758,9 +759,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "`pipeTo()`/`pipeThrough()` propagate the destination's errors and closure backward",
     "a pipe can resolve, or never settle, when the destination errors",
   ),
-  cache_option_preserves_cache_control: standard(
-    "`cache` never sets `cf.cacheControl`",
-    "`no-cache`/`no-store` also set it",
+  cache_option_preserves_cache_control: honoured(
+    ["src/project/wrangler.ts#requestFlagsOf", "src/ws/workers-fetch.ts#cfBlobOf"],
+    "By date and flag: from 2026-11-17 a request's `cache` mode leaves the `cf` a Fetcher's far side reads without `cacheControl`; before (or with `cache_option_overrides_cache_control`) `no-store` and `no-cache` set it to the mode, unless the `cf` has one. (`fetch()` to the internet sends no `cf` in CellB, nor does `workerd serve`'s internet service read one.)",
   ),
   durable_object_snapshots: notApplicable(
     "`storage.snapshot()` and `onNextSessionRestore()` are not in CellB.",

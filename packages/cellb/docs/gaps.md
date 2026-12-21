@@ -15,6 +15,7 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `wd-worker-loader-gaps` | workerd (Miniflare) | Exports of workerd's Worker Loader test CellB does not pass: `compatDateFlags` (CellB ignores `WorkerCode.compatibilityFlags`) and `facets` (the props of `getDurableObjectClass(name, { props })`). |
 | `wd-js-rpc-streams-cancel-reason-legacy` | workerd (Miniflare) | Without `enhanced_error_serialization`, workerd gives a stream's origin the generic release error (`ReadableStream sent over RPC was canceled or released by the remote execution context.`) when the receiver cancels it; CellB passes the receiver's reason on ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)). |
+| `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -265,6 +266,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   redirect the origin answers is handed back. CellB's host `fetch()` follows it (a browser's
   `"manual"` gives an opaque redirect, status 0, not the redirect). A Fetcher follows workerd's
   rules ([Workers](services/workers.md)).
+- **A `Request` refuses `TRACE`.** As on workerd, a project's `Request` takes the methods kj knows
+  and reads `cache` by the project's compatibility date and flags
+  ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274); the conformance projects
+  `request-flags*`). Where CellB differs:
+  - `TRACE` (in any case) is refused with the host's TypeError (Node: `'TRACE' HTTP method is
+    unsupported.`), by `new Request()`, `fetch()` and every Fetcher: the host's `Request`, which
+    CellB's is built on, refuses the methods the Fetch standard forbids. workerd takes it
+    (`request-flags-trace`, pinned).
+  - In a project dated before 2024-11-11 (without `cache_option_enabled`), a request Worker code
+    makes declares no `cache`, as on workerd, but one it receives (its fetch handler's, a Durable
+    Object's) has the getter, giving `undefined`: `"cache" in request` is true.
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
