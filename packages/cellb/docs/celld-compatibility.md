@@ -14,7 +14,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
 | KV | supported | yes (celld's code) | yes | `kv`, `kv-values` |
 | Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
+| D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
@@ -61,8 +61,10 @@ those transcripts, and that CellB matches:
   errors keep their name, message and own properties such as `code`.
 - SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
   prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
-- D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
-  celld. There is no Durable Object bookmark API, as on celld.
+- D1 answers as workerd serve's, not celld's: `exec()` runs one statement per line (celld split by
+  SQL syntax, so celld's `d1` example fails), results carry workerd's `meta`, sessions get
+  workerd's bookmarks (celld: `celld:primary`), and refusals use workerd's wording
+  ([D1](services/d1.md)).
 - KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
   `R2 <op> (binding <NAME>): …`).
 - Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
@@ -93,7 +95,7 @@ bugs would hide in the converter.
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | Miniflare's D1 simulator and workerd's D1 client, vendored |
+| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 object (ported) and D1 client (vendored); the same layout as celld's and Miniflare's simulator |
 | KV | a cell `__KvNamespace:<id>`; values above 1 MiB in a FilesApi through celld's blob protocol | celld's `services/kv.js`, vendored unchanged apart from an added export |
 | Queues | a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
@@ -110,8 +112,9 @@ Without a fleet bucket, R2 keeps its objects in the project's FilesApi. Queues d
 
 The vendored code is not rewritten, so that a queue or a KV namespace that
 celld wrote continues on CellB, and back. Miniflare's simulators differ from celld in error
-messages, limits and listing, and store nothing in celld's layout. Its D1 simulator is the
-exception: celld's D1 cell has the same layout, so CellB uses it.
+messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1
+cell, Miniflare's simulator and workerd's D1 object share one layout (the application's tables in
+the object's SQLite), so CellB runs workerd's.
 
 ## A mixed fleet: CellB as a celld peer (Node)
 

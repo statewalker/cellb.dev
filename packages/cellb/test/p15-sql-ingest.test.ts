@@ -102,3 +102,24 @@ describe("P15 sql.ingest", () => {
       expect(sql.exec("SELECT group_concat(n) AS n FROM log").one().n).toBe("1,2");
     }));
 });
+
+describe("P15 sql.ingest needs workerd's `experimental` flag", () => {
+  it("is absent with sqlExperimental: false (a project without the flag)", async () => {
+    const runtime = createCellRuntime({
+      worker: { Box, default: {} },
+      durableObjects: { BOX: { className: "Box" } },
+      openSql: nodeSqliteOpener(),
+      sqlExperimental: false,
+    });
+    try {
+      const stub = (runtime.env.BOX as DurableObjectNamespace).getByName("a");
+      await runInDurableObject(stub as never, async (_i, ctx) => {
+        const sql = ctx.storage.sql as any;
+        expect(() => sql.ingest("SELECT 1;")).toThrow("sql.ingest is not a function");
+        expect(sql.exec("SELECT 1 AS n").one().n).toBe(1);
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+});

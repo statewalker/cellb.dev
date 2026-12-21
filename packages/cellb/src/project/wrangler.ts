@@ -14,7 +14,6 @@ import {
   createCellRuntime,
   type WorkerModule,
 } from "../core/runtime.js";
-import { splitSqlStatements } from "../core/sql-split.js";
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
@@ -233,13 +232,13 @@ export interface ProjectHost
 
 /**
  * The implementations of the bindings a project declares, loaded on demand: a project with
- * Durable Objects only loads none of them (Miniflare's D1 simulator, celld's KV and queue code,
+ * Durable Objects only loads none of them (workerd's D1, celld's KV and queue code,
  * workerd's Workflows engine, R2, assets, cron and Worker Loaders), and a browser bundle keeps
  * them in chunks of their own.
  */
 export interface ProjectBindings {
   kv?: typeof import("../bindings/celld-kv.js");
-  d1?: typeof import("../miniflare-compat/vendored.js");
+  d1?: typeof import("../bindings/d1.js");
   queues?: typeof import("../bindings/celld-queues.js");
   workflows?: typeof import("../bindings/workflows.js");
   r2?: typeof import("../bindings/r2.js");
@@ -255,7 +254,7 @@ export async function loadProjectBindings(config: WranglerConfig): Promise<Proje
     cond ? load() : Promise.resolve(undefined);
   const [kv, d1, queues, workflows, r2, r2Celld, cron, assets, workerLoader] = await Promise.all([
     when(config.kv_namespaces?.length, () => import("../bindings/celld-kv.js")),
-    when(config.d1_databases?.length, () => import("../miniflare-compat/vendored.js")),
+    when(config.d1_databases?.length, () => import("../bindings/d1.js")),
     when(
       config.queues?.producers?.length || config.queues?.consumers?.length,
       () => import("../bindings/celld-queues.js"),
@@ -537,6 +536,7 @@ export function createProjectRuntime(
     telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm,
+    sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share.
     namespaceKeys: {
@@ -705,107 +705,15 @@ export function createProjectRuntime(
       ? r2BucketOn(celldR2Backend(host.storage.objects, r2.bucket_name), r2.binding)
       : r2Bucket(host.files, `/r2/${r2.bucket_name}`, r2.binding);
   }
+  // workerd's d1-api.ts client over workerd's D1 object (bindings/d1.ts), as workerd serve.
   for (const d1 of config.d1_databases ?? [])
-    env[d1.binding] = celldExec(
-      binding(host, "d1", "d1_databases").makeD1Binding({
-        fetcher: simulatorFetcher(
-          env[D1_OBJECTS] as DurableObjectNamespace,
-          d1.database_id as string, // set by withResourceIds
-        ) as never,
-      }) as D1Like,
-    );
+    env[d1.binding] = binding(host, "d1", "d1_databases").makeD1Binding({
+      fetcher: simulatorFetcher(
+        env[D1_OBJECTS] as DurableObjectNamespace,
+        d1.database_id as string, // set by withResourceIds
+      ) as never,
+    });
   return { runtime, unsupported };
-}
-
-interface D1Like {
-  exec(sql: string): Promise<{ count: number; duration: number }>;
-  prepare(sql: string): { run(): Promise<unknown> };
-}
-
-/**
- * `D1Database#exec` as celld implements it: statements are split by SQL syntax.
- * workerd's d1-api.ts splits on NEWLINES (Cloudflare's documented behaviour), so a
- * multi-line `CREATE TABLE` fails there but works on celld — and celld is the
- * reference here (verified on celld 0.6.2 by the d1 example in conformance/).
- */
-function celldExec<T extends D1Like>(db: T): T {
-  const exec = async (sql: string) => {
-    const t0 = Date.now();
-    const statements = splitSqlStatements(sql).filter((s) => s.trim());
-    for (const statement of statements) {
-      if (/^\s*BEGIN\b/i.test(statement))
-        throw new Error(
-          "D1_EXEC_ERROR: the SQL ends in an incomplete statement, which did not run: terminate the last statement with a semicolon",
-        );
-      guard(statement);
-      await db.prepare(statement).run();
-    }
-    return { count: statements.length, duration: Date.now() - t0 };
-  };
-  return celldD1(db, exec) as T;
-}
-
-/**
- * celld's D1 rules on top of workerd's client (celld docs/services/d1.md, checked by the
- * d1-details project): ATTACH/DETACH and TEMP objects are "not authorized", VACUUM is
- * "authorization denied"; there is one primary and no replica, so sessions return the
- * bookmark "celld:primary" and every result reports served_by_primary/served_by_region
- * "local"; a read-only statement reports last_row_id and changes as 0.
- */
-function guard(sql: string): void {
-  if (/^\s*(ATTACH|DETACH)\b/i.test(sql) || /^\s*CREATE\s+(TEMP|TEMPORARY)\b/i.test(sql))
-    throw new Error("D1_ERROR: not authorized");
-  if (/^\s*VACUUM\b/i.test(sql)) throw new Error("D1_ERROR: authorization denied");
-}
-
-function celldMeta(r: any): any {
-  if (!r?.meta) return r;
-  r.meta.served_by_primary = true;
-  r.meta.served_by_region = "local";
-  if (r.meta.changed_db === false) {
-    r.meta.last_row_id = 0;
-    r.meta.changes = 0;
-  }
-  return r;
-}
-
-function celldStatement(stmt: any): any {
-  return new Proxy(stmt, {
-    get(t, p, r) {
-      const v = Reflect.get(t, p, r);
-      if (p === "bind") return (...a: unknown[]) => celldStatement(v.apply(t, a));
-      if (p === "run" || p === "all")
-        return async (...a: unknown[]) => celldMeta(await v.apply(t, a));
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-  });
-}
-
-function celldD1(db: any, exec?: (sql: string) => Promise<unknown>): any {
-  return new Proxy(db, {
-    get(t, p, r) {
-      if (p === "exec" && exec) return exec;
-      const v = Reflect.get(t, p, r);
-      if (p === "prepare")
-        return (sql: string) => {
-          guard(sql);
-          return celldStatement(v.call(t, sql));
-        };
-      if (p === "batch")
-        return async (stmts: unknown[], ...a: unknown[]) =>
-          ((await v.call(t, stmts, ...a)) as unknown[]).map(celldMeta);
-      if (p === "withSession")
-        return () => {
-          const session = celldD1(t);
-          return new Proxy(session, {
-            get: (s, q, rr) =>
-              q === "getBookmark" ? () => "celld:primary" : Reflect.get(s, q, rr),
-          });
-        };
-      if (p === "getBookmark") return () => "celld:primary";
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-  });
 }
 
 /** Last fired occurrence per cron expression, in a small SQLite database of the host. */

@@ -187,6 +187,12 @@ export interface CellRuntimeOptions {
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
+   * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
+   * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
+   * keeps it; a wrangler project follows its flags).
+   */
+  sqlExperimental?: boolean;
+  /**
    * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
    * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
    * and must match the storage's (`celldBucket` or `workerdBucket`).
@@ -495,6 +501,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+          sqlExperimental: opts.sqlExperimental,
           format,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),

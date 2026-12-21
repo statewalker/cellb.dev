@@ -1,14 +1,14 @@
 /// <reference lib="webworker" />
-// P08 in the browser: Miniflare's KV and D1 simulators (unchanged) + workerd's D1 client,
+// P08 in the browser: Miniflare's KV simulator (unchanged), workerd's D1 object + D1 client,
 // running in a Dedicated Worker on OPFS (sahpool SQLite + OPFS FilesApi blob store).
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
+import { D1DatabaseObject } from "../../../src/bindings/d1.js";
 import { sahpoolOpener } from "../../../src/browser.js";
 import { createCellRuntime } from "../../../src/index.js";
 import { filesApiBlobService } from "../../../src/miniflare-compat/blob-service.js";
 import { kvNamespaceBinding } from "../../../src/miniflare-compat/kv-binding.js";
 import { simulatorFetcher } from "../../../src/miniflare-compat/simulator-fetcher.js";
-import { D1DatabaseObject } from "../../../src/miniflare-compat/vendored.js";
 // @ts-expect-error — generated bundles (scripts/vendor-miniflare.mjs)
 import makeD1Binding from "../../../vendor/miniflare/d1-api.js";
 // @ts-expect-error — generated bundle
