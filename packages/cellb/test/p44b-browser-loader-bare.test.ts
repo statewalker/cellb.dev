@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { browserModuleLoader } from "../src/project/browser-modules.js";
+import * as workersModule from "../src/project/cloudflare-workers.js";
 
 // statewalker/cellb.dev#501: a bare import naming a module of the map links to that module, as
 // workerd resolves it (against the importer's folder; at the map's root, the name itself). The
@@ -40,5 +41,21 @@ describe("browserModuleLoader links bare imports of the map", () => {
       },
     } as never);
     expect((module as { out: string[] }).out).toEqual(["kernel", "chunk+part"]);
+  });
+
+  // a computed `import("cloudflare:workers")` gets the load's own module, as a literal one does
+  it("a computed import of cloudflare:workers: the load's own env", async () => {
+    (globalThis as { __cellsWorkersModule?: unknown }).__cellsWorkersModule = workersModule;
+    const load = browserModuleLoader();
+    const module = await load("computed", {
+      compatibilityDate: "2026-01-01",
+      mainModule: "main.js",
+      env: { TAG: "loaded" },
+      modules: {
+        "main.js":
+          'const s = ["cloudflare", "workers"].join(":"); const m = await import(s); export const out = [Object.keys(m.env), m.env.TAG];',
+      },
+    } as never);
+    expect((module as { out: unknown }).out).toEqual([["TAG"], "loaded"]);
   });
 });
