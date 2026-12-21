@@ -137,9 +137,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   about a dozen for a project dated 2026-01-01, and three for a new one (2026-12-17), from flags
   dated after the release. A flag no date turns on (an experimental one, or one workerd has not
   dated yet) is not named: it differs for every project; nor is a project without a date
-  (`workerd serve` refuses one). Code loaded by a
-  Worker Loader gets the project-wide behaviour whatever its own `compatibilityFlags`
-  ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+  (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
+  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
+  `cache_option_enabled` and `enhanced_error_serialization`
+  ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
+  others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
   (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
