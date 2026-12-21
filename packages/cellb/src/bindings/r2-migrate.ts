@@ -9,10 +9,10 @@ import type { Content, LocalBucketStore } from "./r2-blobs.js";
  * `objects/<encoded key>` the bytes, `meta/<encoded key>.json` the object, `multipart/<id>/`
  * open uploads) into `workerd serve`'s (`r2/objects`, `r2/blobs`, … of every bucket: r2-blobs.ts).
  *
- * Each old bucket directory is first moved, whole, to `/r2-pre-workerd/<bucket>/` (its names may
+ * Each old bucket directory is first copied, whole, to `/r2-pre-workerd/<bucket>/` (its names may
  * be the new layout's: a bucket called `objects`), then its objects are written into the new
  * store as workerd's r2.js writes them, keyed `<encodeURIComponent(bucket)>/<key>`; the backup
- * then gets a `.migrated` file. Open multipart uploads are not carried over. Etags stay the
+ * gets a `.copied` file once complete, the original is removed, and once imported the backup gets a `.migrated` file. Open multipart uploads are not carried over. Etags stay the
  * objects' MD5s (an object completed from parts, which had none, gets `md5(md5)-1`, as a
  * one-part upload has in workerd); `version` values change, as workerd reports the MD5 of the
  * store's version. To roll back: stop CellB, move `/r2-pre-workerd/<bucket>/` back to
@@ -28,16 +28,35 @@ export async function migrateCellbR2Layout(store: LocalBucketStore): Promise<voi
     if (meta?.kind === "directory") old.push(e.name);
   }
   for (const name of old) {
-    // A backup of that name already there: an interrupted migration, which re-runs from it.
-    if (await files.exists(`${backup}/${name}`)) await files.remove(`${root}/${name}`);
-    else if (!(await files.move(`${root}/${name}`, `${backup}/${name}`)))
-      throw new Error(`R2 migration: could not move ${root}/${name} to ${backup}/${name}`);
+    // Copied whole, then marked, then removed: a move may be a copy then a delete (FilesApi's
+    // fallback where the storage has no move of its own), which an interruption leaves half
+    // done. A backup without its `.copied` mark is such a half copy: it is made again from the
+    // original, which is removed only once its backup is marked complete.
+    const to = `${backup}/${name}`;
+    if (!(await files.exists(`${to}/${COPIED}`))) {
+      if (await files.exists(to)) await files.remove(to);
+      await copyTree(files, `${root}/${name}`, to);
+      await files.write(`${to}/${COPIED}`, []);
+    }
+    await files.remove(`${root}/${name}`);
   }
   if (!(await files.exists(backup))) return;
   for await (const e of files.list(backup)) {
-    if (e.kind !== "directory" || (await files.exists(`${e.path}/.migrated`))) continue;
+    if (e.kind !== "directory" || !(await files.exists(`${e.path}/${COPIED}`))) continue;
+    if (await files.exists(`${e.path}/.migrated`)) continue;
     await importBucket(store, files, e.path, e.name);
     await files.write(`${e.path}/.migrated`, []);
+  }
+}
+
+/** The mark of a bucket's complete backup. */
+const COPIED = ".copied";
+
+/** Copies every file below `from` to the same path below `to`. */
+async function copyTree(files: FilesApi, from: string, to: string): Promise<void> {
+  for await (const e of files.list(from, { recursive: true })) {
+    if (e.kind !== "file") continue;
+    await files.write(`${to}${e.path.slice(from.length)}`, files.read(e.path));
   }
 }
 

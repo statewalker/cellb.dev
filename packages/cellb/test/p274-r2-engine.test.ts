@@ -112,4 +112,20 @@ describe("R2 on workerd's engine", () => {
     await migrateCellbR2Layout(workerdR2(files).store);
     expect(await ((await P.get("cat.txt")) as R2ObjectBody).text()).toBe("purr");
   });
+  it("an interrupted backup copy (a move done as copy-then-delete) loses nothing", async () => {
+    const files = new MemFilesApi();
+    const old = r2Bucket(files, "/r2/photos", "P");
+    await old.put("a.txt", "A");
+    await old.put("b.txt", "B");
+    // A half copy left by an interrupted earlier migration: the backup holds only part of it.
+    for await (const e of files.list("/r2/photos", { recursive: true })) {
+      if (e.kind !== "file" || !e.path.includes("a.txt")) continue;
+      await files.write(e.path.replace("/r2/", "/r2-pre-workerd/"), files.read(e.path));
+    }
+    const P = r2BucketOverEngine(workerdR2(files), "photos");
+    expect(await ((await P.get("a.txt")) as R2ObjectBody).text()).toBe("A");
+    expect(await ((await P.get("b.txt")) as R2ObjectBody).text()).toBe("B");
+    expect(await files.exists("/r2/photos")).toBe(false);
+    expect(await files.exists("/r2-pre-workerd/photos/.copied")).toBe(true);
+  });
 });

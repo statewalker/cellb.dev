@@ -155,8 +155,15 @@ function moveOutOf(storage: DurableObjectState["storage"]): D1Tables | null {
   if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
     tables.push("sqlite_sequence");
   for (const t of tables) {
-    const cursor = sql.exec(`SELECT * FROM ${escapeId(t)}`);
-    rows[t] = { rows: [...cursor.raw()], columns: cursor.columnNames };
+    // Generated columns (table_xinfo's hidden 2 and 3) are computed, never inserted.
+    const columns = (
+      sql.exec(`PRAGMA table_xinfo(${escapeId(t)})`).toArray() as { name: string; hidden: number }[]
+    )
+      .filter((c) => c.hidden !== 2 && c.hidden !== 3)
+      .map((c) => c.name);
+    if (!columns.length) continue;
+    const cursor = sql.exec(`SELECT ${columns.map(escapeId).join(", ")} FROM ${escapeId(t)}`);
+    rows[t] = { rows: [...cursor.raw()], columns };
   }
   return { schema, rows };
 }
@@ -194,8 +201,10 @@ async function moveIn(
   if (name === undefined || asked.has(name) || hasOwnObjects(sql)) return;
   const old = legacy.getByName(name);
   const tables = await old.moveOut();
-  asked.add(name);
-  if (!tables) return;
+  if (!tables) {
+    asked.add(name);
+    return;
+  }
   const shadow = shadowTables(tables.schema);
   ctx.storage.transactionSync(() => {
     for (const o of tables.schema) if (o.type === "table" && !shadow.has(o.name)) sql.exec(o.sql);
@@ -208,6 +217,7 @@ async function moveIn(
     }
     for (const o of tables.schema) if (o.type !== "table") sql.exec(o.sql);
   });
+  asked.add(name);
   await old.moved();
 }
 

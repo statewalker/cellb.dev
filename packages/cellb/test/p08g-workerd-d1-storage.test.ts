@@ -280,6 +280,21 @@ describe("P08g a D1 database CellB stored before moves to workerd's object", () 
     expect(await storeTheOldWay(data, [])).toEqual(before);
   });
 
+  it("with generated columns, which are computed again, never copied", async () => {
+    const data = temp("p08g-gen-");
+    await storeTheOldWay(data, [
+      "CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) VIRTUAL, c INTEGER GENERATED ALWAYS AS (a + 1) STORED)",
+      "INSERT INTO t (a) VALUES (1), (5)",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(await ask(data, { sql: "SELECT a, b, c FROM t ORDER BY a" })).toMatchObject({
+      results: [
+        { a: 1, b: 2, c: 2 },
+        { a: 5, b: 10, c: 6 },
+      ],
+    });
+  });
+
   it("a database dropped empty after the move is not filled again from the old one", async () => {
     const data = temp("p08g-drop-");
     await storeTheOldWay(data, OLD);
