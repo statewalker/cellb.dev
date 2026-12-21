@@ -1,5 +1,11 @@
 import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
-import { checkClose, type Frame } from "./frames.js";
+import {
+  internalError,
+  refusedUrlNow,
+  type WorkerNetwork,
+  workerNetwork,
+} from "../core/network.js";
+import { type CloseRules, checkClose, DEFAULT_CLOSE_RULES, type Frame } from "./frames.js";
 
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
 const NOT_ACCEPTED =
@@ -59,7 +65,8 @@ type QueueOf = { _queue: Frame[] };
  *   default, a non-object value set is `null`, and the handler runs where it was first set among
  *   the listeners;
  * - `close()` with no code sends 1005 and waits for the echo however long; the codes Worker code
- *   may send are 1000 and 3000–4999; messages in flight when `close()` was called still arrive;
+ *   may send and the reason's length follow the project's flags (`closeRules`, workerd's); messages
+ *   in flight when `close()` was called still arrive;
  * - the heartbeat watch starts with the client's first ping and keeps that period: a pair's ends
  *   used in one realm never ping, and a tab that closes turns hidden (announcing a longer period)
  *   on its way out;
@@ -81,6 +88,8 @@ export class CfWebSocket extends ServerWebSocket {
   #halfOpen = false;
   /** Half-open: the peer's close frame came, this end has not replied yet. */
   #peerClosed = false;
+  /** The close codes and reasons `close()` takes: the project's flags (`webSocketPairClass`). */
+  closeRules: CloseRules = DEFAULT_CLOSE_RULES;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -152,13 +161,10 @@ export class CfWebSocket extends ServerWebSocket {
    * accepted refuses (the TypeError `send()` gives).
    */
   override close(code?: number, reason?: string): void {
-    if (!this.accepted && this.readyState === 1) {
-      this.checkClose(code, reason);
-      throw new TypeError(NOT_ACCEPTED);
-    }
+    checkClose(code, reason, this.closeRules);
+    if (!this.accepted && this.readyState === 1) throw new TypeError(NOT_ACCEPTED);
     if (this.#peerClosed && this.readyState === 2) {
       // Half-open: the peer's close event was dispatched; this is the reply, and the end is done.
-      this.checkClose(code, reason);
       this.#peerClosed = false;
       this._post({ t: "c", code: code ?? 1005, reason: reason ?? "" });
       this._state = 3;
@@ -178,7 +184,6 @@ export class CfWebSocket extends ServerWebSocket {
       return;
     }
     // After the Blobs still being read, which were sent before it.
-    this.checkClose(code, reason);
     this.#closeQueued = true;
     this.#enqueue(async () => {
       this.#closeQueued = false;
@@ -204,9 +209,8 @@ export class CfWebSocket extends ServerWebSocket {
     });
   }
 
-  protected override checkClose(code: number | undefined, reason: string | undefined): void {
-    checkClose(code, reason);
-  }
+  /** `close()` checked the code and reason already, with the project's rules. */
+  protected override checkClose(_code: number | undefined, _reason: string | undefined): void {}
 
   protected override _onClosed(): void {
     serverEnds.delete(this);
@@ -303,9 +307,115 @@ interface HostSocket {
   set binaryType(value: string);
   send(data: unknown): void;
 }
-const HostWebSocket = (
-  globalThis as { WebSocket?: new (url: string, p?: string | string[]) => HostSocket }
-).WebSocket;
+type HostSocketClass = new (
+  url: string,
+  p?: string | string[] | Record<string, unknown>,
+) => HostSocket;
+const HostWebSocket = (globalThis as { WebSocket?: HostSocketClass }).WebSocket;
+
+/** The host's `ErrorEvent` (browsers), or one of the same shape (Node 22 has none). */
+const ErrorEventClass =
+  (globalThis as unknown as { ErrorEvent?: new (type: string, init: object) => Event })
+    .ErrorEvent ??
+  class ErrorEvent extends Event {
+    readonly message: string;
+    readonly error: unknown;
+    constructor(type: string, init: { message?: string; error?: unknown } = {}) {
+      super(type);
+      this.message = init.message ?? "";
+      this.error = init.error;
+    }
+  };
+
+/**
+ * The client socket `new WebSocket(url)` gives for an address the internet service refuses, as
+ * workerd's: it never opens; an `error` event (workerd's internal error, "Uncaught Error: …") and
+ * then a `close` event (1006, "Failed to establish websocket connection") come once the script
+ * has returned, and the socket is CLOSED.
+ */
+class RefusedClientSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readonly url: string;
+  readonly protocol = "";
+  readonly extensions = "";
+  readonly bufferedAmount = 0;
+  readyState = 0;
+  #binaryType = "blob";
+  #handlers = new Map<string, EventListener>();
+  #pedantic: boolean;
+
+  constructor(url: string, pedantic: boolean) {
+    super();
+    this.url = url;
+    this.#pedantic = pedantic;
+    setTimeout(() => {
+      this.readyState = 3;
+      const error = internalError();
+      this.dispatchEvent(
+        new ErrorEventClass("error", { message: `Uncaught Error: ${error.message}`, error }),
+      );
+      this.dispatchEvent(
+        new WorkersCloseEvent("close", {
+          code: 1006,
+          reason: "Failed to establish websocket connection",
+          wasClean: false,
+        }),
+      );
+    }, 0);
+  }
+  get binaryType(): string {
+    return this.#binaryType;
+  }
+  set binaryType(value: string) {
+    if (value === "blob" || value === "arraybuffer") this.#binaryType = value;
+  }
+  send(_data: unknown): void {
+    if (this.readyState === 0) {
+      if (this.#pedantic) throw new DOMException("Still in CONNECTING state.", "InvalidStateError");
+      throw new TypeError(NOT_ACCEPTED);
+    }
+  }
+  close(_code?: number, _reason?: string): void {}
+  #handler(type: string): EventListener | null {
+    return this.#handlers.get(type) ?? null;
+  }
+  #setHandler(type: string, value: unknown): void {
+    const old = this.#handlers.get(type);
+    if (old) this.removeEventListener(type, old);
+    this.#handlers.delete(type);
+    if (typeof value === "function") {
+      this.#handlers.set(type, value as EventListener);
+      this.addEventListener(type, value as EventListener);
+    }
+  }
+  get onopen() {
+    return this.#handler("open");
+  }
+  set onopen(v) {
+    this.#setHandler("open", v);
+  }
+  get onmessage() {
+    return this.#handler("message");
+  }
+  set onmessage(v) {
+    this.#setHandler("message", v);
+  }
+  get onerror() {
+    return this.#handler("error");
+  }
+  set onerror(v) {
+    this.#setHandler("error", v);
+  }
+  get onclose() {
+    return this.#handler("close");
+  }
+  set onclose(v) {
+    this.#setHandler("close", v);
+  }
+}
 
 /**
  * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only
@@ -330,6 +440,15 @@ function workerdClientClass(pedantic: boolean) {
   };
 }
 
+/** The absolute URL of `new WebSocket(url)`, or undefined (the host's class then throws its SyntaxError). */
+function parsedUrl(url: unknown): URL | undefined {
+  try {
+    return new URL(String(url));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The `WebSocket` global of Worker code. On workerd one class covers both ends of a
  * WebSocketPair and the client sockets `new WebSocket(url)` opens, and libraries rely on that:
@@ -337,15 +456,22 @@ function workerdClientClass(pedantic: boolean) {
  * `WebSocket.prototype.deserializeAttachment.call(ws)` and compares `readyState` with
  * `WebSocket.READY_STATE_OPEN`. So its prototype is the server end's (`CfWebSocket`), its
  * statics are workerd's, `instanceof` holds for both kinds, and `new WebSocket(url)` still opens
- * the host's client socket (`workerdClientClass`). `pedantic`: the project's `pedantic_wpt`.
+ * the host's client socket (`workerdClientClass`), within the internet service `network`
+ * (core/network.ts: by default, public addresses only). `pedantic`: the project's `pedantic_wpt`.
  */
-function workersWebSocketClass(pedantic: boolean) {
+function workersWebSocketClass(pedantic: boolean, network: WorkerNetwork) {
   const Client = workerdClientClass(pedantic);
   function WebSocket(this: unknown, url: string, protocols?: string | string[]): object {
     if (!new.target)
       throw new TypeError("Failed to construct 'WebSocket': Please use the 'new' operator.");
     if (!Client) throw new Error("WebSocket clients are not available in this realm.");
-    return new Client(url, protocols);
+    const target = parsedUrl(url);
+    if (target && refusedUrlNow(network, target))
+      return new RefusedClientSocket(target.href, pedantic);
+    if (!network.webSocketInit) return new Client(url, protocols);
+    const list =
+      protocols === undefined ? [] : typeof protocols === "string" ? [protocols] : protocols;
+    return new Client(url, { ...network.webSocketInit, protocols: list });
   }
   WebSocket.prototype = CfWebSocket.prototype;
   const states = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 } as const;
@@ -355,7 +481,9 @@ function workersWebSocketClass(pedantic: boolean) {
   }
   Object.defineProperty(WebSocket, Symbol.hasInstance, {
     value: (v: unknown) =>
-      v instanceof CfWebSocket || (HostWebSocket !== undefined && v instanceof HostWebSocket),
+      v instanceof CfWebSocket ||
+      v instanceof RefusedClientSocket ||
+      (HostWebSocket !== undefined && v instanceof HostWebSocket),
   });
   return WebSocket as unknown as typeof CfWebSocket & {
     new (url: string, protocols?: string | string[]): CfWebSocket;
@@ -366,10 +494,24 @@ function workersWebSocketClass(pedantic: boolean) {
   };
 }
 
-/** The `WebSocket` global of Worker code (see `workersWebSocketClass`). */
-export const WorkersWebSocket = workersWebSocketClass(false);
+/** The `WebSocket` global of Worker code (see `workersWebSocketClass`): public addresses only. */
+export const WorkersWebSocket = workersWebSocketClass(false, workerNetwork());
 /** The `WebSocket` global of a project with the `pedantic_wpt` compatibility flag. */
-export const PedanticWorkersWebSocket = workersWebSocketClass(true);
+export const PedanticWorkersWebSocket = workersWebSocketClass(true, workerNetwork());
+
+const classes = new WeakMap<WorkerNetwork, [typeof WorkersWebSocket, typeof WorkersWebSocket]>();
+/** The `WebSocket` global of Worker code whose internet service is `network`. */
+export function workersWebSocketWithin(
+  network: WorkerNetwork,
+  pedantic: boolean,
+): typeof WorkersWebSocket {
+  let pair = classes.get(network);
+  if (!pair) {
+    pair = [workersWebSocketClass(false, network), workersWebSocketClass(true, network)];
+    classes.set(network, pair);
+  }
+  return pair[pedantic ? 1 : 0];
+}
 
 /** `new WebSocketPair()` → `{ 0: client, 1: server }`, entangled over a MessageChannel. */
 export class WebSocketPair {
@@ -400,6 +542,40 @@ export class StandardWebSocketPair extends WebSocketPair {
     this[0].binaryType = "blob";
     this[1].binaryType = "blob";
   }
+}
+
+/** The WebSocket compatibility flags of a project, as `webSocketPairClass` takes them. */
+export interface WebSocketPairFlags extends CloseRules {
+  /** `websocket_standard_binary_type`. */
+  standardBinaryType: boolean;
+}
+
+const pairClasses = new Map<string, typeof WebSocketPair>();
+
+/**
+ * The `WebSocketPair` global of a project with these flags: `StandardWebSocketPair` or
+ * `WebSocketPair`, whose ends take the close codes and reasons the flags allow (`closeRules`).
+ * One class per combination, so that projects with the same flags share it.
+ */
+export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketPair {
+  const rules: CloseRules = {
+    pedanticWpt: flags.pedanticWpt,
+    reasonByteLimit: flags.reasonByteLimit,
+  };
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}`;
+  let cls = pairClasses.get(key);
+  if (!cls) {
+    const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
+    cls = class WebSocketPair extends Base {
+      constructor() {
+        super();
+        this[0].closeRules = rules;
+        this[1].closeRules = rules;
+      }
+    };
+    pairClasses.set(key, cls);
+  }
+  return cls;
 }
 
 /**

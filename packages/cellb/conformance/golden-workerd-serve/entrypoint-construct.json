@@ -1,0 +1,91 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /stateless",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "WorkerEntrypoint": {
+          "withoutNew": "TypeError: Failed to construct 'WorkerEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "withoutNewNoArgs": "TypeError: Failed to construct 'WorkerEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "applied": "TypeError: Failed to construct 'WorkerEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "noArgs": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'.",
+          "undefinedCtx": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'.",
+          "nullCtx": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'.",
+          "numberCtx": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'.",
+          "noEnv": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "nullEnv": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "numberEnv": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "stringEnv": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "functionEnv": "ok",
+          "extraArgs": "ok",
+          "plainCtx": "ok",
+          "nullProtoCtx": "ok",
+          "functionCtx": "ok",
+          "inheritedCtx": "ok",
+          "spreadCtx": "ok",
+          "sub": "ok",
+          "subFields": [true, true, 1, 1, true],
+          "subNoArgs": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'."
+        },
+        "WorkflowEntrypoint": {
+          "withoutNew": "TypeError: Failed to construct 'WorkflowEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "withoutNewNoArgs": "TypeError: Failed to construct 'WorkflowEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "applied": "TypeError: Failed to construct 'WorkflowEntrypoint': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "noArgs": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "undefinedCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "nullCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "numberCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "noEnv": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "nullEnv": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "numberEnv": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "stringEnv": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 2 is not of type 'Object'.",
+          "functionEnv": "ok",
+          "extraArgs": "ok",
+          "plainCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "nullProtoCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "functionCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "inheritedCtx": "ok",
+          "spreadCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+          "sub": "ok",
+          "subFields": [true, true, 1, 1, true],
+          "subNoArgs": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'."
+        },
+        "durableObjectWithContext": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'."
+      }
+    },
+    {
+      "request": "GET /durable-object",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "DurableObject": {
+          "withoutNew": "TypeError: Failed to construct 'DurableObjectBase': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "withoutNewNoArgs": "TypeError: Failed to construct 'DurableObjectBase': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "applied": "TypeError: Failed to construct 'DurableObjectBase': Please use the 'new' operator, this object constructor cannot be called as a function.",
+          "noArgs": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "undefinedCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "nullCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "numberCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "noEnv": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 2 is not of type 'Object'.",
+          "nullEnv": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 2 is not of type 'Object'.",
+          "numberEnv": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 2 is not of type 'Object'.",
+          "stringEnv": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 2 is not of type 'Object'.",
+          "functionEnv": "ok",
+          "extraArgs": "ok",
+          "plainCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "nullProtoCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "functionCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "inheritedCtx": "ok",
+          "spreadCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
+          "sub": "ok",
+          "subFields": [true, true, 1, 1, true],
+          "subNoArgs": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'."
+        },
+        "workflowWithState": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+        "entrypointWithState": "ok"
+      }
+    }
+  ]
+}

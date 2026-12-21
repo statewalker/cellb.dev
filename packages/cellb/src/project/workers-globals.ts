@@ -5,17 +5,23 @@
  * EXTERNAL module (workers-globals-module.ts): if it were bundled, the injected `Response` would
  * also replace the `Response` that CellsResponse itself extends.
  */
-import { crossRequestPromises, pedanticWpt, standardBinaryType } from "cellb:compat";
+import {
+  closeReasonByteLimit,
+  crossRequestPromises,
+  network,
+  pedanticWpt,
+  standardBinaryType,
+} from "cellb:compat";
 import {
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
   gatedSetTimeout,
   gatedWithResolvers,
-  WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
-  StandardWebSocketPair,
   WebSocket as WorkersWebSocket,
+  webSocketPairClass,
+  workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
@@ -30,11 +36,26 @@ export {
 // The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
 
-/** The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. */
-export const WebSocket = pedanticWpt ? PedanticWebSocket : WorkersWebSocket;
+/**
+ * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client
+ * sockets reach the addresses the bundle's internet service allows ("cellb:compat"'s `network`,
+ * core/network.ts; by default public ones only).
+ */
+export const WebSocket = network
+  ? workersWebSocketWithin(network, pedanticWpt)
+  : pedanticWpt
+    ? PedanticWebSocket
+    : WorkersWebSocket;
 
-/** The project's `websocket_standard_binary_type` flag ("cellb:compat", one per bundle). */
-export const WebSocketPair = standardBinaryType ? StandardWebSocketPair : LegacyWebSocketPair;
+/**
+ * The project's `websocket_standard_binary_type`, `pedantic_wpt` and
+ * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle).
+ */
+export const WebSocketPair = webSocketPairClass({
+  standardBinaryType,
+  pedanticWpt,
+  reasonByteLimit: closeReasonByteLimit,
+});
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";

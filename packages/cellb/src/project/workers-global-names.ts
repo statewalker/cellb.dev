@@ -12,6 +12,8 @@ export const WORKERS_GLOBAL_NAMES = [
   "WebSocketRequestResponsePair",
   "WebSocket",
   "CloseEvent",
+  // The internet service's fetch (core/network.ts): by default public addresses only.
+  "fetch",
 ] as const;
 
 /**

@@ -27,6 +27,8 @@ export interface TabShardInit {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
@@ -111,6 +113,8 @@ export interface FragmentShardAdd {
   code: BrowserProjectOptions["code"];
   assetFiles?: BrowserProjectOptions["assetFiles"];
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
 }

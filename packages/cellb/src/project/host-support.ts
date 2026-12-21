@@ -66,8 +66,13 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "global_fetch_strictly_public",
   "assets_navigation_prefers_asset_serving",
   "assets_navigation_has_no_effect",
-  // The project's WebSocket: send() while CONNECTING throws the standard's InvalidStateError.
+  // The project's WebSocket: send() while CONNECTING throws the standard's InvalidStateError,
+  // and close() takes only 1000 and 3000-4999.
   "pedantic_wpt",
+  "non_pedantic_wpt",
+  // close() refuses a reason of more than 123 UTF-8 bytes (on from compatibility date 2026-03-03).
+  "websocket_close_reason_byte_limit",
+  "no_websocket_close_reason_byte_limit",
   // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
   "web_socket_auto_reply_to_close",
 ] as const;

@@ -38,6 +38,17 @@ What that realm does **not** take away:
 - **The network, beyond `fetch`.** `globalOutbound: null` replaces the global `fetch()` with one that
   throws; a Fetcher as `globalOutbound` receives its fetches. Neither removes the host's other
   network APIs, such as the `WebSocket` global.
+- **Private addresses, by name, in a tab.** Worker code's `fetch()`, `connect()` and
+  `new WebSocket(url)` reach public addresses only, as on `workerd serve` with a wrangler
+  configuration: loopback (127.0.0.0/8, ::1), private (10/8, 172.16/12, 192.168/16, fc00::/7),
+  link-local (169.254/16, fe80::/10), CGNAT (100.64/10) and reserved ranges are refused, workerd's
+  `PeerFilter` rules. On Node the address is checked after DNS and the connection dials the
+  address checked, redirects included. A tab cannot resolve names: it refuses IP literals and
+  `localhost`, and a name resolving to a LAN address goes through (the browser's own
+  Private Network Access rules still apply). Only the host opens private addresses
+  (`network: { allow: ["public", "private"] }`, `cellb serve --allow-private-network`), never a
+  project's wrangler configuration. Bindings, peers, the bucket and the endpoints the host names
+  (`ai`, `browser`) are not filtered.
 - **CPU, memory and storage.** CellB enforces no limits per Worker or per object. Calls into a loaded
   Worker have no timeout, and one that never returns holds its caller.
 

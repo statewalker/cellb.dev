@@ -422,10 +422,11 @@ describe("P07w a WebSocketPair's ends keep workerd's semantics", () => {
     expect(await serverClosed).toMatchObject({ code: 1000, reason: "client reply" });
   });
 
-  it("Worker code may not send 1001; goAway() does, for the ends accepted here", async () => {
+  it("Worker code may not send 1001 under pedantic_wpt; goAway() does, for the ends accepted here", async () => {
     const [client, server] = pair();
     client.accept();
     server.accept();
+    server.closeRules = { pedanticWpt: true, reasonByteLimit: true };
     expect(() => server.close(1001)).toThrow();
     const closed = next<CloseEvent>(client, "close");
     CfWebSocket.goAway("moving");

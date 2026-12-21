@@ -9,6 +9,13 @@ import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import { idFromName } from "../core/id.js";
+import {
+  guardedFetch,
+  hostFetch,
+  NETWORK_OPTIONS,
+  type NetworkOptions,
+  workerNetwork,
+} from "../core/network.js";
 import { defaultStorageFormat, type StorageFormat } from "../core/object-tables.js";
 import {
   type CellRuntime,
@@ -246,6 +253,18 @@ export interface ProjectHost
    * #192), asked per call; without it such bindings are reported.
    */
   services?: ServiceResolver;
+  /**
+   * Worker code's global `fetch` (the internet service, core/network.ts), built by the host:
+   * loaded Workers whose `globalOutbound` is not set reach the internet through it, as a Worker
+   * Loader's code shares workerd's internet service. Default: the realm's `fetch`, public
+   * addresses only.
+   */
+  workerFetch?: typeof fetch;
+  /**
+   * The addresses Worker code may reach (core/network.ts): what a host that bundles the code
+   * itself (Node) gives its `fetch` and `WebSocket`. Default: public addresses only.
+   */
+  network?: NetworkOptions;
 }
 
 /**
@@ -577,8 +596,14 @@ export function createProjectRuntime(
       sqlExtensions.push("sqlite_vec"); // vec0 virtual tables, as on celld
     else if (f === "nodejs_compat" || f === "nodejs_compat_v2")
       continue; // the host's bundler maps node:*
-    else if (f === "websocket_standard_binary_type" || f === "pedantic_wpt")
-      continue; // the host picks the project's WebSocketPair and WebSocket
+    else if (
+      f === "websocket_standard_binary_type" ||
+      f === "pedantic_wpt" ||
+      f === "non_pedantic_wpt" ||
+      f === "websocket_close_reason_byte_limit" ||
+      f === "no_websocket_close_reason_byte_limit"
+    )
+      continue; // the host picks the project's WebSocketPair and WebSocket (webSocketFlagsOf)
     else if (f === "web_socket_auto_reply_to_close")
       continue; // the ends reply to a close frame unless accepted with allowHalfOpen
     else if (
@@ -589,7 +614,7 @@ export function createProjectRuntime(
     else if (f === "allow_irrevocable_stub_storage")
       continue; // ctx.exports stubs are stored either way; ctx.restore() is not provided
     else if (f === "global_fetch_strictly_public")
-      continue; // accepted, not enforced: fetch reaches private addresses, as in local development
+      continue; // the default: Worker code reaches public addresses only (core/network.ts)
     else if (
       f === "assets_navigation_prefers_asset_serving" ||
       f === "assets_navigation_has_no_effect"
@@ -696,6 +721,11 @@ export function createProjectRuntime(
       await isolated.close?.();
     };
   }
+  // Loaded code without a `globalOutbound` of its own reaches the internet as the project does.
+  const internet = {
+    fetch: host.workerFetch ?? guardedFetch(hostFetch, workerNetwork(host.network)),
+    [NETWORK_OPTIONS]: host.network,
+  };
   for (const l of config.worker_loaders ?? []) {
     // support.worker_loaders is host.loadModules' presence (host-support.ts)
     if (!support.worker_loaders.supported || !host.loadModules) {
@@ -704,8 +734,8 @@ export function createProjectRuntime(
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
     env[l.binding] = host.isolatedModules
-      ? workerLoader(host.isolatedModules) // facets of loaded code run in the isolate as well
-      : workerLoader(host.loadModules);
+      ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet));
   }
   // Cron Triggers (validated at load time like `celld deploy` does).
   const crons = config.triggers?.crons ?? [];
@@ -948,6 +978,28 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 }
 
 /**
+ * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`,
+ * `pedantic_wpt` (`non_pedantic_wpt` turns it off) and `websocket_close_reason_byte_limit` (on
+ * from compatibility date 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off).
+ */
+export function webSocketFlagsOf(config: WranglerConfig): {
+  standardBinaryType: boolean;
+  pedanticWpt: boolean;
+  reasonByteLimit: boolean;
+} {
+  const flags = config.compatibility_flags ?? [];
+  const reasonByteLimit = flags.includes("no_websocket_close_reason_byte_limit")
+    ? false
+    : flags.includes("websocket_close_reason_byte_limit") ||
+      (config.compatibility_date ?? "") >= "2026-03-03";
+  return {
+    standardBinaryType: flags.includes("websocket_standard_binary_type"),
+    pedanticWpt: flags.includes("pedantic_wpt") && !flags.includes("non_pedantic_wpt"),
+    reasonByteLimit,
+  };
+}
+
+/**
  * workerd fills `process.env` with the project's text `vars` under nodejs_compat from
  * compatibility date 2025-04-01 (`nodejs_compat_populate_process_env`), unless
  * `nodejs_compat_do_not_populate_process_env` is set. Frameworks read their settings there
@@ -1016,4 +1068,20 @@ function migrateCelldData(
   });
   kv?.waitFor(run);
   queues?.waitFor(run);
+}
+
+/**
+ * A Worker Loader whose loaded code, when its `globalOutbound` is not set, reaches the internet
+ * through `internet` (the project's own internet service, core/network.ts). Keeps the loader's
+ * own methods (`warm`, `close`).
+ */
+function withInternet(load: ModuleLoader, internet: { fetch: typeof fetch }): ModuleLoader {
+  const wrapped: ModuleLoader = (id, code, logs, signal) =>
+    load(
+      id,
+      code.globalOutbound === undefined ? { ...code, globalOutbound: internet } : code,
+      logs,
+      signal,
+    );
+  return Object.assign(wrapped, load);
 }

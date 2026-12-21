@@ -31,7 +31,18 @@ async function sourceFiles(sources: [string, string][]) {
 scope.addEventListener("message", async (e) => {
   if (!e.ports[0]) return; // not a job (the page's answers about sites)
   const reply = (v: unknown) => (e.ports[0] as MessagePort).postMessage(v);
-  const { url, sources, compile, data, runs, importCells, overwrite, exportCells } = e.data as {
+  const {
+    url,
+    sources,
+    compile,
+    data,
+    runs,
+    importCells,
+    overwrite,
+    exportCells,
+    format,
+    network,
+  } = e.data as {
     url?: string;
     sources?: [string, string][];
     compile?: "bundle" | "site";
@@ -42,6 +53,10 @@ scope.addEventListener("message", async (e) => {
     overwrite?: boolean;
     /** Export the cells after the last run (#199), as `[name, base64]`. */
     exportCells?: boolean;
+    /** The objects' storage format (workerd's: the pool laid out as workerd serve's data dir). */
+    format?: "celld" | "workerd";
+    /** The addresses the Worker may reach (public only by default, as `workerd serve`). */
+    network?: { allow?: string[]; deny?: string[] };
   };
   try {
     const out: { status: number; type: string | null; body: string }[][] = [];
@@ -66,8 +81,10 @@ scope.addEventListener("message", async (e) => {
             data,
             compile: compile ? await compiler(compile) : undefined,
             importCells: cells,
+            format,
+            network,
           })
-        : await loadProject(url as string, { data, importCells: cells });
+        : await loadProject(url as string, { data, importCells: cells, format, network });
       name = project.config.name ?? "";
       unsupported = project.unsupported;
       const responses = [];

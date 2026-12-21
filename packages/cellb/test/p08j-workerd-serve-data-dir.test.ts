@@ -348,6 +348,73 @@ describe.skipIf(!esbuild)("P08j CellB's data directory as workerd serve's", () =
   }, 60_000);
 });
 
+// Facets deleted (`ctx.facets.delete`): workerd removes the facet's database and its facets'
+// (server/factory/worker-factory-actor.c++, `deleteFacet`), and keeps their entries in
+// `<id>.facets`, so that a facet of the name made again gets its number back. A facet that never
+// ran is numbered as it is deleted.
+const FACETS_CONFIG = {
+  name: "facets",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  durable_objects: { bindings: [{ name: "P", class_name: "Parent" }] },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["Parent"] }],
+};
+const FACETS_WORKER = `import { DurableObject } from "cloudflare:workers";
+export class Child extends DurableObject {
+  async bump(inner) {
+    const n = ((await this.ctx.storage.get("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    if (inner) await this.ctx.facets.get(inner, () => ({ class: this.ctx.exports.Child })).bump();
+    return n;
+  }
+}
+export class Parent extends DurableObject {
+  facet(name) {
+    return this.ctx.facets.get(name, () => ({ class: this.ctx.exports.Child }));
+  }
+  async fetch(request) {
+    const [, op, name, inner] = new URL(request.url).pathname.split("/");
+    if (op === "bump") return Response.json(await this.facet(name).bump(inner));
+    await this.ctx.storage.put("seen", true);
+    this.ctx.facets.delete(name);
+    return Response.json("deleted");
+  }
+}
+export default {
+  fetch(request, env) {
+    return env.P.getByName("p").fetch(request);
+  },
+};
+`;
+
+describe.skipIf(!esbuild)("P08j facets deleted as workerd serve deletes them", () => {
+  it("the facet's files and its facets' go; the index keeps their numbers", async () => {
+    const project = () => writeProject(FACETS_CONFIG, FACETS_WORKER);
+    const { wd, workerd } = await compare(project, [
+      "/bump/a/b",
+      "/bump/c",
+      "/delete/a",
+      "/delete/never",
+      "/bump/c",
+      "/bump/a",
+    ]);
+    // a (1) and its b (2) went with the delete; a came back as 1, never got 4.
+    expect(workerd).toEqual(["1", "1", '"deleted"', '"deleted"', "2", "1"]);
+    // (Reading the databases left their -wal and -shm.)
+    const kept = entries(wd).filter(
+      (f) => f.startsWith("facets-Parent/") && !/-(wal|shm)$/.test(f),
+    );
+    expect(kept).toEqual([
+      "facets-Parent/",
+      expect.stringMatching(/\.1\.sqlite$/),
+      expect.stringMatching(/\.3\.sqlite$/),
+      expect.stringMatching(/\.facets$/),
+      expect.stringMatching(/[0-9a-f]{64}\.sqlite$/),
+      "facets-Parent/metadata.sqlite",
+    ]);
+  }, 60_000);
+});
+
 describe.skipIf(!esbuild)("P08j CellB's data directory with every kind of storage", () => {
   it("the same files where workerd serve keeps them; byte for byte but what is random", async () => {
     const wd = temp("p08j-workerd-");

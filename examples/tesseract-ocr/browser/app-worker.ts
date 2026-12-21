@@ -17,7 +17,14 @@ scope.onmessage = async (e) => {
     | { type: "stop" };
   try {
     if (msg.type === "start") {
-      project = await loadProject(new URL("/app/", scope.location.origin).href, { data: msg.data });
+      // The app fetches its models from this page's origin (localhost in tests): CellB, as
+      // workerd serve, refuses loopback and private addresses unless the host opens them
+      // (`network`, @statewalker/cellb 0.25+; typed loosely while this uses the released 0.24).
+      const network = { network: { allow: ["public", "private"] } } as object;
+      project = await loadProject(new URL("/app/", scope.location.origin).href, {
+        data: msg.data,
+        ...network,
+      });
       port.postMessage({ ok: true, unsupported: project.unsupported });
     } else if (msg.type === "fetch") {
       if (!project) throw new Error("the app is not loaded");

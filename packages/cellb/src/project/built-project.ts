@@ -13,6 +13,7 @@ import type { AssetFile, AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import type { ContainerEngine } from "../container.js";
+import type { NetworkOptions } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { parseJsonc } from "./jsonc.js";
 import type { ServiceResolver } from "./service-bindings.js";
@@ -111,6 +112,15 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * gives a short one (#459).
    */
   closeGraceMs?: number;
+  /**
+   * The addresses Worker code's global `fetch()`, `connect()` and `new WebSocket(url)` may reach:
+   * workerd's internet service (`network = (allow = […], deny = […])`). Default `{ allow:
+   * ["public"] }`, as `workerd serve` with a wrangler configuration: loopback and private
+   * addresses (127.0.0.1, 10.0.0.5, `localhost`) are refused. `{ allow: ["public", "private"] }`
+   * (`PRIVATE_NETWORK`) reaches them too. A host's option only: the project's configuration
+   * cannot open it. Bindings and CellB's own traffic are not filtered.
+   */
+  network?: NetworkOptions;
   /**
    * The host's own log: what `workerd serve` prints about the config (the assets service's
    * warnings about `_redirects` and `_headers`), never the Worker's console. Default: stderr on

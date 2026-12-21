@@ -14,7 +14,7 @@ scope.onmessage = async (e) => {
     name: string;
     baseUrl: string;
     config: WranglerConfig;
-    assets: [string, string][];
+    assets: [string, string, string?][];
     scenario: string;
     wsServer?: string;
     paths?: string[];

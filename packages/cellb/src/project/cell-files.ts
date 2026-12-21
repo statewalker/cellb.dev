@@ -35,9 +35,10 @@ export interface HandOver {
   readonly to?: string;
 }
 
-const SEGMENT = /^[\w.-]+$/;
+// `~`: workerd's namespace directories (`layout-Gone~1`, a class key reused after a delete).
+const SEGMENT = /^[\w.~-]+$/;
 
-/** A path an import may write: relative, `/`-separated segments of `[\w.-]`, no `.` or `..`. */
+/** A path an import may write: relative, `/`-separated segments of `[\w.~-]`, no `.` or `..`. */
 function checkPath(path: string): string[] {
   const segments = path.split("/");
   for (const s of segments)

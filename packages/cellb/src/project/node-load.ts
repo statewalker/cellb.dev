@@ -39,7 +39,9 @@ import {
   urlReader,
 } from "./built-project.js";
 import { assertNotHandedOver } from "./cell-files.js";
+import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import {
   loadNodeProject,
   nodeIsolatedLoader,
@@ -56,6 +58,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage> & {
@@ -199,6 +202,8 @@ function nodeHost(
     hibernateAfterMs: options.hibernateAfterMs,
     ...(options.log ? { log: options.log } : {}),
     closeGraceMs: options.closeGraceMs,
+    network: options.network,
+    workerFetch: nodeWorkerFetch(options.network),
     // Facets of loaded code (in their isolates) keep their files here too (#438).
     ...(options.data ? { dataDir: resolve(options.data) } : {}),
   };
@@ -215,21 +220,21 @@ async function runBuilt(
 ): Promise<LoadedProject> {
   const { dataDir, ...host } = hostOptions;
   const { config } = built;
-  const flags = config.compatibility_flags ?? [];
   const scope = workerScope(loadTimeEnv(config, host.ai));
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
+  (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
   g.__cellsGlobals = {
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
     Response: workersGlobals.CellsResponse,
-    WebSocketPair: flags.includes("websocket_standard_binary_type")
-      ? workersGlobals.StandardWebSocketPair
-      : workersGlobals.WebSocketPair,
-    WebSocket: flags.includes("pedantic_wpt")
-      ? workersGlobals.PedanticWebSocket
-      : workersGlobals.WebSocket,
+    WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    WebSocket: workersGlobals.workersWebSocketWithin(
+      nodeWorkerNetwork(host.network),
+      webSocketFlagsOf(config).pedanticWpt,
+    ),
+    fetch: host.workerFetch ?? nodeWorkerFetch(host.network),
     // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
     // without handle_cross_request_promise_resolution.
     gatedWithResolvers: handlesCrossRequestPromises(config)

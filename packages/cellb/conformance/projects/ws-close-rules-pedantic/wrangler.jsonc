@@ -1,0 +1,7 @@
+{
+  // pedantic_wpt: only 1000 and 3000-4999; the reason limit turned off by its disable flag.
+  "name": "ws-close-rules-pedantic",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["pedantic_wpt", "no_websocket_close_reason_byte_limit"]
+}

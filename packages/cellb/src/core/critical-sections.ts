@@ -1,9 +1,16 @@
-import { asyncSlot } from "./async-context.js";
+import { asyncSlot, syncSlot } from "./async-context.js";
 import { currentStorage, type DurableObjectStorage } from "./storage.js";
 
 /** The innermost blockConcurrencyWhile() section the running code belongs to (Node, AsyncContext). */
 const sectionSlot = asyncSlot("cellb.critical-section");
 const byStorage = new WeakMap<DurableObjectStorage, CriticalSections>();
+/**
+ * Without async context: the section whose callback runs synchronously now (up to its first
+ * `await`). With currentStorage() (storage.ts: the object whose event handler runs synchronously
+ * now), it tells code where neither the polyfill's frames nor async stacks do (another engine's
+ * stacks, a callback the stack method cannot see).
+ */
+const syncSection = sectionSlot ? undefined : syncSlot("cellb.critical-section");
 
 // ---- Context without AsyncLocalStorage or AsyncContext (browsers today) -------------------------
 //
@@ -13,7 +20,9 @@ const byStorage = new WeakMap<DurableObjectStorage, CriticalSections>();
 //   them (nodejs_compat, whose awaits are lowered): cellb keeps its own keys in them;
 // - V8's async stack traces, for native awaits: a section's callback (and an event's handler)
 //   runs inside an async function of a unique name, which stays in the async stack of everything
-//   the callback awaits. Other engines' stacks have no async frames: a probe turns this off there.
+//   the callback awaits. Other engines' stacks have no async frames: a probe turns this off there;
+// - the synchronous window (`syncSection`, and storage.ts's current object): what runs
+//   synchronously inside an event's handler or a section's callback, up to its first `await`.
 //
 // Neither sees through everything (a callback not awaited, a continuation of cellb's own code), so
 // in a browser a section waits for its siblings only where the code is known to be this object's
@@ -110,7 +119,7 @@ function origin(): Origin {
       inEvent: inWorkerEvent(),
     };
   }
-  const tokens: unknown[] = [polyfillGet(SECTION_KEY)];
+  const tokens: unknown[] = [polyfillGet(SECTION_KEY), syncSection?.get()];
   const known = eventOf();
   return {
     sections: known === WORKER_EVENT ? undefined : (known as CriticalSections | undefined),
@@ -122,10 +131,14 @@ function origin(): Origin {
 /**
  * The event code runs for, in a browser: an object's sections, WORKER_EVENT, or undefined when
  * unknown. The innermost event wins: an object's event called from a Worker's runs for the object.
+ * Without polyfill frames, a section running synchronously names its storage (`currentStorage()`).
  */
 function eventOf(): CriticalSections | typeof WORKER_EVENT | undefined {
   const known = polyfillGet(OBJECT_KEY) as CriticalSections | typeof WORKER_EVENT | undefined;
-  if (known || !asyncStacks) return known;
+  if (known) return known;
+  const storage = currentStorage();
+  const current = storage && byStorage.get(storage);
+  if (current || !asyncStacks) return current;
   for (const [, frame, n] of eventFrames()) {
     if (frame === WORKER_FRAME) return WORKER_EVENT;
     const sections = byNumber.get(Number(n))?.deref();
@@ -218,8 +231,9 @@ export class CriticalSections {
 
   #enter<T>(token: number, fn: () => Promise<T>): Promise<T> {
     if (sectionSlot) return sectionSlot.run(token, fn);
+    const slot = syncSection as NonNullable<typeof syncSection>;
     return polyfillRun(SECTION_KEY, token, () =>
-      asyncStacks ? framed(SECTION_FRAME, token, fn) : fn(),
+      slot.run(token, () => (asyncStacks ? framed(SECTION_FRAME, token, fn) : fn())),
     ) as Promise<T>;
   }
 

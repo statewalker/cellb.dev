@@ -47,6 +47,12 @@ fails, and what differs in Firefox and WebKit.
   dispatcher behind the tabs' router (`installProjectRouter`) come from
   `@statewalker/webrun-http-browser`. CellB adds the router's URLs, its shard routing, the page's
   cookies and the host page.
+- **A tab cannot resolve names.** Worker code reaches public addresses only, as on `workerd
+  serve`; a tab refuses a `fetch()`, `connect()` or `new WebSocket(url)` to a loopback or private
+  IP literal or `localhost` with workerd's errors, and lets names through. A page that serves the
+  project from its own `localhost` origin, and lets the Worker fetch from it, passes
+  `network: { allow: ["public", "private"] }` to `loadProject`, `browserProjectRuntime`,
+  `startProjectShards` or `joinProjectShards` ([Workers](services/workers.md)).
 - **Without an open page nothing runs.** No page means no Dedicated Worker and no SQLite. Cells
   that must stay reachable live on a fleet bucket that server nodes share.
 
@@ -377,12 +383,16 @@ ServiceWorker and the shard worker). The package provides `CellRouter`, `createS
 #### Exporting the cells: `exportCells()`
 
 A project loaded with an OPFS pool (no bucket) has `exportCells()` on its `LoadedProject`: each
-cell's database as `[file name, bytes]`, read from the pool. The names are the ones
-`nodeSqliteOpener(dir)` gave the same cells before it took workerd serve's layout, so the files
-placed in a data directory make `loadProject(dir, { data })` on Node start where the browser's cells
-are (in workerd's format they move to `<uniqueKey>/<id>.sqlite` on that first open,
-[data directory](workerd-format.md#the-local-data-directory)). A Node data directory in workerd's
-format holds its objects under those directories, which the pool does not read back yet. With a bucket it
+cell's database as `[path, bytes]`, read from the pool, by path. The paths are a Node data
+directory's for the same cells (`nodeSqliteOpener(dir)`): in workerd's storage format the pool is
+laid out as `workerd serve --data-dir` lays out its state directory
+([data directory](workerd-format.md#the-local-data-directory)), `<uniqueKey>/<id>.sqlite`, the
+facets' `<id>.<n>.sqlite` with their index `<id>.facets`, each namespace's `metadata.sqlite`, the
+bundled services' `d1/`, `kv/`, `queues/` directories; in celld's format the flat
+`<Class>_<id>.sqlite`. So the files placed in a data directory make `loadProject(dir, { data })` on
+Node start where the browser's cells are, and the tree is the same on both sides. A pool an
+earlier CellB wrote in workerd's format (flat names, CellB's alarm index) is moved into the layout
+on its first open, as a Node data directory is. With a bucket it
 returns nothing: the bucket already holds the cells. CellB's own databases (`__cellb_*`: cron
 state, the alarm index) are included, R2 objects are not. Call it between events: a database is
 read from the pool's file, and a transaction under way whose pages SQLite already spilled to it
@@ -392,7 +402,8 @@ would be read half done.
 
 The other way ([cellb.dev#199](https://github.com/statewalker/cellb.dev/issues/199)), `loadProject(url, { data, importCells: { files, overwrite } })` writes
 cells into the OPFS pool before the runtime instance opens any: `exportCells()`' files from another
-browser, or the `*.sqlite` files of a Node data directory (`exportCellFiles(dir)`). The objects
+browser, or the `*.sqlite` and `*.facets` files of a Node data directory (`exportCellFiles(dir)`),
+at their paths. The objects
 keep their ids (a name's `idFromName` is the same everywhere) and their data. The load fails when
 the pool already holds cells, unless `overwrite`, which deletes them and their journals first (a
 stale journal beside an imported database would be rolled back into it). Not with a bucket. Both

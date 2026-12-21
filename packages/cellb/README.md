@@ -146,6 +146,10 @@ it; Node loads it too.
   and the files directory `<data>-files` (default: the project's `name`).
 - `bucket`: a fleet bucket, as `loadNodeProject`'s `storage` (a `CellStorage`) and
   `browserProjectRuntime`'s `bucket` (a `BrowserBucket`).
+- `network`: the addresses the Worker's own `fetch()`, `connect()` and `WebSocket` may reach.
+  Public ones only by default, as `workerd serve`: a project that calls a server on 127.0.0.1 or
+  the LAN needs `network: PRIVATE_NETWORK` (`{ allow: ["public", "private"] }`, workerd's
+  `network = (allow = ["public", "private"])`). Bindings are not filtered.
 - `ai`: the Workers AI endpoint. `sqlite3` (browser): a SQLite WASM module, if the caller has one
   (default: `@sqlite.org/sqlite-wasm`). `isolateScript` (browser): where Worker Loader code runs,
   the package's own isolate worker by default, `false` for this realm.
@@ -422,6 +426,9 @@ celld's node flags; requests for any cell, at any node, reach the cell's owner
 AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
+
+Worker code reaches public addresses only, as on `workerd serve`; `--allow-private-network` lets it
+reach loopback and LAN addresses too (the bucket, the peers and the bindings are not filtered).
 
 A project moving from Cloudflare runs the same way with `--migrate-from <its workers.dev URL>`
 (and `WORKER_MIGRATOR_TOKEN`): each named Durable Object copies itself, the first time a node opens

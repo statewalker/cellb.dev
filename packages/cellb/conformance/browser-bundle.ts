@@ -46,10 +46,12 @@ export function readProjectFiles(name: string): [string, string][] {
 export function projectForSite(name: string) {
   const dir = projectDir(name);
   const config = readWranglerConfig(dir);
-  const assets: [string, string][] = config.assets?.directory
-    ? [...readAssetDirectory(resolve(dir, config.assets.directory))].map(([p, { bytes }]) => [
+  // With the fixed mtime, as bundleProjectForBrowser's: ETags are compared exactly.
+  const assets: [string, string, string][] = config.assets?.directory
+    ? [...fixedTimeAssets(dir, config.assets.directory)].map(([p, { bytes, modified }]) => [
         p,
         Buffer.from(bytes).toString("base64"),
+        String(modified),
       ])
     : [];
   return { name, config, files: readProjectFiles(name), assets };

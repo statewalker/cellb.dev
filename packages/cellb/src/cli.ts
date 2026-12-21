@@ -20,7 +20,7 @@ const USAGE = `Usage:
               [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT]
               [--node NAME] [--lease-ttl MS] [--data DIR] [--durability fleet|bucket]
               [--containers MODULE] [--format celld|workerd] [--cluster-key KEY]
-              [--migrate-from WORKER_URL]
+              [--migrate-from WORKER_URL] [--allow-private-network]
 
     Runs the project as a node of a celld fleet: the same bucket, ownership records and peer
     tunnel as \`celld --bucket\`, so celld and cellb nodes serve one set of cells together.
@@ -38,6 +38,10 @@ const USAGE = `Usage:
     --migrate-from (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN: migrates from
     Cloudflare. Each named Durable Object copies itself, the first time this node opens it, from
     the Worker wrapped with @rivet-dev/durable-object-migrator at that URL (its workers.dev URL).
+    Worker code reaches public addresses only, as \`workerd serve\`: its fetch(), connect() and
+    WebSocket to a loopback or private address (127.0.0.1, 10.0.0.5, localhost) fail.
+    --allow-private-network lets it reach them, as workerd's network = (allow = ["public",
+    "private"]). The bucket, the peers and the bindings are not filtered.
 
   cellb migrate backfill --node URL --binding BINDING --class CLASS --script SCRIPT
                          [--state FILE] [--concurrency N]

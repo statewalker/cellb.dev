@@ -39,13 +39,54 @@ export function toFrameData(data: unknown): string | ArrayBuffer {
   );
 }
 
-export function checkClose(code?: number, reason?: string): void {
-  if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
-    throw new DOMException(`Invalid WebSocket close code: ${code}.`, "InvalidAccessError");
-  if (reason !== undefined && new TextEncoder().encode(reason).byteLength > 123)
+/**
+ * The compatibility flags workerd's `close()` checks depend on: `pedanticWpt` (`pedantic_wpt`:
+ * only 1000 and 3000–4999 may be sent, else 1000–4999 but 1004–1006 and 1015) and
+ * `reasonByteLimit` (`websocket_close_reason_byte_limit`, on from compatibility date
+ * 2026-03-03: a reason of more than 123 UTF-8 bytes is refused, else any length is sent).
+ */
+export interface CloseRules {
+  pedanticWpt: boolean;
+  reasonByteLimit: boolean;
+}
+
+/** workerd's defaults for a current compatibility date and no flags. */
+export const DEFAULT_CLOSE_RULES: CloseRules = { pedanticWpt: false, reasonByteLimit: true };
+
+/**
+ * workerd's `close(code, reason)` checks (web-socket.c++ `close`), in its order: the code, the
+ * reason's length, then a reason without a code.
+ */
+export function checkClose(
+  code?: number,
+  reason?: string,
+  rules: CloseRules = DEFAULT_CLOSE_RULES,
+): void {
+  if (code !== undefined) {
+    const sendable = rules.pedanticWpt
+      ? code === 1000 || (code >= 3000 && code <= 4999)
+      : code >= 1000 &&
+        code < 5000 &&
+        code !== 1004 &&
+        code !== 1005 &&
+        code !== 1006 &&
+        code !== 1015;
+    if (!sendable)
+      throw new DOMException(`Invalid WebSocket close code: ${code}.`, "InvalidAccessError");
+  }
+  if (
+    rules.reasonByteLimit &&
+    reason !== undefined &&
+    new TextEncoder().encode(reason).byteLength > 123
+  )
     throw new DOMException(
       "WebSocket close reason must not be longer than 123 bytes when UTF-8 encoded.",
       "SyntaxError",
+    );
+  if (reason !== undefined && code === undefined)
+    throw new DOMException(
+      "If you specify a WebSocket close reason, you must also specify a code.",
+      "InvalidAccessError",
     );
 }
 

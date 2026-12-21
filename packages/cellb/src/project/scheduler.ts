@@ -8,13 +8,16 @@ const HOST = "(globalThis.__cellsGlobals ?? {})";
  * after the code loads). `scheduler.wait()` goes through them. Each expression is evaluated
  * once, when the code's globals are.
  */
-export const TIMER_GLOBALS: Readonly<Record<string, string>> = {
+export const TIMER_GLOBALS = {
   setTimeout: `(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
   setInterval: `(${HOST}.gatedSetInterval ?? ((...a) => globalThis.setInterval(...a)))`,
   clearTimeout: `(${HOST}.gatedClearTimer ?? ((h) => globalThis.clearTimeout(h)))`,
   clearInterval: `(${HOST}.gatedClearInterval ?? ((h) => globalThis.clearInterval(h)))`,
   scheduler: `((set) => ({ wait: (ms) => new globalThis.Promise((resolve) => set(resolve, ms)) }))(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
-};
+} as const;
+
+/** workerd's `scheduler` global alone (TIMER_GLOBALS'), as a JS expression. */
+export const SCHEDULER_EXPRESSION = TIMER_GLOBALS.scheduler;
 
 /**
  * TIMER_GLOBALS as part of a browser bundle's injected globals module, with the

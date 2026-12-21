@@ -15,6 +15,7 @@ import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
 import { withClientAddress } from "../core/client-address.js";
+import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import {
   type CloudflareImportOptions,
@@ -102,6 +103,13 @@ export interface FleetNodeOptions {
    * cluster's bundled telemetry Worker writes them). Off by default.
    */
   telemetry?: TelemetrySettings;
+  /**
+   * The addresses the Worker's own fetch(), connect() and WebSocket may reach: public ones only
+   * by default, as `workerd serve` (`PRIVATE_NETWORK` opens private and loopback addresses, as
+   * workerd's `network = (allow = ["public", "private"])`; `--allow-private-network`). The
+   * bucket, the peers and the bindings are not filtered.
+   */
+  network?: NetworkOptions;
 }
 
 export interface FleetNode {
@@ -189,6 +197,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     peers: celldPeers({ store, node }),
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
+    network: o.network,
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -395,6 +404,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     peers,
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
+    network: o.network,
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -556,6 +566,8 @@ export interface ServeArgs {
   /** `--migrate-from URL` (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN. */
   migrateFrom?: { workerUrl: string; token: string };
   telemetry?: TelemetrySettings;
+  /** `--allow-private-network`: the Worker may reach private and loopback addresses too. */
+  network?: NetworkOptions;
 }
 
 /**
@@ -583,9 +595,11 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     "migrate-from",
   ];
   let dir: string | undefined;
+  let allowPrivateNetwork = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a.startsWith("--")) {
+    if (a === "--allow-private-network") allowPrivateNetwork = true;
+    else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s, 2);
       if (!names.includes(k)) throw new Error(`unknown option --${k}`);
       const v = inline ?? args[++i];
@@ -647,6 +661,7 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   // cellb serve has no --experimental: WORKERD_OTEL=1 is always allowed
   const telemetry = telemetryFromEnvironment(env);
   if (telemetry.kind !== "off") out.telemetry = telemetry;
+  if (allowPrivateNetwork) out.network = PRIVATE_NETWORK;
   if (out.endpoint === undefined) delete out.endpoint;
   return out;
 }

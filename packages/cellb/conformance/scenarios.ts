@@ -212,6 +212,9 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/" },
     ],
     wsServer: true,
+    // workerd serve's internet service refuses 127.0.0.1 (the reference server), as CellB's
+    // does by default: the socket never opens and nothing is stored. celld connects.
+    judge: "workerd-serve",
   },
   cron: {
     steps: [{ path: "/" }, { waitMs: 65_000 }],
@@ -547,6 +550,21 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // The base classes' constructor checks, as JSG gives them (statewalker/cellb.dev#274).
+  "entrypoint-construct": {
+    steps: [{ path: "/stateless" }, { path: "/durable-object" }],
+    judge: "workerd-serve",
+  },
+  // close() codes and reasons by compatibility date and flags (statewalker/cellb.dev#274).
+  "ws-close-rules": { steps: [{ path: "/codes" }, { path: "/reasons" }], judge: "workerd-serve" },
+  "ws-close-rules-dated": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
+  "ws-close-rules-pedantic": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
   "kv-values": { steps: [{ path: "/write" }, { path: "/read" }] },
   "alarm-retry": { steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }] },
   "r2-api": {
@@ -614,8 +632,6 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
     judge: "workerd-serve",
-    browserGap:
-      "testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet)",
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },
