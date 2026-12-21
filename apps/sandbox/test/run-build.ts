@@ -11,7 +11,16 @@ const data = join(dir, ".cellb-data");
 const project = await loadProject(dir, existsSync(data) ? { data } : {});
 try {
   for (const path of paths) {
-    const res = await project.fetch(new Request(`http://localhost${path}`));
+    // Redirects followed as a browser follows them: workerd's assets router answers a path whose
+    // segments are not in their canonical encoding with a 307 to it (`/@scope/` → `/%40scope/`).
+    let url = new URL(path, "http://localhost");
+    let res = await project.fetch(new Request(url));
+    for (let hops = 0; hops < 5 && [301, 302, 303, 307, 308].includes(res.status); hops++) {
+      const location = res.headers.get("location");
+      if (!location) break;
+      url = new URL(location, url);
+      res = await project.fetch(new Request(url));
+    }
     const body = await res.text();
     console.log(
       JSON.stringify({
