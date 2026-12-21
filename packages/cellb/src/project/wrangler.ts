@@ -3,7 +3,7 @@ import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
 import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
-import type { QueueConsumerConfig } from "../bindings/workerd-services.js";
+import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { asExecutionContext } from "../core/durable-object.js";
@@ -373,6 +373,13 @@ const D1_WORKERD_STATE = {
   formerStorages: ["__D1Database_workerd"],
 };
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
+/**
+ * On a bucket: the cells an older CellB kept KV namespaces and queues in, in celld's layout
+ * (`__KvNamespace`, `__Queue`, celld's fleet-wide namespace keys), opened through the runtime to
+ * move their data into workerd's services (bindings/celld-migration.ts).
+ */
+const CELLD_KV_OBJECTS = "__CELLS_CELLD_KV_OBJECTS";
+const CELLD_QUEUE_OBJECTS = "__CELLS_CELLD_QUEUE_OBJECTS";
 /** The binding of workerd's cron service's `Schedule` objects (the service's, not the Worker's). */
 const CRON_OBJECTS = "__CELLS_CRON_OBJECTS";
 /** The state CellB's celld-format scheduler kept: the last occurrence each expression fired. */
@@ -567,6 +574,38 @@ export function createProjectRuntime(
       workerdState: queues.state,
     };
   }
+  // On a bucket (or an LTX store of this node's), the cells an older CellB kept KV and queues in
+  // are the runtime's (one node owns each at a time): their data moves inside them, through the
+  // runtime (migrateCelldData).
+  // The values CellB kept as files (over 1 MiB) are in the project's files; values over workerd
+  // KV's inline limit stay where several nodes or threads share the store (`storage`): workerd's
+  // KV would keep them in the files of the one that moved them.
+  const celldCells: CelldCellsEnv & Record<string, unknown> = {
+    log: host.log,
+    files: host.files,
+    inlineOnly: host.storage !== undefined,
+  };
+  const celldHeld = holdsOf(host) !== undefined;
+  if (celldHeld && kv) {
+    const k = kv;
+    celldCells.kv = (namespace) => k.direct(namespace);
+    worker.__CelldKvCell = binding(host, "kv", "kv_namespaces").CelldKvCell as never;
+    durableObjects[CELLD_KV_OBJECTS] = {
+      className: "__CelldKvCell",
+      storageName: "__KvNamespace",
+      env: celldCells,
+    };
+  }
+  if (celldHeld && queues) {
+    const q = queues;
+    celldCells.queue = (queue) => q.direct(queue);
+    worker.__CelldQueueCell = binding(host, "queues", "queues").CelldQueueCell as never;
+    durableObjects[CELLD_QUEUE_OBJECTS] = {
+      className: "__CelldQueueCell",
+      storageName: "__Queue",
+      env: celldCells,
+    };
+  }
   // Workflows: workerd's own engine (vendor/workerd-workflows), as `workerd serve` runs it: a
   // service of its own whose Durable Objects are the instances, one namespace per Workflow
   // (bindings/workflows.ts).
@@ -695,9 +734,12 @@ export function createProjectRuntime(
     deleteAllPreservesAlarm,
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     scriptName: config.name ?? "worker",
-    // celld's fleet-wide namespaces for the resources several scripts can share.
+    // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
+    // queues' only to move an older CellB's data out of them).
     namespaceKeys: {
       __D1Database: "cells:v1:d1:__D1Database",
+      __KvNamespace: "cells:v1:kv:__KvNamespace",
+      __Queue: "cells:v1:queue:__Queue",
     },
     storage: host.storage,
     format,
@@ -736,11 +778,17 @@ export function createProjectRuntime(
     queues.env.SHARD = env[QUEUE_OBJECTS];
     delete env[QUEUE_OBJECTS];
   }
+  const celldNamespaces = {
+    kv: env[CELLD_KV_OBJECTS] as CelldNamespace | undefined,
+    queues: env[CELLD_QUEUE_OBJECTS] as CelldNamespace | undefined,
+  };
+  delete env[CELLD_KV_OBJECTS];
+  delete env[CELLD_QUEUE_OBJECTS];
   // KV: workerd's binding over the service, props {"namespace": <id, else the binding name>}.
   for (const ns of config.kv_namespaces ?? []) env[ns.binding] = kv!.binding(ns.id ?? ns.binding);
   for (const p of config.queues?.producers ?? [])
     env[p.binding] = queues!.producer(p.queue, p.delivery_delay ?? 0);
-  migrateCelldData(host, config, kv, queues);
+  migrateCelldData(host, config, kv, queues, celldNamespaces);
   if (consumers.size) {
     const handler = defaultHandler(module.default, "queue");
     if (!handler) unsupported.push("queues.consumers without a queue() handler");
@@ -920,15 +968,23 @@ export function createProjectRuntime(
   // workerd's d1-api.ts client over workerd's D1 Worker's entrypoint (bindings/d1.ts), with the
   // props and env `workerd serve` gives it (cli/project.rs `d1_services`).
   if (config.d1_databases?.length) {
-    const { D1_LEGACY, D1_LEGACY_NAMES, D1_FORMER_NAMES } = binding(host, "d1", "d1_databases");
+    const { D1_LEGACY, D1_LEGACY_NAMES, D1_FORMER_NAMES, D1_HELD } = binding(
+      host,
+      "d1",
+      "d1_databases",
+    );
     d1Env.DATABASE = env[D1_OBJECTS];
     // Only the databases kept before are asked for: asking opens (so creates) an object, and a
-    // data directory holds no object workerd serve's does not.
-    const has = host.openSql.has?.bind(host.openSql);
+    // data directory holds no object workerd serve's does not. On a bucket (or an LTX store) the
+    // store's own listing tells, which the D1 object asks before it opens one (`D1_HELD`); the
+    // opener's files there are only this node's copies.
+    const holds = holdsOf(host);
+    const has = holds ? undefined : host.openSql.has?.bind(host.openSql);
+    const ownStorage = workerdStateStorage(D1_WORKERD_STATE.dir);
     const kept = (storage: string, ns: string, name: string) =>
       !has || has(`${storage}/${idFromName(ns, name)}`);
     const former = Object.entries(d1Former).filter(([, f]) =>
-      kept(workerdStateStorage(D1_WORKERD_STATE.dir), D1_WORKERD_STATE.uniqueKey, f),
+      kept(ownStorage, D1_WORKERD_STATE.uniqueKey, f),
     );
     if (former.length) d1Env[D1_FORMER_NAMES] = Object.fromEntries(former);
     if (env[D1_LEGACY_OBJECTS]) {
@@ -941,6 +997,13 @@ export function createProjectRuntime(
         if (has) d1Env[D1_LEGACY_NAMES] = names;
       }
     }
+    if (holds)
+      d1Env[D1_HELD] = (legacy: boolean, name: string) =>
+        holds(
+          legacy
+            ? `__D1Database/${idFromName("cells:v1:d1:__D1Database", name)}`
+            : `${ownStorage}/${idFromName(D1_WORKERD_STATE.uniqueKey, name)}`,
+        );
     delete env[D1_LEGACY_OBJECTS];
   }
   for (const d1 of config.d1_databases ?? []) {
@@ -1143,19 +1206,39 @@ export function processEnvOf(config: WranglerConfig): Record<string, string> {
   return env;
 }
 
+/** The namespace of the cells an older CellB kept KV namespaces or queues in (celld's layout). */
+type CelldNamespace = {
+  idFromName(name: string): { toString(): string };
+  getByName(name: string): {
+    moveKv(namespace: string): Promise<number>;
+    moveQueue(queue: string): Promise<number>;
+  };
+};
+
 /**
  * KV entries and queued messages an older CellB kept in celld's layout move into workerd's
- * services the first time the project opens them (bindings/celld-migration.ts); the bindings'
- * calls wait for it. Nothing is loaded when the store has no such cell.
+ * services the first time the project opens them (bindings/celld-migration.ts), row by row: each
+ * moved row leaves the old cell, rows workerd cannot take stay there with a warning, and a move
+ * that got through every row marks the cell moved, so no later open moves a row over what the
+ * Worker wrote since. Until the move is done the bindings' calls wait; while it fails they fail
+ * with the reason, and a later call tries again from the rows left (workerd-services.ts
+ * `waitUntilDone`): no call reads a namespace or a queue half moved.
+ *
+ * - In a data directory the cells are this node's files, opened directly once the opener's `has`
+ *   found one. Nothing is loaded when the store has no such cell.
+ * - On a bucket (or an LTX store of this node's) they are the runtime's: a cell the store's own
+ *   listing finds (`holds`: an open only to look would create it) is opened through the runtime,
+ *   under the bucket's ownership, and its data moves inside it. Every node asks; the cell's one
+ *   owner moves it, once (a call while it moves gets that move's outcome), and a node's call
+ *   returns only once the move is done and durable. A store that can tell neither moves nothing.
  */
 function migrateCelldData(
   host: ProjectHost,
   config: WranglerConfig,
   kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined,
   queues: ReturnType<NonNullable<ProjectBindings["queues"]>["workerdQueues"]> | undefined,
+  cells: { kv?: CelldNamespace; queues?: CelldNamespace },
 ): void {
-  const openSql = host.openSql;
-  if (!openSql.has) return;
   const kvIds = kv ? (config.kv_namespaces ?? []).map((n) => n.id ?? n.binding) : [];
   const queueNames = queues
     ? [
@@ -1168,17 +1251,104 @@ function migrateCelldData(
       ]
     : [];
   if (!kvIds.length && !queueNames.length) return;
-  const run = (async () => {
-    const m = await import("../bindings/celld-migration.js");
-    if (!m.hasCelldData(openSql, kvIds, queueNames)) return;
-    const files = host.files;
-    if (kv) for (const id of kvIds) await m.migrateCelldKv(openSql, files, id, kv.direct(id));
-    if (queues) for (const q of queueNames) await m.migrateCelldQueue(openSql, q, queues.direct(q));
-  })().catch((e) => {
-    console.error("cellb: moving celld-layout KV and queue data failed; it stays in place", e);
-  });
-  kv?.waitFor(run);
-  queues?.waitFor(run);
+  const log = host.log ?? console.warn;
+  const holds = holdsOf(host);
+  if (holds) {
+    const kvCells = cells.kv;
+    if (kv && kvCells && kvIds.length)
+      kv.waitUntilDone(() =>
+        moveCelldCells("KV namespace", kvIds, log, (id) => {
+          const cellKey = `__KvNamespace/${kvCells.idFromName(`${id}/0`).toString()}`;
+          return {
+            cellKey,
+            move: async () => {
+              if (await holds(cellKey)) await kvCells.getByName(`${id}/0`).moveKv(id);
+            },
+          };
+        }),
+      );
+    const queueCells = cells.queues;
+    if (queues && queueCells && queueNames.length)
+      queues.waitUntilDone(() =>
+        moveCelldCells("queue", queueNames, log, (q) => {
+          const cellKey = `__Queue/${queueCells.idFromName(q).toString()}`;
+          return {
+            cellKey,
+            move: async () => {
+              if (await holds(cellKey)) await queueCells.getByName(q).moveQueue(q);
+            },
+          };
+        }),
+      );
+    return;
+  }
+  if (host.storage) return;
+  const openSql = host.openSql;
+  const has = openSql.has?.bind(openSql);
+  if (!has) return;
+  const files = host.files;
+  const migration = () => import("../bindings/celld-migration.js");
+  if (kv && kvIds.length)
+    kv.waitUntilDone(async () => {
+      const m = await migration();
+      await moveCelldCells("KV namespace", kvIds, log, (id) => ({
+        cellKey: m.celldKvCell(id),
+        move: () => m.migrateCelldKv(openSql, files, id, kv.direct(id), { log }),
+      }));
+    });
+  if (queues && queueNames.length)
+    queues.waitUntilDone(async () => {
+      const m = await migration();
+      await moveCelldCells("queue", queueNames, log, (q) => ({
+        cellKey: m.celldQueueCell(q),
+        move: () => m.migrateCelldQueue(openSql, q, queues.direct(q), { log }),
+      }));
+    });
+}
+
+/**
+ * Whether a cell of the runtime's store holds data, from the store's own listing (an open only
+ * to look would create it): the bucket's (`CellStorage.holds`), else the opener's when it keeps
+ * cells in an LTX store of this node's (`OpenCellSql.holds`). Undefined when it cannot tell.
+ */
+function holdsOf(host: ProjectHost): ((cellKey: string) => Promise<boolean>) | undefined {
+  const storage = host.storage;
+  if (storage) return storage.holds?.bind(storage);
+  return host.openSql.holds?.bind(host.openSql);
+}
+
+/**
+ * Moves the celld cell of each of `names` (`cellOf` names the cell and moves it when there is
+ * one). A failure is tried twice more before the attempt fails, saying which data has not moved
+ * in; a later attempt goes on from the rows still in the cell.
+ */
+async function moveCelldCells(
+  what: string,
+  names: readonly string[],
+  log: (message: string) => void,
+  cellOf: (name: string) => { cellKey: string; move: () => Promise<unknown> },
+): Promise<void> {
+  for (const name of names) {
+    const { cellKey, move } = cellOf(name);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await move();
+        break;
+      } catch (e) {
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+          continue;
+        }
+        const reason = e instanceof Error ? e.message : String(e);
+        const message =
+          `${what} "${name}": the data CellB kept in celld's layout (${cellKey}) has not moved ` +
+          `into workerd's service yet, so the binding's calls fail; a later one tries again: ` +
+          reason;
+        log(`cellb: ${message}`);
+        throw new Error(message, { cause: e });
+      }
+    }
+  }
 }
 
 /**

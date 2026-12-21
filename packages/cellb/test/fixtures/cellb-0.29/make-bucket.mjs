@@ -3,13 +3,13 @@ import { gzipSync } from "node:zlib";
 import { celldBucket, memoryObjectStore, workerdBucket } from "@statewalker/cellb";
 import { loadProject } from "@statewalker/cellb/node";
 
-const [format, out] = process.argv.slice(2);
+const [format, out, project = "project"] = process.argv.slice(2);
 const store = memoryObjectStore();
 const bucket =
   format === "workerd"
     ? workerdBucket(store, { node: "n1", scriptName: "fmt" })
     : celldBucket(store, { node: "n1" });
-const p = await loadProject(new URL("./project/", import.meta.url).pathname, { bucket });
+const p = await loadProject(new URL(`./${project}/`, import.meta.url).pathname, { bucket });
 if (p.unsupported.length) throw new Error(String(p.unsupported));
 const r = await p.fetch(new Request("http://x/write"));
 const answer = await r.json();

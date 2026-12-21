@@ -803,6 +803,11 @@ export function workerdBucket(
     durability,
     backup: durability,
     objects: store,
+    /** Whether the bucket holds the object: its leader record or storage, by any node. */
+    async holds(cellKey: string) {
+      const prefix = await prefixOf(splitCellKey(cellKey).root);
+      return (await store.list(prefix, { limit: 1 })).length > 0;
+    },
     async flush(cellKey?: string) {
       const os = cellKey
         ? [objects.get(splitCellKey(cellKey).root)].filter((o): o is Obj => !!o)

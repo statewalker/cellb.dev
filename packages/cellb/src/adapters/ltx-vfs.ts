@@ -32,7 +32,12 @@ export function installLtxVfs(
   sqlite3: any,
   channel: LtxVfsChannel,
   opts: { name?: string; cachePages?: number; readAhead?: number } = {},
-): { name: string; stats: LtxVfsStats } {
+): {
+  name: string;
+  stats: LtxVfsStats;
+  /** Whether the store holds the cell `cell` (any LTX file of it), without opening it. */
+  holds(cell: string): boolean;
+} {
   const { capi, wasm } = sqlite3;
   const name = opts.name ?? "ltx";
   const cacheMax = opts.cachePages ?? 2048;
@@ -327,5 +332,6 @@ export function installLtxVfs(
       },
     },
   });
-  return { name, stats };
+  const holds = (cell: string) => new TextDecoder().decode(call({ op: "holds", cell })) === "1";
+  return { name, stats, holds };
 }

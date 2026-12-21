@@ -132,6 +132,14 @@ the same bucket and prefix forms a cluster with CellB nodes in this format:
   upgrades and stub calls go to the owner, whichever runtime it is. Each call carries the name
   `idFromName()` was given, an empty one too (workerd 1.20261217.1), and the owner keeps it as
   `ctx.id.name` only if it hashes to the object's id.
+- **What CellB 0.29 kept apart moves in**: its D1 databases, KV namespaces and queues were objects
+  of `<script>-__D1Database`, `<script>-__KvNamespace` and `<script>-__Queue`, which workerd does
+  not read. A CellB node moves them into workerd's (`D1Database`, `KVNamespace`, `QueueShard`)
+  when it opens the project, each through its object's owner ([KV](services/kv.md),
+  [Queues](services/queues.md), [D1](services/d1.md)). workerd nodes see that data once a CellB
+  node has moved it: a key a workerd node wrote first takes the moved value, and a database is not
+  moved into one a workerd node already gave tables. Upgrade a cluster's CellB nodes together: a
+  CellB 0.29 node goes on using the old objects.
 
 ```ts
 // Node: a CellB node in a workerd cluster.

@@ -65,6 +65,13 @@ export const D1_LEGACY = "D1_LEGACY";
 export const D1_FORMER_NAMES = "D1_FORMER_NAMES";
 /** In the D1 object's env, with `D1_LEGACY`: the names `D1_LEGACY` holds databases of (all if absent). */
 export const D1_LEGACY_NAMES = "D1_LEGACY_NAMES";
+/**
+ * In the D1 object's env, on a bucket: `(legacy, name)`, whether the bucket holds the object of
+ * `name` in `D1_LEGACY` (`legacy`) or in this namespace (a former name), found from the bucket's
+ * listing, which opens nothing: an object opened only to look would be created.
+ */
+export const D1_HELD = "D1_HELD";
+type Held = (legacy: boolean, name: string) => Promise<boolean>;
 
 /** workerd's D1 object (d1.js `D1Database`) over a `ctx.storage.sql` that answers as workerd's. */
 export class D1DatabaseObject extends engine.D1Database {
@@ -84,11 +91,13 @@ export class D1DatabaseObject extends engine.D1Database {
         ? (env?.[D1_LEGACY] as LegacyNamespace | undefined)
         : undefined;
     const own = env?.DATABASE as LegacyNamespace | undefined;
+    const held = env?.[D1_HELD] as Held | undefined;
     if (legacy || (former && own))
       void ctx.blockConcurrencyWhile(async () => {
         // Under its former name in this namespace first, then in the objects of before.
-        if (former && own) await moveIn(ctx, own, former);
-        if (legacy) await moveIn(ctx, legacy, from);
+        if (former && own) await moveIn(ctx, own, former, held && (() => held(false, former)));
+        if (legacy && from !== undefined)
+          await moveIn(ctx, legacy, from, held && (() => held(true, from)));
       });
   }
   /** The database's tables, for the object of its new name (once). */
@@ -215,17 +224,23 @@ const checked = new WeakMap<LegacyNamespace, Set<string>>();
  * Moves a database CellB stored before in `legacy` (under `name`, by default this object's) into this object, if this one
  * holds none of the application's objects yet: tables first, their rows, then indexes, views and
  * triggers (so triggers do not fire on the copy), in one transaction; then marks the old one
- * moved. Asked once per runtime and database while this object has no tables.
+ * moved. Asked once per runtime and database while this object has no tables; on a bucket only
+ * once `held` found the old object there.
  */
 async function moveIn(
   ctx: DurableObjectState,
   legacy: LegacyNamespace,
   name = ctx.id.name,
+  held?: () => Promise<boolean>,
 ): Promise<void> {
   const sql = ctx.storage.sql as unknown as SqlLike;
   const asked = checked.get(legacy) ?? new Set<string>();
   checked.set(legacy, asked);
   if (name === undefined || asked.has(name) || hasOwnObjects(sql)) return;
+  if (held && !(await held())) {
+    asked.add(name);
+    return;
+  }
   const old = legacy.getByName(name);
   const tables = await old.moveOut();
   if (!tables) {
