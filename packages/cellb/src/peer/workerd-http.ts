@@ -1,0 +1,293 @@
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { Socket } from "node:net";
+import { bodyLength, closesConnection, WHOLE } from "../ws/body-length.js";
+import { byteEntries } from "../ws/fetch-text.js";
+import { wireReason } from "../ws/workers-fetch.js";
+
+/**
+ * A fleet node's public listener writes answers as workerd's HTTP server does (kj-hyper's
+ * `ResponseSender::send` and `Head`, workerd 1.20261217.1; statewalker/cellb.dev#535,
+ * statewalker/cellb.dev#536):
+ *
+ * - The Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
+ *   `Transfer-Encoding` are not sent (kj's connection headers): the server frames the body
+ *   itself, with `Content-Length` when its length is known (body-length.ts), else chunked
+ *   (HTTP/1.0: ended with the connection). 204 and 304 get no framing, 205 `Content-Length: 0`.
+ *   A HEAD answer announces the body's length unless it is 0; one whose Worker set
+ *   `Content-Length` or `Transfer-Encoding` keeps its `Content-Length` (and drops the other).
+ * - `Connection: close` first when the answer closes the connection (a leaving node's, an
+ *   exception's); otherwise `Connection: close` last when the client asked to close (an
+ *   HTTP/1.0 client's `Connection: keep-alive` when it asked to keep it), and none else. The
+ *   connection ends after the answer when either says so.
+ * - No `Date` the Worker did not set (workerd writes none).
+ * - A client that ends its side after its request (half-close) gets its answers, then the end of
+ *   the connection.
+ * - A body that fails, or does not hold its announced length, drops the connection: before the
+ *   head when it failed before its first bytes, else after the bytes sent. The head goes as soon
+ *   as the first bytes are not ready at once.
+ *
+ * What differs: the status line says HTTP/1.1 to an HTTP/1.0 client (Node writes no other;
+ * workerd says HTTP/1.0), header names are lowercase and in the Headers' order, and workerd's
+ * automatic compression (`Content-Encoding: gzip`, `encodeBody`) is not done.
+ */
+
+/** The headers the server sets itself, whatever the Worker set (kj's `connectionHeaders`). */
+const CONNECTION_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "te",
+  "trailer",
+  "upgrade",
+  "content-length",
+  "transfer-encoding",
+]);
+
+const INTERNAL_ERROR = "Internal Server Error";
+
+/** Per connection: the answers not yet sent, and whether the client ended its side. */
+interface Connection {
+  pending: number;
+  ended: boolean;
+}
+const connections = new WeakMap<Socket, Connection>();
+
+/**
+ * Sets `server` up to answer as workerd's server does: a client that half-closes still gets its
+ * answers (Node's default ends such a connection unanswered), then the connection ends.
+ */
+export function servesAsWorkerd(server: Server): void {
+  // (http.Server's own switch, which Node's types leave out)
+  (server as Server & { httpAllowHalfOpen: boolean }).httpAllowHalfOpen = true;
+  server.prependListener("request", (req: IncomingMessage, res: ServerResponse) => {
+    const socket = req.socket;
+    let connection = connections.get(socket);
+    if (!connection) {
+      const c: Connection = { pending: 0, ended: false };
+      connections.set(socket, c);
+      socket.once("end", () => {
+        c.ended = true;
+      });
+      connection = c;
+    }
+    const c = connection;
+    c.pending++;
+    res.once("close", () => {
+      // Node ends a half-closed connection only when an answer says to close: the last one
+      // ends it here, as workerd does.
+      if (--c.pending === 0 && c.ended && !socket.destroyed) socket.end();
+    });
+  });
+}
+
+/** The tokens of a `Connection` header, lowercased. */
+const tokens = (value: string | undefined): string[] =>
+  (value ?? "").split(",").map((t) => t.trim().toLowerCase());
+
+const isHttp10 = (req: IncomingMessage) => req.httpVersionMajor === 1 && req.httpVersionMinor === 0;
+
+/**
+ * Writes `answer` to the client of `req` as workerd's server writes it. `closing`: the
+ * connection closes after it (a leaving node: workerd's draining). Settles once it is sent, or
+ * dropped.
+ */
+export async function sendAnswer(
+  req: IncomingMessage,
+  res: ServerResponse,
+  answer: Response,
+  closing = false,
+): Promise<void> {
+  const head = req.method === "HEAD";
+  if (res.destroyed) return discard(answer.body, req.socket);
+  // A WebSocket handshake answers only an upgrade, which the listener's `upgrade` handler
+  // takes; Response.error() is no answer, and a body read or taken cannot be sent: on workerd,
+  // each fails the request, which is answered as an exception is.
+  if (
+    answer.status === 101 ||
+    answer.type === "error" ||
+    answer.bodyUsed ||
+    answer.body?.locked === true
+  )
+    return sendInternalError(req, res);
+  const status = answer.status;
+  const fields = byteEntries(answer.headers);
+  // The Worker's own framing, which a HEAD answer keeps (kj's HeadResponse protocol).
+  let ownLength: string | undefined;
+  let ownChunked = false;
+  for (const [k, v] of fields)
+    if (k === "content-length") ownLength = v;
+    else if (k === "transfer-encoding") ownChunked = true;
+  const described = head && (ownLength !== undefined || ownChunked);
+  if (described && ownLength !== undefined && ownChunked) {
+    // Framed both ways: workerd's server (hyper) refuses to write it, and drops the connection.
+    discard(answer.body, req.socket);
+    res.destroy();
+    return;
+  }
+  let length = status === 204 || status === 205 || status === 304 ? 0 : bodyLength(answer.body);
+  let whole: Uint8Array | undefined;
+  if (length === WHOLE && answer.body) {
+    // In memory, its length known once read (a FormData's).
+    try {
+      whole = new Uint8Array(await new Response(answer.body).arrayBuffer());
+    } catch {
+      return sendInternalError(req, res);
+    }
+    length = whole.byteLength;
+  }
+  const headers: string[] = [];
+  const closes = closing || closesConnection(answer);
+  if (closes) headers.push("Connection", "close");
+  if (described) {
+    if (ownLength !== undefined) headers.push("Content-Length", ownLength);
+  } else if (status === 204 || status === 304) {
+    // no framing
+  } else if (head && length === 0 && status !== 205) {
+    // an empty body is not announced to HEAD
+  } else if (length !== undefined) headers.push("Content-Length", String(length));
+  else if (head) {
+    // no chunks for HEAD (hyper writes none)
+  } else if (!isHttp10(req)) headers.push("Transfer-Encoding", "chunked");
+  // HTTP/1.0: no chunks, whatever its TE says; the body ends with the connection.
+  else res.removeHeader("transfer-encoding");
+  for (const [k, v] of fields) if (!CONNECTION_HEADERS.has(k)) headers.push(k, v);
+  if (!closes) {
+    const asked = tokens(req.headers.connection);
+    if (!isHttp10(req) && asked.includes("close")) headers.push("Connection", "close");
+    else if (isHttp10(req) && asked.includes("keep-alive"))
+      headers.push("Connection", "keep-alive");
+    // Else no header, and Node keeps the connection as the request asked (HTTP/1.1: kept).
+    else res.removeHeader("connection");
+  }
+  res.sendDate = false;
+  try {
+    res.writeHead(status, wireReason(answer), headers);
+  } catch {
+    discard(answer.body, req.socket);
+    return sendInternalError(req, res);
+  }
+  if (whole) {
+    res.end(head ? undefined : whole);
+    return;
+  }
+  if (head || status === 204 || status === 304 || !answer.body) {
+    res.end();
+    // workerd's server reads a HEAD answer's body for nobody (its discarding sink).
+    discard(answer.body, req.socket);
+    return;
+  }
+  await pump(answer.body, res, length);
+}
+
+/**
+ * workerd's answer to an exception (`send_closing`): a bare `500 Internal Server Error`, which
+ * closes the connection. After the head went, the answer is dropped instead.
+ */
+export function sendInternalError(req: IncomingMessage, res: ServerResponse): void {
+  if (res.headersSent || res.destroyed) {
+    res.destroy();
+    return;
+  }
+  res.sendDate = false;
+  res.writeHead(500, INTERNAL_ERROR, [
+    "Connection",
+    "close",
+    "Content-Length",
+    String(INTERNAL_ERROR.length),
+  ]);
+  res.end(req.method === "HEAD" ? undefined : INTERNAL_ERROR);
+}
+
+/** Whether `p` settles before the next turn of the event loop. */
+const settlesSoon = (p: Promise<unknown>): Promise<boolean> =>
+  Promise.race([
+    p.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<boolean>((r) => setImmediate(() => r(false))),
+  ]);
+
+/** A chunk of a body as bytes; anything else fails the body, as on workerd. */
+function bytesOf(chunk: unknown): Uint8Array {
+  if (chunk instanceof Uint8Array) return chunk;
+  if (ArrayBuffer.isView(chunk))
+    return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  if (Object.prototype.toString.call(chunk) === "[object ArrayBuffer]")
+    return new Uint8Array(chunk as ArrayBuffer);
+  throw new TypeError("This ReadableStream did not return bytes.");
+}
+
+/**
+ * Sends `body` (`length` bytes, if known) after the head, keeping to what the client reads;
+ * a failure, or another length, drops the connection. A client that goes cancels the body.
+ */
+async function pump(body: ReadableStream, res: ServerResponse, length: number | undefined) {
+  const reader = body.getReader();
+  let gone = false;
+  const onClose = () => {
+    gone = true;
+    void reader.cancel().catch(() => {});
+  };
+  res.once("close", onClose);
+  try {
+    let next = reader.read();
+    // The head goes at once when the first bytes are not ready (else with them); a body that
+    // fails before its first bytes is dropped before its head, as workerd's server does. (An
+    // empty write sends it as latin1: flushHeaders() would send its bytes as UTF-8.)
+    if (!(await settlesSoon(next)) && !gone) res.write(NOTHING);
+    let sent = 0;
+    for (;;) {
+      const { done, value } = await next;
+      if (gone) return;
+      if (done) break;
+      const bytes = bytesOf(value);
+      sent += bytes.byteLength;
+      if (length !== undefined && sent > length) throw new RangeError("more bytes than announced");
+      if (bytes.byteLength && !res.write(bytes)) await drained(res);
+      if (gone) return;
+      next = reader.read();
+    }
+    if (length !== undefined && sent !== length) throw new RangeError("fewer bytes than announced");
+    res.off("close", onClose);
+    res.end();
+  } catch (e) {
+    res.off("close", onClose);
+    void reader.cancel(e).catch(() => {});
+    drop(res);
+  }
+}
+
+const NOTHING = new Uint8Array(0);
+
+/** Drops the connection of `res`, once what was written of it went (Node holds a write a tick). */
+function drop(res: ServerResponse): void {
+  const socket = res.socket;
+  if (socket?.writableCorked) socket.uncork();
+  res.destroy();
+}
+
+/** Settles once `res` takes more, or is closed. */
+const drained = (res: ServerResponse) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      res.off("drain", done);
+      res.off("close", done);
+      resolve();
+    };
+    res.on("drain", done);
+    res.on("close", done);
+  });
+
+/** Reads `body` to its end for nobody, unless the connection goes first. */
+function discard(body: ReadableStream | null, socket: Socket): void {
+  if (!body || body.locked) return;
+  const reader = body.getReader();
+  const stop = () => void reader.cancel().catch(() => {});
+  socket.once("close", stop);
+  const next = (): Promise<void> =>
+    reader.read().then(
+      ({ done }) => (done ? void socket.off("close", stop) : next()),
+      () => void socket.off("close", stop),
+    );
+  void next();
+}

@@ -1,0 +1,957 @@
+// What a fleet node (`cellb serve`, startFleetNode) writes on the wire, as workerd's HTTP server
+// writes it (kj-hyper's `ResponseSender::send`, `Head`; statewalker/cellb.dev#535,
+// statewalker/cellb.dev#536), in both storage formats, judged by `workerd serve` itself on the
+// same raw requests:
+//   - a client that half-closes after its request gets the whole answer, then the end of the
+//     connection;
+//   - the Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
+//     `Transfer-Encoding` are not sent: the server frames the body itself, `Content-Length` for a
+//     body of known length (bytes, text, a FixedLengthStream, a fetch() answer with one), chunked
+//     for any other; none for 204 and 304, `Content-Length: 0` for 205; a HEAD answer announces
+//     the length unless it is 0, or keeps the Worker's own `Content-Length`;
+//   - `Connection: close` (last) when the client asked to close, and the connection ends after
+//     the answer; none otherwise, and the connection stays; no `Date` the Worker did not set;
+//   - an exception is a bare `500 Internal Server Error`, `Connection: close` (first), and the
+//     connection ends; a body that fails drops the connection, before the head if it failed first.
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { type AddressInfo, connect, createServer as netServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import workerdBinary from "workerd";
+import { memoryObjectStore } from "../src/index.js";
+import { type FleetNode, PRIVATE_NETWORK, startFleetNode } from "../src/node.js";
+
+const bin =
+  typeof workerdBinary === "string"
+    ? workerdBinary
+    : (workerdBinary as unknown as { default: string }).default;
+
+const WORKER = `import { DurableObject } from "cloudflare:workers";
+
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+const contexts = new WeakMap();
+let canceled = 0;
+
+/** A body still being written when the handler returns. */
+function streamed(text, ms = 20) {
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  (async () => {
+    await later(ms);
+    await w.write(new TextEncoder().encode(text));
+    await w.close();
+  })();
+  return readable;
+}
+
+/** A FixedLengthStream of \`text\`, written after the handler returned. */
+function fixed(text) {
+  const bytes = new TextEncoder().encode(text);
+  const { readable, writable } = new FixedLengthStream(bytes.byteLength);
+  const w = writable.getWriter();
+  (async () => {
+    await later(20);
+    await w.write(bytes);
+    await w.close();
+  })();
+  return readable;
+}
+
+async function route(url, req, env) {
+  switch (url.pathname) {
+    case "/text":
+      return new Response("hello\\n");
+    case "/wait":
+      await later(50);
+      return new Response("waited\\n");
+    case "/bytes":
+      return new Response(new Uint8Array([104, 105, 10]));
+    case "/json":
+      return Response.json({ a: 1 });
+    case "/empty":
+      return new Response("");
+    case "/null":
+      return new Response(null);
+    case "/fixed":
+      return new Response(fixed("fixed\\n"));
+    case "/fixed-short": {
+      // 6 bytes of 10, then the end: the stream fails
+      const { readable, writable } = new FixedLengthStream(10);
+      const w = writable.getWriter();
+      (async () => {
+        await w.write(new TextEncoder().encode("short\\n"));
+        await later(20);
+        await w.close().catch(() => {});
+      })();
+      return new Response(readable);
+    }
+    case "/fixed-long": {
+      // 8 bytes for 3, before the handler returns: the stream has failed already
+      const { readable, writable } = new FixedLengthStream(3);
+      const w = writable.getWriter();
+      w.write(new TextEncoder().encode("toolong\\n")).catch(() => {});
+      w.close().catch(() => {});
+      return new Response(readable);
+    }
+    case "/stream":
+      return new Response(streamed("streamed\\n"));
+    case "/stream-now":
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode("now\\n"));
+            c.close();
+          },
+        }),
+      );
+    case "/stream-error": {
+      const { readable, writable } = new TransformStream();
+      const w = writable.getWriter();
+      (async () => {
+        await w.write(new TextEncoder().encode("part\\n"));
+        await later(20);
+        await w.abort(new Error("broken"));
+      })();
+      return new Response(readable);
+    }
+    case "/stream-error-now":
+      return new Response(
+        new ReadableStream({
+          start(c) {
+            c.error(new Error("broken"));
+          },
+        }),
+      );
+    case "/blob":
+      return new Response(new Blob(["blob\\n"]));
+    case "/form":
+      return new Response(new URLSearchParams("a=1&b=2"));
+    case "/s404":
+      return new Response("missing\\n", { status: 404 });
+    case "/fixed0": {
+      const { readable, writable } = new FixedLengthStream(0);
+      writable.close();
+      return new Response(readable);
+    }
+    case "/stream-empty":
+      return new Response(new ReadableStream({ start: (c) => c.close() }));
+    case "/big":
+      return new Response(new Uint8Array(1 << 19).fill(97));
+    case "/big-stream": {
+      let n = 0;
+      return new Response(
+        new ReadableStream({
+          pull(c) {
+            if (n++ === 8) return c.close();
+            c.enqueue(new Uint8Array(1 << 16).fill(98));
+          },
+        }),
+      );
+    }
+    case "/endless":
+      return new Response(
+        new ReadableStream({
+          async pull(c) {
+            await later(5);
+            c.enqueue(new TextEncoder().encode("tick\\n"));
+          },
+          cancel() {
+            canceled++;
+          },
+        }),
+      );
+    case "/canceled":
+      return new Response(\`canceled: \${canceled}\\n\`);
+    case "/s204":
+      return new Response(null, { status: 204 });
+    case "/s304":
+      return new Response(null, { status: 304 });
+    case "/s205":
+      return new Response(null, { status: 205 });
+    case "/redirect":
+      return Response.redirect("http://x/y", 302);
+    case "/keep":
+      return new Response("keep\\n", { headers: { connection: "keep-alive", "keep-alive": "timeout=5" } });
+    case "/hop":
+      return new Response("hop\\n", {
+        headers: {
+          connection: "close",
+          "keep-alive": "timeout=7",
+          te: "trailers",
+          trailer: "x-t",
+          upgrade: "websocket",
+          "transfer-encoding": "chunked",
+          "content-length": "99",
+          date: "Mon, 01 Jan 2024 00:00:00 GMT",
+          "x-a": "1",
+          "content-type": "text/x",
+        },
+      });
+    case "/head-cl":
+      return new Response(null, { headers: { "content-length": "42" } });
+    case "/head-te":
+      return new Response(null, { headers: { "transfer-encoding": "chunked" } });
+    case "/head-cl-body":
+      return new Response("abcdef", { headers: { "content-length": "42" } });
+    case "/cookies": {
+      const h = new Headers();
+      h.append("set-cookie", "a=1");
+      h.append("x-b", "1");
+      h.append("set-cookie", "b=2");
+      return new Response("cookies\\n", { headers: h });
+    }
+    case "/cl-stream":
+      return new Response(streamed("six!!\\n"), { headers: { "content-length": "6" } });
+    case "/clone": {
+      const a = new Response("cloned\\n");
+      const b = a.clone();
+      await a.text();
+      return b;
+    }
+    case "/rewrap": {
+      const a = new Response("rewrap\\n");
+      return new Response(a.body, a);
+    }
+    case "/through":
+      return fetch(url.searchParams.get("t"));
+    case "/rewrap-fetch": {
+      const a = await fetch(url.searchParams.get("t"));
+      return new Response(a.body, a);
+    }
+    case "/head-body": {
+      // A Durable Object's answer to HEAD has no body.
+      const r = await env.OBJ.getByName("h").fetch(new Request("http://o/text", { method: "HEAD" }));
+      return new Response(\`body null: \${r.body === null}\\n\`);
+    }
+    case "/object":
+      return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
+        new Request("http://o" + url.searchParams.get("p"), req),
+      );
+    case "/throw":
+      throw new Error("boom");
+    case "/throw-later":
+      await later(20);
+      throw new Error("boom");
+    case "/undefined":
+      return undefined;
+    case "/throw-pass":
+      contexts.get(req).passThroughOnException();
+      throw new Error("boom");
+    case "/error-response":
+      return Response.error();
+  }
+  return new Response("not found\\n", { status: 404 });
+}
+
+export class Obj extends DurableObject {
+  fetch(req) {
+    return route(new URL(req.url), req, this.env);
+  }
+}
+
+export default {
+  fetch(req, env, ctx) {
+    contexts.set(req, ctx);
+    return route(new URL(req.url), req, env);
+  },
+};
+`;
+
+const WRANGLER = {
+  name: "wire",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  durable_objects: { bindings: [{ name: "OBJ", class_name: "Obj" }] },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["Obj"] }],
+};
+
+/** The same Worker for `workerd serve`, which may reach the test's origin on 127.0.0.1. */
+const capnp = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [
+    (name = "main", worker = .mainWorker),
+    (name = "net", network = (allow = ["public", "private", "local"])),
+  ],
+  sockets = [ ( name = "http", address = "127.0.0.1:${port}", http = (), service = "main" ) ],
+);
+const mainWorker :Workerd.Worker = (
+  modules = [ (name = "index.js", esModule = embed "index.js") ],
+  compatibilityDate = "2026-01-01",
+  globalOutbound = "net",
+  bindings = [ (name = "OBJ", durableObjectNamespace = "Obj") ],
+  durableObjectNamespaces = [ (className = "Obj", uniqueKey = "obj-key", enableSql = true) ],
+  durableObjectStorage = (inMemory = void),
+);
+`;
+
+const temps: string[] = [];
+afterAll(() => {
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+function project(): string {
+  const dir = mkdtempSync(join(tmpdir(), "p535-"));
+  temps.push(dir);
+  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(WRANGLER));
+  return dir;
+}
+
+const freePort = () =>
+  new Promise<number>((res) => {
+    const s = netServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => res(port));
+    });
+  });
+
+async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }> {
+  const dir = project();
+  const port = await freePort();
+  writeFileSync(join(dir, "config.capnp"), capnp(port));
+  const proc: ChildProcess = spawn(bin, ["serve", "config.capnp"], {
+    cwd: dir,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  proc.stdout?.on("data", (b: Buffer) => (output += b));
+  proc.stderr?.on("data", (b: Buffer) => (output += b));
+  for (let i = 0; ; i++) {
+    const up = await new Promise<boolean>((res) => {
+      const s = connect(port, "127.0.0.1", () => (s.destroy(), res(true)));
+      s.on("error", () => res(false));
+    });
+    if (up) break;
+    if (i > 300 || proc.exitCode !== null) throw new Error(`workerd did not start: ${output}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return {
+    port,
+    close: async () => {
+      const exited = new Promise((r) => proc.once("exit", r));
+      proc.kill("SIGKILL");
+      await exited;
+    },
+  };
+}
+
+// An origin as Node answers: `Connection: keep-alive`, `Keep-Alive: timeout=5`, its length; its
+// Date fixed, so that every server passes the same one on.
+let origin: Server;
+let outside = "";
+beforeAll(async () => {
+  origin = createServer((_req, res) => {
+    res.sendDate = false;
+    res.setHeader("date", "Tue, 02 Jan 2024 00:00:00 GMT");
+    res.end("from outside\n");
+  });
+  await new Promise<void>((r) => origin.listen(0, "127.0.0.1", r));
+  outside = `http://127.0.0.1:${(origin.address() as AddressInfo).port}/`;
+});
+afterAll(() => new Promise<void>((r) => origin.close(() => r())));
+
+interface Answer {
+  /** The status line without its version. */
+  status: string;
+  version: string;
+  /** `name: value`, the names lowercased, sorted. */
+  headers: string[];
+  body: string;
+  framing: "length" | "chunked" | "none" | "close-delimited";
+  complete: boolean;
+}
+
+interface Exchanged {
+  answers: Answer[];
+  /** How the connection was after the answers: ended by the server, or still serving. */
+  connection: "ended" | "open" | "stuck";
+}
+
+type Sent = [method: string, path: string, headers?: string[], version?: string];
+
+/** Parses the answers in `buf` to requests of `methods`, in order. */
+function parse(buf: Buffer, methods: string[], ended: boolean): Answer[] {
+  const answers: Answer[] = [];
+  let at = 0;
+  for (const method of methods) {
+    const end = buf.indexOf("\r\n\r\n", at);
+    if (end < 0) break;
+    const [line, ...fields] = buf.subarray(at, end).toString("latin1").split("\r\n");
+    const space = line.indexOf(" ");
+    const status = line.slice(space + 1);
+    const code = Number(status.slice(0, 3));
+    const headers = fields
+      .map((f) => {
+        const colon = f.indexOf(":");
+        return `${f.slice(0, colon).toLowerCase()}: ${f.slice(colon + 1).trim()}`;
+      })
+      .sort();
+    const values = (name: string) =>
+      headers.filter((h) => h.startsWith(`${name}: `)).map((h) => h.slice(name.length + 2));
+    const answer = { status, version: line.slice(0, space), headers };
+    let p = end + 4;
+    if (method === "HEAD" || code === 204 || code === 304) {
+      answers.push({ ...answer, body: "", framing: "none", complete: true });
+      at = p;
+      continue;
+    }
+    if (values("transfer-encoding").some((v) => /chunked/i.test(v))) {
+      const parts: Buffer[] = [];
+      let complete = false;
+      for (;;) {
+        const le = buf.indexOf("\r\n", p);
+        if (le < 0) break;
+        const size = Number.parseInt(buf.subarray(p, le).toString("latin1"), 16);
+        if (size === 0) {
+          complete = buf.subarray(le + 2, le + 4).toString("latin1") === "\r\n";
+          if (complete) p = le + 4;
+          break;
+        }
+        if (buf.length < le + 2 + size + 2) break;
+        parts.push(buf.subarray(le + 2, le + 2 + size));
+        p = le + 2 + size + 2;
+      }
+      const body = Buffer.concat(parts).toString("latin1");
+      answers.push({ ...answer, body, framing: "chunked", complete });
+      if (!complete) return answers;
+      at = p;
+      continue;
+    }
+    const length = values("content-length");
+    if (length.length) {
+      const n = Number(length[0]);
+      const complete = buf.length >= p + n;
+      const body = buf.subarray(p, p + n).toString("latin1");
+      answers.push({ ...answer, body, framing: "length", complete });
+      if (!complete) return answers;
+      at = p + n;
+      continue;
+    }
+    const body = buf.subarray(p).toString("latin1");
+    answers.push({ ...answer, body, framing: "close-delimited", complete: ended });
+    at = buf.length;
+  }
+  return answers;
+}
+
+const FOLLOW_UP = "GET /text HTTP/1.1\r\nHost: wire\r\n\r\n";
+
+/**
+ * Sends `requests` on one connection (pipelined), half-closing it after them if `halfClose`,
+ * and reads the answers. A connection that should stay (the last request did not ask to close)
+ * is shown to by a request it answers after them.
+ */
+function exchange(port: number, requests: Sent[], halfClose = false): Promise<Exchanged> {
+  const methods = requests.map((r) => r[0]);
+  const last = requests[requests.length - 1];
+  const closes =
+    halfClose ||
+    (last[2] ?? []).some((h) => /^connection:\s*close$/i.test(h)) ||
+    (last[3] === "HTTP/1.0" && !(last[2] ?? []).some((h) => /keep-alive/i.test(h)));
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let ended = false;
+    let following = false;
+    let done = false;
+    const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () => {
+      const text = requests
+        .map(
+          ([m, p, h = [], v = "HTTP/1.1"]) =>
+            `${m} ${p} ${v}\r\nHost: wire\r\n${h.map((x) => `${x}\r\n`).join("")}\r\n`,
+        )
+        .join("");
+      if (halfClose) socket.end(text);
+      else socket.write(text);
+    });
+    const finish = (connection: Exchanged["connection"]) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      const buf = Buffer.concat(chunks);
+      resolve({
+        answers: parse(buf, following ? [...methods, "GET"] : methods, ended).slice(
+          0,
+          methods.length,
+        ),
+        connection,
+      });
+      socket.destroy();
+    };
+    const timer = setTimeout(() => finish("stuck"), 5_000);
+    const check = () => {
+      const buf = Buffer.concat(chunks);
+      if (following) {
+        const answers = parse(buf, [...methods, "GET"], ended);
+        if (answers.length > methods.length && answers[methods.length].complete) finish("open");
+        else if (ended) finish("ended");
+        return;
+      }
+      if (ended) return void setTimeout(() => finish("ended"), 20);
+      const answers = parse(buf, methods, ended);
+      if (answers.length < methods.length || !answers.every((a) => a.complete)) return;
+      if (closes) return; // its end comes, or the timer tells it did not
+      // A server that ends the connection does so right after the answer: then ask again.
+      setTimeout(() => {
+        if (done || ended) return;
+        following = true;
+        socket.write(FOLLOW_UP);
+      }, 30);
+    };
+    socket.on("data", (b: Buffer) => {
+      chunks.push(b);
+      check();
+    });
+    socket.on("end", () => {
+      ended = true;
+      check();
+    });
+    socket.on("error", () => {
+      ended = true;
+      check();
+    });
+  });
+}
+
+const CLOSE = ["Connection: close"];
+const text = "content-type: text/plain;charset=UTF-8";
+const form = "content-type: application/x-www-form-urlencoded;charset=UTF-8";
+const cookies = ["set-cookie: a=1", "set-cookie: b=2", "x-b: 1"];
+/** The length of /big and /big-stream. */
+const BIG = 1 << 19;
+
+interface Case {
+  name: string;
+  requests: Sent[];
+  halfClose?: boolean;
+  /** What workerd answers. */
+  answers: Partial<Answer>[];
+  connection: Exchanged["connection"];
+}
+
+/** workerd's answer to GET (keep-alive and `Connection: close`) and HEAD on `path`. */
+function answerKinds(
+  path: string,
+  get: Partial<Answer>,
+  head: Partial<Answer> | "dropped",
+  status = "200 OK",
+): Case[] {
+  const withClose = (a: Partial<Answer>) => ({
+    ...a,
+    headers: [...(a.headers ?? []), "connection: close"].sort(),
+  });
+  return [
+    {
+      name: `GET ${path}`,
+      requests: [["GET", path]],
+      answers: [{ status, ...get }],
+      connection: "open",
+    },
+    {
+      name: `GET ${path}, Connection: close`,
+      requests: [["GET", path, CLOSE]],
+      answers: [{ status, ...withClose(get) }],
+      connection: "ended",
+    },
+    head === "dropped"
+      ? { name: `HEAD ${path}`, requests: [["HEAD", path]], answers: [], connection: "ended" }
+      : {
+          name: `HEAD ${path}`,
+          requests: [["HEAD", path]],
+          answers: [{ status, body: "", framing: "none", ...head }],
+          connection: "open",
+        },
+  ];
+}
+
+const length = (n: number, body: string, ...headers: string[]): Partial<Answer> => ({
+  headers: [`content-length: ${n}`, ...headers].sort(),
+  body,
+  framing: "length",
+  complete: true,
+});
+const chunked = (body: string, ...headers: string[]): Partial<Answer> => ({
+  headers: ["transfer-encoding: chunked", ...headers].sort(),
+  body,
+  framing: "chunked",
+  complete: true,
+});
+const headOnly = (...headers: string[]): Partial<Answer> => ({ headers: headers.sort() });
+const noBody = (...headers: string[]): Partial<Answer> => ({
+  headers: headers.sort(),
+  body: "",
+  framing: "none",
+  complete: true,
+});
+
+function cases(): Case[] {
+  // The origin is known once it listens: ORIGIN stands for it until then.
+  const through = "/through?t=ORIGIN";
+  const fromOutside = "date: Tue, 02 Jan 2024 00:00:00 GMT";
+  // The bare 500 of an exception: it closes the connection, whatever the client asked.
+  const internalError = (path: string): Case[] =>
+    (
+      [
+        ["GET", [], "GET"],
+        ["GET", CLOSE, "GET, Connection: close"],
+        ["HEAD", [], "HEAD"],
+      ] as const
+    ).map(([m, h, name]) => ({
+      name: `${name} ${path}`,
+      requests: [[m, path, [...h]]],
+      answers: [
+        {
+          status: "500 Internal Server Error",
+          headers: ["connection: close", "content-length: 21"],
+          ...(m === "HEAD"
+            ? { body: "", framing: "none" as const }
+            : { body: "Internal Server Error", framing: "length" as const }),
+          complete: true,
+        },
+      ],
+      connection: "ended",
+    }));
+  return [
+    // Bodies of known length, and the empty ones.
+    ...answerKinds("/text", length(6, "hello\n", text), headOnly("content-length: 6", text)),
+    ...answerKinds("/bytes", length(3, "hi\n"), headOnly("content-length: 3")),
+    ...answerKinds(
+      "/json",
+      length(7, '{"a":1}', "content-type: application/json"),
+      headOnly("content-length: 7", "content-type: application/json"),
+    ),
+    ...answerKinds("/blob", length(5, "blob\n"), headOnly("content-length: 5")),
+    ...answerKinds("/form", length(7, "a=1&b=2", form), headOnly("content-length: 7", form)),
+    ...answerKinds(
+      "/s404",
+      length(8, "missing\n", text),
+      headOnly("content-length: 8", text),
+      "404 Not Found",
+    ),
+    ...answerKinds(
+      "/cookies",
+      length(8, "cookies\n", text, ...cookies),
+      headOnly("content-length: 8", text, ...cookies),
+    ),
+    ...answerKinds("/big", length(BIG, "a".repeat(BIG)), headOnly(`content-length: ${BIG}`)),
+    ...answerKinds("/empty", length(0, "", text), headOnly(text)),
+    ...answerKinds("/null", length(0, ""), headOnly()),
+    ...answerKinds("/fixed", length(6, "fixed\n"), headOnly("content-length: 6")),
+    ...answerKinds("/fixed0", length(0, ""), headOnly()),
+    ...answerKinds("/clone", length(7, "cloned\n", text), headOnly("content-length: 7", text)),
+    ...answerKinds("/rewrap", length(7, "rewrap\n", text), headOnly("content-length: 7", text)),
+    ...answerKinds(
+      "/redirect",
+      length(0, "", "location: http://x/y"),
+      headOnly("location: http://x/y"),
+      "302 Found",
+    ),
+    ...answerKinds(
+      through,
+      length(13, "from outside\n", fromOutside),
+      headOnly("content-length: 13", fromOutside),
+    ),
+    ...answerKinds(
+      "/rewrap-fetch?t=ORIGIN",
+      length(13, "from outside\n", fromOutside),
+      headOnly("content-length: 13", fromOutside),
+    ),
+    // Durable Object answers (a HEAD request's answer has no body there).
+    ...answerKinds("/object?p=/text", length(6, "hello\n", text), headOnly(text)),
+    ...answerKinds("/object?p=/fixed", length(6, "fixed\n"), headOnly()),
+    ...answerKinds(
+      "/head-body",
+      length(16, "body null: true\n", text),
+      headOnly("content-length: 16", text),
+    ),
+    // Bodies of unknown length.
+    ...answerKinds("/stream", chunked("streamed\n"), headOnly()),
+    ...answerKinds("/stream-now", chunked("now\n"), headOnly()),
+    ...answerKinds("/stream-empty", chunked(""), headOnly()),
+    ...answerKinds("/big-stream", chunked("b".repeat(BIG)), headOnly()),
+    ...answerKinds("/object?p=/stream", chunked("streamed\n"), headOnly()),
+    // No body.
+    ...answerKinds("/s204", noBody(), headOnly(), "204 No Content"),
+    ...answerKinds("/s304", noBody(), headOnly(), "304 Not Modified"),
+    ...answerKinds("/s205", length(0, ""), headOnly("content-length: 0"), "205 Reset Content"),
+    // The Worker's own framing and connection headers: not sent; a HEAD answer keeps its length.
+    ...answerKinds(
+      "/hop",
+      length(4, "hop\n", "content-type: text/x", "date: Mon, 01 Jan 2024 00:00:00 GMT", "x-a: 1"),
+      "dropped",
+    ),
+    ...answerKinds("/keep", length(5, "keep\n", text), headOnly("content-length: 5", text)),
+    ...answerKinds("/head-cl", length(0, ""), headOnly("content-length: 42")),
+    ...answerKinds("/head-te", length(0, ""), headOnly()),
+    ...answerKinds(
+      "/head-cl-body",
+      length(6, "abcdef", text),
+      headOnly("content-length: 42", text),
+    ),
+    ...answerKinds("/cl-stream", chunked("six!!\n"), headOnly("content-length: 6")),
+    // Exceptions.
+    ...internalError("/throw"),
+    ...internalError("/throw-later"),
+    ...internalError("/undefined"),
+    ...internalError("/error-response"),
+    ...internalError("/object?p=/throw"),
+    ...answerKinds("/throw-pass", length(0, ""), headOnly(), "500 Internal Server Error"),
+    // A body that fails: the connection is dropped, before the head if it failed first.
+    {
+      name: "GET /stream-error",
+      requests: [["GET", "/stream-error"]],
+      answers: [{ status: "200 OK", ...chunked("part\n"), complete: false }],
+      connection: "ended",
+    },
+    {
+      name: "GET /stream-error-now",
+      requests: [["GET", "/stream-error-now"]],
+      answers: [],
+      connection: "ended",
+    },
+    {
+      name: "GET /fixed-short",
+      requests: [["GET", "/fixed-short"]],
+      answers: [{ status: "200 OK", ...length(10, "short\n"), complete: false }],
+      connection: "ended",
+    },
+    {
+      name: "GET /fixed-long",
+      requests: [["GET", "/fixed-long"]],
+      answers: [],
+      connection: "ended",
+    },
+    // Half-closed after the request (statewalker/cellb.dev#535): a timer, an outbound fetch(), a
+    // cold Durable Object, a streamed body.
+    ...[
+      ["/wait", length(7, "waited\n", text)],
+      [through, length(13, "from outside\n", fromOutside)],
+      ["/object?p=/text&name=cold-1", length(6, "hello\n", text)],
+      ["/stream", chunked("streamed\n")],
+      ["/text", length(6, "hello\n", text)],
+    ].flatMap(([path, answer], i): Case[] => [
+      {
+        name: `GET ${path}, half-closed`,
+        requests: [["GET", (path as string).replace("cold-1", `cold-${i}a`)]],
+        halfClose: true,
+        answers: [{ status: "200 OK", ...(answer as Partial<Answer>) }],
+        connection: "ended",
+      },
+      {
+        name: `GET ${path}, Connection: close, half-closed`,
+        requests: [["GET", (path as string).replace("cold-1", `cold-${i}b`), CLOSE]],
+        halfClose: true,
+        answers: [
+          {
+            status: "200 OK",
+            ...(answer as Partial<Answer>),
+            headers: [...((answer as Partial<Answer>).headers ?? []), "connection: close"].sort(),
+          },
+        ],
+        connection: "ended",
+      },
+    ]),
+    // Pipelined requests, answered in order.
+    {
+      name: "pipelined /text /wait /stream",
+      requests: [
+        ["GET", "/text"],
+        ["GET", "/wait"],
+        ["GET", "/stream"],
+      ],
+      answers: [
+        { status: "200 OK", ...length(6, "hello\n", text) },
+        { status: "200 OK", ...length(7, "waited\n", text) },
+        { status: "200 OK", ...chunked("streamed\n") },
+      ],
+      connection: "open",
+    },
+    {
+      name: "pipelined /stream /text, the last one closing",
+      requests: [
+        ["GET", "/stream"],
+        ["GET", "/text", CLOSE],
+      ],
+      answers: [
+        { status: "200 OK", ...chunked("streamed\n") },
+        { status: "200 OK", ...length(6, "hello\n", "connection: close", text) },
+      ],
+      connection: "ended",
+    },
+    {
+      name: "pipelined /wait /text, half-closed",
+      requests: [
+        ["GET", "/wait"],
+        ["GET", "/text"],
+      ],
+      halfClose: true,
+      answers: [
+        { status: "200 OK", ...length(7, "waited\n", text) },
+        { status: "200 OK", ...length(6, "hello\n", text) },
+      ],
+      connection: "ended",
+    },
+    // HTTP/1.0: no chunks (the body ends with the connection), and a connection kept only when
+    // asked.
+    {
+      name: "HTTP/1.0 GET /text",
+      requests: [["GET", "/text", [], "HTTP/1.0"]],
+      answers: [{ status: "200 OK", ...length(6, "hello\n", text) }],
+      connection: "ended",
+    },
+    {
+      name: "HTTP/1.0 GET /stream",
+      requests: [["GET", "/stream", [], "HTTP/1.0"]],
+      answers: [
+        {
+          status: "200 OK",
+          headers: [],
+          body: "streamed\n",
+          framing: "close-delimited",
+          complete: true,
+        },
+      ],
+      connection: "ended",
+    },
+    {
+      name: "HTTP/1.0 GET /text, Connection: keep-alive",
+      requests: [["GET", "/text", ["Connection: keep-alive"], "HTTP/1.0"]],
+      answers: [{ status: "200 OK", ...length(6, "hello\n", "connection: keep-alive", text) }],
+      connection: "open",
+    },
+    {
+      name: "HTTP/1.0 GET /stream, Connection: keep-alive",
+      requests: [["GET", "/stream", ["Connection: keep-alive"], "HTTP/1.0"]],
+      answers: [
+        {
+          status: "200 OK",
+          headers: ["connection: keep-alive"],
+          body: "streamed\n",
+          framing: "close-delimited",
+          complete: true,
+        },
+      ],
+      connection: "ended",
+    },
+  ];
+}
+
+/** What the target answered, in the terms of the expectation (HTTP/1.0's version aside). */
+async function check(port: number, c: Case) {
+  const requests = c.requests.map(
+    ([m, p, ...rest]) => [m, p.replace("ORIGIN", encodeURIComponent(outside)), ...rest] as Sent,
+  );
+  const got = await exchange(port, requests, c.halfClose);
+  return {
+    answers: got.answers.map((a, i) => {
+      const want = c.answers[i] ?? {};
+      return Object.fromEntries(Object.keys(want).map((k) => [k, a[k as keyof Answer]]));
+    }),
+    connection: got.connection,
+  };
+}
+
+const expected = (c: Case) => ({ answers: c.answers, connection: c.connection });
+
+describe("P535/P536 what a fleet node writes on the wire, as workerd serve", () => {
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node: FleetNode = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              network: PRIVATE_NETWORK,
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  for (const [name, start] of targets)
+    describe(name, () => {
+      let target: { port: number; close(): Promise<unknown> };
+      beforeAll(async () => {
+        target = await start();
+      }, 60_000);
+      afterAll(() => target?.close());
+      it.each(cases().map((c) => [c.name, c] as const))("%s", async (_, c) => {
+        expect(await check(target.port, c)).toEqual(expected(c));
+      });
+      it("cancels the body of an answer whose client went away", async () => {
+        const canceled = async () =>
+          (await exchange(target.port, [["GET", "/canceled", CLOSE]])).answers[0]?.body;
+        const before = await canceled();
+        await new Promise<void>((resolve) => {
+          const socket = connect(target.port, "127.0.0.1", () =>
+            socket.write("GET /endless HTTP/1.1\r\nHost: wire\r\n\r\n"),
+          );
+          let got = "";
+          socket.on("data", (b: Buffer) => {
+            got += b.toString("latin1");
+            if (got.includes("tick")) {
+              socket.destroy();
+              resolve();
+            }
+          });
+        });
+        let after = before;
+        for (let i = 0; i < 100 && after === before; i++) {
+          await new Promise((r) => setTimeout(r, 20));
+          after = await canceled();
+        }
+        expect([before, after]).toEqual(["canceled: 0\n", "canceled: 1\n"]);
+      });
+    });
+});
+
+describe("P536 a leaving node", () => {
+  it("tells a client on a kept-alive connection to close, whatever the Worker says (celld format)", async () => {
+    const node = await startFleetNode({
+      dir: project(),
+      store: memoryObjectStore(),
+      node: "leaving",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const port = Number(new URL(node.url).port);
+    const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+    const chunks: Buffer[] = [];
+    let ended = false;
+    socket.on("data", (b: Buffer) => chunks.push(b));
+    socket.on("end", () => (ended = true));
+    try {
+      await new Promise<void>((r) => socket.once("connect", () => r()));
+      socket.write("GET /text HTTP/1.1\r\nHost: wire\r\n\r\n");
+      for (let i = 0; i < 100 && parse(Buffer.concat(chunks), ["GET"], false).length < 1; i++)
+        await new Promise((r) => setTimeout(r, 20));
+      expect(parse(Buffer.concat(chunks), ["GET"], false)[0]?.headers).toEqual([
+        "content-length: 6",
+        text,
+      ]);
+      chunks.length = 0;
+      const leaving = node.close();
+      socket.write("GET /keep HTTP/1.1\r\nHost: wire\r\n\r\n");
+      for (let i = 0; i < 100 && !ended; i++) await new Promise((r) => setTimeout(r, 20));
+      const [answer] = parse(Buffer.concat(chunks), ["GET"], ended);
+      expect([answer?.headers, answer?.body, ended]).toEqual([
+        ["connection: close", "content-length: 5", text],
+        "keep\n",
+        true,
+      ]);
+      await leaving;
+    } finally {
+      socket.destroy();
+      await node.close();
+    }
+  }, 60_000);
+});
