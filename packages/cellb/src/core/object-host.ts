@@ -312,11 +312,24 @@ export class ObjectHost {
         this.#facets.add(facet); // closed with its root
         return facet;
       },
+      // a facet's host that another isolate's class replaces: closed first (#500)
+      (facet) => {
+        this.#facets.delete(facet);
+        return facet.close();
+      },
     );
     const root = opts.asyncRoot ?? ((fn) => fn());
     this.#root = root;
-    const construct = () => root(() => (this.#instance = new opts.cls(state, opts.env)));
+    let cls = opts.cls;
+    let env = opts.env;
+    const construct = () => root(() => (this.#instance = new cls(state, env)));
     this.#construct = construct;
+    this.#replace = (c, e, props) => {
+      cls = c;
+      env = e;
+      state.props = props;
+      this.restart();
+    };
     const load = opts.backup?.load;
     const replay = opts.backup?.replay;
     const acquire = opts.acquire;
@@ -705,6 +718,7 @@ export class ObjectHost {
   }
 
   #construct?: () => unknown;
+  #replace?: (cls: DurableObjectClass, env: unknown, props: unknown) => void;
   #root: AsyncRoot = (fn) => fn();
   readonly #open: () => void;
   #epoch: number | undefined;
@@ -931,6 +945,11 @@ export class ObjectHost {
     this.#dbClosed = true;
     return true;
   }
+  /** A facet started again on another class (after its abort, #500): a fresh instance of `cls`
+   * over the SAME database. */
+  replaceClass(cls: DurableObjectClass, env: unknown, props: unknown): void {
+    this.#replace?.(cls, env, props);
+  }
   /** Replaces the instance with a fresh one on the SAME database (facet abort/delete). */
   restart(): void {
     if (this.#dbClosed) return; // the next event reopens it with a fresh instance
@@ -971,11 +990,22 @@ function createFacets(
     id: DurableObjectId,
     props?: unknown,
   ) => ObjectHost,
+  closeHost: (h: ObjectHost) => Promise<void>,
 ) {
   const running = new Map<string, Promise<FacetTarget>>();
   // abort() stops the stubs handed out so far (their calls throw the reason); a later
-  // get() starts the facet again on the same database — as celld does.
+  // get() starts the facet again on the same database, from its start, which may give another
+  // class — as workerd and celld do (#500).
   const generation = new Map<string, { n: number; reason?: unknown }>();
+  // An aborted facet, settling: its next start waits for it, so a new instance (maybe of another
+  // class, maybe in another isolate) never opens the database while the old one holds it.
+  const settling = new Map<string, Promise<void>>();
+  // Each facet's host in this realm, kept across an abort: the facet's next class, if it runs in
+  // this realm too, takes the same host and database (one in memory would not survive a close).
+  const hosts = new Map<string, ObjectHost>();
+  // Each facet's isolated class and cell, kept across an abort: if the next class is another (a
+  // new code id, another isolate), the old one lets the database go before the new one opens it.
+  const isolates = new Map<string, { iso: IsolatedClass; cellKey: string }>();
   const local = (h: ObjectHost): FacetTarget => ({
     call: (method, args) =>
       h.deliver((obj) => {
@@ -1002,28 +1032,58 @@ function createFacets(
     };
   };
 
+  /** Before facet `name` starts on `next` (an isolated class; none: a class of this realm): the
+   * host or isolated class it ran on before closes its database, unless it is the same. */
+  const release = async (name: string, next?: IsolatedClass) => {
+    const h = hosts.get(name);
+    if (h && next) {
+      hosts.delete(name);
+      await closeHost(h);
+    }
+    const prev = isolates.get(name);
+    if (prev && prev.iso !== next) {
+      isolates.delete(name);
+      // an isolate without `close` (an older one) restarts the instance instead
+      await (prev.iso.close ? prev.iso.close(prev.cellKey) : prev.iso.restart(prev.cellKey));
+    }
+  };
   const targetOf = (name: string, start?: () => unknown): Promise<FacetTarget> => {
     let p = running.get(name);
     if (!p) {
       if (!start) return Promise.reject(new Error(`Facet "${name}" is not running`));
       p = (async () => {
+        await settling.get(name);
         const info = (await start()) as { class: unknown; id?: unknown };
         let cls: DurableObjectClass;
         let env = parent.env;
         let props: unknown;
         if (isClassHandle(info.class)) {
           const r = await info.class.resolve();
-          if ("isolated" in r)
+          if ("isolated" in r) {
+            // the database moves to this isolate: a host of this realm, or another isolate's
+            // class, lets it go first
+            await release(name, r.isolated);
+            const cellKey = `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`;
+            isolates.set(name, { iso: r.isolated, cellKey });
             return isolated(
               r.isolated,
-              `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`,
+              cellKey,
               // The facet's own `ctx.id` (partyserver's `this.name` reads its name).
               info.id instanceof DurableObjectIdClass ? info.id.name : undefined,
             );
+          }
           ({ cls, env, props } = r);
         } else cls = info.class as DurableObjectClass;
         const id = info.id instanceof DurableObjectIdClass ? info.id : parent.id;
-        return local(spawn(name, cls, env, id, props));
+        await release(name);
+        const kept = hosts.get(name);
+        if (kept) {
+          kept.replaceClass(cls, env, props);
+          return local(kept);
+        }
+        const h = spawn(name, cls, env, id, props);
+        hosts.set(name, h);
+        return local(h);
       })();
       p.catch(() => running.delete(name));
       running.set(name, p);
@@ -1047,8 +1107,19 @@ function createFacets(
     abort(name: string, reason?: unknown) {
       const n = (generation.get(name)?.n ?? 0) + 1;
       generation.set(name, { n, reason: reason ?? new Error(`Facet "${name}" was aborted`) });
-      // The database stays: the next call on a new stub gets a fresh instance over it.
-      void running.get(name)?.then((t) => t.restart());
+      // The database stays. The facet is forgotten, so the next get() calls its start again,
+      // which may give another class (#500); its instance settles (replaced, or its isolate lets
+      // the database go) before that start.
+      const prev = running.get(name);
+      running.delete(name);
+      if (!prev) return;
+      const settled: Promise<void> = Promise.all([settling.get(name), prev])
+        .then(([, t]) => t.restart())
+        .catch(() => {})
+        .finally(() => {
+          if (settling.get(name) === settled) settling.delete(name);
+        });
+      settling.set(name, settled);
     },
     async delete(name: string) {
       const p = running.get(name);
@@ -1056,7 +1127,13 @@ function createFacets(
         n: (generation.get(name)?.n ?? 0) + 1,
         reason: new Error(`Facet "${name}" was deleted`),
       });
+      await settling.get(name);
       if (p) await (await p).delete();
+      else {
+        // aborted since: delete through its host, if it ran in this realm
+        const h = hosts.get(name);
+        if (h) await local(h).delete();
+      }
     },
   };
 }
