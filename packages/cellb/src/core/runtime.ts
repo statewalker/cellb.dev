@@ -588,6 +588,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         dir: workerdState?.dir ?? (cluster ? `${objectsDir}/${nsKey}` : undefined),
         formerStorages: workerdState?.formerStorages,
         ...(cluster ? { cluster } : {}),
+        ...(workerdState ? { service: true } : {}),
       });
       // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
       if (own) placed.add(storage);

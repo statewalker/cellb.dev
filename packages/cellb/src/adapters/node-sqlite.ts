@@ -494,6 +494,7 @@ export function nodeSqliteOpener(
               formerStorages?: readonly string[];
               adopt?: boolean;
               cluster?: boolean;
+              service?: boolean;
             } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
@@ -504,6 +505,9 @@ export function nodeSqliteOpener(
             // alarms into the namespace's metadata.sqlite, its class record goes.
             const former = [storage, ...(o.formerStorages ?? [])];
             const moved = moveLegacyDatabases(layout, storage, former);
+            // A service's namespace, placed in either format: the project's alarm index and
+            // class record stay (live in celld's format; the project's namespaces retire them).
+            if (o.service) return true;
             const open = (path: string) => new NodeSqliteDriver(join(layout.root, path), {});
             moveLegacyAlarms(
               layout.inner,

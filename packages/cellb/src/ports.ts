@@ -130,6 +130,13 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
        * marked as the cluster's, with an empty `.cluster` file.
        */
       cluster?: boolean;
+      /**
+       * A bundled service's namespace (KV, queues, D1, cron), placed in workerd's layout in
+       * either storage format: only its own former storages move in. CellB's own records of the
+       * project (the alarm index, the class-migration record) are left alone, since in celld's
+       * format they are live.
+       */
+      service?: boolean;
     },
   ): boolean;
   /**

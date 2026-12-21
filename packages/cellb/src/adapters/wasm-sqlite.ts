@@ -592,6 +592,7 @@ export async function sahpoolOpener(
               formerStorages?: readonly string[];
               adopt?: boolean;
               cluster?: boolean;
+              service?: boolean;
             } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
@@ -600,6 +601,9 @@ export async function sahpoolOpener(
             flushWrites?.();
             const former = [storage, ...(o.formerStorages ?? [])];
             const moved = moveLegacyDatabases(layout, storage, former);
+            // A service's namespace, placed in either format: the project's alarm index and
+            // class record stay (live in celld's format; the project's namespaces retire them).
+            if (o.service) return true;
             moveLegacyAlarms(
               layout,
               storage,
