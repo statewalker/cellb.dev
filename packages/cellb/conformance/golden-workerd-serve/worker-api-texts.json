@@ -1,0 +1,705 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /reason?status=200",
+      "status": 200,
+      "statusText": "OK",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=201",
+      "status": 201,
+      "statusText": "Created",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=204",
+      "status": 204,
+      "statusText": "No Content",
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /reason?status=299",
+      "status": 299,
+      "statusText": "Successful",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=306",
+      "status": 306,
+      "statusText": "Redirection",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=404",
+      "status": 404,
+      "statusText": "Not Found",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=418",
+      "status": 418,
+      "statusText": "I'm a teapot",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=425",
+      "status": 425,
+      "statusText": "Client Error",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=509",
+      "status": 509,
+      "statusText": "Server Error",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=599",
+      "status": 599,
+      "statusText": "Server Error",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=404&text=",
+      "status": 404,
+      "statusText": "",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /reason?status=404&text=Gone%20away",
+      "status": 404,
+      "statusText": "Gone away",
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "answered /reason"
+    },
+    {
+      "request": "GET /redirect",
+      "status": 302,
+      "statusText": "Found",
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /json",
+      "status": 201,
+      "statusText": "Created",
+      "contentType": "application/json",
+      "body": {
+        "made": true
+      }
+    },
+    {
+      "request": "GET /throw",
+      "status": 500,
+      "statusText": "Internal Server Error",
+      "contentType": null,
+      "body": "Internal Server Error"
+    },
+    {
+      "request": "GET /pass",
+      "status": 500,
+      "statusText": "Internal Server Error",
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /cross",
+      "status": 200,
+      "statusText": "OK",
+      "contentType": "application/json",
+      "body": {
+        "loop": {
+          "statuses": [
+            [200, "OK"],
+            [201, "Created"],
+            [204, "No Content"],
+            [299, "Successful"],
+            [306, "Redirection"],
+            [404, "Not Found"],
+            [418, "I'm a teapot"],
+            [425, "Client Error"],
+            [451, "Unavailable For Legal Reasons"],
+            [499, "Client Error"],
+            [500, "Internal Server Error"],
+            [509, "Server Error"],
+            [599, "Server Error"]
+          ],
+          "explicitEmpty": [404, "", "http://x/inner?status=404&text=", "no cf"],
+          "custom": [404, "Gone away", "http://x/inner?status=404&text=Gone%20away", "no cf"],
+          "url": [201, "Created", "http://x/inner?status=201", "no cf"]
+        },
+        "default": {
+          "statuses": [
+            [200, "OK"],
+            [201, "Created"],
+            [204, "No Content"],
+            [299, "Successful"],
+            [306, "Redirection"],
+            [404, "Not Found"],
+            [418, "I'm a teapot"],
+            [425, "Client Error"],
+            [451, "Unavailable For Legal Reasons"],
+            [499, "Client Error"],
+            [500, "Internal Server Error"],
+            [509, "Server Error"],
+            [599, "Server Error"]
+          ],
+          "explicitEmpty": [404, "", "http://x/inner?status=404&text=", "no cf"],
+          "custom": [404, "Gone away", "http://x/inner?status=404&text=Gone%20away", "no cf"],
+          "url": [201, "Created", "http://x/inner?status=201", "no cf"]
+        },
+        "object": {
+          "statuses": [
+            [200, "OK"],
+            [201, "Created"],
+            [204, "No Content"],
+            [299, "Successful"],
+            [306, "Redirection"],
+            [404, "Not Found"],
+            [418, "I'm a teapot"],
+            [425, "Client Error"],
+            [451, "Unavailable For Legal Reasons"],
+            [499, "Client Error"],
+            [500, "Internal Server Error"],
+            [509, "Server Error"],
+            [599, "Server Error"]
+          ],
+          "explicitEmpty": [404, "", "http://x/inner?status=404&text=", "no cf"],
+          "custom": [404, "Gone away", "http://x/inner?status=404&text=Gone%20away", "no cf"],
+          "url": [201, "Created", "http://x/inner?status=201", "no cf"]
+        },
+        "copies": {
+          "copy": "Not Found",
+          "clone": "Not Found",
+          "json": "Not Found",
+          "local": "",
+          "localEmpty": "",
+          "redirect": ""
+        },
+        "rpc": {
+          "make": [404, "", "", "no cf"],
+          "makeEmpty": [404, "", "", "no cf"],
+          "echo": [404, "", "", "no cf"],
+          "fetched": [404, "Not Found", "", "no cf"],
+          "objectMake": [404, "", "", "no cf"]
+        }
+      }
+    },
+    {
+      "request": "GET /assets",
+      "status": 200,
+      "statusText": "OK",
+      "contentType": "application/json",
+      "body": {
+        "asset": [200, "OK", "http://x/a.txt", "no cf"],
+        "missing": [404, "Not Found", "http://x/missing.txt", "no cf"],
+        "head": [200, "OK", "http://x/a.txt", "no cf"],
+        "post": [405, "Method Not Allowed", "http://x/a.txt", "no cf"],
+        "notModified": [304, "Not Modified", "http://x/a.txt", "no cf"]
+      }
+    },
+    {
+      "request": "GET /exports",
+      "status": 200,
+      "statusText": "OK",
+      "contentType": "application/json",
+      "body": {
+        "keys": ["default", "Loop", "Obj"],
+        "type": "function",
+        "same": true,
+        "fetch": {
+          "ok": [404, "Not Found", "answered /inner"]
+        },
+        "props": {
+          "ok": "{\"a\":1}"
+        },
+        "noProps": {
+          "ok": "{}"
+        },
+        "greet": {
+          "ok": "hi a object function"
+        },
+        "greetNone": "TypeError: Attempted to call RPC function \"greet\" with the wrong number of arguments. When calling a top-level handler function that is not declared as part of a class, you must always send exactly one argument. In order to support variable numbers of arguments, the server must use class-based syntax (extending WorkerEntrypoint) instead.",
+        "greetTwo": "TypeError: Attempted to call RPC function \"greet\" with the wrong number of arguments. When calling a top-level handler function that is not declared as part of a class, you must always send exactly one argument. In order to support variable numbers of arguments, the server must use class-based syntax (extending WorkerEntrypoint) instead.",
+        "wide": "TypeError: Cannot call handler function \"wide\" over RPC because it has the wrong number of arguments. A simple function handler can only be called over RPC if it has exactly the arguments (arg, env, ctx), where only the first argument comes from the client. To support multi-argument RPC functions, use class-based syntax (extending WorkerEntrypoint) instead.",
+        "value": "TypeError: \"value\" is not a function.",
+        "missing": "TypeError: The RPC receiver does not implement the method \"missing\".",
+        "reserved": "TypeError: 'alarm' is a reserved method and cannot be called over RPC.",
+        "fromObject": {
+          "ok": [404, "Not Found", "answered /inner"]
+        }
+      }
+    },
+    {
+      "request": "GET /immutable",
+      "status": 200,
+      "statusText": "OK",
+      "contentType": "application/json",
+      "body": {
+        "request": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "copyWithInit": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "objectRequest": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "copyWithInit": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "loopRequest": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "copyWithInit": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "objectResponse": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "loopResponse": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "defaultResponse": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "asset": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "missingAsset": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "redirect": {
+          "headers": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "clone": {
+            "set": "TypeError: Can't modify immutable headers.",
+            "append": "TypeError: Can't modify immutable headers.",
+            "delete": "TypeError: Can't modify immutable headers.",
+            "badName": "TypeError: Can't modify immutable headers.",
+            "badValue": "TypeError: Can't modify immutable headers.",
+            "after": null
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "error": {
+          "set": "ok",
+          "append": "ok",
+          "delete": "ok",
+          "badName": "TypeError: Invalid header name.",
+          "badValue": "TypeError: Invalid header value.",
+          "after": "1, 2"
+        },
+        "local": {
+          "headers": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "clone": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "copy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "json": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          },
+          "headersCopy": {
+            "set": "ok",
+            "append": "ok",
+            "delete": "ok",
+            "badName": "TypeError: Invalid header name.",
+            "badValue": "TypeError: Invalid header value.",
+            "after": "1, 2"
+          }
+        },
+        "json": {
+          "set": "ok",
+          "append": "ok",
+          "delete": "ok",
+          "badName": "TypeError: Invalid header name.",
+          "badValue": "TypeError: Invalid header value.",
+          "after": "1, 2"
+        },
+        "rewritten": {
+          "set": "ok",
+          "append": "ok",
+          "delete": "ok",
+          "badName": "TypeError: Invalid header name.",
+          "badValue": "TypeError: Invalid header value.",
+          "after": "1, 2"
+        },
+        "rpc": {
+          "request": "ok",
+          "headers": "TypeError: Can't modify immutable headers.",
+          "localHeaders": "ok",
+          "fetched": "ok"
+        }
+      }
+    }
+  ]
+}
