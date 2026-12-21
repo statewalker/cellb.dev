@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { loadProject } from "@statewalker/cellb/node";
+import { loadProject, PRIVATE_NETWORK } from "@statewalker/cellb/node";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { openHistory } from "../src/sandbox/history";
 import { startGitServer } from "./git-server.mjs";
@@ -30,7 +30,9 @@ await project.write("/wrangler.json", [
     }),
   ),
 ]);
-const proxy = await loadProject(project);
+// The git server listens on 127.0.0.1: open private addresses, as workerd serve's
+// `network = (allow = ["public", "private"])` does (Worker code reaches public ones only by default).
+const proxy = await loadProject(project, { network: PRIVATE_NETWORK });
 // The proxy as an HTTP server (what `wrangler deploy` gives it).
 const http = createServer(async (req, res) => {
   const chunks: Buffer[] = [];

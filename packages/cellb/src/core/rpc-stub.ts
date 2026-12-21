@@ -26,6 +26,7 @@ import {
   setStubPrototype,
   setTargetStub,
 } from "./handles.js";
+import { currentStorage, type DurableObjectStorage, runAsObject } from "./storage.js";
 
 const disposedError = () => new Error("RPC stub used after being disposed.");
 const LOCAL = Symbol("cellb.local-rpc-stub");
@@ -41,6 +42,11 @@ interface Holder {
    */
   foreign?: boolean;
   owns?: boolean;
+  /**
+   * The Durable Object (its storage) whose event made the stub: on workerd a call on it re-enters
+   * that I/O context, so the target reads its own object's cursors whoever calls it.
+   */
+  home?: DurableObjectStorage;
 }
 
 function release(holder: Holder): void {
@@ -54,6 +60,8 @@ function localStub(holder: Holder): any {
   const live = () => {
     if (disposed) throw disposedError();
   };
+  // A result crosses from the target's object: what it passes by reference belongs there.
+  const crossHome = (v: unknown) => runAsObject(holder.home, () => cross(v));
   // A property path from the target (`stub.a.b`), pipelined as on workerd: awaiting it reads
   // the value at the path, calling it calls the last name on the object before it.
   const property = (path: string[]): any => {
@@ -70,14 +78,16 @@ function localStub(holder: Holder): any {
           throw new TypeError(
             `The RPC receiver does not implement the method "${path.join(".")}".`,
           );
-        return Reflect.apply(v, receiver, cross(args)); // not v.apply: a remote method reads `apply` as a property
-      }, cross);
+        const crossed = cross(args);
+        // not v.apply: a remote method reads `apply` as a property
+        return runAsObject(holder.home, () => Reflect.apply(v, receiver, crossed));
+      }, crossHome);
     return new Proxy(method, {
       get(t, prop) {
         if (prop === RPC_PROPERTY) return true;
         // Awaiting a property reads it (stub.ownProperty).
         if (prop === "then" || prop === "catch" || prop === "finally") {
-          const value = rpcCall(read, cross);
+          const value = rpcCall(read, crossHome);
           return value[prop].bind(value);
         }
         if (typeof prop === "symbol") return Reflect.get(t, prop);
@@ -95,8 +105,9 @@ function localStub(holder: Holder): any {
     apply: (_t, _this, args) =>
       rpcCall(() => {
         live();
-        return holder.target(...cross(args));
-      }, cross),
+        const crossed = cross(args);
+        return runAsObject(holder.home, () => holder.target(...crossed));
+      }, crossHome),
     get(_t, prop) {
       if (prop === STUB || prop === LOCAL) return true;
       if (prop === STUB_OF) return holder.of;
@@ -135,6 +146,7 @@ setTargetStub((target) => {
     target,
     refs: 1,
     of,
+    home: currentStorage(),
     ...(isForeignStub(target) && { foreign: true, owns: false }),
   });
 });
@@ -162,7 +174,7 @@ export class RpcStub {
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
     if (t[LOCAL] === true) return (target as { dup(): RpcStub }).dup();
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
-    return localStub({ target, refs: 1 });
+    return localStub({ target, refs: 1, home: currentStorage() });
   }
   static [Symbol.hasInstance](v: unknown): boolean {
     return (
