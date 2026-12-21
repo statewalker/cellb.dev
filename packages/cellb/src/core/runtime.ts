@@ -279,6 +279,11 @@ export interface CellRuntime {
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
   /**
+   * Ends one object for good: its instance goes and its database closes (with its facets'). The
+   * next event opens it afresh. Answers once the database is closed.
+   */
+  closeObject(cellKey: string): Promise<void>;
+  /**
    * Opens one object on this node, as its first event would, without running any of its
    * methods: its constructor runs, after the cell's seed (`seedCell`). Fails as an event would
    * (CellOwnedElsewhereError when another node owns the cell).
@@ -812,6 +817,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     restartObject(cellKey: string) {
       hosts.get(cellKey)?.restart();
+    },
+    async closeObject(cellKey: string) {
+      retire(cellKey);
+      await releasing.get(cellKey);
     },
     async openObject(binding: string, id: DurableObjectId) {
       // Hosts are kept by storage name: a renamed class's objects stay under its old name.

@@ -140,6 +140,11 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    */
   deleteFacet?(cellKey: string): (() => void) | undefined;
   /**
+   * `deleteFacet` itself answers undefined wherever a facet's files are not its only copy (an
+   * isolate's store, whose host decides): it is asked even under a log or a backup.
+   */
+  decidesFacetDeletes?: boolean;
+  /**
    * Whether the store holds a database for `cellKey`, without opening (and so creating) it:
    * how a project finds data an older layout left (celld's KV and queue cells). A store
    * without it is taken to hold none.

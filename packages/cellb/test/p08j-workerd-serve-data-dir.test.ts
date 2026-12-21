@@ -176,12 +176,15 @@ function canonical(path: string) {
   }
 }
 
-/** Runs `paths` on both, each in a data directory of its own; compares the two directories. */
-async function compare(project: () => string, paths: string[]) {
+/**
+ * Runs `paths` on both, each in a data directory of its own; compares the two directories.
+ * `cellbProject`: the project CellB runs, when workerd serve cannot run the same one.
+ */
+async function compare(project: () => string, paths: string[], cellbProject = project) {
   const wd = temp("p08j-workerd-");
   const cb = temp("p08j-cellb-");
   const workerd = await onWorkerd(project(), wd, paths);
-  const cellb = await onCellb(project(), cb, paths);
+  const cellb = await onCellb(cellbProject(), cb, paths);
   expect(cellb).toEqual(workerd);
   expect(entries(cb)).toEqual(entries(wd));
   for (const f of entries(wd)) {
@@ -538,5 +541,182 @@ describe.skipIf(!esbuild)("P08j CellB's earlier data directory moves in", () => 
     expect((await onCellb(allProject(), data, ["/read"]))[0]).toContain('"r2":"hello"');
     expect(existsSync(join(data, "files"))).toBe(false);
     expect((await onWorkerd(allProject(), data, ["/read"]))[0]).toContain('"r2":"hello"');
+  }, 60_000);
+});
+
+// A class deleted (`deleted_classes`): workerd serve keeps its namespace's directory as it was,
+// its objects and its metadata.sqlite (an alarm row included), and makes none for a class
+// deleted before anything was stored.
+const DROP_WORKER = `import { DurableObject } from "cloudflare:workers";
+export class Keep extends DurableObject {
+  async fetch() { await this.ctx.storage.put("k", 1); return new Response("keep"); }
+}
+export class Gone extends DurableObject {
+  async fetch() {
+    await this.ctx.storage.put("n", 1);
+    await this.ctx.storage.setAlarm(4102444800000);
+    return new Response("gone");
+  }
+  alarm() {}
+}
+export default {
+  fetch(request, env) { return env[new URL(request.url).pathname.slice(1)].getByName("x").fetch(request); },
+};
+`;
+const dropConfig = (deleted: boolean) => ({
+  name: "drop",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  durable_objects: {
+    bindings: [
+      { name: "K", class_name: "Keep" },
+      ...(deleted ? [] : [{ name: "G", class_name: "Gone" }]),
+    ],
+  },
+  migrations: [
+    { tag: "v1", new_sqlite_classes: ["Keep", "Gone"] },
+    ...(deleted ? [{ tag: "v2", deleted_classes: ["Gone"] }] : []),
+  ],
+});
+
+/** Every file under `dir` with its bytes, a database by its content (reading leaves -wal, -shm). */
+function snapshot(dir: string) {
+  return Object.fromEntries(
+    entries(dir)
+      .filter((f) => !/-(wal|shm)$/.test(f))
+      .map((f) => [
+        f,
+        f.endsWith("/")
+          ? null
+          : f.endsWith(".sqlite")
+            ? canonical(join(dir, f))
+            : readFileSync(join(dir, f)).toString("hex"),
+      ]),
+  );
+}
+
+describe.skipIf(!esbuild)("P08j a deleted class's data, as workerd serve keeps it", () => {
+  it("its directory stays as it was; none is made for a class never stored", async () => {
+    const wd = temp("p08j-workerd-");
+    const cb = temp("p08j-cellb-");
+    const before = () => writeProject(dropConfig(false), DROP_WORKER);
+    const after = () => writeProject(dropConfig(true), DROP_WORKER);
+    expect(await onCellb(before(), cb, ["/K", "/G"])).toEqual(
+      await onWorkerd(before(), wd, ["/K", "/G"]),
+    );
+    expect(snapshot(cb)).toEqual(snapshot(wd));
+    const kept = snapshot(wd);
+    expect(await onCellb(after(), cb, ["/K"])).toEqual(await onWorkerd(after(), wd, ["/K"]));
+    expect(snapshot(wd)).toEqual(kept);
+    expect(snapshot(cb)).toEqual(kept);
+    // A directory that never held the class: none made.
+    const wd2 = temp("p08j-workerd-");
+    const cb2 = temp("p08j-cellb-");
+    await onWorkerd(after(), wd2, ["/K"]);
+    await onCellb(after(), cb2, ["/K"]);
+    expect(entries(cb2)).toEqual(entries(wd2));
+  }, 60_000);
+});
+
+// Facets of loaded code (a Worker Loader's class, run in its isolate) deleted: their files go as
+// those of a facet of the project's own class do, with the facets beneath them. workerd serve's
+// wrangler.jsonc has no `worker_loaders`, so it runs the same facets of the project's own class.
+const LOADED_FACETS_CONFIG = { ...FACETS_CONFIG, worker_loaders: [{ binding: "LOADER" }] };
+const LOADED_FACETS_WORKER = `import { DurableObject } from "cloudflare:workers";
+const CODE = \`import { DurableObject } from "cloudflare:workers";
+export class Box extends DurableObject {
+  async bump(inner) {
+    const n = ((await this.ctx.storage.get("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    if (inner) await this.ctx.facets.get(inner, () => ({ class: this.ctx.exports.Box })).bump();
+    return n;
+  }
+}
+export default {};\`;
+export class Parent extends DurableObject {
+  facet(name) {
+    const cls = this.env.LOADER.get("box-v1", () => ({
+      compatibilityDate: "2026-01-01",
+      mainModule: "w.js",
+      modules: { "w.js": CODE },
+    })).getDurableObjectClass("Box");
+    return this.ctx.facets.get(name, () => ({ class: cls }));
+  }
+  async fetch(request) {
+    const [, op, name, inner] = new URL(request.url).pathname.split("/");
+    if (op === "bump") return Response.json(await this.facet(name).bump(inner));
+    await this.ctx.storage.put("seen", true);
+    this.ctx.facets.delete(name);
+    return Response.json("deleted");
+  }
+}
+export default {
+  fetch(request, env) {
+    return env.P.getByName("p").fetch(request);
+  },
+};
+`;
+
+describe.skipIf(!esbuild)(
+  "P08j facets of loaded code deleted as workerd serve deletes them",
+  () => {
+    it("the facet's files and its facets' go; the index keeps their numbers", async () => {
+      const own = () => writeProject(FACETS_CONFIG, FACETS_WORKER);
+      const loaded = () => writeProject(LOADED_FACETS_CONFIG, LOADED_FACETS_WORKER);
+      const steps = ["/bump/a/b", "/bump/c", "/delete/a", "/bump/c", "/bump/a"];
+      const { workerd } = await compare(own, steps, loaded);
+      expect(workerd).toEqual(["1", "1", '"deleted"', "2", "1"]);
+    }, 60_000);
+  },
+);
+
+// Cron Triggers: each Worker's schedule is the `Schedule` object `idFromName(<name>)` of workerd's
+// cron service, in `cron/Schedule/`: `name`, `at` (the next occurrence), `owed`, and its alarm in
+// the namespace's metadata.sqlite (cli/project.rs `cron_services`, server/cron/cron.js).
+const CRON_CONFIG = {
+  name: "cron",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  triggers: { crons: ["* * * * *", "0 0 1 1 *"] },
+};
+const CRON_WORKER = `export default {
+  fetch() { return new Response("ok"); },
+  scheduled(controller) { console.log("cron", controller.cron); },
+};
+`;
+
+describe.skipIf(!esbuild)("P08j cron triggers' schedules, as workerd serve keeps them", () => {
+  it("the schedule's object and its alarm: the same files, byte for byte", async () => {
+    // Both runs plan the same next minute.
+    const second = new Date().getUTCSeconds();
+    if (second > 45) await new Promise((r) => setTimeout(r, (61 - second) * 1000));
+    const { wd } = await compare(() => writeProject(CRON_CONFIG, CRON_WORKER), ["/"]);
+    expect(entries(wd).filter((f) => !/-(wal|shm)$/.test(f))).toEqual([
+      "cache/",
+      "cron/",
+      "cron/Schedule/",
+      expect.stringMatching(/^cron\/Schedule\/[0-9a-f]{64}\.sqlite$/),
+      "cron/Schedule/metadata.sqlite",
+    ]);
+  }, 60_000);
+
+  it("each continues the other's schedule", async () => {
+    const data = temp("p08j-cron-");
+    const project = () => writeProject(CRON_CONFIG, CRON_WORKER);
+    await onCellb(project(), data, ["/"]);
+    const db = (dir: string) => entries(dir).find((f) => /Schedule\/[0-9a-f]{64}\.sqlite$/.test(f));
+    const at = () => {
+      const s = new DatabaseSync(join(data, db(data) as string), { readOnly: true });
+      const rows = s.prepare("SELECT key FROM _cf_KV ORDER BY key").all();
+      s.close();
+      return rows;
+    };
+    expect(at()).toEqual([{ key: "at" }, { key: "name" }, { key: "owed" }]);
+    await onWorkerd(project(), data, ["/"]);
+    await onCellb(project(), data, ["/"]);
+    expect(entries(data).filter((f) => f.endsWith(".sqlite"))).toEqual([
+      db(data),
+      "cron/Schedule/metadata.sqlite",
+    ]);
   }, 60_000);
 });
