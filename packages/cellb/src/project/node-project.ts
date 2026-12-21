@@ -63,6 +63,7 @@ import {
   readContainerFiles,
   WRANGLER_FILES,
   type WranglerConfig,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 /** Reads `wrangler.jsonc` / `wrangler.json` of a project directory (celld reads the same files). */
@@ -207,6 +208,8 @@ export async function bundleWorker(
     nodeCompat?: boolean;
     standardBinaryType?: boolean;
     pedanticWpt?: boolean;
+    /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
+    closeReasonByteLimit?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -372,7 +375,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt};`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true};`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -487,8 +490,7 @@ export async function loadNodeProject(
   checkRunnableConfig(config);
   const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
-  const standardBinaryType = flags.includes("websocket_standard_binary_type");
-  const pedanticWpt = flags.includes("pedantic_wpt");
+  const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
   const scope = workerScope(loadTimeEnv(config, host.ai));
@@ -507,6 +509,7 @@ export async function loadNodeProject(
         nodeCompat,
         standardBinaryType,
         pedanticWpt,
+        closeReasonByteLimit: reasonByteLimit,
         scope,
         rules: config.rules,
         ...(ownEnv ? { processEnv: textVars } : {}),

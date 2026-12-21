@@ -1,0 +1,53 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /codes",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "999": "InvalidAccessError: Invalid WebSocket close code: 999.",
+        "1000": "ok",
+        "1001": "InvalidAccessError: Invalid WebSocket close code: 1001.",
+        "1003": "InvalidAccessError: Invalid WebSocket close code: 1003.",
+        "1004": "InvalidAccessError: Invalid WebSocket close code: 1004.",
+        "1005": "InvalidAccessError: Invalid WebSocket close code: 1005.",
+        "1006": "InvalidAccessError: Invalid WebSocket close code: 1006.",
+        "1007": "InvalidAccessError: Invalid WebSocket close code: 1007.",
+        "1011": "InvalidAccessError: Invalid WebSocket close code: 1011.",
+        "1012": "InvalidAccessError: Invalid WebSocket close code: 1012.",
+        "1014": "InvalidAccessError: Invalid WebSocket close code: 1014.",
+        "1015": "InvalidAccessError: Invalid WebSocket close code: 1015.",
+        "1016": "InvalidAccessError: Invalid WebSocket close code: 1016.",
+        "2999": "InvalidAccessError: Invalid WebSocket close code: 2999.",
+        "3000": "ok",
+        "4999": "ok",
+        "5000": "InvalidAccessError: Invalid WebSocket close code: 5000."
+      }
+    },
+    {
+      "request": "GET /reasons",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "exact123": {
+          "code": 1000,
+          "reasonBytes": 123
+        },
+        "over124": {
+          "code": 1000,
+          "reasonBytes": 124
+        },
+        "multibyte": {
+          "code": 3000,
+          "reasonBytes": 124
+        },
+        "long300": {
+          "code": 4000,
+          "reasonBytes": 300
+        },
+        "reasonOnly": "InvalidAccessError: If you specify a WebSocket close reason, you must also specify a code."
+      }
+    }
+  ]
+}
