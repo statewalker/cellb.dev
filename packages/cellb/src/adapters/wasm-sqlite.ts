@@ -557,6 +557,13 @@ export async function sahpoolOpener(
   return Object.assign(open, {
     room,
     has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey, false)),
+    removeOwn: (cellKey: string) => {
+      if (!cellKey.startsWith("__cellb/") || !pool.unlink) return;
+      flushWrites?.();
+      const path = pathOf(cellKey, false);
+      for (const n of pool.getFileNames?.() ?? [])
+        if (n === path || n === `${path}-journal`) pool.unlink(n);
+    },
     ...(layout
       ? {
           /**

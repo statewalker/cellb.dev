@@ -497,6 +497,11 @@ export function nodeSqliteOpener(
         statePath ? join(dir, statePath) : `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`,
       );
     },
+    removeOwn(cellKey: string) {
+      if (!dir || !cellKey.startsWith("__cellb/")) return;
+      const file = `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+      for (const s of ["-wal", "-shm", "-journal", ""]) rmSync(file + s, { force: true });
+    },
     // A deleted class's files, with their WAL and journal, its objects' facets' among them
     // (`<Class>_<id>_facets_<segment>…`, own and loaded classes alike); in memory there is
     // nothing to delete.

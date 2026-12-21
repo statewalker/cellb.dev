@@ -145,6 +145,11 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * without it is taken to hold none.
    */
   has?(cellKey: string): boolean;
+  /**
+   * Removes a database the runtime kept for itself (`__cellb/…`, as `__cellb/cron`) with its
+   * journal and WAL, once what it held moved elsewhere. A store without it keeps the file.
+   */
+  removeOwn?(cellKey: string): void;
 };
 
 /**

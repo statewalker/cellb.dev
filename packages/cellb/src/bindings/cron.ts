@@ -288,3 +288,5 @@ export function startCronTriggers(
     timers.clear();
   };
 }
+
+export { type CronController, cronTargetRefusal, workerdCron } from "./cron-workerd.js";
