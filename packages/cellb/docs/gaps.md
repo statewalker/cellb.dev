@@ -225,6 +225,26 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
     `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
     loads, have workerd's.
+- **A Fetcher hands a redirect back.** On workerd, `fetch()` through a Fetcher
+  (`ctx.exports.X.fetch()`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`)
+  follows a redirect the other Worker answers, as a request's `redirect: "follow"` (the default)
+  asks: an entrypoint or an object answering `301` or `308` with a `Location` gives its caller the
+  `200 OK` of the request sent again, and `env.ASSETS.fetch("http://x/dir")` the `200` of
+  `/dir/` (`redirected: true`). CellB gives the caller the `3xx` itself. What crosses otherwise is
+  workerd's ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274), the
+  conformance project `worker-api-texts`): the reason phrase the answer was sent with
+  (`404 Not Found` for one without a status text, "" for one set to ""), the request's URL, no
+  `cf`, and headers Worker code cannot change.
+- **`ctx.exports` and Workflows.** workerd leaves a `WorkflowEntrypoint` class out of
+  `ctx.exports` unless the configuration declares a workflow of it, and then holds that workflow
+  there (an object, after the `WorkerEntrypoint` classes). CellB holds every exported class, a
+  Workflow's as a class handle, and also the class of the engine that runs a declared workflow
+  (`miniflare-workflows-<name>`). The default export, named objects, `WorkerEntrypoint` classes
+  and Durable Object classes are workerd's, in workerd's order.
+- **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
+  whose status text was set to "" reaches a caller on another node through celld's protocol with
+  its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
+  CellB's own links and workerd's cluster protocol keep it empty.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set
