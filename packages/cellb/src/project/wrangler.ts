@@ -622,26 +622,35 @@ export function createProjectRuntime(
     | ReturnType<NonNullable<ProjectBindings["workflows"]>["workerdWorkflows"]>
     | undefined;
   const workflowProps = new Map<string, Record<string, unknown>>();
+  /** The `workflows` entries kept: several of one name are bindings of one Workflow. */
+  let workflowBindings: WorkflowConfig[] = [];
   /** `ctx.exports.<Class>` of each Workflow's class: a binding of the Workflow, not env's. */
   const workflowExports: Record<string, unknown> = {};
   if (config.workflows?.length) {
     const impl = binding(host, "workflows", "workflows");
-    const script = config.name ?? "worker";
-    const usable = config.workflows.filter((w) => {
+    // The Worker's name as `workerd serve` serves it.
+    const served = config.name ?? "main";
+    const valid = config.workflows.filter((w) => {
       const refused =
-        impl.refusal(w, script) ??
+        impl.refusal(w, served) ??
         (typeof module[w.class_name] === "function"
           ? undefined
           : `workflows[${w.binding}]: class "${w.class_name}" is not exported`);
       if (refused) unsupported.push(refused);
       return !refused;
     });
+    // Two Workflows of one class, or two different ones of one name: refused as workerd serve
+    // refuses them (statewalker/cellb.dev#533's follow-ups); the first is kept.
+    const { kept: usable, refused } = impl.workflowConflicts(valid, served);
+    unsupported.push(...refused);
+    workflowBindings = usable;
     workflows = impl.workerdWorkflows({
       workflows: usable,
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
     });
     for (const w of usable) {
+      if (workflowProps.has(w.name)) continue; // another binding of a Workflow
       const className = workflows.namespaceClass(w.name);
       // `workflowClass` is set once the runtime is (a loopback stub of the class).
       const props = workflows.props(w, undefined);
@@ -908,18 +917,20 @@ export function createProjectRuntime(
     // An asset leaves as workerd sends it: with its reason phrase (statewalker/cellb.dev#274).
     runtime.fetch = async (req) => sentResponse(await assets.fetch(req, workerFetch));
   }
-  for (const w of config.workflows ?? []) {
-    const props = workflowProps.get(w.name);
-    if (!workflows || !props) continue;
-    // The engine reaches the instances as `workflow:<name>`; the Worker does not.
+  for (const w of workflowBindings) {
+    if (!workflows) break;
     const key = `${WORKFLOW_OBJECTS}${w.name}`;
-    workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
-      env[key] as never,
-    );
-    delete env[key];
-    props.workflowClass = workflows.workflowClassAcross(
-      entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
-    );
+    const props = workflowProps.get(w.name);
+    if (props && key in env) {
+      // The engine reaches the instances as `workflow:<name>`; the Worker does not.
+      workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
+        env[key] as never,
+      );
+      delete env[key];
+      props.workflowClass = workflows.workflowClassAcross(
+        entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
+      );
+    }
     env[w.binding] = workflows.binding(
       entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
     );
