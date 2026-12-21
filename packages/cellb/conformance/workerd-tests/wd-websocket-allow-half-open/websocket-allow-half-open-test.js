@@ -1,4 +1,4 @@
-// VENDORED from cloudflare/workerd@d37a9a309131fec5c6c3a6ea6db15fe42904cd6a src/workerd/api/tests/websocket-allow-half-open-test.js (Apache-2.0). Do not edit.
+// VENDORED from cloudflare/workerd@12d79f4236ce9115700f348e7fb9dbd31246c6fc src/workerd/api/tests/websocket-allow-half-open-test.js (Apache-2.0). Do not edit.
 // Copyright (c) 2026 Cloudflare, Inc.
 // Licensed under the Apache 2.0 license found in the LICENSE file or at:
 //     https://opensource.org/licenses/Apache-2.0
@@ -18,8 +18,7 @@ export const autoCloseReplyWhenNotHalfOpen = {
 
     const closePromise = new Promise((resolve) => {
       client.addEventListener('close', (event) => {
-        // When allowHalfOpen is false, the runtime auto-sends a close reply,
-        // so both closedIncoming and closedOutgoing are true — readyState should be CLOSED.
+        // The runtime queues its reply before dispatch, so readyState is already CLOSED here.
         resolve({
           readyState: client.readyState,
           code: event.code,
@@ -53,10 +52,7 @@ export const closeInsideHandlerAfterAutoCloseIsIgnored = {
 
     const closePromise = new Promise((resolve) => {
       client.addEventListener('close', (event) => {
-        // This is what existing user code typically looks like: replying to close
-        // inside the close handler. With the auto-reply already sent, closedOutgoing
-        // is true but the native state is still Accepted (tryReleaseNative hasn't
-        // run yet), so this exercises the closedOutgoing early-return in close().
+        // A listener can call close() even though the runtime has already queued its reply.
         doesNotThrow(() => {
           client.close(1000, 'manual reply inside handler');
         });
@@ -79,9 +75,7 @@ export const closeInsideHandlerAfterAutoCloseIsIgnored = {
   },
 };
 
-// Same as above, but calling close() after the handler has returned and the native
-// WebSocket has been released. This exercises the state.is<Released>() early-return
-// in close(), which is a different code path from the closedOutgoing check above.
+// An explicit close() after the automatic reply is also harmless once the connection is released.
 export const closeAfterAutoCloseAndReleaseIsIgnored = {
   async test() {
     const pair = new WebSocketPair();
