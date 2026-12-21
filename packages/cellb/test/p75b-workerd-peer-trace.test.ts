@@ -1,5 +1,5 @@
-import * as $ from "capnp-es";
 import { AsyncLocalStorage } from "node:async_hooks";
+import * as $ from "capnp-es";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCellRuntime, DurableObject } from "../src/index.js";
 import { nodeSqliteOpener, workerdDebugPort } from "../src/node.js";
