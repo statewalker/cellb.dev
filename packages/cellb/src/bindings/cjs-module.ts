@@ -3,7 +3,9 @@
  * mode unless it says so, `this` is `module.exports`, and importing it gives `module.exports` as
  * the default export.
  *
- * An ES module's own code is always strict, so the CommonJS code runs through `Function`. Code
+ * An ES module's own code is always strict, so the CommonJS code runs through `Function`; a realm
+ * whose Content Security Policy forbids that (no 'unsafe-eval') runs it as a strict-mode function
+ * in the module instead (`strictBody`). Code
  * there is invisible to the bundler (esbuild on Node, the Blob-URL loader in a browser), and its
  * `import()` would resolve against the wrong module. So the code is parsed first (acorn), and each
  * `import("x")` and `require("x")` with a literal specifier is listed in the ES module itself,
@@ -17,6 +19,48 @@ import { resolveModuleName } from "./module-registry.js";
 
 /** Marks the namespace of a module made here: `require()` of it gives its `module.exports`. */
 const CJS_MARK = "__cellbCommonJs";
+
+/** The parameters of the function a CommonJS module's code is the body of. */
+const PARAMS = ["module", "exports", "require", "__filename", "__dirname", "__cellbImport"];
+
+let compiles: boolean | undefined;
+
+/**
+ * Whether this realm may build a function from source text: a Content Security Policy whose
+ * `script-src` has no 'unsafe-eval' forbids `new Function` (asked once per realm).
+ */
+export function realmCompilesFunctions(): boolean {
+  if (compiles === undefined) {
+    try {
+      new Function("");
+      compiles = true;
+    } catch {
+      compiles = false;
+    }
+  }
+  return compiles;
+}
+
+/**
+ * The code of a CommonJS module, for a realm that cannot build functions from source: the body of
+ * a function in the ES module itself, so strict mode, which nearly every CommonJS module runs in
+ * unchanged (`this` is still `module.exports`). A body strict mode cannot parse (`with`, an octal
+ * literal, `await` as a name) gives a module that throws, saying why.
+ */
+function strictBody(body: string, name: string): string[] {
+  const fn = `function __cellbCommonJsBody(${PARAMS.join(", ")}) {\n${body}\n}`;
+  try {
+    parse(fn, { ecmaVersion: "latest", sourceType: "module" });
+  } catch {
+    return [
+      `throw new EvalError(${JSON.stringify(`${name}: a CommonJS module that strict mode cannot parse needs 'unsafe-eval' in the Content Security Policy, to run as a sloppy-mode function as on workerd`)});`,
+    ];
+  }
+  return [
+    fn,
+    `__cellbCommonJsBody.call(module.exports, module, module.exports, __cellbRequire, ${JSON.stringify(name)}, "/", __cellbImport);`,
+  ];
+}
 
 interface Scan {
   /** Literal specifiers of `import()` calls, and where each call's `import` keyword starts. */
@@ -68,7 +112,12 @@ function scan(source: string): Scan | undefined {
  * when it is called, so `try { require("optional") } catch {}` works as in CommonJS; any other
  * `import()` goes through the realm's resolution (the loaders' module registry).
  */
-export function commonJsModule(source: string, name: string, names?: ReadonlySet<string>): string {
+export function commonJsModule(
+  source: string,
+  name: string,
+  names?: ReadonlySet<string>,
+  options: { compileFunctions?: boolean } = {},
+): string {
   const found = scan(source) ?? { imports: [], requires: new Set<string>() };
   const listed = (spec: string | undefined): spec is string =>
     spec !== undefined &&
@@ -93,8 +142,12 @@ export function commonJsModule(source: string, name: string, names?: ReadonlySet
     "  throw new Error(`Cannot find module '${spec}'`);",
     "};",
     "const module = { exports: {} };",
-    `new Function("module", "exports", "require", "__filename", "__dirname", "__cellbImport", ${q(`${body}\n//# sourceURL=${name.replace(/\s/g, "%20")}`)})`,
-    `  .call(module.exports, module, module.exports, __cellbRequire, ${q(name)}, "/", __cellbImport);`,
+    ...((options.compileFunctions ?? realmCompilesFunctions())
+      ? [
+          `new Function(${PARAMS.map((p) => q(p)).join(", ")}, ${q(`${body}\n//# sourceURL=${name.replace(/\s/g, "%20")}`)})`,
+          `  .call(module.exports, module, module.exports, __cellbRequire, ${q(name)}, "/", __cellbImport);`,
+        ]
+      : strictBody(body, name)),
     `export const ${CJS_MARK} = true;`,
     "export default module.exports;",
   ];

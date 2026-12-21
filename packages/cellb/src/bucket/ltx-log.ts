@@ -245,8 +245,12 @@ export function ltxLog(store: ObjectStore, o: LtxLogOptions = {}) {
         if (!prev || id > prev.id) latest.set(cell, { id, at });
       }
       for (const [cell, { at }] of latest) {
-        const [className] = cell.split(":");
-        out.push({ cellKey: cell.replace(":", "/"), className, at });
+        // The id follows the last colon: a bundled service's storage name has colons of its
+        // own (`workerd-state:queues:QueueShard`, core/workerd-state.ts).
+        const colon = cell.lastIndexOf(":");
+        if (colon < 0) continue;
+        const className = cell.slice(0, colon);
+        out.push({ cellKey: `${className}/${cell.slice(colon + 1)}`, className, at });
       }
       return out;
     },

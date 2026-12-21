@@ -19,11 +19,11 @@ import {
 } from "./built-project.js";
 import {
   type CompiledProject,
-  hasNodeCompat,
   type ProjectCompiler,
   readSourceProject,
   WRANGLER_FILES,
 } from "./source-project.js";
+import { bundlesNodePolyfills } from "./wrangler.js";
 
 export interface BrowserLoadProjectOptions extends LoadProjectOptions<BrowserBucket> {
   /**
@@ -90,7 +90,11 @@ export async function loadProject(
       );
     const { config } = project;
     compiled = config.main
-      ? await options.compile.compile({ files: source, config, nodeCompat: hasNodeCompat(config) })
+      ? await options.compile.compile({
+          files: source,
+          config,
+          nodeCompat: bundlesNodePolyfills(config),
+        })
       : { code: { bundle: null } };
     built = { config, code: null, assets: project.assets ?? new Map() };
   } else

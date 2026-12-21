@@ -50,14 +50,17 @@ import {
 } from "./node-project.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
+import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   createProjectRuntime,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
+  navigatorFlagsOf,
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  redirectsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -226,13 +229,20 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
+  const fetch = workersFetch(
+    host.workerFetch ?? nodeWorkerFetch(host.network),
+    redirectsOf(config),
+  );
   const Response = webSocketFlagsOf(config).pedanticWpt
     ? workersGlobals.PedanticWorkersResponse
     : workersGlobals.WorkersResponse;
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    Request: workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
+    Request: redirectsOf(config).redirectError
+      ? workersGlobals.RedirectErrorWorkersRequest
+      : workersGlobals.WorkersRequest,
     Response,
     // The Worker's own `caches` (its scope's), its matches of its `Response`.
     caches: workersGlobals.workerCaches(scope.caches, Response),
@@ -240,13 +250,16 @@ async function runBuilt(
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,
+      webSocketFlagsOf(config).standardBinaryType,
     ),
-    fetch: workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network)),
+    fetch,
     // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
     // without handle_cross_request_promise_resolution.
     gatedWithResolvers: handlesCrossRequestPromises(config)
       ? workersGlobals.gatedWithResolvers
       : undefined,
+    // workerd's navigator (workers-navigator.ts), whose beacons go through that fetch.
+    ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(fetch, scope.waitUntil)),
   };
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);

@@ -1,0 +1,473 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /run?via=hop",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "error301": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error302": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error303": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error307": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error308": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error300": {
+          "status": 300,
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "error304": {
+          "status": 304,
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": ""
+        },
+        "error200": {
+          "status": 200,
+          "url": "http://x/to?status=200&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "errorNoLocation": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorEcho": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorPost": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorRequest": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorOverride": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorUpper": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "bogus": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "manualUpper": {
+          "status": 301,
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "follow": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t",
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "crossOrigin307": {
+          "status": 200,
+          "url": "https://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "https://other.example/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "authorization": "Bearer t",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /run?via=default",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "error301": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error302": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error303": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error307": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error308": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error300": {
+          "status": 300,
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "error304": {
+          "status": 304,
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": ""
+        },
+        "error200": {
+          "status": 200,
+          "url": "http://x/to?status=200&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "errorNoLocation": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorEcho": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorPost": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorRequest": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorOverride": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorUpper": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "bogus": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "manualUpper": {
+          "status": 301,
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "follow": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t",
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "crossOrigin307": {
+          "status": 200,
+          "url": "https://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "https://other.example/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "authorization": "Bearer t",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /run?via=object",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "error301": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error302": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error303": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error307": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error308": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "error300": {
+          "status": 300,
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "error304": {
+          "status": 304,
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": ""
+        },
+        "error200": {
+          "status": 200,
+          "url": "http://x/to?status=200&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "errorNoLocation": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorEcho": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorPost": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorRequest": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "errorOverride": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "errorUpper": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "bogus": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "manualUpper": {
+          "status": 301,
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "body": "a redirect's body"
+        },
+        "follow": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t",
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "crossOrigin307": {
+          "status": 200,
+          "url": "https://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "https://other.example/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "authorization": "Bearer t",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /requests",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "error": "error",
+        "upper": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "mixed": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "bogus": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "empty": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "nul": "TypeError: Invalid redirect value, must be one of \"follow\", \"manual\", or \"error\".",
+        "manual": "manual",
+        "copy": "error",
+        "copyInit": "error",
+        "copyOverride": "manual",
+        "clone": "error"
+      }
+    },
+    {
+      "request": "GET /assets",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "dir": {
+          "status": 200,
+          "url": "http://x/dir/",
+          "redirected": true,
+          "location": null,
+          "body": "in dir\n"
+        },
+        "dirError": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+        "dirManual": {
+          "status": 307,
+          "url": "http://x/dir",
+          "redirected": false,
+          "location": "/dir/",
+          "body": ""
+        },
+        "fileError": {
+          "status": 200,
+          "url": "http://x/dir/",
+          "redirected": false,
+          "location": null,
+          "body": "in dir\n"
+        },
+        "missingError": {
+          "status": 404,
+          "url": "http://x/missing",
+          "redirected": false,
+          "location": null,
+          "body": ""
+        }
+      }
+    }
+  ]
+}

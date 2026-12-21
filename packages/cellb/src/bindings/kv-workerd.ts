@@ -96,6 +96,28 @@ function putBody(value: unknown): BodyInit {
 const URL_BASE = "https://fake-host/";
 const keyUrl = (key: string) => `${URL_BASE}${encodeURIComponent(key)}?urlencoded=true`;
 
+/**
+ * A put as the binding sends it, but taking any `expiration` (seconds) the service takes: the
+ * binding reads it as jsg's `int`, which ends in 2038, while the service, like the KV CellB kept
+ * before, stores any. What the move of an older CellB's entries writes through (celld-migration.ts).
+ */
+export async function putThroughService(
+  service: KvFetcher,
+  key: string,
+  value: ArrayBuffer | Uint8Array,
+  options: { expiration?: number; metadata?: unknown } = {},
+): Promise<void> {
+  validateKeyName("PUT", key);
+  let url = keyUrl(key);
+  if (options.expiration !== undefined) url += `&expiration=${Math.trunc(options.expiration)}`;
+  const headers = new Headers();
+  if (options.metadata !== undefined && options.metadata !== null)
+    headers.set("CF-KV-Metadata", utf8Bytes(JSON.stringify(options.metadata)));
+  const r = await service.fetch(new Request(url, { method: "PUT", headers, body: putBody(value) }));
+  check("PUT", r);
+  await r.arrayBuffer();
+}
+
 /** The KV namespace binding, as workerd's. */
 export class WorkerdKvNamespace {
   readonly #service: () => KvFetcher;

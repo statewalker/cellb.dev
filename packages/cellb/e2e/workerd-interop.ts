@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -63,7 +63,13 @@ export function conformanceProject(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), `${name}-`));
   cpSync(from, dir, { recursive: true });
   const jsonc = readFileSync(join(dir, "wrangler.jsonc"), "utf8");
-  writeFileSync(join(dir, "wrangler.json"), jsonc.replace(/^\s*\/\/.*$/gm, ""));
+  const json = jsonc.replace(/^\s*\/\/.*$/gm, "");
+  writeFileSync(join(dir, "wrangler.json"), json);
+  // workerd's own copy says which runtime it is (RUNTIME): CellB gives Worker code workerd's
+  // navigator, so a project cannot tell the two apart by itself (cluster-calls reports it).
+  const config = JSON.parse(json);
+  config.vars = { ...config.vars, RUNTIME: "workerd" };
+  writeFileSync(join(dir, "wrangler.workerd.json"), `${JSON.stringify(config, null, 2)}\n`);
   rmSync(join(dir, "wrangler.jsonc"));
   return dir;
 }
@@ -102,7 +108,9 @@ async function startWorkerd(dir: string, prefix: string, key: string) {
     [
       "serve",
       "--experimental",
-      join(dir, "wrangler.json"),
+      existsSync(join(dir, "wrangler.workerd.json"))
+        ? join(dir, "wrangler.workerd.json")
+        : join(dir, "wrangler.json"),
       "-s",
       `http=127.0.0.1:${http}`,
       "--cluster-addr",

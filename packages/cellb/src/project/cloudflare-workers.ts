@@ -2,7 +2,11 @@
  * The `cloudflare:workers` module for Worker code run by cellb (mapped by the
  * bundler / webrun-modules). Exposes the classes Workers code imports.
  */
-import { isExecutionContext, workersBaseClass } from "../core/durable-object.js";
+import {
+  brandWorkflowEntrypoint,
+  isExecutionContext,
+  workersBaseClass,
+} from "../core/durable-object.js";
 
 export { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
 
@@ -25,6 +29,8 @@ export const WorkflowEntrypoint = workersBaseClass(
   isExecutionContext,
 ) as unknown as typeof WorkflowEntrypointClass;
 export type WorkflowEntrypoint<Env = unknown> = WorkflowEntrypointClass<Env>;
+// `ctx.exports` holds a Workflow class only as the Workflow declared of it (core/handles.ts).
+brandWorkflowEntrypoint(WorkflowEntrypoint);
 
 export { RpcTarget } from "../core/durable-object.js";
 

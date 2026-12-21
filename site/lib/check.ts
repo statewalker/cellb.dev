@@ -20,10 +20,15 @@ const examples = new Map(
 
 /**
  * What an example does on purpose, as the browser reports it. workerd's worker-loader test
- * aborts dynamic workers (`abortIsolate()`, a `ctx.abort("self-destruct")`), and CellB logs each
- * abort; the sqlite module error comes from the same scenario, a known difference.
+ * aborts dynamic workers (`abortIsolate()`, a `ctx.abort("self-destruct")`, run by
+ * `wd-worker-loader` and its cases left out by `wd-worker-loader-gaps`), and CellB logs each
+ * abort; the sqlite module error comes from the gaps' scenario, a known difference.
  */
 const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
+  "wd-worker-loader": {
+    console: [/aborted its isolate/, /^Uncaught Error: self-destruct/],
+    pageError: [/^self-destruct$/],
+  },
   "wd-worker-loader-gaps": {
     console: [/aborted its isolate/, /^Exception loading sqlite3 module/],
     pageError: [/^self-destruct$/],
@@ -60,7 +65,33 @@ export default async function check({ page, path, expect }: CheckContext) {
   const status = (await page.textContent("[data-run-status]")) ?? "";
   if (state === "failed") throw new Error(`${example.name}: ${status}`);
   if (state === "differs" && !example.knownGap)
-    throw new Error(`${example.name}: ${status} (not a known difference)`);
+    throw new Error(
+      `${example.name}: ${status} (not a known difference)\n${await differingLines(page)}`,
+    );
+}
+
+/**
+ * The lines of each answer that differs from the recorded one, the recorded line first, so a
+ * failed check says what CellB answered (the panel's rows: recorded, then CellB's).
+ */
+async function differingLines(page: Page): Promise<string> {
+  const rows = await page.$$eval(".cr-row", (rows) =>
+    rows
+      .filter((r) => r.querySelector(".cr-differs"))
+      .map((r) => ({
+        title: r.querySelector(".cr-row-title")?.textContent ?? "",
+        texts: [...r.querySelectorAll(".cr-pre")].map((p) => p.textContent ?? ""),
+      })),
+  );
+  const out: string[] = [];
+  for (const { title, texts } of rows) {
+    const [theirs = "", ours = ""] = texts.map((t) => t.split("\n"));
+    out.push(`  ${title}:`);
+    for (let i = 0; i < Math.max(theirs.length, ours.length); i++)
+      if (theirs[i] !== ours[i])
+        out.push(`    recorded: ${theirs[i] ?? ""}`, `    cellb:    ${ours[i] ?? ""}`);
+  }
+  return out.join("\n");
 }
 
 type Page = CheckContext["page"];

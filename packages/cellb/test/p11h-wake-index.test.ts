@@ -34,6 +34,19 @@ describe("P11h wake index hygiene", () => {
     await b.close();
   });
 
+  it("a bundled service's cell (workerd's QueueShard, a storage name with colons) wakes as itself", async () => {
+    const store = memoryObjectStore();
+    const b = celldBucket(store, { node: "n1" });
+    const cell = `workerd-state:queues:QueueShard/${"b".repeat(64)}`;
+    const { publishWake, wakes } = b.durability;
+    if (!publishWake || !wakes) throw new Error("celldBucket keeps a wake index");
+    await publishWake(cell, { epoch: 1, sequence: 1, at: 1_800_000_000_000 });
+    expect(await wakes()).toEqual([
+      { cellKey: cell, className: "workerd-state:queues:QueueShard", at: 1_800_000_000_000 },
+    ]);
+    await b.close();
+  });
+
   it("waker role: own cells always; unowned or dead-owner cells by the elected waker; a live owner's only after its lease", async () => {
     const store = memoryObjectStore();
     const a = celldBucket(store, { node: "a" });

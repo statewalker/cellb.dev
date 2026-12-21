@@ -57,7 +57,7 @@ export interface LtxStoreInit {
 }
 
 export interface LtxStoreMessage {
-  op: "meta" | "read" | "readRun" | "commit" | "stats";
+  op: "meta" | "read" | "readRun" | "commit" | "stats" | "holds";
   cell: string;
   pgno?: number;
   count?: number;
@@ -298,6 +298,10 @@ export function ltxCellStore(
           since: performance.now(),
         });
         try {
+          // Whether the files hold the cell, without opening it: the cell's Web Lock is left
+          // alone, and nothing is made for a cell they do not hold.
+          if (msg.op === "holds")
+            return answer(enc.encode((await list(dirOf(msg.cell))).length ? "1" : "0"));
           const c = await cellOf(msg.cell);
           stage("serve");
           if (msg.op === "meta")

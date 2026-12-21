@@ -19,7 +19,7 @@ import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
-import { receivedRequest, sentResponse } from "../ws/workers-fetch.js";
+import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
@@ -83,6 +83,23 @@ export interface CellRuntimeOptions {
   onUnhandledRejection?: RejectionHandler;
   /** The Worker's module namespace (what wrangler/celld bundle as main module). */
   worker: WorkerModule;
+  /**
+   * The exports `ctx.exports` holds, when `worker` also holds classes of the services the host
+   * runs beside the Worker (KV's, D1's, Queues', cron's and the Workflows engine's objects, which
+   * workerd serve runs as services of their own): the Worker's own module. Default `worker`.
+   */
+  exportedModule?: WorkerModule;
+  /**
+   * `ctx.exports.<Class>` of each `WorkflowEntrypoint` class a Workflow is declared of, by class
+   * name: a binding of that Workflow, as workerd gives it (no other Workflow class is there).
+   */
+  workflowExports?: Record<string, unknown>;
+  /**
+   * The Worker's compatibility flags its Fetchers follow redirects under (`ctx.exports`, its
+   * Durable Objects' stubs and facets): workerd's `fetch_redirect_error` and
+   * `strip_authorization_on_cross_origin_redirect` (`redirectPolicyOf`). Default: the latter.
+   */
+  redirects?: RedirectPolicy;
   /**
    * Durable Object bindings (wrangler `durable_objects.bindings`), by env name: the exported class, and the storage name its objects are kept and
    * addressed under (cell keys `<storage>/<id>`, namespace key, alarms), the class name by
@@ -369,7 +386,12 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
-  const exportsObj = ctxExports(opts.worker, env);
+  const exportsObj = ctxExports(
+    opts.exportedModule ?? opts.worker,
+    env,
+    opts.workflowExports,
+    opts.redirects,
+  );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
   const classOfStorage = new Map<string, string>();
@@ -568,6 +590,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
+          redirects: opts.redirects,
         });
         hosts.set(cellKey, h);
       }
@@ -594,7 +617,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
       if (own) placed.add(storage);
     }
-    const namespace = new DurableObjectNamespace(nsKey, (id) => {
+    const endpointOf = (id: DurableObjectId): (() => ObjectEndpoint) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
       const cellKey = `${storage}/${id.toString()}`;
@@ -722,7 +745,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           call: (method: string, args: unknown[]) => run(l, (ep) => ep.call(method, args)),
         };
       };
-    });
+    };
+    const namespace = new DurableObjectNamespace(nsKey, endpointOf, opts.redirects);
     if (!exportsOnly) env[binding] = namespace;
     bindingClasses[binding] = storage;
     localNamespaces.set(

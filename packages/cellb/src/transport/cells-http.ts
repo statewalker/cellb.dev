@@ -8,7 +8,7 @@ import { isServiceCall, serveServiceCall } from "../project/service-bindings.js"
 import { v8Codec } from "../v8/codec.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withHeaders, withUpgrade } from "../ws/upgrade.js";
-import { hostResponse, lineCarries, reasonPhrase } from "../ws/workers-fetch.js";
+import { hostResponse, incomingRequest, lineCarries, reasonPhrase } from "../ws/workers-fetch.js";
 import {
   control,
   H,
@@ -99,7 +99,8 @@ export function cellsHttpHandler(
           );
         }
         // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
-        const answer = await stub.fetch(inner);
+        // A request that arrived: the stub hands a redirect back (statewalker/cellb.dev#532).
+        const answer = await stub.fetch(incomingRequest(inner));
         const res = hostResponse(answer) as Response & { webSocket?: CfWebSocket | null };
         // Its Set-Cookie, carried as H.setCookie (a browser drops it from a rebuilt Response), and
         // its reason phrase as H.statusText where the status line would not carry it as it is (an

@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
-// Which runtime answers: workerd says so in navigator.userAgent.
-const runtime = () => (globalThis.navigator?.userAgent === "Cloudflare-Workers" ? "workerd" : "cellb");
+// Which runtime answers. CellB gives Worker code workerd's navigator, so nothing in the code
+// tells the two apart: the interop tests start workerd with RUNTIME=workerd in its vars
+// (e2e/workerd-interop.ts, wrangler.workerd.json).
+const runtime = (env) => env.RUNTIME ?? "cellb";
 
 // Values of several kinds, carried through every hop and returned.
 const PAYLOAD = () => ({
@@ -27,13 +29,13 @@ export class Hop extends DurableObject {
   /** Pins where the object was created (which node first served it). */
   place(where) {
     this.ctx.storage.kv.put("where", where);
-    return { name: this.ctx.id.name, where, runtime: runtime() };
+    return { name: this.ctx.id.name, where, runtime: runtime(this.env) };
   }
   /** Records this hop, then calls the next object of `path` (object to object), and so on. */
   async hop(path, payload, trail = []) {
     const n = (this.ctx.storage.kv.get("n") ?? 0) + 1;
     this.ctx.storage.kv.put("n", n);
-    const me = { name: this.ctx.id.name, where: this.ctx.storage.kv.get("where") ?? null, runtime: runtime(), n };
+    const me = { name: this.ctx.id.name, where: this.ctx.storage.kv.get("where") ?? null, runtime: runtime(this.env), n };
     const next = [...trail, me];
     if (!path.length) return { trail: next, payload };
     return this.env.HOP.getByName(path[0]).hop(path.slice(1), payload, next);
