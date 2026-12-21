@@ -8,6 +8,7 @@ import { isServiceCall, serveServiceCall } from "../project/service-bindings.js"
 import { v8Codec } from "../v8/codec.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withHeaders, withUpgrade } from "../ws/upgrade.js";
+import { hostResponse } from "../ws/workers-fetch.js";
 import {
   control,
   H,
@@ -97,7 +98,10 @@ export function cellsHttpHandler(
             offered ? { "Sec-WebSocket-Protocol": offered } : undefined,
           );
         }
-        const res = (await stub.fetch(inner)) as Response & { webSocket?: CfWebSocket | null };
+        // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
+        const res = hostResponse(await stub.fetch(inner)) as Response & {
+          webSocket?: CfWebSocket | null;
+        };
         // Its Set-Cookie, carried as H.setCookie (a browser drops it from a rebuilt Response).
         if (res.status !== 101 || !res.webSocket) return tunnelSetCookies(res);
         if (opts.passUpgrades && !wsId) return res;

@@ -37,6 +37,13 @@ import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
 
 /**
+ * The reason phrase a response's status line carries: its status text, the bytes the host holds
+ * (the UTF-8 of Worker code's text, as workerd sends it), else Node's own for the status.
+ */
+const reasonOf = (r: Response): string | undefined =>
+  r.statusText && /^[\t\x20-\x7e\x80-\xff]*$/.test(r.statusText) ? r.statusText : undefined;
+
+/**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
  * public HTTP listener, its cells in the fleet bucket under celld's ownership records, and
  * celld's peer tunnel on an internal listener, so celld nodes and other cellb nodes route a
@@ -263,7 +270,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       });
       const cookies = r.headers.getSetCookie?.() ?? [];
       if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, out);
+      res.writeHead(r.status, reasonOf(r), out);
       if (r.body) for await (const chunk of r.body) res.write(chunk);
       res.end();
     } catch (e) {
@@ -488,7 +495,7 @@ async function serveRuntime(
       });
       const cookies = r.headers.getSetCookie?.() ?? [];
       if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, out);
+      res.writeHead(r.status, reasonOf(r), out);
       if (r.body) for await (const chunk of r.body) res.write(chunk);
       res.end();
     } catch (e) {

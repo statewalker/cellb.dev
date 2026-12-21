@@ -20,6 +20,8 @@
  * provided.
  */
 
+import { presentHeaders, textInitBytes } from "../ws/fetch-text.js";
+
 export type ImageFormat =
   | "image/jpeg"
   | "image/png"
@@ -370,9 +372,13 @@ class TransformationResult {
     return new Blob([body as BlobPart]).stream();
   }
   response(options?: { headers?: HeadersInit }): Response {
-    const headers = new Headers(options?.headers);
+    // Headers of any text, kept as their UTF-8 and read back as text (statewalker/cellb.dev#530).
+    const given = options?.headers;
+    const headers = new Headers(given === undefined ? undefined : textInitBytes(given));
     headers.set("content-type", this.type);
-    return new Response(this.image(), { headers });
+    const res = new Response(this.image(), { headers });
+    presentHeaders(res.headers);
+    return res;
   }
 }
 

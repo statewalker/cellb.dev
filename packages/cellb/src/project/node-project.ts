@@ -36,6 +36,7 @@ import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -251,8 +252,9 @@ export async function bundleWorker(
   {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
-    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] =
-      outbound ?? nodeWorkerFetch(opts.network);
+    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
+      outbound ?? nodeWorkerFetch(opts.network),
+    );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
   }
@@ -615,6 +617,20 @@ export async function applyNodeD1Migrations(
  * data: URL; Durable Object classes for facets still load in this realm.
  */
 let isolateEntry: Promise<string> | undefined;
+/**
+ * The Workers globals a loaded Worker's bundle reads from its isolate's thread (node-entry.ts):
+ * workerd's Headers, Request, Response and fetch() (statewalker/cellb.dev#530), substituted for
+ * the thread's own, which keep the host's bytes.
+ */
+const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
+const ISOLATE_GLOBALS_MODULE = `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")};`;
+const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
+  ISOLATE_GLOBALS.flatMap((n) => [
+    [`globalThis.${n}`, n],
+    [`self.${n}`, n],
+  ]),
+);
+
 export function nodeIsolatedLoader(
   storage?: () => CellStorage | undefined,
   /** The project's data directory: facets of loaded code keep their files there (#438). */
@@ -650,10 +666,20 @@ export function nodeIsolatedLoader(
         platform: "neutral",
         target: "es2022",
         logLevel: "silent",
+        define: ISOLATE_GLOBAL_DEFINES,
+        inject: ["cellb:isolate-globals"],
         plugins: [
           {
             name: "isolate-modules",
             setup(b) {
+              b.onResolve({ filter: /^cellb:isolate-globals$/ }, () => ({
+                path: "globals",
+                namespace: "isolate-globals",
+              }));
+              b.onLoad({ filter: /.*/, namespace: "isolate-globals" }, () => ({
+                contents: ISOLATE_GLOBALS_MODULE,
+                loader: "js",
+              }));
               // The loaded Worker is its thread's own: `env` and `exports` are the scope
               // serveIsolate keeps for it.
               b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
@@ -717,7 +743,10 @@ export function nodeIsolatedLoader(
           },
         ],
       });
-      const source = out.outputFiles[0].text;
+      // Its stack frames name the main module (as workerd's do), not the whole bundle as the
+      // data: URL it is imported from: a stack too long loses an error's name and properties on
+      // its way to the host (webrun-http-streams keeps the message alone).
+      const source = `${out.outputFiles[0].text}//# sourceURL=${code.mainModule.replace(/\s/g, "%20")}\n`;
       preparedCode().put(key, source, place);
       // Compiled wasm modules travel beside the source (a worker thread takes them as they are).
       return { source, wasm: wasmModulesOf(code) };

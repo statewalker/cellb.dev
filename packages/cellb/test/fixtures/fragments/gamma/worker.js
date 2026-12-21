@@ -42,6 +42,13 @@ export default {
     const routedTo = request.headers.get("x-fragment-id");
     if (routedTo) return env.FRAGMENT.getByName(routedTo).fetch(request);
     const url = new URL(request.url);
+    // A status text and header values of any text, as on workerd (statewalker/cellb.dev#530).
+    if (url.pathname === "/text")
+      return new Response("t", {
+        status: 299,
+        statusText: "€ é",
+        headers: { "x-text": "€ 東京" },
+      });
     return new Response(
       `${env.LABEL} default ${request.method} ${url.pathname}${url.search} ${await request.text()}`,
       { status: 201, headers: { "x-from": env.LABEL } },

@@ -14,6 +14,7 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
@@ -96,7 +97,7 @@ export function browserModuleLoader(
       const key = `o${Math.random().toString(36).slice(2)}`;
       const g = globalThis as Record<string, unknown>;
       g.__cellsOutbound ??= {};
-      (g.__cellsOutbound as Record<string, unknown>)[key] = outbound;
+      (g.__cellsOutbound as Record<string, unknown>)[key] = workersFetch(outbound);
       consolePrelude += `const fetch = globalThis.__cellsOutbound[${JSON.stringify(key)}];\n`;
     }
     // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves

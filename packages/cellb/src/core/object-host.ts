@@ -12,7 +12,7 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
-import { CellsResponse } from "../ws/server.js";
+import { presentRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
@@ -930,7 +930,9 @@ export class ObjectHost {
         return source.cancel(reason);
       },
     });
-    const wrapped = new CellsResponse(body, r) as Response & { cf?: unknown };
+    // workerd's Response, as the object's was (statewalker/cellb.dev#530): its status text and
+    // headers as the object gave them.
+    const wrapped = new WorkersResponse(body, r) as Response & { cf?: unknown };
     const { cf } = r as { cf?: unknown };
     if (cf !== undefined) wrapped.cf = cf;
     this.#pinned++;
@@ -1035,7 +1037,7 @@ function createFacets(
         if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
         return fn.apply(obj, args);
       }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(closingWith(req, h.closing))),
+    fetch: (req) => h.deliver((obj) => obj.fetch(presentRequest(closingWith(req, h.closing)))),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());

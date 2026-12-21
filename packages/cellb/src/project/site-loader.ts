@@ -55,6 +55,7 @@ export function workersHostRegistry(entries: {
   emailModule?: unknown;
   socketsModule?: unknown;
   workflowsModule?: unknown;
+  Headers?: unknown;
   Request: unknown;
   Response: unknown;
   WebSocketPair: unknown;

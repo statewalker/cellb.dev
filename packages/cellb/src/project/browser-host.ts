@@ -31,6 +31,7 @@ import { installNodeGlobals } from "../node-compat/install.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 import { browserModuleLoader } from "./browser-modules.js";
 import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
@@ -344,8 +345,11 @@ async function importWorkerCode(
   }
   const globals = {
     ...workersGlobals,
-    Request: workersGlobals.CellsRequest,
-    Response: workersGlobals.CellsResponse,
+    Headers: workersGlobals.WorkersHeaders,
+    Request: workersGlobals.WorkersRequest,
+    Response: webSocketFlagsOf(config).pedanticWpt
+      ? workersGlobals.PedanticWorkersResponse
+      : workersGlobals.WorkersResponse,
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
@@ -405,7 +409,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const scope = workerScope(loadTimeEnv(opts.config, opts.ai));
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
-  const workerFetch = guardedFetch(hostFetch, network);
+  // With workerd's headers and responses (statewalker/cellb.dev#530).
+  const workerFetch = workersFetch(guardedFetch(hostFetch, network));
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

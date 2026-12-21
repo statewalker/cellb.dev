@@ -17,6 +17,7 @@ import {
   PeerFilter,
   type WorkerNetwork,
 } from "../core/network.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 
 type Connector = (
   opts: { hostname: string; port?: string | number; protocol: string; servername?: string | null },
@@ -87,7 +88,10 @@ export function nodeWorkerNetwork(options?: NetworkOptions): WorkerNetwork {
   return network;
 }
 
-/** Worker code's global `fetch` on Node: Node's own, within `options` (default: public addresses). */
+/**
+ * Worker code's global `fetch` on Node: Node's own, within `options` (default: public addresses),
+ * with workerd's headers and responses (statewalker/cellb.dev#530).
+ */
 export function nodeWorkerFetch(options?: NetworkOptions): typeof fetch {
-  return guardedFetch(hostFetch, nodeWorkerNetwork(options));
+  return workersFetch(guardedFetch(hostFetch, nodeWorkerNetwork(options)));
 }

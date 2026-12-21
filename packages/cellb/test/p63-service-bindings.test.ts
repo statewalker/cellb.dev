@@ -113,6 +113,14 @@ async function contractChecks(env: Env) {
   expect(res.status).toBe(201);
   expect(res.headers.get("x-from")).toBe("gamma");
   expect(await res.text()).toBe("gamma default POST /p?q=1 hi");
+  // A status text and header values of any text, as the target set them (#530).
+  const t = await env.GAMMA.fetch("http://gamma/text");
+  expect([t.status, t.statusText, t.headers.get("x-text"), await t.text()]).toEqual([
+    299,
+    "€ é",
+    "€ 東京",
+    "t",
+  ]);
 }
 
 describe("service bindings between projects of one fragment host (same shard)", () => {

@@ -38,6 +38,9 @@ export const H = {
   entrypoint: "x-cellb-entrypoint",
   props: "x-cellb-props",
   serviceUrl: "x-cellb-service-url",
+  // A service fetch's answer: its status text, URI-encoded (an HTTP hop may drop a reason phrase,
+  // or read it as UTF-8 or as Latin-1; it may hold any text, statewalker/cellb.dev#530).
+  statusText: "x-cellb-status-text",
   // A call over a link between fragment hosts (statewalker/cellb.dev#447): the fragment it is for.
   // The link's URL is the other host's endpoint, whatever its path: the engine routes no path.
   fragment: "x-cellb-fragment",

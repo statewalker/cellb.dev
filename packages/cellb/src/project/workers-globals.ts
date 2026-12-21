@@ -19,22 +19,30 @@ import {
   gatedSetTimeout,
   gatedWithResolvers,
   PedanticWebSocket,
+  PedanticWorkersResponse,
+  WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
   workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
-  CellsRequest as Request,
-  CellsResponse as Response,
   CloseEvent,
   caches,
   HTMLRewriter,
   WebSocketRequestResponsePair,
+  WorkersHeaders as Headers,
+  WorkersRequest as Request,
 } from "cellb:ws";
 
 // The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
+
+/**
+ * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
+ * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase.
+ */
+export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client
