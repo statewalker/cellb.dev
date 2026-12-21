@@ -279,6 +279,11 @@ export interface CellRuntime {
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
   /**
+   * Ends one object for good: its instance goes and its database closes (with its facets'). The
+   * next event opens it afresh. Answers once the database is closed.
+   */
+  closeObject(cellKey: string): Promise<void>;
+  /**
    * Opens one object on this node, as its first event would, without running any of its
    * methods: its constructor runs, after the cell's seed (`seedCell`). Fails as an event would
    * (CellOwnedElsewhereError when another node owns the cell).
@@ -565,9 +570,14 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     // workerd's layout: the namespace's directory, before any of its cells opens (objects in
     // workerd's format only: celld's keep celld's names).
     if (placing && objectFormat === "workerd" && !placed.has(storage)) {
+      // A node of workerd's cluster keeps its objects as `workerd serve --cluster-addr` does,
+      // in `<data>/do/<uniqueKey>/`; workerd's bundled services keep their own directories.
+      const objectsDir = opts.storage?.objectsDirectory;
+      const cluster = !workerdState && objectsDir !== undefined;
       const own = placing.namespace?.(storage, nsKey, {
-        dir: workerdState?.dir,
+        dir: workerdState?.dir ?? (cluster ? `${objectsDir}/${nsKey}` : undefined),
         formerStorages: workerdState?.formerStorages,
+        ...(cluster ? { cluster } : {}),
       });
       // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
       if (own) placed.add(storage);
@@ -812,6 +822,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     restartObject(cellKey: string) {
       hosts.get(cellKey)?.restart();
+    },
+    async closeObject(cellKey: string) {
+      retire(cellKey);
+      await releasing.get(cellKey);
     },
     async openObject(binding: string, id: DurableObjectId) {
       // Hosts are kept by storage name: a renamed class's objects stay under its old name.

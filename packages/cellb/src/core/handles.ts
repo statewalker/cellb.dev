@@ -1,5 +1,6 @@
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
+import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
 
 export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
@@ -24,6 +25,17 @@ export const ISOLATED = Symbol.for("cellb.isolated-classes");
  */
 export const ON_ABORT = Symbol.for("cellb.on-abort");
 
+/** What the host tells an isolate about the facets of one root it attaches. */
+export interface IsolatedFacetOptions {
+  /** The root's storage format: the facets' tables and segments follow it. */
+  format?: StorageFormat;
+  /**
+   * Whether a deleted facet's files go (workerd's layout on a local store, no log): the
+   * isolate then removes its own facets' files too, else it empties them.
+   */
+  removesFacets?: boolean;
+}
+
 /** A Durable Object class that runs in an isolate: its instances and storage live there. */
 export interface IsolatedClass {
   fetch(cellKey: string, req: Request): Promise<Response>;
@@ -34,7 +46,17 @@ export interface IsolatedClass {
    * Tells the isolate which root epoch the facet's log is written under, and the name of the
    * `id` given to `ctx.facets.get` (the facet's `ctx.id.name`; none: the facet's cell key).
    */
-  attach?(cellKey: string, epoch?: number, idName?: string): Promise<void>;
+  attach?(
+    cellKey: string,
+    epoch?: number,
+    idName?: string,
+    options?: IsolatedFacetOptions,
+  ): Promise<void>;
+  /**
+   * Ends the facet for good in the isolate: its instance goes, its database and its facets'
+   * close (the host then removes their files, as for a facet of its own class).
+   */
+  end?(cellKey: string): Promise<void>;
 }
 
 export function classHandle(resolve: ClassHandle["resolve"]): ClassHandle {

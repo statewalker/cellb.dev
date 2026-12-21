@@ -40,6 +40,27 @@ The runtime instance that loads the project schedules its triggers, as celld doe
 - The last occurrence that fired is kept in the runtime instance's SQLite. After downtime, only the latest
   missed occurrence runs.
 
+## In workerd's storage format
+
+With `format: "workerd"` the triggers run on workerd's own cron service: its `cron.js` (vendored
+unchanged in `vendor/workerd-services/`, as KV's and Queues') on CellB's Durable Objects. Each
+Worker's schedule is a `Schedule` object (`idFromName(<Worker name>)`) in the data directory's
+`cron/Schedule/` (OPFS: the pool's), which keeps `name`, `at` (the next occurrence), `owed` (what
+a retry runs) and `fired`, its alarm the next occurrence or retry, in that namespace's
+`metadata.sqlite`: the files `workerd serve --data-dir` keeps, byte for byte, and each runtime
+continues the other's schedule (`test/p08j-workerd-serve-data-dir.test.ts`). Its rules are
+workerd's:
+
+- A handler that throws is retried 2 s after the failed attempt, the delay doubling, at most six
+  times; a retry and the next occurrence compete for one alarm.
+- After downtime, the schedule's alarm is past: the occurrence it was planned for runs at start,
+  once, then the next one is planned.
+
+The state CellB kept before, `__cellb_cron.sqlite`, moves in on the first start: its last fired
+occurrence is the schedule's `fired`, an occurrence missed since then runs once at start, and the
+file goes (`test/p07d-cron-workerd.test.ts`, `e2e-browser/cell-move.spec.ts`). In celld's format
+the triggers run as above.
+
 ## What breaks
 
 - **A trigger fires once per runtime instance that loads the project.** Nothing coordinates triggers between

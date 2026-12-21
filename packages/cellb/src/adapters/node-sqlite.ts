@@ -456,10 +456,15 @@ export function nodeSqliteOpener(
           namespace(
             storage: string,
             uniqueKey: string,
-            o: { dir?: string; formerStorages?: readonly string[]; adopt?: boolean } = {},
+            o: {
+              dir?: string;
+              formerStorages?: readonly string[];
+              adopt?: boolean;
+              cluster?: boolean;
+            } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
-            if (!layout.place(storage, uniqueKey, o.dir)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
             // Placed where another opener of the directory placed it, which moved what it held.
             if (o.adopt) return true;
             // CellB's earlier names (statewalker/cellb.dev#274): its databases move in, its
@@ -496,6 +501,11 @@ export function nodeSqliteOpener(
       return existsSync(
         statePath ? join(dir, statePath) : `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`,
       );
+    },
+    removeOwn(cellKey: string) {
+      if (!dir || !cellKey.startsWith("__cellb/")) return;
+      const file = `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+      for (const s of ["-wal", "-shm", "-journal", ""]) rmSync(file + s, { force: true });
     },
     // A deleted class's files, with their WAL and journal, its objects' facets' among them
     // (`<Class>_<id>_facets_<segment>…`, own and loaded classes alike); in memory there is

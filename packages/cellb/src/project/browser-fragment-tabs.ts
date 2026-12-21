@@ -75,6 +75,12 @@ export interface FragmentTabsOptions
    */
   ingress?: string;
   /**
+   * The fragments' storage format (default celld's): ids and tables, and in workerd's each
+   * shard's OPFS pool laid out as `workerd serve --data-dir` (statewalker/cellb.dev#274). Every
+   * tab of the pool must give the same.
+   */
+  format?: "celld" | "workerd";
+  /**
    * Where fragments this host does not serve are (#192): a service binding to one of them goes to
    * that host's link endpoint (`url:<endpoint>`) over HTTP, from the shard. Unlisted fragments
    * are local.
@@ -400,6 +406,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         shards: opts.shards,
         pool: opts.name,
         ...(opts.ingress !== undefined ? { ingress: opts.ingress } : {}),
+        ...(opts.format ? { format: opts.format } : {}),
         ...(disabledOnly().length ? { disabled: disabledOnly() } : {}),
         ...(opts.routes ? { routes: opts.routes } : {}),
       } satisfies FragmentShardInit);

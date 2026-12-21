@@ -6,6 +6,7 @@ import { registerWasmModules } from "../bindings/worker-loader.js";
 import { ctxExports, entrypointStub } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
 import { runInDurableObject } from "../core/namespace.js";
+import type { StorageFormat } from "../core/object-tables.js";
 import { type CellRuntime, createCellRuntime, type WorkerModule } from "../core/runtime.js";
 import type { Lease, LeaseHandle, OpenCellSql } from "../ports.js";
 import { ABORT_ISOLATE } from "../project/cloudflare-workers.js";
@@ -23,13 +24,16 @@ export function serveIsolate(
     patchConsole?: boolean;
     /**
      * Storage for Durable Object classes run INSIDE this isolate (facets of loaded code):
-     * each facet is a cell of an isolate-local runtime, with its own SQLite. `hostKey` gives
+     * each facet is a cell of an isolate-local runtime, with its own SQLite. `host.key` gives
      * an isolate-local cell key's key in the host (the parent's facet key,
-     * `<Class>/<id>/facets/<segment>`), once the host attached it.
+     * `<Class>/<id>/facets/<segment>`, and its own facets' beneath it), once the host attached
+     * it; `host.removesFacets` whether the host removes a deleted facet's files (its own
+     * facets' then go too, else they are emptied).
      */
     openSql?: (
       load: any,
       hostKey: (cellKey: string) => string | undefined,
+      host: { removesFacets(cellKey: string): boolean },
     ) => OpenCellSql | Promise<OpenCellSql>;
   } = {},
 ) {
@@ -37,10 +41,21 @@ export function serveIsolate(
   const runtimes = new Map<string, CellRuntime>();
   // Facet logging through the host: the isolate-local cell key → the facet's key in the
   // root's storage (celld: <root>/facets/<sha>) and the root's epoch.
-  const facetKeys = new Map<string, { key: string; epoch?: number }>();
+  const facetKeys = new Map<string, { key: string; epoch?: number; removesFacets?: boolean }>();
   const images = new Map<number, () => unknown>();
   let nextImage = 0;
-  const hostLogged = (internal: string) => facetKeys.get(internal);
+  // A facet of an attached facet (`<Class>/<id>/facets/<segment>…` here) is the same path below
+  // the attached one's key in the host, under its root's epoch.
+  const hostLogged = (internal: string) => {
+    const own = facetKeys.get(internal);
+    if (own) return own;
+    const at = internal.indexOf("/facets/");
+    const root = at < 0 ? undefined : facetKeys.get(internal.slice(0, at));
+    return root && { ...root, key: root.key + internal.slice(at) };
+  };
+  // The format of the root the facets were first attached under: their tables and the segments
+  // of their own facets follow it.
+  let runtimeFormat: StorageFormat | undefined;
   const durability = {
     capturePages: true,
     async committed(cellKey: string, info: any) {
@@ -96,7 +111,11 @@ export function serveIsolate(
     if (!rt) {
       if (!opts.openSql)
         throw new Error("this isolate cannot host Durable Object classes (no storage)");
-      sql ??= Promise.resolve(opts.openSql(loadMsg, (k) => hostLogged(k)?.key));
+      sql ??= Promise.resolve(
+        opts.openSql(loadMsg, (k) => hostLogged(k)?.key, {
+          removesFacets: (k) => !!hostLogged(k)?.removesFacets,
+        }),
+      );
       const openSql = await sql;
       if (runtimes.has(className)) return runtimes.get(className)!;
       if (typeof module[className] !== "function")
@@ -105,6 +124,7 @@ export function serveIsolate(
         worker: { ...(module as WorkerModule), default: {} },
         durableObjects: { [className]: { className } },
         openSql,
+        ...(runtimeFormat ? { format: runtimeFormat } : {}),
         vars: env, // the loaded Worker's env: plain values and host stubs
         storage: { durability, backup, ownership },
         facets: true, // rows move to this run's scope on open, as celld does for facets
@@ -184,14 +204,23 @@ export function serveIsolate(
       return await new Promise((r) => setTimeout(r, 0));
     }
     if (m.type === "object") {
+      if (m.op === "attach" && m.format) runtimeFormat ??= m.format;
       const { rt, stub, key } = await facet(m.className, m.cellKey);
       if (m.op === "attach") {
-        facetKeys.set(key, { key: m.cellKey, epoch: m.epoch });
+        facetKeys.set(key, { key: m.cellKey, epoch: m.epoch, removesFacets: m.removesFacets });
         if (typeof m.idName === "string") idNames.set(key, m.idName);
         return;
       }
       if (m.op === "call") return stub[m.method](...m.args);
       if (m.op === "restart") return rt.restartObject(key);
+      // Deleted in the host: the facet's database and its facets' close; the host removes their
+      // files, and attaches it again when it is next used.
+      if (m.op === "end") {
+        await rt.closeObject(key);
+        facetKeys.delete(key);
+        idNames.delete(key);
+        return;
+      }
       if (m.op === "delete") {
         await runInDurableObject(
           stub,

@@ -90,8 +90,8 @@ export class WorkerdDataLayout {
     this.root = root;
     this.inner = new DataDirLayout(nodeLayoutFiles(root));
   }
-  place(storage: string, uniqueKey: string, dir?: string) {
-    return this.inner.place(storage, uniqueKey, dir);
+  place(storage: string, uniqueKey: string, dir?: string, o: { cluster?: boolean } = {}) {
+    return this.inner.place(storage, uniqueKey, dir, o);
   }
   placeOf(storage: string) {
     return this.inner.placeOf(storage);
@@ -119,13 +119,17 @@ export class WorkerdDataLayout {
  */
 export function findObjectDir(root: string, id: string): string | undefined {
   if (!/^[0-9a-f]{64}$/.test(id) || !existsSync(root)) return undefined;
-  for (const e of readdirSync(root, { withFileTypes: true }))
-    if (
-      e.isDirectory() &&
-      (existsSync(join(root, e.name, `${id}.sqlite`)) ||
-        existsSync(join(root, e.name, `${id}.facets`)))
-    )
-      return e.name;
+  // A namespace of workerd's cluster is in `do/` (`workerd serve --cluster-addr`).
+  for (const base of ["", "do/"]) {
+    if (!existsSync(join(root, base))) continue;
+    for (const e of readdirSync(join(root, base), { withFileTypes: true }))
+      if (
+        e.isDirectory() &&
+        (existsSync(join(root, base, e.name, `${id}.sqlite`)) ||
+          existsSync(join(root, base, e.name, `${id}.facets`)))
+      )
+        return base + e.name;
+  }
   return undefined;
 }
 

@@ -96,6 +96,11 @@ export interface FragmentShardInit {
    * (statewalker/cellb.dev#447). Without one, a page request answers 404.
    */
   ingress?: string;
+  /**
+   * The fragments' storage format (default celld's): in workerd's, each shard's pool is laid out
+   * as `workerd serve --data-dir` (statewalker/cellb.dev#274).
+   */
+  format?: "celld" | "workerd";
   /** Fragments disabled in the tabs and loaded nowhere: the shard answers 503 for them. */
   disabled?: string[];
   /**

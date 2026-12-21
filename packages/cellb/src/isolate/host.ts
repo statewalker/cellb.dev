@@ -192,8 +192,18 @@ export function isolatedModuleLoader(opts: {
         call({ type: "object", op: "call", className, cellKey, method, args }),
       restart: (cellKey) => call({ type: "object", op: "restart", className, cellKey }),
       delete: (cellKey) => call({ type: "object", op: "delete", className, cellKey }),
-      attach: (cellKey, epoch, idName) =>
-        call({ type: "object", op: "attach", className, cellKey, epoch, idName }),
+      end: (cellKey) => call({ type: "object", op: "end", className, cellKey }),
+      attach: (cellKey, epoch, idName, options) =>
+        call({
+          type: "object",
+          op: "attach",
+          className,
+          cellKey,
+          epoch,
+          idName,
+          format: options?.format,
+          removesFacets: options?.removesFacets,
+        }),
     });
     // Registered after the load: an isolate that ended while its code was evaluated is forgotten
     // at once.

@@ -77,16 +77,14 @@ serveIsolate(
   // isolate's other databases (its runtime's alarm index) have no key in the host: they stay
   // temporary, never the host's own files of the same name.
   {
-    openSql: (load, hostKey) => {
+    openSql: (load, hostKey, host) => {
       const temporary = nodeSqliteOpener(undefined, { pageCapture: true });
       if (!load?.dataDir) return temporary;
       const dataDir = load.dataDir;
       const files = nodeSqliteOpener(dataDir, { pageCapture: true });
       // In workerd's layout (statewalker/cellb.dev#274) beside its parent, where the host placed it.
       const placed = new Set<string>();
-      return (cellKey: string) => {
-        const key = hostKey(cellKey);
-        if (key === undefined) return temporary(cellKey);
+      const place = (key: string) => {
         const [storage, id] = key.split("/");
         if (!placed.has(storage)) {
           const dir = findObjectDir(dataDir, id);
@@ -95,8 +93,26 @@ serveIsolate(
             placed.add(storage);
           }
         }
-        return files(key);
       };
+      return Object.assign(
+        (cellKey: string) => {
+          const key = hostKey(cellKey);
+          if (key === undefined) return temporary(cellKey);
+          place(key);
+          return files(key);
+        },
+        {
+          // A facet of a facet deleted here: its files go as the host removes its own facets'
+          // (only where the host does: with no log of them elsewhere).
+          decidesFacetDeletes: true,
+          deleteFacet(cellKey: string) {
+            const key = hostKey(cellKey);
+            if (key === undefined || !host.removesFacets(cellKey)) return undefined;
+            place(key);
+            return files.deleteFacet?.(key);
+          },
+        },
+      );
     },
   },
 );

@@ -204,12 +204,20 @@ export class DataDirLayout {
     this.files = files;
   }
   /** Places a namespace in `dir` (relative), else where workerd serve keeps `uniqueKey`. */
-  place(storage: string, uniqueKey: string, dir?: string): Place | undefined {
+  place(
+    storage: string,
+    uniqueKey: string,
+    dir?: string,
+    { cluster = false } = {},
+  ): Place | undefined {
     if (dir !== undefined && !dir.split("/").every(isServiceSegment)) return undefined;
     const service = serviceDirectoryOf(uniqueKey);
     const place = { uniqueKey, dir: dir ?? (service ? `${service}/${uniqueKey}` : uniqueKey) };
     this.#places.set(storage, place);
     this.files.mkdir(place.dir);
+    // workerd's `claim_directory`: a cluster's namespace directory is marked as the cluster's.
+    const marker = `${place.dir}/.cluster`;
+    if (cluster && !this.files.exists(marker)) this.files.write(marker, 0, new Uint8Array(0), true);
     return place;
   }
   placeOf(storage: string): Place | undefined {

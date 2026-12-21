@@ -146,6 +146,7 @@ export function workerdBucket(
   opts: WorkerdBucketOptions = {},
 ): CellStorage & {
   format: "workerd";
+  objectsDirectory: "do";
   node: string;
   nodeAddress(node: string): Promise<string | undefined>;
   locate(cellKey: string): Promise<{ node: string; address: string } | undefined>;
@@ -780,6 +781,8 @@ export function workerdBucket(
 
   return {
     format: "workerd",
+    // A node of workerd's cluster keeps its objects in the data directory's `do/`.
+    objectsDirectory: "do",
     node,
     nodeAddress,
     /** The live node other than this one that owns the object, and where to reach it. */

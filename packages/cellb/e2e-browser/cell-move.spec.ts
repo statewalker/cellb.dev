@@ -1,6 +1,7 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { buildProject } from "../src/project/build.ts";
 import { exportCellFiles, importCellFiles } from "../src/project/cell-files.ts";
@@ -294,5 +295,60 @@ test("workerd's layout: the same tree in the OPFS pool as on Node, both ways", a
     rmSync(out, { recursive: true, force: true });
     rmSync(nodeA, { recursive: true, force: true });
     rmSync(nodeB, { recursive: true, force: true });
+  }
+});
+
+// statewalker/cellb.dev#274: Cron Triggers in workerd's format keep their schedule as workerd
+// serve does, in workerd's cron service's `Schedule` object (`cron/Schedule/` of the pool, its
+// alarm in the namespace's metadata.sqlite); the earlier `__cellb_cron.sqlite` moves into it on
+// first open and goes.
+test("workerd's layout: a cron schedule in cron/Schedule/, the earlier cron state moved in", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const CRON = join(PKG, "conformance/celld-examples/cron");
+  const project = `cron-${Date.now().toString(36)}`;
+  const out = join(PUBLIC, project);
+  const dir = mkdtempSync(join(tmpdir(), "cellb-cron-state-"));
+  try {
+    await buildProject(CRON, out);
+    const url = `/built/${project}/`;
+    const walk = (d: string): string[] =>
+      readdirSync(d).flatMap((f) =>
+        statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)],
+      );
+    for (const file of walk(out)) {
+      const at = `${url}${relative(out, file).split("\\").join("/")}`;
+      await expect
+        .poll(async () => (await (await page.request.get(at)).body()).length, { timeout: 15_000 })
+        .toBe(statSync(file).size);
+    }
+    // CellB's earlier cron state: the last run an hour ago.
+    const legacy = join(dir, "cron.sqlite");
+    const db = new DatabaseSync(legacy);
+    db.exec(
+      "CREATE TABLE cron_state (expression TEXT PRIMARY KEY, scheduled_time INTEGER); " +
+        `INSERT INTO cron_state VALUES ('* * * * *', ${Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000})`,
+    );
+    db.close();
+    await page.goto("/load-project/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = (await page.evaluate((a) => (window as any).__loadProject(a), {
+      url,
+      format: "workerd",
+      data: `cron-${Date.now().toString(36)}`,
+      runs: [["/"], ["/"]],
+      importCells: [["__cellb_cron.sqlite", Buffer.from(readFileSync(legacy)).toString("base64")]],
+      exportCells: true,
+    })) as Result;
+    expect(r.ok, r.error).toBe(true);
+    const names = (r.exported ?? []).map(([p]) => p);
+    expect(names).toEqual([
+      expect.stringMatching(/^cron\/Schedule\/[0-9a-f]{64}\.sqlite$/),
+      "cron/Schedule/metadata.sqlite",
+    ]);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });

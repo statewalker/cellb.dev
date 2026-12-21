@@ -272,3 +272,25 @@ function counting(inner: ObjectStore): ObjectStore & { reads: string[] } {
     delete: (k) => inner.delete(k),
   };
 }
+
+describe("P76 a cluster node's data directory, as `workerd serve --cluster-addr` lays it out", () => {
+  it("its objects in do/<uniqueKey>/, the namespace marked `.cluster`, its alarms beside them", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p76-do-"));
+    const a = node(memoryObjectStore(), "aaaa", dir);
+    await a.stub("ann").add("x");
+    await a.stop();
+    const listed = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+      (f) => !/-(wal|shm|journal)$/.test(f) && f !== "__cellb-copies.sqlite",
+    );
+    const id = await workerdActorIdFromName("s-Notes", "ann");
+    expect(listed.sort()).toEqual(
+      [
+        "do",
+        "do/s-Notes",
+        "do/s-Notes/.cluster",
+        `do/s-Notes/${id}.sqlite`,
+        "do/s-Notes/metadata.sqlite",
+      ].sort(),
+    );
+  });
+});
