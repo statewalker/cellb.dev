@@ -11,9 +11,11 @@ import {
 } from "../conformance/scenarios.ts";
 import { startReferenceServer } from "../test/ws-reference-server.ts";
 
-// The same 25 projects as test/p09 (celld's examples and ours), run on cellb INSIDE
-// a browser — Dedicated Worker, SQLite on OPFS, browser fetch/WebSocket/Request — and compared
-// with the transcripts and logs recorded from the real celld 0.6.2.
+// The same scenarios as test/p09 (celld's examples, ours and workerd's own tests), run on cellb
+// INSIDE a browser — Dedicated Worker, SQLite on OPFS, browser fetch/WebSocket/Request — and
+// compared with the transcripts and logs their judge recorded: the real `workerd serve`, workerd
+// through Miniflare, or celld 0.6.3 where workerd cannot run the project (`celldOnly`). Each runs
+// in the storage format scenarios.ts's `storageFormatOf` names (pages/projects/run-project.ts).
 const golden = (name: string) =>
   JSON.parse(
     readFileSync(
@@ -67,7 +69,7 @@ for (const name of Object.keys(scenarios)) {
   // A KV or queue scenario workerd serve judges, once more in celld's storage format: KV and
   // Queues run workerd serve's own services in that format too and must answer as workerd serve
   // does (statewalker/cellb.dev#274; P09 does the same on Node).
-  if (s.judge === "workerd-serve" && !s.knownGap && usesKvOrQueues(name))
+  if (s.judge === "workerd-serve" && !s.knownGap && !s.workerdFormatOnly && usesKvOrQueues(name))
     test(`${name} — KV and queues in celld's storage format`, async ({ page }) => {
       test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
       test.setTimeout(wait + 60_000);

@@ -1,16 +1,24 @@
 {
-  "workerd": "miniflare 4.20260730.0",
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
   "transcript": [
     {
-      "request": "GET /?skip=abortIsolateDynamic,abortIsolateDynamicAnonymous,basics,compatDateFlags,doStubViaEnv,doStubViaProps,doStubViaRpcParam,facetUafRegression,facets,nullGlobalOutbound",
+      "request": "GET /?skip=compatDateFlags,facets",
       "status": 200,
       "contentType": "application/json",
       "body": {
+        "abortIsolateDynamic": "ok",
+        "abortIsolateDynamicAnonymous": "ok",
         "asyncCodeLoader": "ok",
+        "basics": "ok",
         "codeLoaderException": "ok",
         "ctxExports": "ok",
+        "doStubViaEnv": "ok",
+        "doStubViaProps": "ok",
+        "doStubViaRpcParam": "ok",
+        "facetUafRegression": "ReferenceError: gc is not defined",
         "justLoad": "ok",
         "moduleTypes": "ok",
+        "nullGlobalOutbound": "ok",
         "overrideGlobalOutbound": "ok",
         "passEnv": "ok",
         "passEnvCaps": "ok",

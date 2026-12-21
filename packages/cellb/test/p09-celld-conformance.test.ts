@@ -10,15 +10,19 @@ import {
   normalizeLogs,
   runScenario,
   scenarios,
+  storageFormatOf,
   type Target,
 } from "../conformance/scenarios.js";
 import { memoryObjectStore, type ObjectStore } from "../src/index.js";
 import { nodeScenarioTarget, restarts } from "./node-scenario-target.js";
 import { startReferenceServer } from "./ws-reference-server.js";
 
-// celld's own examples, unchanged, from their own wrangler.jsonc, must answer exactly as
-// the real celld 0.6.3 answered (conformance/golden, recorded by conformance/record-celld.ts).
-// A scenario judged by workerd (`judge: "workerd"`) is compared with conformance/golden-workerd.
+// Every scenario of the corpus (celld's examples, ours, workerd's own tests), each from its own
+// wrangler.jsonc, must answer as the runtime that judges it answered: the real `workerd serve`
+// (`judge: "workerd-serve"`, conformance/golden-workerd-serve), workerd through Miniflare for the
+// projects `workerd serve` cannot run (`judge: "workerd"`, conformance/golden-workerd), else celld
+// 0.6.3 (conformance/golden, recorded by conformance/record-celld.ts), only where workerd cannot
+// run the project at all (`celldOnly`).
 const golden = (name: string) =>
   JSON.parse(
     readFileSync(join(__dirname, `../conformance/${goldenDir(name)}/${name}.json`), "utf8"),
@@ -31,10 +35,10 @@ async function target(
 ): Promise<Target & { unsupported: string[] }> {
   return nodeScenarioTarget(projectDir(name), "http://127.0.0.1:18701", {
     storage: { objects: bucketStore },
-    // Judged by celld's recordings: celld's ids and tables, whatever the run's default format.
-    // A scenario judged by workerd serve's recordings runs workerd's ids and tables, as P73 does
-    // (statewalker/cellb.dev#269).
-    format: format ?? (scenarios[name].judge === "workerd-serve" ? "workerd" : "celld"),
+    // Judged by celld's recordings: celld's ids and tables. Judged by workerd's: the run's
+    // default format (workerd's; celld's under CELLB_STORAGE_FORMAT=celld, data kept in celld's
+    // format answering as workerd does), unless only workerd's gives the answers (ids).
+    format: format ?? storageFormatOf(name),
     restartable: restarts(scenarios[name]),
   });
 }
@@ -49,7 +53,7 @@ function usesKvOrQueues(name: string): boolean {
 
 // The scenarios run 4 at a time, so cron's 65 s overlaps the rest. Each has its own runtime
 // (in-memory SQLite and files); what user code logs goes to the scenario whose async context
-// logged it (cell_console lines, as celld prints them).
+// logged it, formatted as workerd prints it (formatLog).
 vi.setConfig({ maxConcurrency: 4 });
 const scenarioLogs = new AsyncLocalStorage<string[]>();
 const methods = ["log", "info", "warn", "error", "debug"] as const;
@@ -66,7 +70,7 @@ afterAll(() => {
   for (const [i, m] of methods.entries()) console[m] = originals[i];
 });
 
-describe.concurrent("P09 celld examples on cellb (Node) vs recorded celld 0.6.3", () => {
+describe.concurrent("P09 conformance scenarios on cellb (Node) vs their recordings", () => {
   // The R2 projects once more with objects in celld's bucket layout (r2-celld.ts): the same
   // answers whichever store R2 uses, but for the etags: celld's bucket gives its own (in dev
   // mode a store generation), where workerd's engine gives the MD5s the recordings hold.
@@ -133,7 +137,11 @@ describe.concurrent("P09 celld examples on cellb (Node) vs recorded celld 0.6.3"
   // Queues run workerd serve's own services in that format too, and must answer as workerd serve
   // does (statewalker/cellb.dev#274).
   for (const name of Object.keys(scenarios).filter(
-    (n) => scenarios[n].judge === "workerd-serve" && !scenarios[n].knownGap && usesKvOrQueues(n),
+    (n) =>
+      scenarios[n].judge === "workerd-serve" &&
+      !scenarios[n].knownGap &&
+      !scenarios[n].workerdFormatOnly &&
+      usesKvOrQueues(n),
   ))
     it(
       `${name} — KV and queues in celld's storage format`,

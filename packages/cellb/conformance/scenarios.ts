@@ -1,8 +1,10 @@
+import { formatConsoleArgs } from "./console-format.js";
 import wdProjects from "./workerd-tests/projects.json" with { type: "json" };
 
 /**
- * Request scripts for the celld examples (conformance/celld-examples). The same script runs
- * against celld (recorded into golden/) and against cellb; transcripts must match.
+ * Request scripts for the conformance corpus: celld's examples (conformance/celld-examples), our
+ * projects (conformance/projects) and workerd's own tests (conformance/workerd-tests). The same
+ * script runs against the scenario's judge (`judge`) and against cellb; transcripts must match.
  * Steps run sequentially. Fields named in `mask` (anywhere in JSON bodies) are replaced by
  * their type, because they hold times or generated ids that differ between runs.
  */
@@ -25,7 +27,10 @@ export type Step =
 export interface Scenario {
   steps: Step[];
   mask?: string[];
-  /** Compare what user code logs (celld: `cell_console:` lines of `celld dev --logs`). */
+  /**
+   * Compare what user code logs: workerd's stdout (record-workerd-serve.ts, record-workerd.ts),
+   * celld's `cell_console:` lines of `celld dev --logs`.
+   */
   logs?: boolean;
   /** Regex → replacement applied to each log line (volatile values). */
   logMask?: [string, string][];
@@ -39,7 +44,7 @@ export interface Scenario {
   textMask?: [string, string][];
   /** Project directory name when it differs from the scenario name. */
   project?: string;
-  /** A recorded celld behaviour cellb does not reproduce yet (tests expect a mismatch). */
+  /** A recorded behaviour of its judge cellb does not reproduce yet (tests expect a mismatch). */
   knownGap?: string;
   /**
    * A difference in browsers only (docs/gaps.md): the browser suites expect this scenario to
@@ -51,15 +56,21 @@ export interface Scenario {
    * expected to fail there, as `browserGap` everywhere in browsers.
    */
   siteGap?: string;
-  /** Why workerd (conformance/record-workerd.ts) answers differently from celld's golden. */
-  workerdDiffers?: string;
   /**
-   * Whose recording cellb must match: celld's (`golden/`, the default), workerd's through
-   * Miniflare (`golden-workerd/`, where cellb follows workerd on purpose: stubs by reference),
-   * or the real `workerd serve`'s (`golden-workerd-serve/`, record-workerd-serve.ts), for the
-   * services cellb runs as workerd does (Workflows: workerd's own engine).
+   * Whose recording cellb must match: the real `workerd serve`'s (`golden-workerd-serve/`,
+   * record-workerd-serve.ts), or, for a project `workerd serve` cannot run (Worker Loaders,
+   * service bindings), workerd's through Miniflare (`golden-workerd/`, record-workerd.ts). Without
+   * one, celld 0.6.3's (`golden/`), kept only where workerd cannot run the project: `celldOnly`
+   * says why.
    */
   judge?: "workerd" | "workerd-serve";
+  /** Why no workerd recording can judge the scenario, so celld's still does. */
+  celldOnly?: string;
+  /**
+   * Why its answers hold what only workerd's storage format gives (ids, say): it never runs in
+   * celld's format, which every other workerd-judged scenario runs in too (`storageFormatOf`).
+   */
+  workerdFormatOnly?: string;
   /** Keep each distinct log line once (periodic events whose count depends on timing). */
   uniqueLogs?: boolean;
   /**
@@ -69,7 +80,7 @@ export interface Scenario {
   hostLog?: boolean;
 }
 
-/** The recordings a scenario is compared with: celld's, or workerd's (`judge`). */
+/** The recordings a scenario is compared with: workerd's (`judge`), else celld's. */
 export const goldenDir = (name: string) =>
   scenarios[name].judge === "workerd"
     ? "golden-workerd"
@@ -77,14 +88,33 @@ export const goldenDir = (name: string) =>
       ? "golden-workerd-serve"
       : "golden";
 
-/** Formats console arguments as celld prints them: strings raw, other values as JSON. */
-export function formatLog(args: unknown[]): string {
-  return args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
+/**
+ * The storage format a scenario runs in: celld's where celld's recording judges it (celld's ids
+ * and tables), workerd's where only that format gives the recorded answers
+ * (`workerdFormatOnly`), else none named: the run's default, workerd's, or celld's under
+ * `CELLB_STORAGE_FORMAT=celld`, whose data must answer as workerd does (statewalker/cellb.dev#274).
+ */
+export function storageFormatOf(name: string): "celld" | "workerd" | undefined {
+  const s = scenarios[name];
+  return !s.judge ? "celld" : s.workerdFormatOnly ? "workerd" : undefined;
 }
 
-/** Masks, then sorts log lines (celld gives no ordering guarantee across events). */
+/**
+ * Formats console arguments as workerd prints them (Node's util.format, console-format.ts), the
+ * way the recordings hold them.
+ */
+export function formatLog(args: unknown[]): string {
+  return formatConsoleArgs(args);
+}
+
+/**
+ * Splits log entries into lines (workerd prints a long object over several), masks them, then
+ * sorts them (no runtime orders the lines of separate events).
+ */
 export function normalizeLogs(lines: string[], s: Scenario): string[] {
   return lines
+    .flatMap((l) => l.split("\n"))
+    .filter((l) => l !== "")
     .map((l) =>
       (s.logMask ?? []).reduce((acc, [re, by]) => acc.replace(new RegExp(re, "g"), by), l),
     )
@@ -99,8 +129,8 @@ const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
 export const scenarios: Record<string, Scenario> = {
-  hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }] },
-  webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }] },
+  hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }], judge: "workerd-serve" },
+  webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }], judge: "workerd-serve" },
   counter: {
     steps: [
       { path: "/increment?name=alpha" },
@@ -108,6 +138,7 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/increment?name=beta" },
       { path: "/?name=alpha" },
     ],
+    judge: "workerd-serve",
   },
   kv: {
     steps: [
@@ -120,6 +151,7 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/greeting" },
       { path: "/" },
     ],
+    judge: "workerd-serve",
   },
   d1: {
     steps: [
@@ -150,8 +182,12 @@ export const scenarios: Record<string, Scenario> = {
       { method: "POST", path: "/" },
       { path: "/" },
     ],
+    judge: "workerd-serve",
   },
-  router: { steps: [{ path: "/a" }, { path: "/a" }, { path: "/b" }, { path: "/" }] },
+  router: {
+    steps: [{ path: "/a" }, { path: "/a" }, { path: "/b" }, { path: "/" }],
+    judge: "workerd-serve",
+  },
   body: {
     steps: [
       { method: "POST", path: "/x", body: JSON.stringify({ n: 2, tag: "two" }), headers: json },
@@ -159,11 +195,13 @@ export const scenarios: Record<string, Scenario> = {
       { method: "DELETE", path: "/x", body: "abcdef" },
       { path: "/y" },
     ],
+    judge: "workerd-serve",
   },
-  async: { steps: [{ path: "/" }, { path: "/" }, { path: "/" }] },
+  async: { steps: [{ path: "/" }, { path: "/" }, { path: "/" }], judge: "workerd-serve" },
   alarm: {
     steps: [{ path: "/" }, { path: "/arm" }, { path: "/" }, { waitMs: 3500 }, { path: "/" }],
     mask: ["at", "pendingAlarm"],
+    judge: "workerd-serve",
   },
   wsecho: {
     steps: [
@@ -171,15 +209,21 @@ export const scenarios: Record<string, Scenario> = {
       { ws: "/", send: ["one", "two"], receive: 2 },
       { ws: "/", send: ["three"], receive: 1 },
     ],
+    judge: "workerd-serve",
   },
   queues: {
     steps: [{ path: "/job-1" }, { path: "/job-2/fail" }],
     mask: ["createdAt"],
     logs: true,
     settleMs: 25_000,
-    logMask: [['"createdAt":"[^"]+"', '"createdAt":"<date>"']],
+    logMask: [["createdAt: '[^']+'", "createdAt: '<date>'"]],
+    judge: "workerd-serve",
   },
-  "dynamic-worker-tails": { steps: [{ path: "/" }, { path: "/again" }], logs: true },
+  "dynamic-worker-tails": {
+    steps: [{ path: "/" }, { path: "/again" }],
+    logs: true,
+    judge: "workerd",
+  },
   // workerd serve refuses a fetch to a private address (the reference server), so the step's
   // fetch fails on every runtime the same way: a host that does not resolve. The instance then
   // waits for the step's first retry (10 s by default).
@@ -193,6 +237,8 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   vectordb: {
+    celldOnly:
+      "its Durable Object's SQL uses sqlite-vec's `vec0` tables, which celld loads under its `sqlite_vec` flag; workerd has neither the extension nor the flag",
     steps: [
       { path: "/255,0,0" },
       { method: "PUT", path: "/red", body: "[255,0,0]" },
@@ -221,6 +267,7 @@ export const scenarios: Record<string, Scenario> = {
     logs: true,
     uniqueLogs: true,
     logMask: [["cron \\d+", "cron <scheduledTime>"]],
+    judge: "workerd-serve",
   },
   r2: {
     steps: [
@@ -235,8 +282,9 @@ export const scenarios: Record<string, Scenario> = {
       { method: "DELETE", path: "/notes.txt" },
       { path: "/notes.txt" },
     ],
+    judge: "workerd-serve",
   },
-  facets: { steps: [{ path: "/" }, { path: "/" }] },
+  facets: { steps: [{ path: "/" }, { path: "/" }], judge: "workerd" },
   // conformance/projects (ours): API coverage beyond celld's examples.
   "queues-api": {
     judge: "workerd-serve",
@@ -389,6 +437,7 @@ export const scenarios: Record<string, Scenario> = {
     ].map((op) => ({
       path: `/${op}`,
     })),
+    judge: "workerd",
   },
   "runtime-api": {
     steps: [
@@ -399,14 +448,19 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/load" },
       { ws: "/room?name=ada", send: ["one", "two"], receive: 2 },
     ],
+    judge: "workerd",
   },
-  "r2-advanced": { steps: [{ path: "/conditional" }, { path: "/multipart" }] },
-  "html-rewriter": { steps: [{ path: "/" }] },
+  "r2-advanced": {
+    steps: [{ path: "/conditional" }, { path: "/multipart" }],
+    judge: "workerd-serve",
+  },
+  "html-rewriter": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "html-rewriter-async": {
     project: "html-rewriter",
     steps: [{ path: "/async" }],
+    judge: "workerd-serve",
   },
-  "node-compat": { steps: [{ path: "/" }] },
+  "node-compat": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "assets-force": {
     steps: // "/about/" and "/docs/" omitted: celld 0.6.2–0.6.3 answer 404 for every path ending in "/"
       // except the root (a bug; docs/celld-compatibility.md) — unit-tested against Cloudflare's behaviour instead.
@@ -460,6 +514,7 @@ export const scenarios: Record<string, Scenario> = {
   },
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
+    judge: "workerd",
   },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
@@ -467,7 +522,12 @@ export const scenarios: Record<string, Scenario> = {
     textMask: [['"[0-9a-f]{12}-([0-9a-f]{8})"', '"<time>-$1"']],
     judge: "workerd-serve",
   },
-  "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
+  "do-ids": {
+    steps: [{ path: "/" }],
+    mask: ["uniqueId"],
+    judge: "workerd-serve",
+    workerdFormatOnly: "a named object's id is derived as each storage format derives it",
+  },
   // Promises a Durable Object makes and another request settles (statewalker/cellb.dev#339).
   "do-cross-request-promises": {
     steps: [{ path: "/" }],
@@ -523,12 +583,12 @@ export const scenarios: Record<string, Scenario> = {
   "worker-details-pipeline": {
     project: "worker-details",
     steps: [{ path: "/pipeline" }],
-    judge: "workerd",
+    judge: "workerd-serve",
   },
   // cloudflare:workers beyond the base classes, and ctx.exports of a class with no binding.
   "workers-module": {
     steps: [{ path: "/names" }, { path: "/exports" }],
-    judge: "workerd",
+    judge: "workerd-serve",
   },
   "isolation-api-pipeline": {
     project: "isolation-api",
@@ -539,7 +599,7 @@ export const scenarios: Record<string, Scenario> = {
   "worker-details-rpc-target": {
     project: "worker-details",
     steps: [{ path: "/rpc-target" }],
-    judge: "workerd",
+    judge: "workerd-serve",
   },
   "ws-details": {
     steps: [
@@ -565,8 +625,11 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/codes" }, { path: "/reasons" }],
     judge: "workerd-serve",
   },
-  "kv-values": { steps: [{ path: "/write" }, { path: "/read" }] },
-  "alarm-retry": { steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }] },
+  "kv-values": { steps: [{ path: "/write" }, { path: "/read" }], judge: "workerd-serve" },
+  "alarm-retry": {
+    steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }],
+    judge: "workerd-serve",
+  },
   "r2-api": {
     steps: ["put", "head", "get", "range", "json", "list", "delete"].map((s) => ({
       path: `/${s}`,
@@ -623,13 +686,22 @@ const WS_CONSTRUCTOR_OTHERS = [
   "invalidProtocolToken",
   "singleProtocolString",
 ];
-// worker-loader-test.js exports cellb answers as celld does; the rest is a known gap.
+// worker-loader-test.js exports cellb answers as workerd does (its vendored runner skips the
+// Python, tails and inheritGlobalOutbound ones). facetUafRegression calls gc(), which neither has.
 const WL_AGREE = [
+  "abortIsolateDynamic",
+  "abortIsolateDynamicAnonymous",
   "asyncCodeLoader",
+  "basics",
   "codeLoaderException",
   "ctxExports",
+  "doStubViaEnv",
+  "doStubViaProps",
+  "doStubViaRpcParam",
+  "facetUafRegression",
   "justLoad",
   "moduleTypes",
+  "nullGlobalOutbound",
   "overrideGlobalOutbound",
   "passEnv",
   "passEnvCaps",
@@ -638,21 +710,11 @@ const WL_AGREE = [
   "suggestWorkerBundlerForTypeScriptModules",
   "wasmModules",
 ];
-const WL_GAPS = [
-  "abortIsolateDynamic",
-  "abortIsolateDynamicAnonymous",
-  "basics",
-  "compatDateFlags",
-  "doStubViaEnv",
-  "doStubViaProps",
-  "doStubViaRpcParam",
-  "facetUafRegression",
-  "facets",
-  "nullGlobalOutbound",
-];
+// The ones cellb answers otherwise, a known gap (wd-worker-loader-gaps).
+const WL_GAPS = ["compatDateFlags", "facets"];
 const wdOverrides: Record<string, Partial<Scenario>> = {
-  // `default` (most of sql-test.js) is split off: celld stops in it (wd-sql-default). testRollbackKvInit
-  // reports the alarm time it finds (Date.now() + a year).
+  // `default` (most of sql-test.js) is split off (wd-sql-default): cellb's SQLite answers part of it
+  // otherwise. testRollbackKvInit reports the alarm time it finds (Date.now() + a year).
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
     judge: "workerd-serve",
@@ -661,24 +723,22 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   },
   "wd-actor-fetch-rejection": { judge: "workerd-serve" },
   "wd-actor-stub": { judge: "workerd-serve" },
-  // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282).
-  // celld cuts the transferred stream ("disconnected prematurely") before any cancel reason
-  // arrives, where workerd delivers it. Neither workerd recorder runs a project with services, so
-  // there is no workerd golden to judge by.
-  "wd-js-rpc-streams-cancel-reason-enhanced": {
-    knownGap:
-      "celld disconnects the transferred stream before the cancel reason arrives; cellb delivers the receiver's reason, as workerd does with enhanced_error_serialization",
-  },
+  // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282),
+  // on workerd through Miniflare: `workerd serve` has no service bindings.
+  "wd-js-rpc-streams-cancel-reason-enhanced": { judge: "workerd" },
   "wd-js-rpc-streams-cancel-reason-legacy": {
+    judge: "workerd",
     knownGap:
-      "celld disconnects the transferred stream; cellb delivers the receiver's reason where workerd, without enhanced_error_serialization, gives the generic release error (statewalker/cellb.dev#350)",
+      "cellb delivers the receiver's cancel reason, where workerd without enhanced_error_serialization gives the stream's origin the generic release error (statewalker/cellb.dev#350)",
   },
-  "wd-stub-storage": { judge: "workerd" },
-  // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own runs expose
-  // (--expose-gc); celld and cellb have none, so both record "ReferenceError: gc is not defined"
-  // and agree on that failure: a recorded failure, not a pass. Nothing after the first gc() is
-  // checked (statewalker/cellb.dev#282 keeps them open). A gc global would turn them red.
+  "wd-stub-storage": { judge: "workerd-serve" },
+  // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own test runs expose
+  // (--expose-gc); the workerd that records them (Miniflare runs it without the flag) and cellb
+  // have none, so both answer "ReferenceError: gc is not defined" and agree on that failure: a
+  // recorded failure, not a pass. Nothing after the first gc() is checked
+  // (statewalker/cellb.dev#282 keeps them open). A gc global would turn them red.
   "wd-als": {
+    judge: "workerd-serve",
     browserGap:
       "AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md)",
   },
@@ -698,14 +758,31 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     judge: "workerd-serve",
   },
   "wd-websocket-allow-half-open": { judge: "workerd-serve" },
-  "wd-worker-loader": { steps: [{ path: `/?skip=${WL_GAPS.join(",")}` }] },
+  "wd-worker-loader": { steps: [{ path: `/?skip=${WL_GAPS.join(",")}` }], judge: "workerd" },
+  "wd-worker-loader-gc": { judge: "workerd" },
+  "wd-jsrpc-callback-trace": { judge: "workerd" },
+  "wd-jsrpc-pipelined-trace": { judge: "workerd" },
+  "wd-jsrpc-timing": { judge: "workerd" },
+  "wd-rpc-stub-gc-warning": { judge: "workerd" },
+  "wd-actor-alarms": { judge: "workerd-serve" },
+  "wd-actor-alarms-delete": { judge: "workerd-serve" },
+  "wd-actor-alarms-in-memory": { judge: "workerd-serve" },
+  "wd-actor-block-concurrency-depth": { judge: "workerd-serve" },
+  "wd-actor-kv": { judge: "workerd-serve" },
+  "wd-delete-all-deletes-alarm-disabled": { judge: "workerd-serve" },
+  "wd-delete-all-deletes-alarm-enabled": { judge: "workerd-serve" },
+  "wd-durable-object-offpeak-hint": { judge: "workerd-serve" },
+  "wd-sql-resizable-arraybuffer": { judge: "workerd-serve" },
+  "wd-sql-restrict-names": { judge: "workerd-serve" },
+  "wd-sync-kv": { judge: "workerd-serve" },
 };
-// Stubs passed into a loaded Worker (env, props, arguments): workerd passes them, celld refuses.
+// Stubs passed into a loaded Worker (env, props, arguments), on their own: workerd passes them,
+// where celld refuses to clone them.
 const WL_STUBS = ["basics", "doStubViaEnv", "doStubViaProps", "doStubViaRpcParam"];
 scenarios["wd-worker-loader-stubs"] = {
   project: "wd-worker-loader",
   steps: [
-    { path: `/?skip=${[...WL_AGREE, ...WL_GAPS.filter((n) => !WL_STUBS.includes(n))].join(",")}` },
+    { path: `/?skip=${[...WL_AGREE.filter((n) => !WL_STUBS.includes(n)), ...WL_GAPS].join(",")}` },
   ],
   judge: "workerd",
 };
@@ -717,8 +794,9 @@ scenarios["wd-websocket-constructor-gaps"] = {
 scenarios["wd-worker-loader-gaps"] = {
   project: "wd-worker-loader",
   steps: [{ path: `/?skip=${WL_AGREE.join(",")}` }],
+  judge: "workerd",
   knownGap:
-    "WorkerCode compatibilityFlags, getDurableObjectClass props, gc(); celld refuses allowExperimental and stub cloning",
+    "cellb ignores WorkerCode.compatibilityFlags (compatDateFlags) and the props of getDurableObjectClass(name, { props }) (facets)",
 };
 // sql-test.js at workerd d37a9a3: cursor.close(), and SQLITE_LOCKED while a stepped cursor is open.
 scenarios["wd-sql-cursor-close"] = {
@@ -744,58 +822,13 @@ scenarios["wd-sql-default"] = {
       path: "/?skip=testCursorClose,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
+  judge: "workerd-serve",
   knownGap:
-    "celld stops at an ingest syntax error, with its own stack frames; cellb goes further and stops where workerd serve does not (see workerd-serve-differs.ts)",
+    "JSON subtypes through subqueries and compound SELECTs of more than 5 terms, which workerd's patched SQLite has and node:sqlite cannot do (workerd-serve-differs.ts, docs/gaps.md)",
 };
 
-// celld's deviations from workerd (conformance/record-workerd.ts); cellb follows celld.
-const workerdDiffers: Record<string, string> = {
-  "do-ids":
-    "ids are keyed per deployment (other hex); celld's invalid-namespace message has no final period",
-  "storage-details":
-    "celld stores undefined, coerces setAlarm(non-date) to a number and needs no alarm() handler; other SQL error texts",
-  "worker-details":
-    "celld wraps handler failures in a JSON 'Worker failed' body and accepts non-Response returns",
-  "worker-details-rpc-target": "celld refuses an RpcTarget across a stub; workerd passes it",
-  "worker-details-pipeline":
-    "celld returns a plain Promise from a stub call: no calls or reads on it",
-  "isolation-api-pipeline":
-    "celld pipelines property reads from a loaded Worker but refuses its RpcTarget results",
-  "wd-worker-loader":
-    "celld refuses `data` modules and does not point TypeScript sources at worker-bundler",
-  "wd-worker-loader-gaps":
-    "workerd passes all but facetUafRegression (no gc()); celld refuses allowExperimental and stub cloning",
-  "wd-worker-loader-stubs":
-    "workerd passes stubs into a loaded Worker; celld refuses to clone them",
-  "ws-details": "celld rejects with Error (workerd TypeError) and allows send() before accept()",
-  "wd-sql":
-    "celld lacks getCurrentBookmark() and keeps an alarm set inside a rolled-back transactionSync()",
-  "wd-sql-default":
-    "workerd runs it up to gc() (no --expose-gc); celld stops at ingest's syntax-error message",
-  "wd-actor-block-concurrency-timer":
-    "celld fires a timer set before blockConcurrencyWhile() during it (workerd holds it at the input gate); on workerd the test outlasts the 5 s runner limit",
-  "wd-actor-fetch-rejection":
-    "workerd reports unhandled stub-fetch rejections; celld never does and wraps the error",
-  "miniflare2-details":
-    "workerd refuses list({ start, startAfter }), ftp: URLs, non-Response returns and mutating a stub response's headers",
-  "miniflare2-details-relative-url":
-    "workerd rejects a relative URL at the stub; celld passes it to the object",
-  "wd-stub-storage": "workerd stores service and actor stubs; celld refuses to clone them",
-  "wd-websocket-hibernation": "workerd passes; celld fails ('got ')",
-  "wd-sql-cursor-close":
-    "Miniflare's workerd predates cursor.close() (workerd HEAD's test expects it)",
-  "wd-websocket-allow-half-open":
-    "workerd keeps CLOSING after a half-open close; celld reports CLOSED",
-  "wd-websocket-handlers":
-    "workerd runs the close and non-callable handlers; a handler set by attribute runs first, not at its position",
-  "wd-websocket-send-before-open":
-    "workerd throws before accept(); Miniflare's workerd predates pedantic_wpt's InvalidStateError",
-  "wd-websocket-send-before-open-legacy":
-    "workerd throws before accept() and TypeError while CONNECTING; celld throws InvalidStateError",
-};
 for (const name of wdProjects as string[])
   scenarios[name] = { steps: [{ path: "/" }], ...wdOverrides[name] };
-for (const [name, why] of Object.entries(workerdDiffers)) scenarios[name].workerdDiffers = why;
 // The vendored runner runs the tests only for its own requests; every other request reaches the
 // test module's default export (statewalker/cellb.dev#282).
 const wdSet = new Set(wdProjects as string[]);

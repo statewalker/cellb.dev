@@ -24,7 +24,8 @@ interface Example {
   needsServer: boolean;
   judge: "celld" | "workerd";
   knownGap?: string;
-  workerdDiffers?: string;
+  /** Why celld judges it: workerd cannot run the project. */
+  celldOnly?: string;
   workerdServe?: { agrees: boolean; why?: string };
   recorded: unknown;
 }
@@ -151,8 +152,8 @@ export default function generate(ctx: GenerateContext): GenerateResult {
       e.knownGap
         ? `:::caution[A known difference]\nThe answers below are expected to differ: ${e.knownGap}.\n:::\n`
         : "",
-      e.judge === "workerd"
-        ? `:::note[Judged by workerd]\nCellB follows workerd here on purpose, so the answers are compared with workerd's run of the same project, not celld's.${e.workerdDiffers ? ` The difference: ${e.workerdDiffers}.` : ""}\n:::\n`
+      e.judge === "celld"
+        ? `:::note[Judged by celld]\nworkerd cannot run this project${e.celldOnly ? `: ${e.celldOnly}` : ""}. Its answers are compared with celld 0.6.3's run of the same project.\n:::\n`
         : "",
       others.length
         ? `The same project, other requests: ${others.map((x) => `[${x.name}](/${BASE}/${x.name}/)`).join(", ")}.\n`

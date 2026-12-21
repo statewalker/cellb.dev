@@ -7,5 +7,6 @@
       "contentType": "text/plain;charset=UTF-8",
       "body": "The cron runs once a minute.\n"
     }
-  ]
+  ],
+  "logs": ["cron <scheduledTime>"]
 }

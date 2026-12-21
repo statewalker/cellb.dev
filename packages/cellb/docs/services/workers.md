@@ -22,9 +22,9 @@ export default {
 
 This is celld's `hello` example ([conformance/celld-examples/hello](../../conformance/celld-examples/hello/index.js)),
 copied unchanged. The conformance suite runs it on CellB in Node and in Chromium and compares the
-answers with celld's recording ([Conformance](../conformance.md)).
+answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
 
-## A Worker gets the answers celld gives
+## A Worker gets the answers workerd serve gives
 
 - An uncaught error produces workerd serve's `500` with no `content-type` and the body
   `Internal Server Error`, and `Uncaught <stack>` on stderr (celld answers JSON,

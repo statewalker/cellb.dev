@@ -6,13 +6,14 @@ import {
   normalizeLogs,
   runScenario,
   scenarios,
+  storageFormatOf,
   type Target,
   withContentLength,
 } from "../../../conformance/scenarios.js";
 import { type BrowserProjectOptions, browserProjectRuntime } from "../../../src/browser.js";
 import { createWebSocketClass, type WranglerConfig } from "../../../src/index.js";
 
-/** Captures the realm's console as celld prints user logs (call before running user code). */
+/** Captures the realm's console as workerd prints user logs (call before running user code). */
 export function captureLogs(): string[] {
   const logs: string[] = [];
   for (const m of ["log", "info", "warn", "error", "debug"] as const) {
@@ -84,7 +85,7 @@ export async function runProject(job: {
   wsServer?: string;
   logs: string[];
   /**
-   * The storage format: by default a scenario's recordings' (workerd's for workerd serve's,
+   * The storage format: by default the one a scenario's recordings need (`storageFormatOf`:
    * celld's for celld's), else the pool's data's, else workerd's.
    */
   format?: "celld" | "workerd";
@@ -141,16 +142,10 @@ export async function runProject(job: {
       pool: job.pool ?? `cells-${run}`,
       filesDir: `files-${run}`,
       assetFiles,
-      // A scenario runs the ids and tables of the recordings that judge it: workerd serve's as P73
-      // runs them, celld's as P09 does (the ids differ by format). Another job takes the default:
-      // the format of the pool's data, else workerd's.
-      format:
-        job.format ??
-        (scenarios[job.scenario]
-          ? scenarios[job.scenario].judge === "workerd-serve"
-            ? "workerd"
-            : "celld"
-          : undefined),
+      // A scenario celld's recording judges runs celld's ids and tables, as P09 does
+      // (storageFormatOf); any other job takes the default: the format of the pool's data, else
+      // workerd's.
+      format: job.format ?? (scenarios[job.scenario] ? storageFormatOf(job.scenario) : undefined),
       bucket: !b
         ? undefined
         : "idb" in b

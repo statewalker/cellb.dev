@@ -9,16 +9,19 @@ CellB's reference ([why](/compatibility/workerd-is-the-reference/)): CellB store
 format, joins its clusters, and replays the answers of the real `workerd serve`. It also runs
 Workers projects unchanged.
 
-- **79 / 81**: same answers as `workerd serve`;
-- **98**: recorded scenarios;
+- **80 / 82**: same answers as `workerd serve`;
+- **99**: recorded scenarios;
 - **2**: hosts replayed, Node and Chromium;
 - **5**: known gaps (scenarios CellB does not pass yet).
 
-`workerd serve` records answers for 81 scenarios, and CellB matches 79 of them. The other two
+`workerd serve` records answers for 82 scenarios, and CellB matches 80 of them. The other two
 need what plain JavaScript cannot give: workerd's patched SQLite (`wd-sql-default`) and holding
 the reactions of a `new Promise()` settled by another request (`do-cross-request-promises-executor`).
+16 more need a field `workerd serve`'s `wrangler.jsonc` cannot express (`services`,
+`worker_loaders`): the same workerd records them through Miniflare, and CellB matches 14 of them.
+Only `vectordb`, whose SQL needs sqlite-vec, which workerd lacks, is still judged by celld.
 The [matrix](/compatibility/workerd-matrix/) lists every scenario. 5 scenarios are
-known differences, listed on [Known gaps](/compatibility/gaps/). All 98 recorded scenarios are
+known differences, listed on [Known gaps](/compatibility/gaps/). All 99 recorded scenarios are
 replayed in Node on every pull request and in Chromium. How the recorded answers are judged is in
 [Conformance](/compatibility/conformance/).
 
@@ -33,9 +36,9 @@ to the recorded ones.
 
 | Feature | workerd serve | CellB (Node / Chromium) | CellB vs workerd | How CellB is checked |
 |---|---|---|---|---|
-| Workers (stateless handlers) | yes | yes | 6 of 6 alike | [hello](/compatibility/conformance/hello/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
+| Workers (stateless handlers) | yes | yes | 7 of 7 alike | [hello](/compatibility/conformance/hello/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
 | Durable Objects / cells | yes, its own storage format | yes, same storage format and the same data directory as `workerd serve --data-dir` | 13 of 14 alike | [counter](/compatibility/conformance/counter/), [rpc](/compatibility/conformance/rpc/), [alarm](/compatibility/conformance/alarm/), [async](/compatibility/conformance/async/), [workerd's tests](/compatibility/conformance/examples/), [cells moved between workerd and CellB](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/cellb/e2e) |
-| Durable Object facets | not in workerd serve: no `worker_loaders` | yes | not recorded | [facets](/compatibility/conformance/facets/), [facets-api](/compatibility/conformance/facets-api/) |
+| Durable Object facets | not in workerd serve: no `worker_loaders` | yes | 2 of 2 alike, recorded by workerd through Miniflare | [facets](/compatibility/conformance/facets/), [facets-api](/compatibility/conformance/facets-api/) |
 | KV | yes, its own KV | yes (workerd's KV engine, vendored unchanged) | 5 of 5 alike | [kv](/compatibility/conformance/kv/), [kv-details](/compatibility/conformance/kv-details/) |
 | Queues | yes, its own queues | yes (workerd's queues engine, vendored unchanged) | 3 of 3 alike | [queues](/compatibility/conformance/queues/), [queues-api](/compatibility/conformance/queues-api/), [queues-details](/compatibility/conformance/queues-details/) |
 | D1 | yes, its own D1 | yes (workerd's D1 engine, vendored unchanged) | 3 of 3 alike | [d1](/compatibility/conformance/d1/), [d1-details](/compatibility/conformance/d1-details/), [D1 migrations](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p08d-d1-migrations.test.ts) |
@@ -43,9 +46,9 @@ to the recorded ones.
 | Workflows | yes, its own engine (`--experimental`) | yes (workerd's engine, vendored unchanged) | 4 of 4 alike | [workflow](/compatibility/conformance/workflow/), [workflow-api](/compatibility/conformance/workflow-api/), [workflow-engine](/compatibility/conformance/workflow-engine/), [workflow-restart](/compatibility/conformance/workflow-restart/) |
 | Cron triggers | yes | yes | 1 of 1 alike | [cron](/compatibility/conformance/cron/) |
 | Static assets | yes, its own | yes (workerd's assets router, ported; workerd's ETags) | 5 of 5 alike | [static-assets](/compatibility/conformance/static-assets/), [assets-api](/compatibility/conformance/assets-api/), [assets-force](/compatibility/conformance/assets-force/), [assets-drop](/compatibility/conformance/assets-drop/) |
-| Dynamic Workers (Worker Loader) | not in workerd serve: no `worker_loaders` | yes: a worker thread each on Node, a Dedicated Worker each in Chromium with `isolateScript` (the browser `loadProject` sets it) | not recorded | [dynamic-worker-tails](/compatibility/conformance/dynamic-worker-tails/), [wd-worker-loader](/compatibility/conformance/wd-worker-loader/), [isolation-api](/compatibility/conformance/isolation-api/) |
+| Dynamic Workers (Worker Loader) | not in workerd serve: no `worker_loaders` | yes: a worker thread each on Node, a Dedicated Worker each in Chromium with `isolateScript` (the browser `loadProject` sets it) | 6 of 7 alike, recorded by workerd through Miniflare | [dynamic-worker-tails](/compatibility/conformance/dynamic-worker-tails/), [wd-worker-loader](/compatibility/conformance/wd-worker-loader/), [isolation-api](/compatibility/conformance/isolation-api/) |
 | WebSockets, hibernation | yes | yes (over MessagePorts in Chromium) | 15 of 15 alike | [wsecho](/compatibility/conformance/wsecho/), [wsclient](/compatibility/conformance/wsclient/), [ws-details](/compatibility/conformance/ws-details/), [wd-websocket-constructor](/compatibility/conformance/wd-websocket-constructor/), [wd-websocket-hibernation](/compatibility/conformance/wd-websocket-hibernation/) |
-| Vectorize-style search | not: no `sqlite_vec` flag | yes | not recorded | [vectordb](/compatibility/conformance/vectordb/) |
+| Vectorize-style search | not: no `sqlite_vec` flag | yes | judged by celld 0.6.3, as workerd cannot run it | [vectordb](/compatibility/conformance/vectordb/) |
 | Workers AI (`ai` binding) | no binding | partial: text generation and embeddings, on an OpenAI-compatible endpoint | not recorded | [p14-workers-ai](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p14-workers-ai.test.ts), [Flue's cloud agent](/examples/flue/) |
 | Browser Run (`browser` binding) | no binding | yes, on a CDP browser endpoint the host names (Kitesurf): `@cloudflare/puppeteer` sessions, screenshots and PDFs; no Live View, quick actions or recordings | not recorded | [p95-browser-run](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p95-browser-run.test.ts), [p95-browser-run-kitesurf](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p95-browser-run-kitesurf.test.ts), [Browser Run](/services/browser-run/) |
 | Images (`images` binding) | not in workerd serve; `wrangler dev` has it (Miniflare, on sharp) | partial: `info()`, resize, rotate, flip and re-encode, on sharp in Node and on `OffscreenCanvas` in Chromium (no AVIF or GIF output there) | not recorded | [p93-images-binding](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p93-images-binding.test.ts), [EmDash's `/_image`](/examples/emdash/) |

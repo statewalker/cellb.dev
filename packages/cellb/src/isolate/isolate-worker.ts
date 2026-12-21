@@ -107,3 +107,11 @@ serveIsolate(
     },
   },
 );
+
+// An exception no request awaits (a timer, ctx.abort() from one) is reported, and the isolate
+// lives on, as in workerd and on Node (node-entry.ts). Left unhandled here, a browser would
+// report it again in the realm that started this worker, as that realm's own uncaught error.
+self.addEventListener("error", (e) => {
+  e.preventDefault();
+  console.error("Uncaught", e.error ?? e.message);
+});

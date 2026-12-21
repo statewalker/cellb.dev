@@ -12,7 +12,7 @@ import {
   presentResponse,
   WorkersRequest,
 } from "../ws/workers-fetch.js";
-import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
+import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
@@ -137,30 +137,6 @@ async function responseOf(r: unknown): Promise<Response> {
   const v = await r;
   if (v instanceof Response) return v;
   throw new TypeError("Incorrect type for Promise: the Promise did not resolve to 'Response'.");
-}
-
-const SERIALIZED_ERRORS: Record<string, ErrorConstructor> = {
-  EvalError,
-  RangeError,
-  ReferenceError,
-  SyntaxError,
-  TypeError,
-  URIError,
-};
-
-/**
- * An error thrown by an object's code as its caller gets it on workerd, which serializes it (V8's
- * ValueSerializer): the standard error type by its name (any other is an Error), its message,
- * stack and cause; its other own properties (a `code`) stay behind. Any other thrown value,
- * and a DOMException (workerd serializes its name and message), pass as they are.
- */
-export function crossedError(e: unknown): unknown {
-  if (!(e instanceof Error) || (typeof DOMException !== "undefined" && e instanceof DOMException))
-    return e;
-  const Ctor = SERIALIZED_ERRORS[e.name] ?? Error;
-  const copy = new Ctor(e.message, e.cause === undefined ? undefined : { cause: e.cause });
-  if (e.stack !== undefined) copy.stack = e.stack;
-  return copy;
 }
 
 /**

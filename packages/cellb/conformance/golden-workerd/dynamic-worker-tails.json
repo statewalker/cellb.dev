@@ -1,0 +1,23 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "Hello from a Dynamic Worker!\n"
+    },
+    {
+      "request": "GET /again",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "Hello from a Dynamic Worker!\n"
+    }
+  ],
+  "logs": [
+    "dynamic-worker-tail: hello from loaded code { workerId: 'hello-v1', level: 'log' }",
+    "dynamic-worker-tail: hello from loaded code { workerId: 'hello-v1', level: 'log' }",
+    "hello from loaded code",
+    "hello from loaded code"
+  ]
+}

@@ -26,11 +26,14 @@ workerd, not with celld. New data is stored in workerd's format. Data an older c
 share their data with celld nodes ([celld](packages/cellb/docs/celld-compatibility.md)).
 
 Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
-celld's examples, cellb's own probe projects and workerd's Durable Object tests. P73 compares cellb
-with `workerd serve`; what still differs is listed in
-[`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)
-and is being aligned (statewalker/cellb.dev#274). Scenarios not yet aligned are still judged by
-celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario has a page on
+celld's examples, cellb's own probe projects and workerd's Durable Object tests. workerd judges
+every scenario it can run: 82 are recorded by `workerd serve`, of which cellb answers 80 the same
+way (the two that differ are listed in
+[`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)),
+and 16 that `workerd serve`'s `wrangler.jsonc` cannot express (`services`, `worker_loaders`) are
+recorded by the same workerd through Miniflare. Only `vectordb`, whose SQL needs sqlite-vec, which
+workerd lacks, is still judged by celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md),
+[compatibility matrix](packages/cellb/docs/workerd-matrix.md)). Each scenario has a page on
 [cellb.dev](https://cellb.dev/compatibility/conformance/examples/) that runs it in your browser and shows cellb's
 answers next to the recorded ones; [cellb.dev](https://cellb.dev/#supported-services-measured-against-workerd) shows, per feature, how
 many answer as workerd does.

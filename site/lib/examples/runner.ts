@@ -12,6 +12,7 @@ import {
   normalizeLogs,
   runScenario,
   scenarios,
+  storageFormatOf,
   type Target,
   withContentLength,
 } from "../../../packages/cellb/conformance/scenarios";
@@ -73,9 +74,9 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     const hostLog: string[] = [];
     const log = (message: string) => hostLog.push(...message.split("\n"));
     const s = scenarios[name];
-    // The ids and tables of the recordings that judge the scenario, as the conformance runs:
-    // workerd serve's, else celld's (deprecated, but its recordings' ids are celld's).
-    const format = s.judge === "workerd-serve" ? "workerd" : "celld";
+    // The storage format the conformance runs use (`storageFormatOf`): workerd's, the default,
+    // unless the scenario's recording holds celld's ids (the one celld judges).
+    const format = storageFormatOf(name) ?? "workerd";
     let host = await loadProject(url, { data: run, sqlite3, log, format });
     let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {

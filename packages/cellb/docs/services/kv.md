@@ -77,11 +77,11 @@ seconds away is written with 60 seconds, workerd's minimum.
 
 ## How it is checked
 
-celld's `kv` example and CellB's `kv-values` and `kv-details` projects, on Node and in Chromium;
-`kv-details` is judged by `workerd serve`'s recording (`conformance/golden-workerd-serve/`), in
-both storage formats (`test/p09-celld-conformance.test.ts` and `e2e-browser/celld-projects.spec.ts`
-run it once more in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `kv` and
-`kv-details` in celld's against `workerd serve`'s recordings).
+celld's `kv` example and CellB's `kv-values` and `kv-details` projects, on Node and in Chromium,
+judged by `workerd serve`'s recordings (`conformance/golden-workerd-serve/`), in both storage
+formats (`test/p09-celld-conformance.test.ts` and `e2e-browser/celld-projects.spec.ts` run them
+once more in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `kv` and `kv-details`
+in celld's against `workerd serve`'s recordings).
 `test/p08h-workerd-kv-queue-storage.test.ts` runs the same requests on `workerd serve --data-dir`
 and on CellB and compares what each stored: the same files at the same paths, the blobs byte for
 byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and rows, metadata

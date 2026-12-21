@@ -3,10 +3,11 @@
  * scenario by scenario, written to docs/workerd-matrix.md:
  *   npx tsx conformance/workerd-matrix.ts
  * It is built from what the tests already hold, so it cannot drift: the scenarios
- * (scenarios.ts), the recordings of `workerd serve` (golden-workerd-serve/) and the scenarios
- * where CellB still answers otherwise (workerd-serve-differs.ts). P73 keeps that list honest (a
- * pinned scenario that starts to agree turns red), and test/workerd-matrix.test.ts fails when the
- * committed page is not this file's output.
+ * (scenarios.ts: their judges, known gaps and `celldOnly` reasons), the recordings of `workerd
+ * serve` (golden-workerd-serve/) and the scenarios where CellB still answers otherwise
+ * (workerd-serve-differs.ts). P73 keeps that list honest (a pinned scenario that starts to agree
+ * turns red), and test/workerd-matrix.test.ts fails when the committed page is not this file's
+ * output.
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -85,14 +86,19 @@ function notRecordedWhy(name: string): string {
   return "workerd serve refuses the project";
 }
 
+const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+
+/**
+ * Whose recording judges the scenario in Node and Chromium: workerd's, or celld's where workerd
+ * cannot run the project at all (with why). A known gap against workerd through Miniflare is shown
+ * here, as `workerd serve`'s are in the column before.
+ */
 const judgeOf = (s: Scenario) =>
   s.judge === "workerd-serve"
     ? "workerd serve"
     : s.judge === "workerd"
-      ? "workerd (Miniflare)"
-      : "celld 0.6.3";
-
-const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+      ? `workerd (Miniflare)${s.knownGap ? `; differs: ${cell(s.knownGap)}` : ""}`
+      : `celld 0.6.3, as workerd cannot run it: ${cell(s.celldOnly ?? "no reason given")}`;
 
 export function renderMatrix(): string {
   const names = Object.keys(scenarios);
@@ -102,6 +108,8 @@ export function renderMatrix(): string {
 
   const rec = names.filter(recorded);
   const alike = rec.filter((n) => !differs[n]);
+  const miniflare = names.filter((n) => !recorded(n) && scenarios[n].judge === "workerd");
+  const celld = names.filter((n) => !scenarios[n].judge);
   const lines: string[] = [
     "# Compatibility matrix: CellB and `workerd serve`",
     "",
@@ -115,8 +123,10 @@ export function renderMatrix(): string {
     "",
     `**${alike.length} of ${rec.length}** scenarios \`workerd serve\` records get the same answers from CellB.`,
     `${names.length - rec.length} more cannot be recorded by \`workerd serve\` (it refuses a field of their`,
-    "`wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);",
-    "those are judged by workerd through Miniflare, or by celld.",
+    "`wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).",
+    `Of those, ${miniflare.length} are recorded by the same workerd through Miniflare (\`golden-workerd/\`,`,
+    "`conformance/record-workerd.ts`), which judges them, and",
+    `${celld.length} ${celld.length === 1 ? "is" : "are"} still judged by celld 0.6.3's recording, as workerd cannot run ${celld.length === 1 ? "it" : "them"} at all.`,
     "",
     "## By feature",
     "",

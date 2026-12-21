@@ -25,6 +25,7 @@ export interface WorkerCode {
   modules: Record<
     string,
     | string
+    | WebAssembly.Module
     | {
         js?: string;
         esModule?: string;
@@ -59,10 +60,56 @@ export interface TailEvent {
   diagnosticsChannelEvents: unknown[];
 }
 
+/** The kinds a `WorkerCode.modules` object names, one per module (CellB adds `esModule`). */
+const MODULE_KINDS = ["js", "cjs", "text", "data", "json", "py", "wasm", "esModule"];
+
+/**
+ * Refuses `code` where workerd's Worker Loader refuses it (api/worker-loader.c++'s
+ * `extractSource`): no modules, a string module whose name is not `.js` (or `.py`), an object
+ * naming no kind or more than one, `data` that is no buffer.
+ */
+export function checkWorkerCode(code: WorkerCode): void {
+  const entries = Object.entries(code.modules ?? {});
+  if (!entries.length) throw new TypeError("Dynamic Worker code must contain at least one module.");
+  const NAME =
+    "Module name must end with '.js' or '.py' (or the content must be an object indicating the type explicitly). Got: ";
+  for (const [name, m] of entries) {
+    if (typeof m === "string") {
+      if (name.endsWith(".js") || name.endsWith(".py")) continue;
+      if (name.endsWith(".ts") || name.endsWith(".tsx") || name.endsWith(".jsx"))
+        throw new TypeError(
+          `${NAME}${name}. If you're trying to load TypeScript, bundle it first with '@cloudflare/worker-bundler' and pass the generated JavaScript modules.`,
+        );
+      throw new TypeError(`${NAME}${name}`);
+    }
+    if (m instanceof WebAssembly.Module) continue;
+    const kinds = MODULE_KINDS.filter((k) => (m as Record<string, unknown>)[k] !== undefined);
+    if (kinds.length !== 1)
+      throw new TypeError(
+        `Each module must contain exactly one of 'js', 'cjs', 'text', 'data', 'json', 'py', or 'wasm'. Module '${name}' contained ${kinds.length} properties.`,
+      );
+    const data = (m as { data?: unknown }).data;
+    if (kinds[0] === "data" && !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)))
+      throw new TypeError(
+        "Incorrect type for the 'data' field on 'Module': the provided value is not of type 'ArrayBuffer or ArrayBufferView'.",
+      );
+  }
+}
+
+/** `bytes` as base64 text. */
+function base64(bytes: BufferSource): string {
+  const view = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+  let bin = "";
+  for (const b of view) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
 /**
  * One `WorkerCode.modules` entry as ES module source; text and JSON become a default export,
- * wasm bytes a compiled `WebAssembly.Module`, and a CommonJS module's `module.exports` the
- * default export. `name` names a CommonJS module in stack traces.
+ * data bytes an `ArrayBuffer`, wasm bytes a compiled `WebAssembly.Module`, and a CommonJS
+ * module's `module.exports` the default export. `name` names a CommonJS module in stack traces.
  */
 export function moduleText(
   entry: WorkerCode["modules"][string],
@@ -70,18 +117,23 @@ export function moduleText(
   names?: ReadonlySet<string>,
 ): string {
   if (typeof entry === "string") return entry;
-  const m = entry as Exclude<typeof entry, { data: BufferSource }>; // workerLoader refuses data
+  const m = (entry instanceof WebAssembly.Module ? { wasm: entry } : entry) as {
+    js?: string;
+    esModule?: string;
+    cjs?: string;
+    text?: string;
+    json?: unknown;
+    data?: BufferSource;
+    wasm?: BufferSource | WebAssembly.Module;
+  };
   if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names);
   if (m.wasm instanceof WebAssembly.Module)
     return `export default globalThis.${WASM_TABLE}[${JSON.stringify(wasmModuleKey(m.wasm))}];`;
-  if (m.wasm) {
-    const bytes = ArrayBuffer.isView(m.wasm)
-      ? new Uint8Array(m.wasm.buffer, m.wasm.byteOffset, m.wasm.byteLength)
-      : new Uint8Array(m.wasm);
-    let bin = "";
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return `export default new WebAssembly.Module(Uint8Array.from(atob("${btoa(bin)}"), (c) => c.charCodeAt(0)));`;
-  }
+  if (m.wasm)
+    return `export default new WebAssembly.Module(Uint8Array.from(atob("${base64(m.wasm)}"), (c) => c.charCodeAt(0)));`;
+  // workerd copies the bytes when the code is loaded: each load has its own ArrayBuffer.
+  if (m.data)
+    return `export default Uint8Array.from(atob("${base64(m.data)}"), (c) => c.charCodeAt(0)).buffer;`;
   return m.js ?? m.esModule ?? `export default ${JSON.stringify(m.text ?? m.json)};`;
 }
 
@@ -112,7 +164,8 @@ export function registerWasmModules(modules: Record<string, WebAssembly.Module>)
 export function wasmModulesOf(code: WorkerCode): Record<string, WebAssembly.Module> {
   const out: Record<string, WebAssembly.Module> = {};
   for (const m of Object.values(code.modules))
-    if (typeof m === "object" && "wasm" in m && m.wasm instanceof WebAssembly.Module)
+    if (m instanceof WebAssembly.Module) out[wasmModuleKey(m)] = m;
+    else if (typeof m === "object" && "wasm" in m && m.wasm instanceof WebAssembly.Module)
       out[wasmModuleKey(m.wasm)] = m.wasm;
   return out;
 }
@@ -223,10 +276,7 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
           const ctl = new AbortController();
           p = (async () => {
             const code = await getCode();
-            // celld takes module source and wasm bytes only, not `data` modules.
-            for (const [name, m] of Object.entries(code.modules))
-              if (typeof m === "object" && "data" in m)
-                throw new Error(`worker loader: module "${name}" must be a string or wasm bytes`);
+            checkWorkerCode(code);
             const logs: TailLog[] = [];
             const sink: LogSink = (level, message) =>
               logs.push({ level, message, timestamp: Date.now() });
@@ -302,6 +352,7 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
             if (!p) {
               p = (async () => {
                 const code = await getCode();
+                checkWorkerCode(code);
                 return { module: await opts.classes!(id, code), env: code.env ?? {} };
               })();
               classCache.set(id, p);

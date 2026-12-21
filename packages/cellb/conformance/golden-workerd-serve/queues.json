@@ -23,5 +23,12 @@
         }
       }
     }
+  ],
+  "logs": [
+    "dead job { path: '/job-2/fail', createdAt: '<date>' }",
+    "processing job { path: '/job-1', createdAt: '<date>' }",
+    "retrying job { path: '/job-2/fail', createdAt: '<date>' } 1",
+    "retrying job { path: '/job-2/fail', createdAt: '<date>' } 2",
+    "retrying job { path: '/job-2/fail', createdAt: '<date>' } 3"
   ]
 }
