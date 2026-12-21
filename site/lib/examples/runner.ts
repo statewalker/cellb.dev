@@ -1,7 +1,9 @@
 /// <reference lib="webworker" />
 // Runs one example in its Dedicated Worker (started by run-worker.ts): loadProject loads the
 // project as scripts/build-examples.ts built it (`cellb build`, at /built/<project>/) and runs it on
-// CellB (SQLite WASM on OPFS); then the worker sends the requests of its conformance scenario. The page compares the answers with the ones celld recorded.
+// CellB (SQLite WASM on OPFS); then the worker sends the requests of its conformance scenario. The
+// page compares the answers with the ones celld (or workerd) recorded. The options are the ones
+// the conformance runs in Chromium pass (packages/cellb/e2e-browser/pages/projects/run-project.ts).
 
 import { createWebSocketClass, type WranglerConfig } from "@statewalker/cellb";
 import { loadProject } from "@statewalker/cellb/browser";
@@ -13,7 +15,13 @@ import {
   type Target,
   withContentLength,
 } from "../../../packages/cellb/conformance/scenarios";
-import { REFERENCE_SERVER } from "./reference-server";
+
+/**
+ * The reference WebSocket server of a scenario with `wsServer` (`{wsserver}` in its paths): the
+ * recordings ran one on 127.0.0.1, and so does this address. CellB's internet service refuses
+ * loopback addresses by default, as `workerd serve`'s refused the recording's: no socket opens.
+ */
+const REFERENCE_SERVER = "ws://127.0.0.1:18702";
 
 export type RunMessage =
   | { type: "request"; label: string }
@@ -64,7 +72,10 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     // What the host itself reports (asset routing warnings, as `workerd serve` on its stderr).
     const hostLog: string[] = [];
     const log = (message: string) => hostLog.push(...message.split("\n"));
-    let host = await loadProject(url, { data: run, sqlite3, log });
+    const s = scenarios[name];
+    // Judged by workerd serve's recordings: workerd's ids and tables, as the conformance runs.
+    const format = s.judge === "workerd-serve" ? "workerd" : undefined;
+    let host = await loadProject(url, { data: run, sqlite3, log, format });
     let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {
       origin: "http://127.0.0.1:18701",
@@ -78,7 +89,7 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
       restart: async () => {
         post({ type: "request", label: "restart" });
         await host.close();
-        host = await loadProject(url, { data: run, sqlite3, log });
+        host = await loadProject(url, { data: run, sqlite3, log, format });
         WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
       },
       websocket: (url) =>
@@ -102,7 +113,6 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
             });
         }),
     };
-    const s = scenarios[name];
     userLogs.length = 0;
     const transcript = await runScenario(target, s);
     let logs: string[] | undefined;

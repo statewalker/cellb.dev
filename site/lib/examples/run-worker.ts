@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
-// The example pages' worker. The reference server replaces `fetch` and `WebSocket` for its host,
-// and cellb keeps the realm's WebSocket class when it loads: so the server is installed here,
-// before the runner (and cellb with it) is imported. Messages that arrive meanwhile wait.
-import "./reference-server";
+// The example pages' worker (a module worker: the `await` below is a top-level one). The runner
+// (and cellb with it) is imported once this worker's message handler is in place: messages that
+// arrive while it loads wait.
+export {};
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const early: MessageEvent[] = [];
