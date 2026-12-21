@@ -71,7 +71,7 @@ Object.assign(globalThis, {
   WebSocketPair,
   WebSocketRequestResponsePair,
   // A loaded Worker's `caches` has no cache behind it, as on workerd (`No Cache was configured`).
-  caches: workerCaches(realmWorkerScope().caches, WorkersResponse),
+  caches: workerCaches(realmWorkerScope().cacheBinding, WorkersResponse),
   Cache,
   CacheStorage,
 });

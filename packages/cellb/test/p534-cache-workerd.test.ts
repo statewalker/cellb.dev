@@ -23,7 +23,7 @@ import {
   parseRecord,
   recordHead,
 } from "../src/bindings/cache-directory.js";
-import { buildProject, loadProject } from "../src/node.js";
+import { buildProject, loadProject, startProjectShards } from "../src/node.js";
 import {
   encodesBodyManually,
   knownBodyLength,
@@ -557,6 +557,21 @@ const CACHE_WORKER = `export default {
       }
       case "/delete":
         return new Response(String(await cache.delete(key)));
+      case "/own": {
+        // The Worker's own classes, and what its own Requests and Responses carry.
+        await cache.put(new Request("https://example.com/a", { cf: { cacheKey: "own-key" } }), new Response("keyed", { headers: { "Cache-Control": "max-age=600" } }));
+        const keyed = await cache.match(new Request("https://example.com/b", { cf: { cacheKey: "own-key" } }));
+        const gz = await new Response(new Blob(["plain"]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+        await cache.put("https://example.com/manual", new Response(gz, { headers: { "Cache-Control": "max-age=600", "Content-Encoding": "gzip" }, encodeBody: "manual" }));
+        const manual = await cache.match("https://example.com/manual");
+        return Response.json({
+          storage: caches instanceof CacheStorage,
+          cache: cache instanceof Cache,
+          response: keyed instanceof Response,
+          keyed: keyed && (await keyed.text()),
+          manual: manual && (await manual.text()),
+        });
+      }
       case "/loaded": {
         const code = "export default { async fetch() { try { await caches.default.match('https://example.com/'); return new Response('no error'); } catch (e) { return new Response(e.name + ': ' + e.message); } } };";
         const w = env.LOADER.get("w", () => ({ compatibilityDate: "2026-01-01", mainModule: "m.js", modules: { "m.js": code } }));
@@ -676,6 +691,33 @@ describe("caches in a project", () => {
       expect(await ask(project, "/match")).toBe("HIT 5 built");
     } finally {
       await project.close();
+    }
+  });
+
+  it("is of the Worker's own classes, in each thread of startProjectShards too", async () => {
+    // A thread runs a bundle of CellB while its Worker imports CellB's own files: the Worker's
+    // `caches` is made of the Worker's copy, so it reads that copy's Requests and Responses.
+    const expected = {
+      storage: true,
+      cache: true,
+      response: true,
+      keyed: "keyed",
+      manual: "plain",
+    };
+    const project = await loadProject(cacheProject(false));
+    try {
+      expect(JSON.parse(await ask(project, "/own"))).toEqual(expected);
+    } finally {
+      await project.close();
+    }
+    const shards = await startProjectShards({ shards: 2, dir: cacheProject(false) });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const res = await shards.fetch(new Request("http://x/own"));
+        expect(JSON.parse(await res.text())).toEqual(expected);
+      }
+    } finally {
+      await shards.close();
     }
   });
 

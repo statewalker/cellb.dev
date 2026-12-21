@@ -245,7 +245,7 @@ async function runBuilt(
       : workersGlobals.WorkersRequest,
     Response,
     // The Worker's own `caches` (its scope's), its matches of its `Response`.
-    caches: workersGlobals.workerCaches(scope.caches, Response),
+    caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),

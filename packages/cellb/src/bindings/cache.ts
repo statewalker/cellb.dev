@@ -15,10 +15,10 @@
  * - A key is the request's URL with its fragment, or its `cf.cacheKey`; a cache's name is its
  *   UTF-8, the default cache's none (`open("")` too).
  *
- * The Worker's `caches` (its scope's, worker-scope.ts) is bound to its runtime's cache service
- * once its module was evaluated: before that, at global scope, a match, put or delete is refused
- * as workerd refuses I/O there. Code without a cache service (a Worker Loader's) gets workerd's
- * `No Cache was configured`.
+ * The Worker's `caches` are kept where its scope's cache binding says (worker-scope.ts), which
+ * points at its runtime's cache service once its module was evaluated: before that, at global
+ * scope, a match, put or delete is refused as workerd refuses I/O there. Code without a cache
+ * service (a Worker Loader's) gets workerd's `No Cache was configured`.
  */
 import {
   byteEntries,
@@ -56,12 +56,18 @@ const ILLEGAL_INVOCATION =
   "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.";
 
 /**
- * Where a CacheStorage's caches are kept: not yet known (its module is being evaluated: global
- * scope), nowhere (no cache service), or a cache service. `Response` is the class of its matches
- * (the Worker's own `Response`).
+ * Where a Worker's caches are kept: not yet known (its module is being evaluated: global scope),
+ * nowhere (null: no cache service), or a cache service. A plain object, so that every copy of
+ * this module reads the same one: a shard thread runs a bundle of CellB while the Worker's code
+ * imports CellB's own files, and each copy makes the `caches` of its own classes over it.
  */
-interface Backend {
+export interface CacheBinding {
   service: CacheDirectory | null | undefined;
+}
+
+/** A CacheStorage's binding, and `Response`, the class of its matches (the Worker's own). */
+interface Backend {
+  binding: CacheBinding;
   Response: unknown;
 }
 
@@ -175,8 +181,9 @@ function entryOf(request: CacheRequest, namespace: Uint8Array): () => string {
 
 /** The service, once workerd would have asked for its client. */
 function serviceOf(backend: Backend): CacheDirectory {
-  if (!backend.service) throw new Error("No Cache was configured");
-  return backend.service;
+  const service = backend.binding.service;
+  if (!service) throw new Error("No Cache was configured");
+  return service;
 }
 
 const strict = new TextDecoder("utf-8", { fatal: true });
@@ -390,7 +397,7 @@ async function match(
 ): Promise<Response | undefined> {
   const input = requestArg(args, "match");
   const { ignoreMethod } = optionsArg(args, "match");
-  if (state.backend.service === undefined) throw new Error(DISALLOWED);
+  if (state.backend.binding.service === undefined) throw new Error(DISALLOWED);
   const request = coerce(input);
   if (!ignoreMethod && request.method !== "GET") return undefined;
   const entry = entryOf(request, state.namespace);
@@ -410,7 +417,7 @@ async function remove(
 ): Promise<boolean> {
   const input = requestArg(args, "delete");
   const { ignoreMethod } = optionsArg(args, "delete");
-  if (state.backend.service === undefined) throw new Error(DISALLOWED);
+  if (state.backend.binding.service === undefined) throw new Error(DISALLOWED);
   const request = coerce(input);
   if (!ignoreMethod && request.method !== "GET") return false;
   const entry = entryOf(request, state.namespace);
@@ -461,7 +468,7 @@ function put(
     return Promise.reject(e);
   }
   // At global scope workerd throws this one rather than reject.
-  if (state.backend.service === undefined) throw new Error(DISALLOWED);
+  if (state.backend.binding.service === undefined) throw new Error(DISALLOWED);
   let request: CacheRequest;
   let body: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let first: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
@@ -636,28 +643,38 @@ function newStorage(backend: Backend): object {
 // =======================================================================================
 // Wiring
 
-/** A Worker's `caches`, refusing I/O as at global scope until `bindCacheStorage()`. */
-export function createCacheStorage(): object {
-  return newStorage({ service: undefined, Response: WorkersResponse });
+/** A Worker's cache binding, refusing I/O as at global scope until `bindCaches()`. */
+export function createCacheBinding(): CacheBinding {
+  return { service: undefined };
 }
 
-/** Points `storage` at `service` (null: no cache configured), once the Worker's module ran. */
-export function bindCacheStorage(storage: object, service: CacheDirectory | null): void {
-  backendOf(storage).service = service;
+/** Points `binding` at `service` (null: no cache configured), once the Worker's module ran. */
+export function bindCaches(binding: CacheBinding, service: CacheDirectory | null): void {
+  binding.service = service;
 }
+
+/** The `caches` this copy of the module made over each binding, by the class of its matches. */
+const madeStorages = new WeakMap<CacheBinding, Map<unknown, object>>();
 
 /**
- * `storage` as the `caches` of code whose `Response` is `Response`: its matches are of that class.
- * Without a storage, one with no cache configured.
+ * The `caches` of code whose cache binding is `binding` and whose `Response` is `Response` (its
+ * matches are of that class), of this copy's `CacheStorage` and `Cache`, the ones that code sees.
+ * Without a binding, one with no cache configured.
  */
-export function workerCaches(storage: object | undefined, Response: unknown): object {
-  if (!storage) return newStorage({ service: null, Response });
-  backendOf(storage).Response = Response;
+export function workerCaches(binding: CacheBinding | undefined, Response: unknown): object {
+  if (!binding) return newStorage({ binding: { service: null }, Response });
+  const made = madeStorages.get(binding) ?? new Map<unknown, object>();
+  madeStorages.set(binding, made);
+  const storage = made.get(Response) ?? newStorage({ binding, Response });
+  made.set(Response, storage);
   return storage;
 }
 
 /** The `caches` of code that has no cache (a Worker Loader's): `No Cache was configured`. */
-export const unconfiguredCaches = newStorage({ service: null, Response: WorkersResponse });
+export const unconfiguredCaches = newStorage({
+  binding: { service: null },
+  Response: WorkersResponse,
+});
 
 /** Each runtime's cache service (createProjectRuntime registers it). */
 const services = new WeakMap<object, CacheDirectory>();

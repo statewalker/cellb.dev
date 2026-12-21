@@ -1,22 +1,28 @@
-import { bindCacheStorage, cacheServiceOf, createCacheStorage } from "../bindings/cache.js";
+import {
+  bindCaches,
+  type CacheBinding,
+  cacheServiceOf,
+  createCacheBinding,
+} from "../bindings/cache.js";
 
 /** `env` and `exports` of `cloudflare:workers` for one project's Worker code. */
 export interface WorkerScope {
   readonly env: Record<string, unknown>;
   readonly exports: Record<string, unknown>;
   /**
-   * The Worker's `caches`: refusing I/O as at global scope until the scope is bound, then its
-   * runtime's cache service (bindings/cache.ts), or none (`No Cache was configured`).
+   * Where the Worker's `caches` are kept (bindings/cache.ts): nowhere yet, refusing I/O as at
+   * global scope, until the scope is bound; then its runtime's cache service, or none (`No Cache
+   * was configured`). Each copy of CellB the Worker's code imports makes `caches` over it.
    */
-  readonly caches: object;
+  readonly cacheBinding: CacheBinding;
   /**
    * `waitUntil` of `cloudflare:workers`: the promise runs in the runtime's background (until its
    * `drain()`); before the scope is bound to a runtime, it just runs.
    */
   readonly waitUntil: (p: Promise<unknown>) => void;
   /**
-   * Points both at the runtime's own objects (the ones `fetch` and `ctx.exports` see), and
-   * `caches` at its cache service. `evaluating`: the module is still to be evaluated, so
+   * Points both at the runtime's own objects (the ones `fetch` and `ctx.exports` see), and the
+   * cache binding at its cache service. `evaluating`: the module is still to be evaluated, so
    * `caches` stays as at global scope.
    */
   bind(
@@ -37,7 +43,7 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
   let env: Record<string, unknown> = { ...vars };
   let exports: Record<string, unknown> = {};
   let background: ((p: Promise<unknown>) => void) | undefined;
-  const caches = createCacheStorage();
+  const cacheBinding = createCacheBinding();
   const forward = (target: () => Record<string, unknown>) =>
     new Proxy({} as Record<string, unknown>, {
       get: (_, k) => Reflect.get(target(), k),
@@ -53,7 +59,7 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
   return {
     env: forward(() => env),
     exports: forward(() => exports),
-    caches,
+    cacheBinding,
     waitUntil: (p) => {
       if (background) background(p);
       else void Promise.resolve(p).catch(() => {}); // a rejection is the code's own, unreported
@@ -62,7 +68,7 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
       env = runtime.env;
       exports = runtime.exports;
       background = runtime.waitUntil ?? background;
-      if (!evaluating) bindCacheStorage(caches, cacheServiceOf(runtime));
+      if (!evaluating) bindCaches(cacheBinding, cacheServiceOf(runtime));
     },
   };
 }

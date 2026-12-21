@@ -6,6 +6,7 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheBinding,
   closeReasonByteLimit,
   crossRequestPromises,
   Navigator,
@@ -13,7 +14,6 @@ import {
   network,
   pedanticWpt,
   redirectError,
-  scopeCaches,
   standardBinaryType,
 } from "cellb:compat";
 import {
@@ -58,11 +58,11 @@ export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequ
 export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
 
 /**
- * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, which its scope binds to its
- * runtime's cache service ("cellb:compat"'s `scopeCaches`), its matches of its `Response`; code
- * without a scope has no cache (`No Cache was configured`).
+ * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, over its scope's cache binding
+ * ("cellb:compat"'s `cacheBinding`), which the runtime points at its cache service, its matches
+ * of its `Response`; code without a scope has no cache (`No Cache was configured`).
  */
-export const caches = workerCaches(scopeCaches, Response);
+export const caches = workerCaches(cacheBinding, Response);
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its
