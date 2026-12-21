@@ -36,6 +36,9 @@ export const differs: Record<string, string> = {
   "miniflare2-details-relative-url": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
+  // statewalker/cellb.dev#274: what keeps sql-test.js's `default` from passing as on workerd serve.
+  "wd-sql-default":
+    "workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries",
   "wd-actor-fetch-rejection": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),

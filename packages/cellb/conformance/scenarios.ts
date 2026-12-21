@@ -639,7 +639,8 @@ scenarios["wd-sql-default"] = {
       path: "/?skip=testCursorClose,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
-  judge: "workerd-serve",
+  knownGap:
+    "celld stops at an ingest syntax error, with its own stack frames; cellb goes further and stops where workerd serve does not (see workerd-serve-differs.ts)",
 };
 
 // celld's deviations from workerd (conformance/record-workerd.ts); cellb follows celld.

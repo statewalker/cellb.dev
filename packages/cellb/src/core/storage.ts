@@ -141,11 +141,22 @@ export class AsyncKvApi {
     this.kv = kv;
     this.gate = gate;
   }
-  /** Every async storage op closes the input gate until it (and its continuation) completes. */
+  /**
+   * Every async storage op runs at once, as workerd's SQLite-backed storage runs it (the code
+   * after an unawaited `put()` sees the write), and closes the input gate until its continuation
+   * completes. Its error rejects the promise.
+   */
   protected op<T>(fn: () => T): Promise<T> {
+    let result: { value: T } | { error: unknown };
+    try {
+      result = { value: fn() };
+    } catch (error) {
+      result = { error };
+    }
     return this.gate.runClosed(async () => {
       await Promise.resolve();
-      return fn();
+      if ("error" in result) throw result.error;
+      return result.value;
     });
   }
   /** An async op that writes (`ctx.storage` holds it back while another event's transaction is open). */
@@ -216,6 +227,7 @@ export class DurableObjectStorage extends AsyncKvApi {
     this.#sync = sync;
     sql.outsideTransaction = () => this.#otherEvent();
     sql.foreignObject = () => this.#foreign();
+    sql.kvColumn = kv.tables.format === "workerd" ? "key" : "scope";
   }
   /**
    * Async writes from another event wait while a transaction() is open, as that event would on
@@ -225,12 +237,15 @@ export class DurableObjectStorage extends AsyncKvApi {
    * async context; without it nothing waits.
    */
   protected override op<T>(fn: () => T): Promise<T> {
+    // Inside transactionSync() the gate is left as it is: the op is part of the closure's work.
     return this.sql.inTransactionSync ? now(fn) : super.op(fn);
   }
   protected override writeOp<T>(fn: () => T): Promise<T> {
-    // Inside transactionSync() the op runs at once, in its savepoint, as workerd's SQLite-backed
-    // storage runs every op: a throw in the closure rolls it back with the SQL.
+    // Inside transactionSync() the op runs in its savepoint: a throw in the closure rolls it
+    // back with the SQL. Otherwise it runs at once too, unless it must wait for another event's
+    // transaction.
     if (this.sql.inTransactionSync) return now(fn);
+    if (!this.#waitFor()) return this.op(fn);
     return this.gate.runClosed(async () => {
       await Promise.resolve();
       if (this.#waitFor()) {
@@ -484,8 +499,7 @@ export class DurableObjectStorage extends AsyncKvApi {
 /** The storage of the Durable Object whose event runs now, where async context tells. */
 const currentObject = asyncSlot("cellb.object");
 
-const NO_PITR =
-  "This Durable Object's storage back-end does not implement point-in-time recovery.";
+const NO_PITR = "This Durable Object's storage back-end does not implement point-in-time recovery.";
 
 /** Runs `fn` now; its result or error as a promise. */
 function now<T>(fn: () => T): Promise<T> {

@@ -1,9 +1,14 @@
 import type { CommitChanges, SqlResult, SyncSqlDriver } from "../ports.js";
 import { LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE } from "./celld-schema.js";
 import { completeSqlStatements, lacksStatement } from "./sql-split.js";
+import { sqliteMessage, workerdSqlError } from "./sqlite-errors.js";
 
 const FORBIDDEN_TXN = /^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
-const FORBIDDEN_INTERNAL = /\b_cf_\w*/i;
+const FORBIDDEN_INTERNAL = /\b_cf_\w+/i;
+/** SQLite's own functions, which workerd's allowlist leaves out (sqlite_version() and its kin). */
+const INTERNAL_FUNCTION = /\b(sqlite_\w+)\s*\(/i;
+const VIRTUAL_TABLE = /^\s*CREATE\s+VIRTUAL\s+TABLE\b[^;]*?\bUSING\s+"?(\w+)/i;
+const VTABLE_MODULES = new Set(["fts5", "fts5vocab", "rtree", "rtree_i32"]);
 /** Creating or dropping an object with an internal name (any case): celld refuses it outright. */
 const FORBIDDEN_DDL = /^\s*(CREATE|DROP)\b[^(]*?\b_cf_/i;
 
@@ -207,9 +212,30 @@ function pragmaRefusal(sql: string): string | undefined {
   return undefined;
 }
 
-/** The SQL text with string literals and comments blanked out (quoted identifiers stay). */
+/** `PRAGMA data_version` (read, as one statement). */
+function isDataVersionRead(query: string): boolean {
+  const p = pragmaOf(withoutComments(query).replace(/;\s*$/, ""));
+  return typeof p === "object" && p.name.toLowerCase() === "data_version" && p.arg === undefined;
+}
+
+/**
+ * `PRAGMA data_version` as workerd serve's database reads it: one more than this connection's
+ * (workerd's own test expects 2 in a database written only through `ctx.storage`). It changes
+ * only when another connection commits, which no other connection here does.
+ */
+function dataVersionAsWorkerd(r: SqlResult): SqlResult {
+  return { ...r, rows: r.rows.map((row) => row.map((v) => (typeof v === "number" ? v + 1 : v))) };
+}
+
+/**
+ * The SQL text with string literals and comments blanked out (quoted identifiers stay). A
+ * double-quoted name compared with something (`tbl_name != "_cf_KV"`, `LIKE "_cf_%"`) names no
+ * column, so SQLite reads it as a string, and so does this.
+ */
 function withoutLiterals(sql: string): string {
-  return sql.replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+  return sql
+    .replace(/'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(=|<>|<|>|\b(?:LIKE|GLOB|MATCH|REGEXP))(\s*)"(?:[^"]|"")*"/gi, "$1$2 ");
 }
 
 /**
@@ -217,21 +243,23 @@ function withoutLiterals(sql: string): string {
  * statements and internal tables. Names inside string literals and comments are values, not
  * tables: `WHERE callback = '_cf_x'` is allowed (the Agents SDK writes one).
  */
-function refusal(query: string): string | undefined {
+function refusal(query: string, kvColumn = "scope"): string | undefined {
   const pragma = pragmaRefusal(query);
   if (pragma) return pragma;
   const code = withoutLiterals(query);
   if (FORBIDDEN_TXN.test(code) || FORBIDDEN_DDL.test(code)) return "not authorized";
+  // workerd's authorizer: no sqlite_*() function, virtual tables of its four modules only.
+  const fn = INTERNAL_FUNCTION.exec(code);
+  if (fn) return `not authorized to use function: ${fn[1]}`;
+  const vtable = VIRTUAL_TABLE.exec(code);
+  if (vtable && !VTABLE_MODULES.has(vtable[1].toLowerCase())) return "not authorized";
   const internal = FORBIDDEN_INTERNAL.exec(code);
   if (!internal) return undefined;
   const table = internal[0];
-  // celld names the first column of its own internal schema (_cf_KV starts with `scope`).
-  return `access to ${table}.${table.toLowerCase() === "_cf_kv" ? "scope" : "key"} is prohibited`;
+  // SQLite's authorizer names the first column read: _cf_KV starts with `scope` in celld's
+  // schema, with `key` in workerd's.
+  return `access to ${table}.${table.toLowerCase() === "_cf_kv" ? kvColumn : "key"} is prohibited`;
 }
-
-/** SQLite's own message, without the prefix SQLite WASM adds to it. */
-const sqliteMessage = (e: unknown) =>
-  String((e as Error)?.message ?? e).replace(/^SQLITE_\w+: sqlite3 result code \d+: /, "");
 
 /**
  * What a cursor reports to its `SqlStorage`: it has started stepping (holds its statement open,
@@ -389,6 +417,8 @@ export class SqlStorage {
    * context tells (a cursor is then refused, as workerd's).
    */
   foreignObject?: () => boolean;
+  /** The first column of `_cf_KV` in the object's storage format (`ctx.storage` sets it). */
+  kvColumn = "scope";
   #warnedOutside = false;
   // Transaction-log capture (only when the durability port asks for it).
   readonly #capture: boolean;
@@ -444,9 +474,9 @@ export class SqlStorage {
 
   exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): SqlStorageCursor<T> {
     // Messages as celld words them (storage-details project).
-    const refused = refusal(query);
+    const refused = refusal(query, this.kvColumn);
     if (refused) throw new Error(`SQL error: prepare SQL cursor: ${refused}`);
-    if (bindings.length && countParameters(query) !== bindings.length)
+    if (countParameters(query) !== bindings.length)
       throw new Error("SQL error: Wrong number of parameter bindings for SQL query.");
     // Statement after statement, as workerd and celld prepare them: none at all, or a last one
     // of comments alone, is refused.
@@ -459,12 +489,14 @@ export class SqlStorage {
     let failure: { error: unknown } | undefined;
     try {
       result = this.internalExec(query, bindings);
-    } catch (e) {
-      const before = this.#rowsBeforeFailure(query, bindings, e);
+    } catch (raw) {
+      const e = workerdSqlError(raw, query);
+      const before = this.#rowsBeforeFailure(query, bindings, raw);
       if (!before) throw e;
       result = before;
       failure = { error: e };
     }
+    if (isDataVersionRead(query)) result = dataVersionAsWorkerd(result);
     const cursor = new SqlStorageCursor<T>(result, this.#cursors, failure);
     cursor.reusedCachedQueryForTest = this.#cache(query, cursor);
     return cursor;
@@ -481,7 +513,8 @@ export class SqlStorage {
   #rowsBeforeFailure(query: string, bindings: unknown[], e: unknown): SqlResult | undefined {
     const body = query.trim().replace(/;\s*$/, "");
     if (!/^SELECT\b/i.test(body) || body.includes(";")) return undefined;
-    if (ROLLS_BACK.test(String((e as Error)?.message ?? e)) || !this.#inTxnIntact()) return undefined;
+    if (ROLLS_BACK.test(String((e as Error)?.message ?? e)) || !this.#inTxnIntact())
+      return undefined;
     const wrapped = `SELECT * FROM (${body}\n) LIMIT ?`;
     const run = (n: number): SqlResult | undefined => {
       try {
@@ -518,9 +551,9 @@ export class SqlStorage {
    * its statement (`reusedCachedQueryForTest`) unless a cursor of it still holds it (not read to
    * the end, not closed), when it runs as a one-off. Bounded as workerd's (1 MiB of queries).
    */
-  readonly #statementCache = new Map<string, { holder?: WeakRef<SqlStorageCursor<any>> }>();
+  readonly #statementCache = new Map<string, { holder?: WeakRef<SqlStorageCursor<unknown>> }>();
   #statementBytes = 0;
-  #cache(query: string, cursor: SqlStorageCursor<any>): boolean {
+  #cache(query: string, cursor: SqlStorageCursor<unknown>): boolean {
     const slot = this.#statementCache.get(query);
     if (slot) {
       this.#statementCache.delete(query); // the most recently used goes last

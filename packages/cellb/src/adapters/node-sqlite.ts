@@ -173,7 +173,10 @@ export class NodeSqliteDriver implements SyncSqlDriver {
     }
   }
   exec(sql: string, params: unknown[]): SqlResult {
-    const statements = params.length === 0 ? splitSqlStatements(sql) : [sql];
+    // One statement is prepared as written, its `;` included: SQLite's errors then read as
+    // workerd's (`SELECT ;` is a syntax error at the `;`, not "incomplete input").
+    const split = params.length === 0 ? splitSqlStatements(sql) : [sql];
+    const statements = split.length === 1 ? [sql] : split;
     // Several statements: the result of the last one, with the rows written by all of them.
     let last: SqlResult = { columnNames: [], rows: [], rowsWritten: 0 };
     let written = 0;

@@ -79,9 +79,8 @@ describe.each(drivers)("P02 [%s]", (_name, opener) => {
     it("rejects SQL-level transactions and access to internal _cf_ tables", async () => {
       const { inObject } = probeRuntime();
       await inObject("g", (ctx) => {
-        // celld's wording (conformance/projects/storage-details)
         expect(() => ctx.storage.sql.exec("BEGIN")).toThrow(
-          "SQL error: prepare SQL cursor: not authorized",
+          /not authorized|please use the state\.storage\.transaction\(\)/,
         );
         expect(() => ctx.storage.sql.exec("SAVEPOINT x")).toThrow(/not authorized/);
         ctx.storage.kv.put("k", 1);
@@ -89,6 +88,31 @@ describe.each(drivers)("P02 [%s]", (_name, opener) => {
           /access to _cf_KV\.scope is prohibited/,
         );
       });
+    });
+
+    it("refuses sqlite_*() functions and unknown virtual-table modules, as workerd's authorizer", async () => {
+      const { inObject } = probeRuntime();
+      const r = await inObject("auth", (ctx) => {
+        const { sql } = ctx.storage;
+        expect(() => sql.exec("SELECT sqlite_version()")).toThrow(
+          /not authorized to use function: sqlite_version/,
+        );
+        expect(() => sql.exec("CREATE VIRTUAL TABLE v USING fts5abcd(id)")).toThrow(
+          /not authorized/,
+        );
+        sql.exec("CREATE VIRTUAL TABLE f USING fts5(body)");
+        ctx.storage.kv.put("k", 1);
+        // A double-quoted name compared with a value is a string: no table is read.
+        return {
+          literal: sql.exec("SELECT 'sqlite_version()' AS v").one(),
+          tables: sql
+            .exec(
+              'SELECT name FROM sqlite_master WHERE type = "table" AND name NOT LIKE "_cf_%" AND name != "_cf_KV" AND name = "f"',
+            )
+            .toArray(),
+        };
+      });
+      expect(r).toEqual({ literal: { v: "sqlite_version()" }, tables: [{ name: "f" }] });
     });
 
     it("transactionSync rolls back on throw and nests", async () => {
@@ -149,7 +173,11 @@ describe.each(drivers)("P02 [%s]", (_name, opener) => {
           s.getBookmarkForTime(Date.now()),
           s.onNextSessionRestoreBookmark(a),
         ]);
-        return { a, b, refused: refused.map((x: any) => `${x.reason?.name}: ${x.reason?.message}`) };
+        return {
+          a,
+          b,
+          refused: refused.map((x: any) => `${x.reason?.name}: ${x.reason?.message}`),
+        };
       });
       expect(r.a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{8}-00000000-0{32}$/);
       expect(r.a < r.b).toBe(true);
