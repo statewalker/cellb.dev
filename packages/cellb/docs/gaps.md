@@ -200,6 +200,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   32 Flue conversations take 16 s on one worker and 11 s on four, since workers writing OPFS at
   once slow each other down. Opening a cell reserves room in the OPFS pool first and the pool grows
   in the background, but a database or journal SQLite creates mid-event can outrun it.
+- **Under a Content Security Policy without `'unsafe-eval'`, CommonJS runs in strict mode.**
+  workerd runs a Worker Loader's `commonJsModule` as a sloppy-mode function, which only `new
+  Function` builds from source. In a page whose policy forbids that, CellB makes the module's code
+  the body of a strict-mode function: a module strict mode cannot parse (`with`, an octal literal)
+  throws `EvalError` saying so, and one relying on sloppy mode at run time behaves as in strict
+  mode ([browser-host.md](browser-host.md)).
 - **A class that extends the `WebSocket` global gets a host socket, not an instance of itself.**
   `new WebSocket(url)` returns the host's own client socket. Wrap the socket instead of extending
   the class. Details: the global is workerd's, built over the host's: its prototype is the
