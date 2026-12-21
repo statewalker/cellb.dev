@@ -1,6 +1,8 @@
 // Hibernation is on by default (statewalker/cellb.dev#435): an idle object is evicted after
 // DEFAULT_HIBERNATE_AFTER_MS and comes back on its next event, as on workerd. These tests drive
 // the runtime's own idle sweep with a fake clock (no hibernateIdle() by hand).
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   CellsResponse,
@@ -12,6 +14,9 @@ import {
 } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
 import { FakeClock } from "./fake-clock.js";
+
+setFlagsFromString("--expose-gc");
+const gc = runInNewContext("gc") as () => void;
 
 const counts = { counter: 0, bcw: 0, peer: 0, caller: 0, streamer: 0 };
 
@@ -320,6 +325,20 @@ describe("P07l hibernation on by default", () => {
     Streamer.controller!.close();
     expect((await reader.read()).done).toBe(true);
     await idleFor(clock, 20_000);
+    expect(await (await rt.fetch(new Request("http://h/count"))).text()).toBe("2");
+    await rt.close();
+  });
+
+  it("a response dropped unread stops keeping its object in memory once it is collected", async () => {
+    reset();
+    const { rt, clock } = setup();
+    await rt.fetch(new Request("http://h/stream")); // its body never read, the response dropped
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await idleFor(clock, 60_000);
+    // Evicted as an idle object is: the next request constructs it again.
     expect(await (await rt.fetch(new Request("http://h/count"))).text()).toBe("2");
     await rt.close();
   });

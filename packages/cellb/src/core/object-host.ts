@@ -900,7 +900,7 @@ export class ObjectHost {
     };
     // A byte stream, as the platform's and workerd's bodies are (BYOB readers work). Chunks are
     // copied: enqueueing into a byte stream detaches their buffers, which the object may keep.
-    const body = new ReadableStream({
+    const underlying: UnderlyingByteSource = {
       type: "bytes",
       async pull(c) {
         try {
@@ -929,12 +929,16 @@ export class ObjectHost {
         unpin();
         return source.cancel(reason);
       },
-    });
+    };
+    const body = new ReadableStream(underlying);
     const wrapped = new CellsResponse(body, r) as Response & { cf?: unknown };
     const { cf } = r as { cf?: unknown };
     if (cf !== undefined) wrapped.cf = cf;
     this.#pinned++;
-    droppedBodies?.register(body, unpin);
+    // Watched through its underlying source, a plain object the stream holds while it lives: a
+    // browser may drop the JS wrapper of a platform stream that is still being read (and make a
+    // new one when it is asked for), which would unpin a body still streaming.
+    droppedBodies?.register(underlying, unpin);
     return wrapped as T;
   }
 
