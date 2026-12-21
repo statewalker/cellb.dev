@@ -55,6 +55,24 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   ExecutionContext for `WorkflowEntrypoint` (an object inheriting from one passes, a spread copy
   does not), and `env` an object or a function (`constructor parameter 2 is not of type
   'Object'.`). The `entrypoint-construct` project checks them against `workerd serve`.
+- A `fetch()` through a Fetcher (`ctx.exports.X.fetch()`, a service binding, a Durable Object's
+  or a facet's stub, `env.ASSETS.fetch()`, a loaded Worker's entrypoint) follows the redirects
+  the other side answers, as workerd's does
+  ([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)). A `301`, `302`, `303`,
+  `307` or `308` with a `Location` is followed through the same Fetcher, to another origin or
+  scheme too (it never leaves for the network), at most 20 times (`TypeError: Too many
+  redirects.` with the URLs). A `303`, or a `301` or `302` after a `POST`, becomes a `GET`
+  without a body; another redirect sends the body again, which a stream cannot be (workerd's
+  one-time-use body error). The `Location` is resolved against the last URL as the URL standard
+  does and must name an authority (`Invalid Location header; unable to follow redirect.`).
+  `Authorization` goes on a redirect to another origin, from compatibility date 2025-09-01
+  (`retain_authorization_on_cross_origin_redirect` keeps it). The answer's `url` is the last URL
+  and `redirected` is true. `redirect: "manual"` hands a redirect back; `redirect: "error"` is
+  refused as workerd refuses it, unless the project sets `fetch_redirect_error`, under which a
+  redirect status rejects the fetch. The other side reads every request as an incoming one
+  (`redirect: "manual"`), so a request it passes on is followed once, by the first caller. The
+  conformance projects `fetcher-redirects`, `fetcher-redirects-services` and
+  `fetcher-redirect-flags` check this against workerd.
 
 ## The compatibility date and flags
 

@@ -115,7 +115,9 @@ browser drops the name from a `Request` it builds, so the runner keeps it in a s
 `Headers`).
 
 Workflows are judged by `workerd serve` (`judge: "workerd-serve"`): CellB runs workerd's own
-engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
+engine, and `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart` and
+`workflow-exports` (what `ctx.exports` holds of Workflows and of the services' classes:
+[cellb.dev#533](https://github.com/statewalker/cellb.dev/issues/533)) are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
 `miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub`,
@@ -124,6 +126,14 @@ request settles, beyond workerd's own `Promise.withResolvers()` test; its `new P
 cases, `do-cross-request-promises-executor`, are pinned) and `headers-text` (header values and
 status texts of any text, kept as their UTF-8:
 [cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530)).
+
+A Fetcher's redirects are judged by workerd
+([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)): `fetcher-redirects`
+(`ctx.exports`, a Durable Object's stub, the assets binding: statuses, methods and bodies, headers,
+the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
+`fetcher-redirect-flags` (the same under `fetch_redirect_error` and
+`retain_authorization_on_cross_origin_redirect`) by `workerd serve`, `fetcher-redirects-services`
+(service bindings) by Miniflare.
 
 `worker-api-texts` is judged by `workerd serve` as well
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): the reason phrase of a

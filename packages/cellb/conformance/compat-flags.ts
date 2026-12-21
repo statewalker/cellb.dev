@@ -560,9 +560,9 @@ export const STATUS: Record<string, FlagStatus> = {
   typescript_strip_types: OBSOLETE,
   enable_nodejs_http2_module: NODE_MODULE,
   allow_insecure_inefficient_logged_eval: EVAL,
-  strip_authorization_on_cross_origin_redirect: standard(
-    "a followed cross-origin redirect drops the `Authorization` header",
-    "it is kept",
+  strip_authorization_on_cross_origin_redirect: differsAs(
+    "enabled",
+    "A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too.",
   ),
   enhanced_error_serialization: {
     status: "differs",
@@ -810,9 +810,9 @@ export const STATUS: Record<string, FlagStatus> = {
     true,
     "CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`).",
   ),
-  fetch_redirect_error: differsAs(
-    "enabled",
-    'A `Request` takes `redirect: "error"` (the host\'s); workerd without the flag refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`).',
+  fetch_redirect_error: honoured(
+    ["src/ws/workers-fetch.ts#redirectPolicyOf", "src/ws/workers-fetch.ts#requestClassOf"],
+    'By date and flag: from 2026-12-22 (or with the flag) a `Request` takes `redirect: "error"` and a Fetcher or `fetch()` then refuses every redirect (`Received a redirect response with redirect mode set to "error".`); before, `redirect: "error"` is refused as workerd refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`).',
   ),
   webcrypto_ed25519_spec_verify: differsAs(
     "enabled",

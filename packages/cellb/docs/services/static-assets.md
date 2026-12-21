@@ -21,7 +21,9 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
 - `run_worker_first` sends every request (`true`) or the matching ones (rules, `!/…` for
   exceptions) to the Worker first; the rules are checked when the project loads, with workerd's
   messages. `assets.binding` exposes the assets alone to the Worker as `env.ASSETS`, whatever
-  `run_worker_first` says.
+  `run_worker_first` says. Its `fetch()` follows the assets' redirects, as a Fetcher's does
+  ([Workers](workers.md)): `env.ASSETS.fetch("http://x/dir")` gives the `200` of `/dir/`
+  (`redirected: true`), and with `redirect: "manual"` the `307`.
 - `_redirects` rules apply first (a 301, 302, 303, 307 or 308 to `Location`, 200 as a rewrite,
   `*` captured as `:splat`, `:name` placeholders); `_headers` rules (`! name` unsets) apply to
   every answer of the assets: files, redirects, 404s and 405s. Invalid lines are skipped with

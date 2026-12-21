@@ -60,6 +60,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  redirectsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -228,11 +229,17 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
-  const fetch = workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network));
+  const fetch = workersFetch(
+    host.workerFetch ?? nodeWorkerFetch(host.network),
+    redirectsOf(config),
+  );
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    Request: workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
+    Request: redirectsOf(config).redirectError
+      ? workersGlobals.RedirectErrorWorkersRequest
+      : workersGlobals.WorkersRequest,
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,

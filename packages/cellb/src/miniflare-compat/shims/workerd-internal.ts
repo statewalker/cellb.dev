@@ -8,6 +8,12 @@ export class WrappedBinding {
   // biome-ignore lint/complexity/noUselessConstructor: mirrors workerd's signature
   constructor(_inner?: object) {}
 }
+// A JSG resource type (api/wrapped-binding.h): its instances, and its JS subclasses', read as
+// `[object WrappedBinding]`.
+Object.defineProperty(WrappedBinding.prototype, Symbol.toStringTag, {
+  value: "WrappedBinding",
+  configurable: true,
+});
 export default { WrappedBinding };
 
 const noopSpan = {

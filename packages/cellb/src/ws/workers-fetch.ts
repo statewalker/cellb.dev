@@ -12,6 +12,7 @@ import {
   checkStatusText,
   copyHostHeaders,
   holdsNonAscii,
+  hostGet,
   hostHeadersOf,
   hostReasonBytes,
   immutableHeaders,
@@ -34,6 +35,9 @@ const HostResponse = globalThis.Response;
 const HostHeaders = globalThis.Headers;
 const hostStatusText = Object.getOwnPropertyDescriptor(HostResponse.prototype, "statusText")
   ?.get as (this: Response) => string;
+const hostRedirect = Object.getOwnPropertyDescriptor(HostRequest.prototype, "redirect")?.get as (
+  this: Request,
+) => RequestRedirect;
 
 /**
  * Status texts Worker code sees that are not the text of the bytes the host holds: one with a DEL
@@ -188,26 +192,133 @@ const REQUEST_INIT = [
 ] as const;
 
 /**
- * `init` with its headers as the bytes a host Request holds, in a host Headers: Worker code wrote
- * them as text (a record, pairs, or a Headers of these classes, which gives text). A host Headers
- * goes as it is, so an init converted once is not converted again.
+ * Redirect modes Worker code reads that are not the host request's own: an incoming request's
+ * ("manual" on workerd, whatever the host made it with), and a copy's of one.
  */
-export function hostRequestInit(init?: RequestInit | null): RequestInit | undefined {
+const redirectModes = new WeakMap<Request, RequestRedirect>();
+
+/** The redirect mode Worker code reads on `req` (workerd's `Request.redirect`). */
+export const redirectModeOf = (req: Request): RequestRedirect =>
+  redirectModes.get(req) ?? hostRedirect.call(req);
+
+/**
+ * The redirect mode the host's own fetch reads on `req`: an incoming request's, and its copies',
+ * is the host's default ("follow"), whatever Worker code reads (`redirectModeOf`).
+ */
+export const hostRedirectOf = (req: Request): RequestRedirect => hostRedirect.call(req);
+
+/**
+ * `req` as a request that arrived (a client's, or one a Fetcher's caller sent): its redirect mode
+ * is "manual", as workerd gives every incoming request, so a Fetcher it is passed on to hands a
+ * redirect back rather than following it (statewalker/cellb.dev#532).
+ */
+export function incomingRequest<R extends Request>(req: R): R {
+  return withRedirectMode(req, "manual");
+}
+
+/** `req` with the redirect mode Worker code reads (a copy's from another realm), if given. */
+export function withRedirectMode<R extends Request>(req: R, mode: RequestRedirect | undefined): R {
+  if (mode !== undefined && mode !== hostRedirect.call(req)) redirectModes.set(req, mode);
+  return req;
+}
+
+/**
+ * workerd's `parseRedirect`: "follow" and "manual" in any ASCII case; "error" only under
+ * `fetch_redirect_error` (`acceptsError`), and then only as it is.
+ */
+function redirectValue(value: unknown, acceptsError: boolean): RequestRedirect {
+  const text = String(value);
+  if (/^follow$/i.test(text)) return "follow";
+  if (/^manual$/i.test(text)) return "manual";
+  if (!acceptsError)
+    throw new TypeError(
+      'Invalid redirect value. Use "follow" or "manual". To use "error", enable the fetch_redirect_error compatibility flag.',
+    );
+  if (text === "error") return "error";
+  throw new TypeError('Invalid redirect value, must be one of "follow", "manual", or "error".');
+}
+
+/**
+ * `init` as the host's Request takes it: its headers the bytes a host Request holds, in a host
+ * Headers (Worker code wrote them as text: a record, pairs, or a Headers of these classes, which
+ * gives text), its `redirect` checked and spelled as workerd's (`redirectValue`). An object that
+ * is not a plain one gives its members read one by one, as the host reads a dictionary; a Request
+ * its host redirect mode (`hostRedirectOf`: Worker code reads the copy's own, `requestTraits`). A
+ * host Headers goes as it is, so an init converted once is not converted again.
+ */
+export function hostRequestInit(
+  init?: RequestInit | null,
+  acceptsRedirectError = false,
+): RequestInit | undefined {
   if (init === undefined || init === null || typeof init !== "object") return init ?? undefined;
-  const headers = init.headers;
-  if (headers === undefined) return init;
-  const bytes = hostHeadersOf(headers);
-  if (bytes === headers) return init;
   const proto = Object.getPrototypeOf(init);
-  if (proto === Object.prototype || proto === null) return { ...init, headers: bytes };
-  // A Request as init: its prototype's getters read one by one, as the host reads a dictionary.
+  const plain = proto === Object.prototype || proto === null;
+  const request = !plain && init instanceof HostRequest;
+  const headers = init.headers;
+  const bytes = headers === undefined ? undefined : hostHeadersOf(headers);
+  const given = request ? undefined : init.redirect;
+  const redirect = request
+    ? hostRedirect.call(init as Request)
+    : given === undefined
+      ? undefined
+      : redirectValue(given, acceptsRedirectError);
+  // The host reads a Request's members through its getters: `redirect` gives Worker code's mode.
+  const same = request ? redirect === redirectModeOf(init as Request) : redirect === given;
+  if (bytes === headers && same) return init;
+  if (plain) {
+    const out: RequestInit = { ...init };
+    if (bytes !== undefined) out.headers = bytes;
+    if (redirect !== undefined) out.redirect = redirect;
+    return out;
+  }
   const dict: Record<string, unknown> = {};
   for (const k of REQUEST_INIT) {
+    if (k === "headers" || k === "redirect") continue;
     const v = (init as Record<string, unknown>)[k];
     if (v !== undefined) dict[k] = v;
   }
-  dict.headers = bytes;
+  if (bytes !== undefined) dict.headers = bytes;
+  if (redirect !== undefined) dict.redirect = redirect;
   return dict as RequestInit;
+}
+
+/** Whether a request body is a stream, which a redirect cannot send again (workerd's one-time body). */
+const streamed = (body: unknown): boolean =>
+  body instanceof ReadableStream ||
+  (typeof body === "object" &&
+    body !== null &&
+    typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function");
+
+/**
+ * Requests whose body a redirect can send again (workerd's `canRewindBody`): made from a buffer
+ * (text, bytes, a Blob, FormData, URLSearchParams) or from a request that was.
+ */
+const rewindable = new WeakSet<Request>();
+
+/**
+ * The redirect mode and rewindable body a request made from `input` and `init` has, read before
+ * the host's constructor takes the input's body: workerd's Request constructor.
+ */
+function requestTraits(
+  input: RequestInfo | URL,
+  init: RequestInit | null | undefined,
+  hostInit: RequestInit | undefined,
+): { mode: RequestRedirect; rewinds: boolean } {
+  const from = input instanceof HostRequest ? input : undefined;
+  const fromMode = (): RequestRedirect => (from ? redirectModeOf(from) : "follow");
+  const fromRewinds = (): boolean => !from || from.body === null || rewindable.has(from);
+  if (init === undefined || init === null || typeof init !== "object")
+    return { mode: fromMode(), rewinds: fromRewinds() };
+  if (init instanceof HostRequest)
+    return {
+      mode: redirectModeOf(init),
+      rewinds: init.body === null || rewindable.has(init),
+    };
+  const body = hostInit?.body;
+  return {
+    mode: hostInit?.redirect ?? fromMode(),
+    rewinds: body === undefined ? fromRewinds() : !streamed(body),
+  };
 }
 
 /**
@@ -215,20 +326,41 @@ export function hostRequestInit(init?: RequestInit | null): RequestInit | undefi
  * holds bytes), and any host Request is one (`instanceof Request`).
  */
 export class WorkersRequest extends CellsRequest {
+  /** `fetch_redirect_error`: `redirect: "error"` is taken (else refused, as workerd does). */
+  static readonly acceptsRedirectError: boolean = false;
+
   constructor(input: RequestInfo | URL, init?: RequestInit) {
-    super(input, hostRequestInit(init));
+    const accepts = (new.target as typeof WorkersRequest | undefined)?.acceptsRedirectError;
+    const hostInit = hostRequestInit(init, accepts === true);
+    const { mode, rewinds } = requestTraits(input, init, hostInit);
+    super(input, hostInit);
+    if (mode !== hostRedirect.call(this)) redirectModes.set(this, mode);
+    if (rewinds && this.body !== null) rewindable.add(this);
   }
 
   override get headers(): Headers {
     return presentHeaders(super.headers);
   }
 
+  /** workerd's: "follow", "manual" (an incoming request's), or "error". */
+  override get redirect(): RequestRedirect {
+    return redirectModeOf(this);
+  }
+
   override clone(): Request {
     const copy = presentRequest(super.clone());
+    const mode = redirectModes.get(this);
+    if (mode !== undefined) redirectModes.set(copy, mode);
+    if (rewindable.has(this)) rewindable.add(copy);
     // workerd's clone keeps the guard of the headers it copies.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     return copy;
   }
+}
+
+/** workerd's `Request` under `fetch_redirect_error`: `redirect: "error"` is taken. */
+export class RedirectErrorWorkersRequest extends WorkersRequest {
+  static override readonly acceptsRedirectError: boolean = true;
 }
 
 type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
@@ -307,7 +439,7 @@ export class WorkersResponse extends CellsResponse {
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
     if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
-    for (const k of ["headers", "cf", "url"]) {
+    for (const k of ["headers", "cf", "url", "redirected"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
       if (k === "headers") d.value = presentHeaders(copyHostHeaders(d.value as Headers));
@@ -435,10 +567,10 @@ export function presentSentResponse<R extends Response>(res: R): R {
 /**
  * `req` as a Worker receives it (an incoming request, a Durable Object's or an entrypoint's
  * `fetch()`): workerd's Request, whose headers Worker code cannot change (a copy, `new
- * Request(req)`, can).
+ * Request(req)`, can), and whose redirect mode is "manual" (`incomingRequest`).
  */
 export function receivedRequest<R extends Request>(req: R): R {
-  presentRequest(req);
+  incomingRequest(presentRequest(req));
   immutableHeaders(req.headers);
   return req;
 }
@@ -523,16 +655,27 @@ const withoutFragment = (url: string): string => {
  * `ctx.exports`, a Durable Object's stub, the Worker Loader, the assets binding): workerd sends it
  * (`Response::send`) and the caller reads a new one (`makeHttpResponse`). Its status text is the
  * reason phrase it was sent with (`reasonPhrase`), its URL the request's (`url`, without a
- * fragment), it has no `cf`, and its headers are immutable to Worker code. Its body moves to it;
- * a WebSocket handshake is handed over as it is.
+ * fragment), `redirected` whether the caller's fetch followed a redirect to it, it has no `cf`,
+ * and its headers are immutable to Worker code. Its body moves to it, none for a HEAD request
+ * (`method`); a WebSocket handshake is handed over as it is.
  */
-export function crossedResponse(res: Response, url?: string): Response {
+export function crossedResponse(
+  res: Response,
+  url?: string,
+  redirected = false,
+  method?: string,
+): Response {
   if (handsOver(res)) return presentResponse(res);
   const text = reasonPhrase(res);
-  if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url);
+  if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url, redirected);
   const bytes = utf8Bytes(text);
   const statusText = hostReasonBytes(bytes);
-  const out = new CellsResponse(res.body, {
+  let body = res.body;
+  if (method === "HEAD" && body) {
+    body.cancel().catch(() => {});
+    body = null;
+  }
+  const out = new CellsResponse(body, {
     status: res.status,
     statusText,
     headers: copyHostHeaders(res.headers),
@@ -545,6 +688,8 @@ export function crossedResponse(res: Response, url?: string): Response {
       enumerable: true,
       configurable: true,
     });
+  if (redirected)
+    Object.defineProperty(out, "redirected", { value: true, enumerable: true, configurable: true });
   presentResponse(out);
   immutableHeaders(out.headers);
   return out;
@@ -554,11 +699,17 @@ export function crossedResponse(res: Response, url?: string): Response {
  * `crossedResponse` for a response whose body cannot move to a copy (its sender locked or read
  * it): the response itself, presented as the copy would be.
  */
-function crossedInPlace(res: Response, text: string, url?: string): Response {
+function crossedInPlace(res: Response, text: string, url?: string, redirected = false): Response {
   withStatusText(presentResponse(res), text);
   if (url !== undefined)
     Object.defineProperty(res, "url", {
       value: withoutFragment(url),
+      enumerable: true,
+      configurable: true,
+    });
+  if (redirected || res.redirected)
+    Object.defineProperty(res, "redirected", {
+      value: redirected,
       enumerable: true,
       configurable: true,
     });
@@ -609,29 +760,205 @@ export function hostRequest(req: Request): Request {
 }
 
 /**
- * Worker code's `fetch()` on a Fetcher answered in this process (the assets binding): the request
- * as the host's bytes, the answer as the caller on the far side of a Worker boundary gets it
- * (`crossedResponse`).
+ * Worker code's `fetch()` on a Fetcher answered in this process (the assets binding): each request
+ * as the host's bytes, its redirects followed as workerd's Fetcher follows them (`fetchThrough`).
  */
-export function crossingFetch(base: (req: Request) => Promise<Response>): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const req = new HostRequest(
-      input instanceof HostRequest ? hostRequest(input) : input,
-      hostRequestInit(init),
-    );
-    return crossedResponse(await base(req), req.url);
-  }) as typeof fetch;
+export function crossingFetch(
+  base: (req: Request) => Promise<Response>,
+  policy?: RedirectPolicy,
+): typeof fetch {
+  return ((input: RequestInfo | URL, init?: RequestInit) =>
+    fetchThrough(input, init, (req) => base(hostRequest(req)), policy)) as typeof fetch;
+}
+
+/** The compatibility flags workerd's Fetcher reads when it follows a redirect. */
+export interface RedirectPolicy {
+  /** `fetch_redirect_error`: `redirect: "error"` is taken, and refuses every redirect status. */
+  readonly redirectError?: boolean;
+  /**
+   * `strip_authorization_on_cross_origin_redirect` (on from compatibility date 2025-09-01): a
+   * redirect to another origin drops `Authorization`. Default: on.
+   */
+  readonly stripAuthorization?: boolean;
+}
+
+/**
+ * A project's `RedirectPolicy`, as workerd reads its compatibility date and flags:
+ * `fetch_redirect_error` (on from 2026-12-22, `no_fetch_redirect_error` turns it off) and
+ * `strip_authorization_on_cross_origin_redirect` (on from 2025-09-01,
+ * `retain_authorization_on_cross_origin_redirect` turns it off).
+ */
+export function redirectPolicyOf(
+  compatibilityDate = "",
+  flags: readonly string[] = [],
+): RedirectPolicy {
+  const on = (enable: string, disable: string, date: string) =>
+    !flags.includes(disable) && (flags.includes(enable) || compatibilityDate >= date);
+  return {
+    redirectError: on("fetch_redirect_error", "no_fetch_redirect_error", "2026-12-22"),
+    stripAuthorization: on(
+      "strip_authorization_on_cross_origin_redirect",
+      "retain_authorization_on_cross_origin_redirect",
+      "2025-09-01",
+    ),
+  };
+}
+
+/** The project's `Request`: workerd's, taking `redirect: "error"` under `fetch_redirect_error`. */
+export const requestClassOf = (policy?: RedirectPolicy): typeof WorkersRequest =>
+  policy?.redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+
+/** The statuses a Fetcher follows (workerd's `isRedirectStatusCode`), and how many times. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECT_COUNT = 20;
+
+const ONE_TIME_BODY =
+  "A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.";
+
+/** Reads `body` to its end (workerd pumps a redirect's body to a null stream before it follows). */
+async function drain(body: ReadableStream<Uint8Array> | null): Promise<void> {
+  if (!body || body.locked) return;
+  const reader = body.getReader();
+  try {
+    while (!(await reader.read()).done);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** The URL standard's special schemes, whose hosts are domains or addresses. */
+const SPECIAL_SCHEMES = new Set(["http:", "https:", "ws:", "wss:", "ftp:", "file:"]);
+
+/**
+ * The URL a redirect leads to, `null` if workerd cannot follow it: `location` resolved against
+ * `base` as a WHATWG URL (`fetch_standard_url`), which workerd then reads as an absolute URL with
+ * an authority (`scheme://`): `mailto:`, `data:`, `about:blank` are refused. A special scheme's
+ * host never holds a `%` (a forbidden domain code point): Chromium's parser takes a space in one
+ * (`http://ex ample/`, as `ex%20ample`), which the standard and workerd refuse.
+ */
+function redirectTarget(location: string, base: string): URL | null {
+  let next: URL;
+  try {
+    next = new URL(location, base);
+  } catch {
+    return null;
+  }
+  if (SPECIAL_SCHEMES.has(next.protocol) && next.hostname.includes("%")) return null;
+  return next.href.startsWith(`${next.protocol}//`) ? next : null;
+}
+
+/** What a Fetcher sends for `url`: no credentials, no fragment (kj's `HTTP_PROXY_REQUEST`). */
+function sentUrl(url: string): string {
+  const u = new URL(url);
+  if (!u.username && !u.password && !u.hash && !url.endsWith("#")) return url;
+  u.username = "";
+  u.password = "";
+  u.hash = "";
+  return u.href;
+}
+
+/** `req` with the request's `cf` (not part of the Fetch standard), as the far side reads it. */
+function withCf(req: Request, cf: unknown): Request {
+  if (cf !== undefined) Object.defineProperty(req, "cf", { value: cf, enumerable: true });
+  return req;
+}
+
+/**
+ * Worker code's `fetch()` through a Fetcher (`ctx.exports`, a service binding, a Durable Object's
+ * stub, the assets binding, the Worker Loader's entrypoints): workerd's `fetchImplNoOutputLock`
+ * over `send`, which delivers one request to the far side. The request is workerd's Request,
+ * its `cf` carried, sent as the far side reads an incoming one (without its fragment, redirect
+ * mode "manual"), and the answer is the caller's (`crossedResponse`). A redirect the far side
+ * answers (301, 302, 303, 307, 308 with a Location) is followed through the same Fetcher, as the
+ * request's mode asks (statewalker/cellb.dev#532): "manual" hands it back, "error" refuses it,
+ * "follow" drains its body and sends the request again to the Location, resolved against the last
+ * URL, at most 20 times; a 303 (or a 301 or 302 after a POST) turns it into a GET without a body,
+ * any other one sends its body again, which a stream cannot be; a redirect to another origin drops
+ * `Authorization`. The answer's `url` is the last URL, `redirected` whether one was followed.
+ */
+export async function fetchThrough(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  send: (req: Request) => Promise<Response>,
+  policy: RedirectPolicy = {},
+): Promise<Response> {
+  const Self = policy.redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+  let req: Request = new Self(input as RequestInfo, init);
+  const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
+  const mode = redirectModeOf(req);
+  const urls = [req.url];
+  // The far side reads the URL without its fragment.
+  if (sentUrl(req.url) !== req.url) req = new Self(sentUrl(req.url), req);
+  const signal = req.signal;
+  // A body a redirect may send again: its copy, kept until the answer needs none.
+  let replay = mode === "follow" && req.body !== null && rewindable.has(req) ? req.clone() : null;
+  let bytes: ArrayBuffer | null = null;
+  let hasBody = req.body !== null;
+  try {
+    for (;;) {
+      // The caller's signal cancels nothing: an aborted caller still gets the answer, as from a
+      // stub's fetch() without a redirect (cells-link.ts).
+      const res = await send(withCf(incomingRequest(req), cf));
+      const status = res.status;
+      if (!REDIRECT_STATUSES.has(status) || mode === "manual")
+        return crossedResponse(res, urls.at(-1), urls.length > 1, req.method);
+      if (mode === "error") {
+        res.body?.cancel().catch(() => {});
+        throw new TypeError('Received a redirect response with redirect mode set to "error".');
+      }
+      // An empty Location is none: workerd's headers drop it.
+      const location = hostGet(res.headers, "location");
+      if (!location) return crossedResponse(res, urls.at(-1), urls.length > 1, req.method);
+      await drain(res.body);
+      const base = urls.at(-1) as string;
+      const next = redirectTarget(utf8Text(location), base);
+      if (!next) throw new TypeError("Invalid Location header; unable to follow redirect.");
+      if (urls.length - 1 >= MAX_REDIRECT_COUNT)
+        throw new TypeError(`Too many redirects.${urls.join(", ")}`);
+      const headers = copyHostHeaders(req.headers);
+      if (policy.stripAuthorization !== false && new URL(base).origin !== next.origin)
+        headers.delete("authorization");
+      urls.push(next.href);
+      if (status !== 303 && hasBody && !replay) throw new TypeError(ONE_TIME_BODY);
+      let method = req.method;
+      let body: ArrayBuffer | null = null;
+      if (
+        ((status === 301 || status === 302) && method === "POST") ||
+        (status === 303 && method !== "HEAD")
+      ) {
+        method = "GET";
+        hasBody = false;
+        replay?.body?.cancel().catch(() => {});
+        replay = null;
+      } else if (hasBody && replay) body = bytes ??= await replay.arrayBuffer();
+      req = new Self(sentUrl(next.href), {
+        method,
+        headers,
+        body,
+        signal,
+        cache: req.cache,
+        redirect: "manual",
+      });
+    }
+  } finally {
+    if (replay && !replay.bodyUsed) replay.body?.cancel().catch(() => {});
+  }
 }
 
 /**
  * Worker code's `fetch()` over `base` (the host's, or a Fetcher's): headers of any text sent as
- * their UTF-8, and the response presented as workerd's (its reason phrase "" unless ASCII, as
- * workerd reads one). Wrapping twice changes nothing.
+ * their UTF-8, `redirect` checked as workerd's Request checks it (the project's `policy`), and
+ * the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads one).
+ * Wrapping twice changes nothing.
  */
-export function workersFetch(base: typeof fetch): typeof fetch {
+export function workersFetch(base: typeof fetch, policy?: RedirectPolicy): typeof fetch {
+  const acceptsRedirectError = policy?.redirectError === true;
   return (async (input: RequestInfo | URL, init?: RequestInit) =>
     presentResponse(
-      await base(input instanceof HostRequest ? hostRequest(input) : input, hostRequestInit(init)),
+      await base(
+        input instanceof HostRequest ? hostRequest(input) : input,
+        hostRequestInit(init, acceptsRedirectError),
+      ),
       WorkersResponse,
       true,
     )) as typeof fetch;

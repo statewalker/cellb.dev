@@ -106,6 +106,12 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_queue_expose_error_codes",
   "workflows_preserve_non_retryable_error_message",
   "workflows_replace_non_retryable_error_message",
+  // A Fetcher's redirects: `redirect: "error"` taken (on from compatibility date 2026-12-22), and
+  // `Authorization` dropped on a redirect to another origin (on from 2025-09-01).
+  "fetch_redirect_error",
+  "no_fetch_redirect_error",
+  "strip_authorization_on_cross_origin_redirect",
+  "retain_authorization_on_cross_origin_redirect",
 ] as const;
 
 export type BindingSupport =

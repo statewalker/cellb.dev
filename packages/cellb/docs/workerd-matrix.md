@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**87 of 89** scenarios `workerd serve` records get the same answers from CellB.
-17 more cannot be recorded by `workerd serve` (it refuses a field of their
+**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -19,7 +19,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 
 | Feature | Scenarios | Recorded by workerd serve | Alike | Differ | Not recordable |
 |---|---|---|---|---|---|
-| Workflows | 4 | 4 | 4 | 0 | 0 |
+| Workflows | 5 | 5 | 5 | 0 | 0 |
 | Queues | 3 | 3 | 3 | 0 | 0 |
 | KV | 5 | 5 | 5 | 0 | 0 |
 | D1 | 3 | 3 | 3 | 0 | 0 |
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 6 | 6 | 6 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 8 | 8 | 8 | 0 | 0 |
+| Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
 
 ## By scenario
 
@@ -47,6 +47,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workflows | `workflow-api` | alike | workerd serve |
 | Workflows | `workflow-engine` | alike | workerd serve |
 | Workflows | `workflow-restart` | alike | workerd serve |
+| Workflows | `workflow-exports` | alike | workerd serve |
 | Queues | `queues` | alike | workerd serve |
 | Queues | `queues-api` | alike | workerd serve |
 | Queues | `queues-details` | alike | workerd serve |
@@ -149,6 +150,9 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 
 ## Compatibility flags
 
@@ -163,13 +167,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 13 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 14 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 136 | a Worker can tell CellB from workerd |
+| differs | 135 | a Worker can tell CellB from workerd |
 
-Of the 136 that differ, **34** differ for a new project (no flags, the
+Of the 135 that differ, **33** differ for a new project (no flags, the
 release's date 2026-12-17); the other 102 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -287,7 +291,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `typescript_strip_types` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `enable_nodejs_http2_module` | `disable_nodejs_http2_module` |  | `nodejs_compat` from 2025-09-01 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `allow_insecure_inefficient_logged_eval` |  |  |  | yes | off | **differs** (new projects too) | CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01). |
-| `strip_authorization_on_cross_origin_redirect` | `retain_authorization_on_cross_origin_redirect` | 2025-09-01 |  |  | on | differs (old dates, flags) | CellB: a followed cross-origin redirect drops the `Authorization` header (the host's, Node's and Chromium's). workerd without the flag: it is kept. |
+| `strip_authorization_on_cross_origin_redirect` | `retain_authorization_on_cross_origin_redirect` | 2025-09-01 |  |  | on | differs (old dates, flags) | A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too. |
 | `enhanced_error_serialization` | `legacy_error_serialization` | 2026-04-21 |  |  | on | **differs** (new projects too) | Being worked on separately (statewalker/cellb.dev#350): errors cross `structuredClone()`, storage and RPC as the host's serializer copies them (an error's own properties are dropped). statewalker/cellb.dev#350. |
 | `enable_email_sending_queuing` | `disable_email_sending_queuing` |  |  |  | off | not-applicable | `send_email` bindings are not in CellB. |
 | `remove_nodejs_compat_eol_v22` | `add_nodejs_compat_eol_v22` |  | `remove_nodejs_compat_eol` from 2027-04-30 |  | off | differs (old dates, flags) | CellB removes nothing: Node.js modules are the host Node.js's own on Node and CellB's polyfills in Chromium, whatever these flags (none of them is on by date before 2027-04-30). |
@@ -384,7 +388,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `fetch_invalid_response_type_error` | `fetch_invalid_response_legacy_error` |  |  |  | off | **differs** (new projects too) | `fetch()` rejects an unparsable response, or a connection that fails, with the host's TypeError (`fetch failed` on Node); workerd rejects with an Error (a TypeError with the flag) whose message names the cause. |
 | `connect_handler_immediate_tls` |  |  |  | yes | off | not-applicable | `connect()` handlers (inbound sockets) are not in CellB. |
 | `udp_ingress` | `no_udp_ingress` | 2026-12-16 |  |  | on | **differs** (new projects too) | CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`). |
-| `fetch_redirect_error` | `no_fetch_redirect_error` | 2026-12-22 |  |  | off | **differs** (new projects too) | A `Request` takes `redirect: "error"` (the host's); workerd without the flag refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`). |
+| `fetch_redirect_error` | `no_fetch_redirect_error` | 2026-12-22 |  |  | off | honoured | By date and flag: from 2026-12-22 (or with the flag) a `Request` takes `redirect: "error"` and a Fetcher or `fetch()` then refuses every redirect (`Received a redirect response with redirect mode set to "error".`); before, `redirect: "error"` is refused as workerd refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`). Code: `src/ws/workers-fetch.ts#redirectPolicyOf`, `src/ws/workers-fetch.ts#requestClassOf`. |
 | `webcrypto_ed25519_spec_verify` | `no_webcrypto_ed25519_spec_verify` | 2027-01-12 |  |  | off | **differs** (new projects too) | Ed25519 `verify()` of a signature that is not 64 bytes gives false (the host's); workerd without the flag rejects (`DOMException: Invalid Ed25519 signature length`). |
 | `internal_new_http_client` |  |  |  | yes | off | not-applicable | `internalNewHttpClient()` of `cloudflare:sockets` is not in CellB. |
 | `import_defer` |  |  |  | yes | off | not-applicable | Deferred module evaluation is not in CellB (its bundler refuses `import defer`). |

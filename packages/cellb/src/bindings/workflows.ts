@@ -1,6 +1,7 @@
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-workflows.mjs)
 import { workflowsEngine } from "../../vendor/workerd-workflows/workflows.js";
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "../core/durable-object.js";
+import { WrappedBinding } from "../miniflare-compat/shims/workerd-internal.js";
 
 /**
  * Workflows as workerd runs them: workerd's own engine (`/workerd/workflows.js`, vendored
@@ -226,7 +227,7 @@ export function workerdWorkflows(opts: {
       workflowClassName: w.class_name,
       workflowName: w.name,
     }),
-    binding: (fetcher: WorkflowFetcher) => new Workflow(tunneled(fetcher)),
+    binding: (fetcher: WorkflowFetcher) => new WorkflowImpl(tunneled(fetcher)),
     namespaceAcross,
     workflowClassAcross,
   };
@@ -251,7 +252,7 @@ export interface WorkflowFetcher {
 // workerd's src/cloudflare/internal/workflows-api.ts (Apache-2.0), the binding a Worker sees.
 
 /** A Workflow instance (workflows-api.ts `InstanceImpl`). */
-class WorkflowInstance {
+class InstanceImpl {
   readonly #fetcher: WorkflowFetcher;
   readonly id: string;
   constructor(id: string, fetcher: WorkflowFetcher) {
@@ -285,30 +286,31 @@ class WorkflowInstance {
 }
 
 /** A `workflows` binding (workflows-api.ts `WorkflowImpl`). */
-class Workflow {
+class WorkflowImpl extends WrappedBinding {
   readonly #fetcher: WorkflowFetcher;
   constructor(fetcher: WorkflowFetcher) {
+    super(fetcher);
     this.#fetcher = fetcher;
   }
-  async get(id: string): Promise<WorkflowInstance> {
+  async get(id: string): Promise<InstanceImpl> {
     const result = await this.#fetcher.getInstance(id);
-    return new WorkflowInstance(result.id, this.#fetcher);
+    return new InstanceImpl(result.id, this.#fetcher);
   }
-  async create(options?: unknown): Promise<WorkflowInstance> {
+  async create(options?: unknown): Promise<InstanceImpl> {
     const result = await this.#fetcher.create(options);
-    return new WorkflowInstance(result.id, this.#fetcher);
+    return new InstanceImpl(result.id, this.#fetcher);
   }
   async createBatch(options: unknown): Promise<unknown> {
     if (Array.isArray(options)) {
       const results = (await this.#fetcher.createBatch(options)) as { id: string }[];
-      return results.map((r) => new WorkflowInstance(r.id, this.#fetcher));
+      return results.map((r) => new InstanceImpl(r.id, this.#fetcher));
     }
     const result = (await this.#fetcher.createBatch(options)) as {
       created: { id: string }[];
       errors: unknown;
     };
     return {
-      created: result.created.map(({ id }) => new WorkflowInstance(id, this.#fetcher)),
+      created: result.created.map(({ id }) => new InstanceImpl(id, this.#fetcher)),
       errors: result.errors,
     };
   }

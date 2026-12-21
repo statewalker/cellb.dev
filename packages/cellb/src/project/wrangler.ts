@@ -28,7 +28,12 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import { sentResponse, workersFetch } from "../ws/workers-fetch.js";
+import {
+  type RedirectPolicy,
+  redirectPolicyOf,
+  sentResponse,
+  workersFetch,
+} from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   compileCompatibilityFlags,
@@ -617,6 +622,8 @@ export function createProjectRuntime(
     | ReturnType<NonNullable<ProjectBindings["workflows"]>["workerdWorkflows"]>
     | undefined;
   const workflowProps = new Map<string, Record<string, unknown>>();
+  /** `ctx.exports.<Class>` of each Workflow's class: a binding of the Workflow, not env's. */
+  const workflowExports: Record<string, unknown> = {};
   if (config.workflows?.length) {
     const impl = binding(host, "workflows", "workflows");
     const script = config.name ?? "worker";
@@ -641,6 +648,9 @@ export function createProjectRuntime(
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
       durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+      workflowExports[w.class_name] ??= workflows.binding(
+        entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+      );
     }
   }
   // Cron Triggers in workerd's format: workerd's own cron service (vendor/workerd-services/cron.js),
@@ -681,6 +691,8 @@ export function createProjectRuntime(
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
   // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
   enableCompatibilityFlags(config.compatibility_flags ?? []);
+  // How the project's Fetchers follow redirects (statewalker/cellb.dev#532).
+  const redirects = redirectsOf(config);
   const sqlExtensions: string[] = [];
   // The flags CellB acts on are read where they act (KNOWN_COMPATIBILITY_FLAGS says where).
   for (const f of config.compatibility_flags ?? []) {
@@ -696,6 +708,10 @@ export function createProjectRuntime(
 
   const runtime = createCellRuntime({
     worker,
+    // ctx.exports: the Worker's own exports, not the classes of the services added to `worker`.
+    exportedModule: module,
+    workflowExports,
+    redirects,
     durableObjects,
     vars: {
       ...config.vars,
@@ -815,8 +831,8 @@ export function createProjectRuntime(
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
-      : workerLoader(withInternet(host.loadModules, internet));
+      ? workerLoader(withInternet(host.isolatedModules, internet), { redirects }) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet), { redirects });
   }
   const runScheduled = (c: unknown, x: unknown) =>
     runtime.runTracedEvent(
@@ -881,6 +897,7 @@ export function createProjectRuntime(
       hasWorker,
       {
         navigationPrefersAssetServing: navigationPrefersAssetServing(config),
+        redirects,
         // As workerd serve's `service_warning`: its assets service is `<name>-assets`.
         warn: (message) =>
           (host.log ?? console.warn)(`service ${config.name ?? "worker"}-assets: ${message}`),
@@ -912,13 +929,13 @@ export function createProjectRuntime(
   for (const s of config.services ?? []) {
     if (s.service !== config.name) {
       // Another project: wherever the host places it at each call.
-      if (host.services) env[s.binding] = serviceBinding(s, host.services);
+      if (host.services) env[s.binding] = serviceBinding(s, host.services, redirects);
       continue;
     }
     const target = s.entrypoint ? module[s.entrypoint] : module.default;
     if (!target)
       unsupported.push(`services[${s.binding}].entrypoint "${s.entrypoint}" is not exported`);
-    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports);
+    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports, redirects);
   }
   // R2 objects live directly in the host's store, as celld keeps them in the fleet bucket.
   // With a celld fleet bucket, R2 objects live in it as celld keeps them; else in the FilesApi.
@@ -1174,6 +1191,13 @@ export const WRANGLER_FILES = ["wrangler.jsonc", "wrangler.json"];
 export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
   return compatibilityFlagOn(config, "assets_navigation_prefers_asset_serving");
 }
+
+/**
+ * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
+ * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`).
+ */
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
+  redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`

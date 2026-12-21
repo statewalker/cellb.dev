@@ -27,10 +27,10 @@ share their data with celld nodes ([celld](packages/cellb/docs/celld-compatibili
 
 Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
 celld's examples, cellb's own probe projects and workerd's Durable Object tests. workerd judges
-every scenario it can run: 89 are recorded by `workerd serve`, of which cellb answers 87 the same
+every scenario it can run: 92 are recorded by `workerd serve`, of which cellb answers 90 the same
 way (the two that differ are listed in
 [`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)),
-and 16 that `workerd serve`'s `wrangler.jsonc` cannot express (`services`, `worker_loaders`) are
+and 17 that `workerd serve`'s `wrangler.jsonc` cannot express (`services`, `worker_loaders`) are
 recorded by the same workerd through Miniflare. Only `vectordb`, whose SQL needs sqlite-vec, which
 workerd lacks, is still judged by celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md),
 [compatibility matrix](packages/cellb/docs/workerd-matrix.md)). Each scenario has a page on

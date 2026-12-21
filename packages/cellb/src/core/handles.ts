@@ -1,6 +1,16 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
-import { crossedResponse, receivedRequest, rpcCopy, WorkersRequest } from "../ws/workers-fetch.js";
-import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
+import {
+  fetchThrough,
+  type RedirectPolicy,
+  receivedRequest,
+  rpcCopy,
+} from "../ws/workers-fetch.js";
+import {
+  asExecutionContext,
+  isRpcTarget,
+  isWorkerEntrypoint,
+  isWorkflowEntrypoint,
+} from "./durable-object.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
 
@@ -293,6 +303,7 @@ export function asyncStub(
   call: (method: string, args: unknown[]) => unknown,
   fetch: (req: Request) => Promise<Response>,
   service = false,
+  redirects?: RedirectPolicy,
 ): Record<string, any> {
   const stub: Record<string, any> = new Proxy(
     {},
@@ -308,12 +319,11 @@ export function asyncStub(
           // workerd's Request (statewalker/cellb.dev#530): headers of any text, and the
           // `Upgrade`, `Sec-WebSocket-*` and `Cookie` a browser drops from the copy carried over,
           // so a WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
-          // The answer is the caller's, as workerd's Fetcher gives it (statewalker/cellb.dev#274).
-          return (input: RequestInfo | URL, init?: RequestInit) => {
-            const req = new WorkersRequest(input as RequestInfo, init);
-            const url = req.url;
-            return fetch(req).then((res) => crossedResponse(res, url));
-          };
+          // The answer is the caller's, as workerd's Fetcher gives it (statewalker/cellb.dev#274),
+          // and a redirect is followed as the request asks, under the caller's compatibility
+          // flags (`redirects`, statewalker/cellb.dev#532).
+          return (input: RequestInfo | URL, init?: RequestInit) =>
+            fetchThrough(input, init, fetch, redirects);
         const method = (...args: unknown[]) =>
           rpcCall(
             () => call(String(prop), cross(args)),
@@ -391,13 +401,15 @@ function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown
  * as workerd creates one per request; `ctx.props` carries copied startup properties. Methods
  * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
  * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
- * headers, as an incoming request's.
+ * headers, as an incoming request's. Its `fetch` follows redirects under `redirects`, the
+ * caller's compatibility flags.
  */
 export function entrypointStub(
   target: unknown,
   env: unknown,
   props: unknown,
   exports?: unknown,
+  redirects?: RedirectPolicy,
 ): Record<string, any> {
   const ctxOf = () =>
     asExecutionContext({
@@ -450,6 +462,7 @@ export function entrypointStub(
         : instance.fetch(receivedRequest(req), env, ctxOf());
     },
     true,
+    redirects,
   );
 }
 
@@ -486,15 +499,23 @@ const LOOPBACK =
  * named one, a WorkerEntrypoint class or an object with methods) is a stub
  * (`ctx.exports.Greeter.greet()`, `ctx.exports.default.fetch()`), and called with `{ props }`
  * gives one with props; a Durable Object class's is a facet class handle, also callable with
- * `{ props }`. In workerd's order (server/bindings.rs's loopback_globals): the default entrypoint,
- * the objects, the WorkerEntrypoint classes, then the other classes, each group in the module
- * namespace's order (names sorted).
+ * `{ props }`. A WorkflowEntrypoint class is there only when a Workflow is declared of it, as that
+ * Workflow's binding (`workflows`, by class name: an object of its own, not `env`'s). In workerd's
+ * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
+ * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
+ * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
+ * compatibility flags (`redirects`).
  */
-export function ctxExports(worker: Record<string, unknown>, env: unknown): Record<string, unknown> {
+export function ctxExports(
+  worker: Record<string, unknown>,
+  env: unknown,
+  workflows: Record<string, unknown> = {},
+  redirects?: RedirectPolicy,
+): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
-      const stub = entrypointStub(value, env, o.props, exports);
+      const stub = entrypointStub(value, env, o.props, exports, redirects);
       return new Proxy(stub, {
         get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });
@@ -525,6 +546,10 @@ export function ctxExports(worker: Record<string, unknown>, env: unknown): Recor
   for (const [name, value] of named) if (typeof value === "object") entrypoint(name, value);
   for (const [name, value] of named) if (isWorkerEntrypoint(value)) entrypoint(name, value);
   for (const [name, value] of named)
-    if (typeof value === "function" && !isWorkerEntrypoint(value)) actorClass(name, value);
+    if (isWorkflowEntrypoint(value) && Object.hasOwn(workflows, name))
+      exports[name] = workflows[name];
+  for (const [name, value] of named)
+    if (typeof value === "function" && !isWorkerEntrypoint(value) && !isWorkflowEntrypoint(value))
+      actorClass(name, value);
   return exports;
 }

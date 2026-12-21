@@ -132,3 +132,8 @@ export { CellsResponse, takeClientPort, WebSocketPair } from "./ws/server.js";
  * `Sec-WebSocket-*`, so an embedder that hands a project a socket from a page sets them with this.
  */
 export { withUpgrade } from "./ws/upgrade.js";
+/**
+ * The compatibility flags a Fetcher follows redirects under (`CellRuntimeOptions.redirects`), from
+ * a project's compatibility date and flags.
+ */
+export { type RedirectPolicy, redirectPolicyOf } from "./ws/workers-fetch.js";

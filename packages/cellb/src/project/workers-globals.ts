@@ -12,6 +12,7 @@ import {
   navigator,
   network,
   pedanticWpt,
+  redirectError,
   standardBinaryType,
 } from "cellb:compat";
 import {
@@ -22,6 +23,8 @@ import {
   gatedWithResolvers,
   PedanticWebSocket,
   PedanticWorkersResponse,
+  RedirectErrorWorkersRequest,
+  WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
@@ -34,11 +37,16 @@ export {
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
-  WorkersRequest as Request,
 } from "cellb:ws";
 
 // The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
+
+/**
+ * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
+ * `redirect: "error"` (statewalker/cellb.dev#532).
+ */
+export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
