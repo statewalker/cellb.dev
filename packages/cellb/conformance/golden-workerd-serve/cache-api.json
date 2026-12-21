@@ -172,6 +172,11 @@
           ],
           "bytes": [0, 1, 2, 255, 128]
         },
+        "formData": {
+          "lengthKnown": true,
+          "lengthIsBody": true,
+          "multipart": true
+        },
         "stream": {
           "resolved": "undefined"
         },

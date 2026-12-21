@@ -440,15 +440,18 @@ const CONNECTION_HEADERS = new Set([
 ]);
 
 /**
- * A response's head as workerd serializes it for the service: HTTP/1.1, the length of its body
- * when it is known as it is sent (no body: 0), then its own headers.
+ * A response's head as workerd serializes it for the service, read now: HTTP/1.1, the length of
+ * its body when it is known as it is sent (no body: 0, given once known), then its own headers.
  */
-function payloadHead(res: Response, length: number | undefined): Uint8Array {
-  let head = `HTTP/1.1 ${res.status} ${utf8Bytes(reasonPhrase(res))}\r\n`;
-  if (length !== undefined) head += `Content-Length: ${length}\r\n`;
+function payloadHead(res: Response): (length: number | undefined) => Uint8Array {
+  const status = `HTTP/1.1 ${res.status} ${utf8Bytes(reasonPhrase(res))}\r\n`;
+  let fields = "";
   for (const [name, value] of byteEntries(res.headers))
-    if (!CONNECTION_HEADERS.has(name)) head += `${name}: ${value}\r\n`;
-  return stringBytes(`${head}\r\n`);
+    if (!CONNECTION_HEADERS.has(name)) fields += `${name}: ${value}\r\n`;
+  return (length) =>
+    stringBytes(
+      `${status}${length === undefined ? "" : `Content-Length: ${length}\r\n`}${fields}\r\n`,
+    );
 }
 
 function put(
@@ -500,9 +503,10 @@ function put(
   }
   const encoding = encodesBodyManually(res) ? null : hostGet(res.headers, "content-encoding");
   const encodes = encoding === "gzip" || encoding === "br";
-  // workerd knows the length of a body it sends as it is, unless it is a stream.
-  const known = encodes ? undefined : bodyLength(res.body);
-  const head = payloadHead(res, !body ? 0 : known === WHOLE ? undefined : known);
+  // workerd knows the length of a body it sends as it is, unless it is a stream: one it
+  // serialized when the response was made (a FormData's) is read whole here, then measured.
+  const known = !body ? 0 : encodes ? undefined : bodyLength(res.body);
+  const head = payloadHead(res);
   const authorization = request.headers
     ? hostGet(request.headers, "authorization") !== null
     : false;
@@ -523,7 +527,18 @@ function put(
     }
     const chunks = bodyChunks();
     const payload = (async function* () {
-      yield head;
+      if (known === WHOLE) {
+        const whole: Uint8Array[] = [];
+        let size = 0;
+        for await (const chunk of chunks) {
+          whole.push(chunk);
+          size += chunk.length;
+        }
+        yield head(size);
+        yield* whole;
+        return;
+      }
+      yield head(known);
       yield* encodes ? encoded(chunks, encoding as "gzip" | "br") : chunks;
     })();
     await service.put(entry(), payload, authorization);

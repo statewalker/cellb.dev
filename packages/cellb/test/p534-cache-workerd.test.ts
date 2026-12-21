@@ -547,7 +547,13 @@ const CACHE_WORKER = `export default {
       case "/put": {
         const headers = { "Cache-Control": "max-age=600" };
         if (encoding) headers["Content-Encoding"] = encoding;
-        await cache.put(key, new Response(url.searchParams.get("body") ?? "body", { headers }));
+        const text = url.searchParams.get("body") ?? "body";
+        let body = text;
+        if (url.searchParams.has("form")) {
+          body = new FormData();
+          body.append("a", text);
+        }
+        await cache.put(key, new Response(body, { headers }));
         return new Response("stored");
       }
       case "/match": {
@@ -607,6 +613,15 @@ const ask = async (project: Project, path: string) =>
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const KEY = "https://example.com/k";
 
+/** Whether a stored record's head has a Content-Length, and whether it is its body's. */
+function recordLength(path: string): { head: "known" | "none"; matches: boolean } {
+  const record = readFileSync(path, "latin1");
+  const end = record.indexOf("\r\n\r\n");
+  const length = /\r\ncontent-length: (\d+)(?=\r\n|$)/i.exec(record.slice(0, end));
+  const body = record.length - end - 4;
+  return { head: length ? "known" : "none", matches: length ? Number(length[1]) === body : false };
+}
+
 describe("caches in a project", () => {
   it("keeps entries in memory without a data directory", async () => {
     const dir = cacheProject();
@@ -660,6 +675,21 @@ describe("caches in a project", () => {
     } finally {
       await second.close();
     }
+  });
+
+  it("puts a FormData body with its length, as workerd sends one it serialized", async () => {
+    const dir = cacheProject(false);
+    const data = temp("p534-form-");
+    const project = await loadProject(dir, { data, format: "workerd" });
+    try {
+      expect(await ask(project, "/put?key=f&form=1&body=xyz")).toBe("stored");
+    } finally {
+      await project.close();
+    }
+    expect(recordLength(join(data, "cache", "default", sha256("https://example.com/f")))).toEqual({
+      head: "known",
+      matches: true,
+    });
   });
 
   it("in celld's storage format, in the project's files (<data>/files/cache)", async () => {
@@ -824,6 +854,7 @@ describe.skipIf(!existsSync(bin))("caches between CellB and workerd serve", () =
         "/put?key=w&body=from-workerd",
         "/put?key=wg&encoding=gzip&body=zipped-by-workerd",
         "/put?key=w&cache=n&body=named-by-workerd",
+        "/put?key=wf&form=1&body=form-by-workerd",
         "/delete?key=a",
       ]),
     ).toEqual([
@@ -834,14 +865,21 @@ describe.skipIf(!existsSync(bin))("caches between CellB and workerd serve", () =
       "stored",
       "stored",
       "stored",
+      "stored",
       "true",
     ]);
+    // A FormData body is sent with its length, which the record keeps.
+    expect(recordLength(join(data, "cache", "default", sha256("https://example.com/wf")))).toEqual({
+      head: "known",
+      matches: true,
+    });
     // What workerd serve put is where CellB put its own.
     expect(readdirSync(join(data, "cache", "default")).sort()).toEqual(
       [
         ...fromCellb.filter((f) => f !== sha256("https://example.com/a")),
         sha256("https://example.com/w"),
         sha256("https://example.com/wg"),
+        sha256("https://example.com/wf"),
       ].sort(),
     );
     const again = await loadProject(dir, { data, format: "workerd" });

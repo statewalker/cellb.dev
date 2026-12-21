@@ -73,7 +73,9 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   does not match ([Gaps](../gaps.md)).
   - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
     `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
-    `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call).
+    `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call),
+    and sends it with its `Content-Length` where workerd knows its length (as `cellb serve` does,
+    above), which the stored entry keeps.
     What is stored, and for how long, follows that service (http-cache-semantics as a shared
     cache): nothing with `no-store`, `private`, `Set-Cookie` (`private=set-cookie` drops the
     header instead), a request `Authorization` without `public`, `s-maxage` or

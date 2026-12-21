@@ -89,6 +89,19 @@ const cases = {
     await c.put(`${u}/bin`, new Response(new Uint8Array([0, 1, 2, 255, 128]), { headers: HOUR }));
     const bin = await c.match(`${u}/bin`);
     out.binary = { headers: [...bin.headers], bytes: [...new Uint8Array(await bin.arrayBuffer())] };
+    // A FormData body: workerd serializes it when the response is made, so it is put with its
+    // length. Its boundary is the runtime's own, so only the shape is compared.
+    const form = new FormData();
+    form.append("a", "1");
+    form.append("b", new Blob(["xyz"], { type: "text/plain" }), "b.txt");
+    await c.put(`${u}/form`, new Response(form, { headers: HOUR }));
+    const formMatch = await c.match(`${u}/form`);
+    const formBytes = new Uint8Array(await formMatch.arrayBuffer());
+    out.formData = {
+      lengthKnown: formMatch.headers.has("content-length"),
+      lengthIsBody: formMatch.headers.get("content-length") === String(formBytes.length),
+      multipart: /^multipart\/form-data; boundary=/.test(formMatch.headers.get("content-type")),
+    };
     const enc = new TextEncoder();
     const stream = new ReadableStream({
       start(ctl) {
