@@ -1,0 +1,5 @@
+---
+"@statewalker/cellb": minor
+---
+
+The KV and Queue bindings answer as `workerd serve`'s do (workerd's bindings in front of its own KV and queue services), while what they store stays celld's (the namespace and queue cells, both storage formats, celld 0.6.3's bucket layout): nothing to migrate. KV refusals read as workerd's (`TypeError: Key name cannot be empty.`, `"." is not allowed as a key name.`, `KV PUT failed: 414 …`, `KV GET failed: 400 Invalid cache_ttl of 10. …`, `KV GET_BULK failed: 400 …`), `getWithMetadata()` reports `cacheStatus: "MISS"`, list cursors are workerd's, and a bulk get takes only `"text"` and `"json"`. A Queue takes any `delaySeconds` (a negative one is due at once), refuses as workerd (`Queue send failed: Payload Too Large`, `Content Type "text" requires a value of type string, …`, `Unknown Internal Error (15000)` from compatibility date 2026-03-12), honours the `queues_json_messages` and `queue_expose_error_codes` flags, and a batch whose body does not decode fails each delivery at once. `queue()` gets message ids of 32 hex digits and `bytes` bodies as an `ArrayBuffer`.

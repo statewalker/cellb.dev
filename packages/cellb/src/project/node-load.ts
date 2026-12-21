@@ -171,6 +171,9 @@ async function runBuilt(
     WebSocketPair: flags.includes("websocket_standard_binary_type")
       ? workersGlobals.StandardWebSocketPair
       : workersGlobals.WebSocketPair,
+    WebSocket: flags.includes("pedantic_wpt")
+      ? workersGlobals.PedanticWebSocket
+      : workersGlobals.WebSocket,
   };
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);

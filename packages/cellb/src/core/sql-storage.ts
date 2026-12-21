@@ -1,6 +1,6 @@
 import type { CommitChanges, SqlResult, SyncSqlDriver } from "../ports.js";
 import { LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE } from "./celld-schema.js";
-import { completeSqlStatements, lacksStatement } from "./sql-split.js";
+import { completeSqlStatements, lacksStatement, splitSqlStatements } from "./sql-split.js";
 import { sqliteMessage, workerdSqlError } from "./sqlite-errors.js";
 
 const FORBIDDEN_TXN = /^\s*(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i;
@@ -98,6 +98,13 @@ const SQLITE_PRAGMAS = new Set(
   ).split(" "),
 );
 const PRAGMA_REFUSED = "not authorized: SQLITE_AUTH";
+/** workerd's SqlStorageRegulator::allowTransactions() (api/sql.c++). */
+const TRANSACTIONS_REFUSED =
+  "To execute a transaction, please use the state.storage.transaction() or " +
+  "state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT " +
+  "statements. The JavaScript API is safer because it will automatically roll back on " +
+  "exceptions, and because it interacts correctly with Durable Objects' automatic atomic " +
+  "write coalescing.";
 
 /** Comments replaced by spaces; string literals and quoted identifiers kept as written. */
 function withoutComments(sql: string): string {
@@ -248,7 +255,8 @@ function refusal(query: string, kvColumn = "scope"): string | undefined {
   const pragma = pragmaRefusal(query);
   if (pragma) return pragma;
   const code = withoutLiterals(query);
-  if (FORBIDDEN_TXN.test(code) || FORBIDDEN_DDL.test(code)) return "not authorized";
+  if (FORBIDDEN_TXN.test(code)) return TRANSACTIONS_REFUSED;
+  if (FORBIDDEN_DDL.test(code)) return "not authorized";
   // workerd's authorizer: no sqlite_*() function, virtual tables of known modules only.
   const fn = INTERNAL_FUNCTION.exec(code);
   if (fn) return `not authorized to use function: ${fn[1]}`;
@@ -348,7 +356,7 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
     const rest = this.toArray();
     if (rest.length !== 1)
       throw new Error(
-        `Expected exactly one result from SQL query, but got ${rest.length === 0 ? "no" : "multiple"} results`,
+        `Expected exactly one result from SQL query, but got ${rest.length === 0 ? "no" : "multiple"} results.`,
       );
     return rest[0];
   }
@@ -474,11 +482,21 @@ export class SqlStorage {
   }
 
   exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): SqlStorageCursor<T> {
-    // Messages as celld words them (storage-details project).
+    // Messages as workerd words them (storage-details project): its own for a transaction
+    // statement, SQLite's (with the error code) for an internal table.
     const refused = refusal(query, this.kvColumn);
+    if (refused === TRANSACTIONS_REFUSED) throw new Error(refused);
+    const internal = refused === undefined ? undefined : /^access to (\w+)\./.exec(refused);
+    if (internal)
+      throw new Error(
+        this.#exists(internal[1].toLowerCase())
+          ? `${refused}: SQLITE_AUTH`
+          : `no such table: ${internal[1]}: SQLITE_ERROR`,
+      );
+    if (refused?.startsWith("not authorized")) throw new Error(`${refused}: SQLITE_AUTH`);
     if (refused) throw new Error(`SQL error: prepare SQL cursor: ${refused}`);
     if (countParameters(query) !== bindings.length)
-      throw new Error("SQL error: Wrong number of parameter bindings for SQL query.");
+      throw new Error("Wrong number of parameter bindings for SQL query.");
     // Statement after statement, as workerd and celld prepare them: none at all, or a last one
     // of comments alone, is refused.
     if (lacksStatement(query)) throw new Error("SQL code did not contain a statement.");
@@ -488,8 +506,12 @@ export class SqlStorage {
       throw new Error("database table is locked: SQLITE_LOCKED");
     let result: SqlResult;
     let failure: { error: unknown } | undefined;
+    // Several statements: all run, the cursor is the last one's (its rows and rowsWritten), as
+    // workerd's multi-statement exec() gives it.
+    const pieces = bindings.length ? [query] : splitSqlStatements(query);
     try {
-      result = this.internalExec(query, bindings);
+      for (const piece of pieces.slice(0, -1)) this.internalExec(piece);
+      result = this.internalExec(pieces.length > 1 ? pieces[pieces.length - 1] : query, bindings);
     } catch (raw) {
       const e = workerdSqlError(raw, query);
       const before = this.#rowsBeforeFailure(query, bindings, raw);
@@ -628,7 +650,11 @@ export class SqlStorage {
     const before = this.#totalChanges();
     for (const statement of statements) {
       const refused = refusal(statement);
-      if (refused) throw new Error(`SQL error: prepare ingested SQL: ${refused}`);
+      // celld's words here (sql-ingest, which cellb answers as celld does).
+      if (refused)
+        throw new Error(
+          `SQL error: prepare ingested SQL: ${refused === TRANSACTIONS_REFUSED ? "not authorized" : refused}`,
+        );
       try {
         this.#driver.exec(`EXPLAIN ${statement}`, []); // prepares it without running it
       } catch (e) {

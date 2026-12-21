@@ -16,6 +16,7 @@ import {
   startWorkerdClusterPort,
   workerdPeers,
 } from "../src/node.js";
+import { captureUncaught } from "./helpers.js";
 
 // CellB nodes in one cluster that speak workerd's peer protocol (statewalker/cellb.dev#270):
 // each serves its objects on a cluster port (CONNECT with the cluster key's MAC, then Cap'n Proto
@@ -132,9 +133,11 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     const a = await node(store);
     const b = await node(store, "another-cluster-key-xxxxxxxxxxxxxxxxxx");
     expect((await a.get("/inc/dave")).text).toBe("1");
+    const log = captureUncaught();
     const r = await b.get("/inc/dave");
-    expect(r.status).toBe(500);
-    expect(r.text).toMatch(/refused|unreachable/i);
+    log.stop();
+    expect([r.status, r.text]).toEqual([500, "Internal Server Error"]);
+    expect(log.lines.join("\n")).toMatch(/refused|unreachable/i);
   }, 30_000);
 
   it("a WebSocket to an object on another node crosses as one, both ways", async () => {

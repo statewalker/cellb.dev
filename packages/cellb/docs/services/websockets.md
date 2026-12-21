@@ -54,8 +54,21 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
 
 ## Where CellB matches workerd or celld
 
-- Either end of a `WebSocketPair` may `send()` before `accept()`, as on celld, which queues the
-  frame. workerd refuses it.
+- The ends of a `WebSocketPair` answer as workerd's, judged by recordings of `workerd serve`:
+  - `send()` before `accept()` throws a TypeError (celld queues the frame instead);
+  - `send(Blob)` sends the Blob's bytes as a binary message, counted in `bufferedAmount` at once
+    and sent in order with the sends around it;
+  - `onopen`, `onmessage`, `onclose` and `onerror` are event handlers: `null` by default, `null`
+    when given a non-object, and the handler runs where it was first set among the listeners;
+  - `accept({ allowHalfOpen: true })` does not reply to the peer's close: the end stays CLOSING
+    after its `close` event until its own `close()` (otherwise the reply is automatic, as with
+    `web_socket_auto_reply_to_close`).
+- A stub's `fetch()` answered with a WebSocket to a request without `Upgrade: websocket` rejects
+  with workerd's TypeError.
+- `new WebSocket(url)` is the host's client socket answering as workerd's: `binaryType` takes
+  only `"blob"` and `"arraybuffer"`, and `send()` while CONNECTING throws a TypeError, or the
+  standard's InvalidStateError with `pedantic_wpt`. The `CloseEvent` global is workerd's: its
+  `reason` replaces lone surrogates with U+FFFD, and Node, which has none, gets it.
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise. `webSocketMessage()` of a
   hibernatable socket always receives an `ArrayBuffer`.
@@ -73,5 +86,6 @@ tests (`wd-websocket-*`), on Node and in Chromium.
 - **A request that lost its `Upgrade` header on the way** is answered as a plain request
   (typically with `426 Upgrade Required`). A link that rebuilds requests must keep `Upgrade`
   ([Architecture](../architecture.md#what-breaks)).
-- Node's `WebSocket` takes `'BLOB'` as `'blob'`, and Chromium's `CloseEvent` keeps lone
-  surrogates in a close reason (the `wd-websocket-constructor-gaps` known gap).
+- **A client socket to a loopback or private address opens** (`new WebSocket("ws://127.0.0.1/")`).
+  `workerd serve` with a wrangler configuration connects only to public addresses
+  ([Gaps](../gaps.md)).

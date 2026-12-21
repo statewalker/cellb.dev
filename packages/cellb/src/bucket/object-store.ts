@@ -137,6 +137,12 @@ export function filesApiObjectStore(
       };
     },
     put(key, body, cond, attrs) {
+      // A file per key: an empty segment (`r2/<bucket>/`, R2's empty key) would be the
+      // directory of the keys below it, so this store cannot hold one.
+      if (key.split("/").includes(""))
+        return Promise.reject(
+          new Error(`this bucket (files) cannot store a key with an empty segment: "${key}"`),
+        );
       return serial(async () => {
         checkConditions(key, await this.get(key), cond);
         const etag = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;

@@ -157,8 +157,8 @@ describe("P04b cells behind a MessagePort (webrun-rpc + webrun-http-streams)", (
   it("errors cross the port with their message", async () => {
     const { remote, close } = await setup();
     await expect(remote.env.COUNTER.getByName("e").nope()).rejects.toThrow(
-      /nope is not a function/,
-    ); // celld's wording
+      'The RPC receiver does not implement the method "nope".',
+    ); // workerd's wording
     close();
   });
 

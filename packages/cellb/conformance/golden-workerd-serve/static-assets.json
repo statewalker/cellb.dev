@@ -8,7 +8,7 @@
         "location": null,
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "261",
-        "etag": "<etag:\"f11705f5580fc877-105-18f31fadfd9c117c\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -60,7 +60,7 @@
         "location": null,
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "261",
-        "etag": "<etag:\"f11705f5580fc877-105-18f31fadfd9c117c\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",

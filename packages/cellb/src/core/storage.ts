@@ -74,21 +74,24 @@ export class SyncKvStorage {
   }
   put(key: string, value: unknown): void {
     this.#init();
-    // As celld: `undefined` is a storable value; what structured clone refuses is a TypeError.
+    // `undefined` is a storable value here (an entry of put({ … }), kv.put()); what structured
+    // clone refuses is a DataCloneError, as on workerd.
     // ctx.exports.X({ props }) stubs are left to the codec, which stores them (workerd).
     try {
       structuredClone(withoutStoredStubs(value));
     } catch (e) {
-      // Worded as V8 (workerd, celld) words it, by cellb's V8 serializer: SpiderMonkey says
-      // "Function object could not be cloned." for V8's "() => 1 could not be cloned.".
+      // A DataCloneError worded as V8 (workerd) words it, by cellb's V8 serializer:
+      // SpiderMonkey says "Function object could not be cloned." for V8's "() => 1 could not be
+      // cloned.".
       try {
         serialize(withoutStoredStubs(value));
       } catch (v8) {
-        throw new TypeError((v8 as Error).message);
+        throw new DOMException((v8 as Error).message, "DataCloneError");
       }
       // Browsers prefix the engine message ("Failed to execute 'structuredClone' on …: ").
-      throw new TypeError(
+      throw new DOMException(
         (e as Error).message.replace(/^Failed to execute '[^']+' on '[^']+': /, ""),
+        "DataCloneError",
       );
     }
     this.#sql.checkWrite();
@@ -181,7 +184,11 @@ export class AsyncKvApi {
   put(entries: Record<string, unknown>): Promise<void>;
   put(keyOrEntries: string | Record<string, unknown>, value?: unknown): Promise<void> {
     return this.writeOp(() => {
-      if (typeof keyOrEntries === "string") return this.kv.put(keyOrEntries, value);
+      if (typeof keyOrEntries === "string") {
+        // workerd (api/actor-state.c++): put(key, undefined) is refused; put({ k: undefined }) not.
+        if (value === undefined) throw new TypeError("put() called with undefined value.");
+        return this.kv.put(keyOrEntries, value);
+      }
       const entries = Object.entries(keyOrEntries);
       checkKeys(entries.map(([k]) => k));
       for (const [k, v] of entries) this.kv.put(k, v);
@@ -197,6 +204,10 @@ export class AsyncKvApi {
     });
   }
   list<T = unknown>(opts?: ListOptions): Promise<Map<string, T>> {
+    if (opts?.start !== undefined && opts.startAfter !== undefined)
+      return Promise.reject(
+        new TypeError("list() cannot be called with both start and startAfter values."),
+      );
     return this.op(() => new Map(this.kv.list<T>(opts)));
   }
 }
@@ -470,10 +481,28 @@ export class DurableObjectStorage extends AsyncKvApi {
   getAlarm(_opts?: unknown): Promise<number | null> {
     return this.op(() => this.alarmSync());
   }
+  /** Whether the object's class has an alarm() handler (its host tells); unknown: it has. */
+  hasAlarmHandler: () => boolean = () => true;
   setAlarm(scheduledTime: number | Date, _opts?: unknown): Promise<void> {
-    // As celld: the time is coerced to a number and a non-number becomes 0 (due at once).
-    const n = scheduledTime instanceof Date ? scheduledTime.getTime() : Number(scheduledTime);
-    const at = Number.isNaN(n) ? 0 : n;
+    // As workerd (api/actor-state.c++, jsg's Date): a number or a Date, a valid one, and only
+    // for a class with an alarm() handler.
+    if (typeof scheduledTime !== "number" && !(scheduledTime instanceof Date))
+      return Promise.reject(
+        new TypeError(
+          "Failed to execute 'setAlarm' on 'DurableObjectStorage': parameter 1 is not of type 'date'.",
+        ),
+      );
+    const at = scheduledTime instanceof Date ? scheduledTime.getTime() : scheduledTime;
+    if (!Number.isFinite(at))
+      return Promise.reject(
+        new TypeError("The value cannot be converted because it is not a valid Date."),
+      );
+    if (!this.hasAlarmHandler())
+      return Promise.reject(
+        new TypeError(
+          "Your Durable Object class must have an alarm() handler in order to call setAlarm()",
+        ),
+      );
     return this.writeOp(() => {
       this.#meta();
       this.kv.tables.setAlarm(this.kv.exec, at);

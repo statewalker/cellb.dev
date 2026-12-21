@@ -79,13 +79,18 @@ describe.each(drivers)("P02 [%s]", (_name, opener) => {
     it("rejects SQL-level transactions and access to internal _cf_ tables", async () => {
       const { inObject } = probeRuntime();
       await inObject("g", (ctx) => {
+        // workerd's wording (conformance/projects/storage-details)
         expect(() => ctx.storage.sql.exec("BEGIN")).toThrow(
-          /not authorized|please use the state\.storage\.transaction\(\)/,
+          /^To execute a transaction, please use the state.storage.transaction\(\)/,
         );
-        expect(() => ctx.storage.sql.exec("SAVEPOINT x")).toThrow(/not authorized/);
+        expect(() => ctx.storage.sql.exec("SAVEPOINT x")).toThrow(/To execute a transaction/);
+        // SQLite's own words: no such table until the KV API has made it, then refused.
+        expect(() => ctx.storage.sql.exec("SELECT * FROM _cf_KV")).toThrow(
+          "no such table: _cf_KV: SQLITE_ERROR",
+        );
         ctx.storage.kv.put("k", 1);
         expect(() => ctx.storage.sql.exec("SELECT * FROM _cf_KV")).toThrow(
-          /access to _cf_KV\.scope is prohibited/,
+          /^access to _cf_KV\.(scope|key) is prohibited: SQLITE_AUTH$/,
         );
       });
     });

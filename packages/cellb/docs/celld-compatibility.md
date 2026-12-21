@@ -12,15 +12,15 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
 | Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes (celld's code) | yes | `kv`, `kv-values` |
-| Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
+| KV | supported | yes: celld's storage, workerd serve's binding | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
+| Queues | supported | yes: celld's queue cell, workerd serve's binding | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
 | D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
-| Static assets | supported | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
+| Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, CellB passes it) |
+| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, the last two judged by `workerd serve` |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
 | Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |
@@ -36,10 +36,14 @@ A project that runs on celld (`wrangler.jsonc` plus its `main`) loads unchanged 
 compares transcripts and user logs ([Conformance](conformance.md)). Behaviours that only show in
 those transcripts, and that CellB matches:
 
-- An uncaught error answers `500`, `content-type: application/json`, body
-  `Worker failed: rejected: <name>: <message>`. A handler returning something other than a
-  `Response` is sent as its text with status 200.
-- An inbound request has `request.cf` set to `{}`.
+- An uncaught error answers as workerd serve does: `500`, no `content-type`, body
+  `Internal Server Error`, with `Uncaught <stack>` on stderr (celld answers
+  `Worker failed: rejected: <name>: <message>` as JSON). After `ctx.passThroughOnException()` the
+  500 has no body. A handler returning something other than a `Response` fails with workerd's
+  `TypeError: Incorrect type for Promise: the Promise did not resolve to 'Response'.` (celld sends
+  it as text with status 200).
+- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }`, as workerd serve gives a
+  local client (celld: `{}`).
 - Non-JS imports follow wrangler's module rules: `import mod from "./add.wasm"` (or
   `./add.wasm?module`) is a compiled `WebAssembly.Module`, as workerd's `CompiledWasm`; `.bin` is an
   `ArrayBuffer` (`Data`); `.txt`, `.html` and `.sql` are strings (`Text`, a BOM kept). The project's
@@ -56,20 +60,34 @@ those transcripts, and that CellB matches:
 - A promise the Worker leaves rejected concerns the Worker, not the host. celld ignores it and
   workerd logs it. On Node, where the Worker shares the host's process, CellB sends it to
   `onUnhandledRejection` (default: one line on stderr, outside the Worker's console) instead of the
-  process's `unhandledRejection` listeners.
-- A Durable Object `stub.fetch()` whose handler throws rejects with `rejected: <name>: <message>`; RPC
-  errors keep their name, message and own properties such as `code`.
-- SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
-  prohibited`); `sql.exec()` with several statements sums `rowsWritten`. SQLite's own errors carry
-  workerd's code suffix (`no such table: t: SQLITE_ERROR`, `database table is locked:
-  SQLITE_LOCKED`), as workerd serve words them.
+  process's `unhandledRejection` listeners. As in workerd, the Worker's global
+  `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
+  browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
+- Errors crossing a Durable Object stub (`fetch()` and RPC) cross as workerd's V8 serialization
+  carries them: the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any
+  other becomes an `Error`, with the message and `cause` kept and own properties such as `code`
+  dropped (celld wraps a fetch handler's error as `rejected: <name>: <message>`). A missing RPC
+  method is workerd's `The RPC receiver does not implement the method "<name>".`
+- SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
+  `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
+  `sql.exec()` with several statements returns the last statement's cursor, as workerd.
+  `sql.ingest()` keeps celld's `not authorized`. SQLite's own errors carry workerd's code
+  suffix (`no such table: t: SQLITE_ERROR`, `database table is locked: SQLITE_LOCKED`).
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
   celld. Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
   `getBookmarkForTime()` and `onNextSessionRestoreBookmark()` refuse (no point-in-time recovery).
-- KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
-  `R2 <op> (binding <NAME>): …`).
-- Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
-  refuses).
+- KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:
+  400 …`, `Queue send failed: Payload Too Large`, `<op>: <message> (<code>)` for R2 (celld says
+  `R2 <op> (binding <NAME>): …`), with workerd's checks (a Queue takes any delay, KV refuses `"."`),
+  message ids of 32 hex digits and `bytes` bodies as an `ArrayBuffer` in `queue()`
+  ([KV](services/kv.md), [Queues](services/queues.md), [R2](services/r2.md)).
+- A `WebSocketPair` end refuses `send()` before `accept()` with a TypeError, as workerd does
+  (celld queues the frame), and a stub's `fetch()` answered with a WebSocket to a request without
+  `Upgrade: websocket` rejects with workerd's TypeError (celld's is an Error).
+- WebSockets otherwise follow workerd where celld differs: `send(Blob)` sends the Blob's bytes
+  (celld sends `"[object Blob]"`), the `onX` attributes are event handlers, `accept({
+  allowHalfOpen: true })` keeps an end CLOSING after the peer's close, and `send()` on a
+  `new WebSocket()` while CONNECTING throws TypeError (InvalidStateError with `pedantic_wpt`).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise (loaded Workers always get the
   latter). `webSocketMessage()` of a hibernatable socket always receives an `ArrayBuffer`.
@@ -220,8 +238,7 @@ CellB follows celld, including its deviations from Cloudflare, with these except
 
 | Behaviour | celld 0.6.3 | CellB |
 |---|---|---|
-| A nested `dir/index.html` | redirected to `dir/` and then not served (a celld bug) | served, as on Cloudflare; the comparison omits that request |
-| Asset paths ending in `/`, except the root | 404 (a celld bug) | as on Cloudflare; unit-tested instead |
+| Static assets | celld's asset server (a nested `dir/index.html` and paths ending in `/` not served, `Range` answered with 206) | workerd serve's ([Static assets](services/static-assets.md)); judged against workerd's recording |
 | `SELECT` from `_cf_METADATA` | reports `.scope` | reports `.key` |
 | A column named `_cf_col`, `ALTER TABLE … RENAME TO _cf_t2` | allowed | rejected |
 | `new Response("text")` | no `Content-Type` | `text/plain;charset=UTF-8`, as Fetch adds it; aligned in the comparison |

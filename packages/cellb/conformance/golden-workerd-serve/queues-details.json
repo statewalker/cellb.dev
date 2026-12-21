@@ -7,7 +7,7 @@
       "contentType": "application/json",
       "body": {
         "bigMessage": "Error: Queue send failed: Payload Too Large",
-        "negativeDelay": {
+        "hugeDelay": {
           "metadata": {
             "metrics": {
               "backlogCount": 1,
@@ -16,7 +16,7 @@
             }
           }
         },
-        "hugeDelay": {
+        "maxDelay": {
           "metadata": {
             "metrics": {
               "backlogCount": 2,
@@ -25,21 +25,12 @@
             }
           }
         },
-        "maxDelay": {
-          "metadata": {
-            "metrics": {
-              "backlogCount": 3,
-              "backlogBytes": 3,
-              "oldestMessageTimestamp": "<string>"
-            }
-          }
-        },
         "badType": "TypeError: Unsupported queue message content type: yaml",
         "fn": {
           "metadata": {
             "metrics": {
-              "backlogCount": 4,
-              "backlogBytes": 12,
+              "backlogCount": 3,
+              "backlogBytes": 11,
               "oldestMessageTimestamp": "<string>"
             }
           }
@@ -48,7 +39,16 @@
         "emptyBatch": "TypeError: sendBatch() requires at least one message",
         "batch101": "Error: Queue sendBatch failed: Payload Too Large",
         "batchBytes": "Error: Queue sendBatch failed: Payload Too Large",
-        "sendResult": "object"
+        "sendResult": "object",
+        "negativeDelay": {
+          "metadata": {
+            "metrics": {
+              "backlogCount": 5,
+              "backlogBytes": 15,
+              "oldestMessageTimestamp": "<string>"
+            }
+          }
+        }
       }
     },
     {
@@ -65,6 +65,13 @@
       "contentType": "application/json",
       "body": [
         {
+          "k": "1",
+          "shape": "1",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        },
+        {
           "k": "ArrayBuffer:1,2,3",
           "shape": "ArrayBuffer:1,2,3",
           "idLooksLikeUuid": false,
@@ -74,6 +81,13 @@
         {
           "k": "json",
           "shape": "{\"k\":\"json\",\"d\":\"1970-01-01T00:00:00.000Z\"}",
+          "idLooksLikeUuid": false,
+          "timestampIsDate": true,
+          "attempts": 1
+        },
+        {
+          "k": "r",
+          "shape": "\"r\"",
           "idLooksLikeUuid": false,
           "timestampIsDate": true,
           "attempts": 1

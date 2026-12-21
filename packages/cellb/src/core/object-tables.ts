@@ -206,10 +206,12 @@ const NAME_KEY = 0x63656c6c; // "cell"
 /** workerd's `_cf_METADATA` key of its local development bookmark (an integer). */
 const BOOKMARK_KEY = 2;
 
+// Spelled as workerd's (util/sqlite-kv.c++, util/sqlite-metadata.c++): SQLite keeps the text in
+// sqlite_master, so a new file's schema is byte for byte a `workerd serve --data-dir` one's.
 const KV_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID";
+  "CREATE TABLE IF NOT EXISTS _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID";
 const METADATA_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_METADATA (key INTEGER PRIMARY KEY, value BLOB)";
+  "CREATE TABLE IF NOT EXISTS _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )";
 
 /** Whether a statement failed because a table it names does not exist (yet). */
 const noTable = (e: unknown) => /no such table/i.test(String((e as Error)?.message ?? e));

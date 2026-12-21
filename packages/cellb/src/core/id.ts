@@ -92,6 +92,6 @@ export function newUniqueId(ns: string): DurableObjectId {
 export function validateId(ns: string, hex: string): DurableObjectId {
   const id = new DurableObjectId(hex);
   if (withSuffix(ns, hexToBytes(hex.slice(0, 32))) !== hex)
-    throw new TypeError("Durable Object ID is not valid for this namespace");
+    throw new TypeError("Durable Object ID is not valid for this namespace.");
   return id;
 }

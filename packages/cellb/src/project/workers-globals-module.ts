@@ -13,9 +13,11 @@ export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export { gatedTimerCallback } from "../core/critical-sections.js";
 export {
   CellsResponse,
+  PedanticWorkersWebSocket as PedanticWebSocket,
   StandardWebSocketPair,
   WebSocketPair,
   WebSocketRequestResponsePair,
+  WorkersCloseEvent as CloseEvent,
   WorkersWebSocket as WebSocket,
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";

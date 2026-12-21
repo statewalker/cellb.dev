@@ -25,7 +25,10 @@ CellB's behaviour is being aligned with the real `workerd serve` in every area, 
 storage format. Until a scenario is aligned it is still judged by celld 0.6.3, as below. P73
 (`test/p73-workerd-serve-conformance.test.ts`) replays `workerd serve`'s answers, and
 `conformance/workerd-serve-differs.ts` lists what is left to align
-([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). The
+[compatibility matrix](workerd-matrix.md) shows, feature by feature and scenario by scenario,
+what `workerd serve` records and where CellB answers as it does; `conformance/workerd-matrix.ts`
+generates it, and `test/workerd-matrix.test.ts` fails when it is out of date.
 
 ## Where CellB follows workerd instead
 
@@ -47,12 +50,27 @@ celld transcript is recorded too, so the difference stays on file, and it carrie
 
 Every other scenario is still judged by celld. A scenario moves to workerd's judgement once CellB
 answers as workerd serve does: the ADR above is the reason. For scenarios that only
-`workerd serve` records (KV, D1, R2, Queues, static assets), the judge must first read
+`workerd serve` records (KV, D1, Queues), the judge must first read
 `conformance/golden-workerd-serve/` ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
+
+Static assets (`static-assets`, `assets-api`, `assets-force`, `assets-drop`) and R2 (`r2-api`,
+`r2-details`) are judged by `workerd serve` (`judge: "workerd-serve"`). An asset's ETag is
+compared by shape only (`<etag>`): workerd hashes a file's path, size and modification time,
+CellB its bytes.
 
 Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): CellB runs workerd's own
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
+So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
+`miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub` and
+`wd-actor-fetch-rejection`. P09 and Chromium run a `judge: "workerd-serve"` scenario over the
+workerd storage format, as P73 does, so its ids and stored layout are workerd's.
+
+WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
+`workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
+`onX` handlers, half-open closes, the client socket and `CloseEvent`). `wsclient` stays with celld:
+`workerd serve` refuses its client socket to the loopback reference server (see
+`workerd-serve-differs.ts`).
 
 A scenario may restart its runtime (a `{ restart: true }` step): `record-workerd-serve.ts` stops
 `workerd serve` and starts it again on the same data directory, and CellB's runners close the

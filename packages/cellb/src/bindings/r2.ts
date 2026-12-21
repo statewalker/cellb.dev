@@ -34,49 +34,50 @@ export interface StoredMeta {
 }
 
 export class R2Object {
-  readonly key: string;
-  readonly version: string;
-  readonly size: number;
-  readonly etag: string;
-  readonly httpEtag: string;
-  readonly uploaded: Date;
-  readonly httpMetadata: R2HTTPMetadata;
-  readonly customMetadata: Record<string, string>;
-  readonly checksums: { md5?: ArrayBuffer };
+  // Declared, and serialized, in the order workerd's own R2Object lists its properties.
   readonly storageClass = "Standard";
   readonly range?: { offset: number; length: number };
+  readonly customMetadata: Record<string, string>;
+  readonly httpMetadata: R2HTTPMetadata;
+  readonly uploaded: Date;
+  readonly checksums: { md5?: ArrayBuffer };
+  readonly httpEtag: string;
+  readonly etag: string;
+  readonly size: number;
+  readonly version: string;
+  readonly key: string;
   constructor(m: StoredMeta, range?: { offset: number; length: number }) {
-    this.key = m.key;
-    this.version = m.version;
-    this.size = m.size;
-    this.etag = m.etag;
-    this.httpEtag = `"${m.etag}"`;
-    this.uploaded = new Date(m.uploaded);
-    this.httpMetadata = { ...m.httpMetadata };
+    if (range) this.range = range;
     this.customMetadata = { ...m.customMetadata };
+    this.httpMetadata = { ...m.httpMetadata };
+    this.uploaded = new Date(m.uploaded);
     // The MD5 of the bytes: recorded separately when the etag is not it (celld's bucket), and
     // "" when the object has none (a multipart object).
     const bytes = (m.md5 ?? m.etag).match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [];
     this.checksums = bytes.length ? { md5: new Uint8Array(bytes).buffer } : {};
-    if (range) this.range = range;
+    this.httpEtag = `"${m.etag}"`;
+    this.etag = m.etag;
+    this.size = m.size;
+    this.version = m.version;
+    this.key = m.key;
   }
-  /** The JSON form celld gives an R2Object (r2-details project): checksums as hex. */
+  /** The JSON form workerd gives an R2Object (r2-details project): checksums as hex. */
   toJSON() {
     const md5 = this.checksums.md5
       ? [...new Uint8Array(this.checksums.md5)].map((b) => b.toString(16).padStart(2, "0")).join("")
       : undefined;
     return {
-      key: this.key,
-      version: this.version,
-      size: this.size,
-      etag: this.etag,
-      httpEtag: this.httpEtag,
-      uploaded: this.uploaded.toISOString(),
-      httpMetadata: this.httpMetadata,
-      customMetadata: this.customMetadata,
-      ...(this.range ? { range: this.range } : {}),
-      checksums: md5 ? { md5 } : {},
       storageClass: this.storageClass,
+      ...(this.range ? { range: this.range } : {}),
+      customMetadata: this.customMetadata,
+      httpMetadata: this.httpMetadata,
+      uploaded: this.uploaded.toISOString(),
+      checksums: md5 ? { md5 } : {},
+      httpEtag: this.httpEtag,
+      etag: this.etag,
+      size: this.size,
+      version: this.version,
+      key: this.key,
     };
   }
   writeHttpMetadata(headers: Headers): void {
@@ -201,41 +202,121 @@ export interface R2Conditional {
   secondsGranularity?: boolean;
 }
 
-function conditionOf(onlyIf: R2Conditional | Headers | undefined): R2Conditional | undefined {
-  if (!(onlyIf instanceof Headers)) return onlyIf;
-  const unquote = (v: string | null) =>
-    v?.replace(/^W\//, "").replace(/^"(.*)"$/, "$1") ?? undefined;
-  const date = (v: string | null) => (v ? new Date(v) : undefined);
+type Etag = { type: "wildcard" } | { type: "strong" | "weak"; value: string };
+interface Condition {
+  etagMatches?: Etag[];
+  etagDoesNotMatch?: Etag[];
+  uploadedBefore?: number;
+  uploadedAfter?: number;
+  secondsGranularity: boolean;
+}
+
+/** workerd's parseConditionalEtagHeader: an If-Match / If-None-Match list. */
+function parseEtagHeader(header: string): Etag[] {
+  const out: Etag[] = [];
+  let h = header;
+  let commaRequired = false;
+  for (;;) {
+    h = h.replace(/^[ \t]+/, "");
+    if (!h) return out;
+    const c = h[0];
+    if (c === ",") {
+      h = h.slice(1);
+      commaRequired = false;
+      continue;
+    }
+    if (c === "*") {
+      if (commaRequired)
+        throw new Error(
+          "Comma was expected to separate etags. Encountered a wildcard character '*' instead.",
+        );
+      return [{ type: "wildcard" }];
+    }
+    if (c !== "W" && c !== '"') return out;
+    if (commaRequired)
+      throw new Error(
+        c === "W"
+          ? "Comma was expected to separate etags. Encountered a weak quotation character 'W' instead. This would otherwise indicate the start of a new weak etag."
+          : `Comma was expected to separate etags. Encountered a double quote character '"' instead. This would otherwise indicate the start of a new strong etag.`,
+      );
+    if (c === "W") {
+      if (!(h.length > 2 && h[1] === "/" && h[2] === '"'))
+        throw new Error("Weak etags must start with W/ and their value must be quoted");
+      h = h.slice(3);
+    } else h = h.slice(1);
+    const q = h.indexOf('"');
+    if (q < 0) throw new Error("Unclosed double quote for Etag");
+    out.push({ type: c === "W" ? "weak" : "strong", value: h.slice(0, q) });
+    h = h.slice(q + 1);
+    commaRequired = true;
+  }
+}
+
+/** An onlyIf, as workerd's binding unwraps it (an object or the equivalent HTTP headers). */
+function conditionOf(onlyIf: R2Conditional | Headers | undefined): Condition | undefined {
+  if (!onlyIf) return undefined;
+  if (onlyIf instanceof Headers) {
+    const c: Condition = { secondsGranularity: true };
+    const list = (name: string) => {
+      const v = onlyIf.get(name);
+      if (v === null) return undefined;
+      const etags = parseEtagHeader(v);
+      if (!etags.length) throw new Error(`Invalid ETag in ${name} header`);
+      return etags;
+    };
+    c.etagMatches = list("if-match");
+    c.etagDoesNotMatch = list("if-none-match");
+    const date = (name: string) => {
+      const v = onlyIf.get(name);
+      return v === null ? undefined : new Date(v).getTime();
+    };
+    c.uploadedAfter = date("if-modified-since");
+    c.uploadedBefore = date("if-unmodified-since");
+    return c;
+  }
+  const single = (v: string | undefined): Etag[] | undefined => {
+    if (v === undefined) return undefined;
+    if (v.startsWith('"') && v.endsWith('"'))
+      throw new TypeError(`Conditional ETag should not be wrapped in quotes (${v}).`);
+    return v === "*" ? [{ type: "wildcard" }] : [{ type: "strong", value: v }];
+  };
   return {
-    etagMatches: unquote(onlyIf.get("if-match")),
-    etagDoesNotMatch: unquote(onlyIf.get("if-none-match")),
-    uploadedBefore: date(onlyIf.get("if-unmodified-since")),
-    uploadedAfter: date(onlyIf.get("if-modified-since")),
-    secondsGranularity: true,
+    etagMatches: single(onlyIf.etagMatches),
+    etagDoesNotMatch: single(onlyIf.etagDoesNotMatch),
+    uploadedBefore:
+      onlyIf.uploadedBefore === undefined ? undefined : new Date(onlyIf.uploadedBefore).getTime(),
+    uploadedAfter:
+      onlyIf.uploadedAfter === undefined ? undefined : new Date(onlyIf.uploadedAfter).getTime(),
+    secondsGranularity: onlyIf.secondsGranularity ?? false,
   };
 }
 
-/** Evaluates a conditional against a stored object (no object: only etagMatches fails). */
-function conditionHolds(c: R2Conditional | undefined, m: StoredMeta | undefined): boolean {
+/**
+ * Whether an object passes a condition, as R2's gateway decides (RFC 7232, section 6): workerd's
+ * r2.js `passes`, after Miniflare's `_testR2Conditional`. No object: only a match fails.
+ */
+function conditionHolds(c: Condition | undefined, m: StoredMeta | undefined): boolean {
   if (!c) return true;
-  const etagIn = (list: string) => list.split(",").map((e) => e.trim().replace(/^"(.*)"$/, "$1"));
-  if (
-    c.etagMatches !== undefined &&
-    (!m || !(c.etagMatches === "*" || etagIn(c.etagMatches).includes(m.etag)))
-  )
-    return false;
-  if (
-    c.etagDoesNotMatch !== undefined &&
-    m &&
-    (c.etagDoesNotMatch === "*" || etagIn(c.etagDoesNotMatch).includes(m.etag))
-  )
-    return false;
-  if (m) {
-    const t = c.secondsGranularity ? Math.floor(m.uploaded / 1000) * 1000 : m.uploaded;
-    if (c.uploadedBefore && !(t < new Date(c.uploadedBefore).getTime())) return false;
-    if (c.uploadedAfter && !(t > new Date(c.uploadedAfter).getTime())) return false;
-  }
-  return true;
+  const matches = c.etagMatches?.length ? c.etagMatches : undefined;
+  const noneMatch = c.etagDoesNotMatch?.length ? c.etagDoesNotMatch : undefined;
+  if (!m) return matches === undefined && c.uploadedAfter === undefined;
+  const has = (list: Etag[], weak: boolean) =>
+    list.some(
+      (e) => e.type === "wildcard" || (e.value === m.etag && (e.type === "strong" || weak)),
+    );
+  const t = (ms: number) => (c.secondsGranularity ? Math.floor(ms / 1000) * 1000 : ms);
+  const ifMatch = matches === undefined || has(matches, false);
+  const ifNoneMatch = noneMatch === undefined || !has(noneMatch, true);
+  const uploaded = t(m.uploaded);
+  const ifModifiedSince =
+    c.uploadedAfter === undefined ||
+    t(c.uploadedAfter) < uploaded ||
+    (noneMatch !== undefined && ifNoneMatch);
+  const ifUnmodifiedSince =
+    c.uploadedBefore === undefined ||
+    uploaded < t(c.uploadedBefore) ||
+    (matches !== undefined && ifMatch);
+  return ifMatch && ifNoneMatch && ifModifiedSince && ifUnmodifiedSince;
 }
 
 /**
@@ -262,7 +343,8 @@ export interface R2Backend {
 }
 
 export function filesR2Backend(files: FilesApi, root: string): R2Backend {
-  const objectPath = (key: string) => `${root}/objects/${enc(key)}`;
+  // The empty key's bytes: `objects/` is the directory (no other key encodes to `%empty`).
+  const objectPath = (key: string) => `${root}/objects/${enc(key) || "%empty"}`;
   const metaPath = (key: string) => `${root}/meta/${enc(key)}.json`;
   return {
     async meta(key) {
@@ -312,20 +394,71 @@ export function r2Bucket(files: FilesApi, root: string, binding = "BUCKET") {
   return r2BucketOn(filesR2Backend(files, root), binding);
 }
 
-export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
+/**
+ * R2's errors as workerd's R2 server (`src/workerd/server/r2/r2.js`, after Miniflare's
+ * simulator) gives them, and its binding throws them: `<op>: <message> (<v4 code>)`.
+ */
+const R2_ERRORS = {
+  EntityTooLarge: [100100, "Your proposed upload exceeds the maximum allowed object size."],
+  MetadataTooLarge: [10012, "Your metadata headers exceed the maximum allowed metadata size."],
+  InvalidObjectName: [10020, "The specified object name is not valid."],
+  InvalidMaxKeys: [10022, "MaxKeys params must be positive integer <= 1000."],
+  NoSuchUpload: [10024, "The specified multipart upload does not exist."],
+  InvalidPart: [10025, "One or more of the specified parts could not be found."],
+  BadDigest: [10037, ""],
+  InvalidRange: [10039, "The requested range is not satisfiable"],
+} as const;
+
+function r2Error(op: string, name: keyof typeof R2_ERRORS, message?: string): Error {
+  const [code, text] = R2_ERRORS[name];
+  return new Error(`${op}: ${message ?? text} (${code})`);
+}
+
+const MAX_KEY = 1024;
+const MAX_VALUE = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
+const MAX_METADATA = 8192;
+const MAX_LIST = 1000;
+
+/** customMetadata's size as R2 counts it: a string with a character from U+0100 counts twice. */
+function metadataSize(custom: Record<string, string>): number {
+  const len = (v: string) => ([...v].some((c) => c.charCodeAt(0) >= 256) ? v.length * 2 : v.length);
+  return Object.entries(custom).reduce((n, [k, v]) => n + len(k) + len(String(v)), 0);
+}
+
+const CHECKSUMS = [
+  ["sha1", "SHA-1"],
+  ["sha256", "SHA-256"],
+  ["sha384", "SHA-384"],
+  ["sha512", "SHA-512"],
+] as const;
+
+const hexOf = (v: string | ArrayBuffer | ArrayBufferView) =>
+  typeof v === "string"
+    ? v.toLowerCase()
+    : bytesToHex(
+        v instanceof ArrayBuffer
+          ? new Uint8Array(v)
+          : new Uint8Array(v.buffer, v.byteOffset, v.byteLength),
+      );
+
+export function r2BucketOn(backend: R2Backend, _binding = "BUCKET") {
   const readMeta = (key: string) => backend.meta(key);
-  // celld's messages: "R2 <op> (binding <name>): a key is 1 to 1024 bytes, not <n>".
+  // workerd's r2.js `key()`: at most 1024 UTF-8 bytes (an empty key is a key), and no `.` or
+  // `..` segment.
   const checkKey = (key: string, op = "get") => {
-    const n = new TextEncoder().encode(String(key)).byteLength;
-    if (n < 1 || n > 1024)
-      throw new Error(`R2 ${op} (binding ${binding}): a key is 1 to 1024 bytes, not ${n}`);
+    const k = String(key);
+    if (
+      new TextEncoder().encode(k).byteLength > MAX_KEY ||
+      k.split("/").some((s) => s === "." || s === "..")
+    )
+      throw r2Error(op, "InvalidObjectName");
   };
 
   return {
     async head(key: string): Promise<R2Object | null> {
       checkKey(key, "head");
       const m = await readMeta(key);
-      return m ? new R2Object(m) : null;
+      return m ? new R2Object(m, { offset: 0, length: m.size }) : null;
     },
 
     async get(
@@ -338,30 +471,50 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
       checkKey(key, "get");
       const m = await readMeta(key);
       if (!m) return null;
-      // A failed condition returns the object's metadata without a body.
-      if (!conditionHolds(conditionOf(options.onlyIf), m)) return new R2Object(m);
+      // A failed condition returns the object's metadata without a body, all of it its range.
+      if (!conditionHolds(conditionOf(options.onlyIf), m))
+        return new R2Object(m, { offset: 0, length: m.size });
       const bytes = (await backend.body(key)) ?? new Uint8Array();
-      let r = options.range;
+      const size = bytes.byteLength;
+      // r2.js's toRange: a Range header it cannot use, or one past the end, reads all of it.
+      let first: number | undefined;
+      let last: number | undefined;
+      let suffix: number | undefined;
+      const r = options.range;
       if (r instanceof Headers) {
-        const h = /^bytes=(\d*)-(\d*)$/.exec(r.get("range") ?? "");
-        r = h
-          ? h[1] === ""
-            ? { suffix: Number(h[2]) }
-            : {
-                offset: Number(h[1]),
-                length: h[2] === "" ? undefined : Number(h[2]) - Number(h[1]) + 1,
-              }
-          : undefined;
+        const h = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(r.get("range") ?? "");
+        if (h && !(h[1] === "" && h[2] === "") && !(h[1] === "" && Number(h[2]) === 0)) {
+          if (h[1] === "") suffix = Number(h[2]);
+          else if (h[2] === "" || Number(h[1]) <= Number(h[2])) {
+            first = Number(h[1]);
+            last = h[2] === "" ? undefined : Number(h[2]);
+          }
+          if (first !== undefined && first >= size) first = last = undefined;
+        }
+      } else if (r) {
+        if (r.suffix !== undefined) {
+          if (!(r.suffix > 0)) throw r2Error("get", "InvalidRange");
+          suffix = r.suffix;
+        } else if (r.offset !== undefined || r.length !== undefined) {
+          if (r.length !== undefined && !(r.length > 0)) throw r2Error("get", "InvalidRange");
+          first = r.offset ?? 0;
+          last = r.length === undefined ? undefined : first + r.length - 1;
+          // Past the end: none of it at the end, else not satisfiable.
+          if (first >= size) {
+            if (first !== size) throw r2Error("get", "InvalidRange");
+            return new R2ObjectBody(m, new Uint8Array(), { offset: size, length: 0 });
+          }
+        }
       }
-      // A full read reports the whole object as its range (workerd/celld behaviour).
-      if (!r) return new R2ObjectBody(m, bytes, { offset: 0, length: bytes.byteLength });
-      const offset =
-        r.suffix !== undefined ? Math.max(0, bytes.byteLength - r.suffix) : (r.offset ?? 0);
-      const length =
-        r.suffix !== undefined
-          ? bytes.byteLength - offset
-          : (r.length ?? bytes.byteLength - offset);
-      return new R2ObjectBody(m, bytes.slice(offset, offset + length), { offset, length });
+      let offset = 0;
+      let end = size;
+      if (suffix !== undefined) offset = Math.max(0, size - suffix);
+      else if (first !== undefined) {
+        offset = first;
+        end = last === undefined ? size : Math.min(size, last + 1);
+      }
+      // A full read reports the whole object as its range (workerd behaviour).
+      return new R2ObjectBody(m, bytes.slice(offset, end), { offset, length: end - offset });
     },
 
     async put(
@@ -371,26 +524,42 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
         httpMetadata?: R2HTTPMetadata | Headers;
         customMetadata?: Record<string, string>;
         md5?: string | ArrayBuffer;
+        sha1?: string | ArrayBuffer;
+        sha256?: string | ArrayBuffer;
+        sha384?: string | ArrayBuffer;
+        sha512?: string | ArrayBuffer;
         onlyIf?: R2Conditional | Headers;
       } = {},
     ): Promise<R2Object | null> {
       checkKey(key, "put");
+      const customMetadata = { ...options.customMetadata };
+      if (metadataSize(customMetadata) > MAX_METADATA) throw r2Error("put", "MetadataTooLarge");
       // A refused condition stores nothing and returns null.
       if (options.onlyIf && !conditionHolds(conditionOf(options.onlyIf), await readMeta(key)))
         return null;
       const bytes = await toBytes(value);
+      if (bytes.byteLength > MAX_VALUE) throw r2Error("put", "EntityTooLarge");
       const etag = bytesToHex(md5(bytes));
-      if (options.md5 !== undefined) {
-        const expected =
-          typeof options.md5 === "string" ? options.md5 : bytesToHex(new Uint8Array(options.md5));
-        if (expected.toLowerCase() !== etag)
-          throw new Error(
-            `R2 put: the md5 checksum of the body is ${etag}, not the ${expected} the caller asserted`,
-          );
+      // The checksums a put names must be the body's (r2.js `checked`).
+      const badDigest = (name: string, given: string, got: string) =>
+        r2Error(
+          "put",
+          "BadDigest",
+          `The ${name} checksum you specified did not match what we received.\nYou provided a ${name} checksum with value: ${given}\nActual ${name} was: ${got}`,
+        );
+      if (options.md5 !== undefined && hexOf(options.md5) !== etag)
+        throw badDigest("MD5", hexOf(options.md5), etag);
+      for (const [field, name] of CHECKSUMS) {
+        const given = options[field];
+        if (given === undefined) continue;
+        const got = bytesToHex(
+          new Uint8Array(await crypto.subtle.digest(name, bytes as BufferSource)),
+        );
+        if (hexOf(given) !== got) throw badDigest(name, hexOf(given), got);
       }
       const meta = await backend.write(key, bytes, {
         httpMetadata: httpMetadataOf(options.httpMetadata),
-        customMetadata: { ...options.customMetadata },
+        customMetadata,
         md5: etag,
       });
       return new R2Object(meta);
@@ -404,6 +573,8 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
       } = {},
     ) {
       checkKey(key, "createMultipartUpload");
+      if (metadataSize({ ...options.customMetadata }) > MAX_METADATA)
+        throw r2Error("createMultipartUpload", "MetadataTooLarge");
       const uploadId = crypto.randomUUID().replace(/-/g, "");
       await backend.scratch.write(
         `${uploadId}/upload.json`,
@@ -421,12 +592,9 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
     /** A handle on an open upload; parts live under {root}/multipart/{uploadId}/ until complete or abort. */
     resumeMultipartUpload(key: string, uploadId: string) {
       const dir = uploadId;
-      const info = async () => {
+      const info = async (op: string) => {
         const raw = await backend.scratch.read(`${dir}/upload.json`);
-        if (!raw)
-          throw new Error(
-            "completeMultipartUpload: The specified multipart upload does not exist. (10024)",
-          );
+        if (!raw) throw r2Error(op, "NoSuchUpload");
         return JSON.parse(new TextDecoder().decode(raw)) as {
           key: string;
           httpMetadata: R2HTTPMetadata;
@@ -439,7 +607,7 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
         async uploadPart(partNumber: number, value: R2PutValue) {
           if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000)
             throw new Error("uploadPart: part number must be between 1 and 10000");
-          await info();
+          await info("uploadPart");
           const bytes = await toBytes(value);
           const etag = bytesToHex(md5(bytes));
           await backend.scratch.write(`${dir}/${String(partNumber).padStart(5, "0")}.part`, bytes);
@@ -449,16 +617,14 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
           await backend.scratch.removeDir(dir);
         },
         async complete(parts: { partNumber: number; etag: string }[]) {
-          const u = await info();
+          const u = await info("completeMultipartUpload");
           const chunks: Uint8Array[] = [];
           for (const p of parts) {
             const bytes = await backend.scratch.read(
               `${dir}/${String(p.partNumber).padStart(5, "0")}.part`,
             );
             if (!bytes || bytesToHex(md5(bytes)) !== p.etag)
-              throw new Error(
-                `completeMultipartUpload: There was a problem with the multipart upload. (10025)`,
-              );
+              throw r2Error("completeMultipartUpload", "InvalidPart");
             chunks.push(bytes);
           }
           const total = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
@@ -480,19 +646,13 @@ export function r2BucketOn(backend: R2Backend, binding = "BUCKET") {
 
     async delete(keys: string | string[]): Promise<void> {
       const list = Array.isArray(keys) ? keys : [keys];
-      if (list.length > 1000)
-        throw new Error(
-          `R2 delete (binding ${binding}) takes at most 1000 keys, not ${list.length}`,
-        );
-      for (const key of list) {
-        checkKey(key, "delete");
-        await backend.remove(key);
-      }
+      for (const key of list) checkKey(key, "delete");
+      for (const key of list) await backend.remove(key);
     },
 
     async list(options: R2ListOptions = {}) {
-      // celld: a limit above 1000 is clamped, and 0 (or less) means the default 1000.
-      const limit = !options.limit || options.limit < 1 ? 1000 : Math.min(options.limit, 1000);
+      const limit = options.limit ?? MAX_LIST;
+      if (!(limit >= 1 && limit <= MAX_LIST)) throw r2Error("list", "InvalidMaxKeys");
       const keys = (await backend.keys()).sort();
       const after = options.cursor ?? options.startAfter;
       const prefixes = new Set<string>();

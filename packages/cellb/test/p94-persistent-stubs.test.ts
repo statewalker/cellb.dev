@@ -180,7 +180,7 @@ describe("P94 persistent stubs: renamed classes, and [restore] stays private", (
     try {
       expect(await (await runtime.fetch(new Request("http://w/setup"))).json()).toBe("hi ada");
       expect(await (await runtime.fetch(new Request("http://w/forge"))).json()).toMatch(
-        /^TypeError: .*is not a function/,
+        /^TypeError: The RPC receiver does not implement the method/,
       );
     } finally {
       await runtime.close();

@@ -78,7 +78,11 @@ describe("P71 objects in workerd's format", () => {
     const { db, rows } = tables(join(dir, file as string));
     // workerd's statements (util/sqlite-kv.c++, util/sqlite-metadata.c++), no celld tables.
     expect(rows.map((r) => r.name)).toEqual(["_cf_KV", "_cf_METADATA"]);
-    expect(rows[0].sql).toContain("key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID");
+    // Their text byte for byte, as a `workerd serve --data-dir` file holds it.
+    expect(rows.map((r) => r.sql)).toEqual([
+      "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+      "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+    ]);
     const kv = db.prepare("SELECT key, value FROM _cf_KV ORDER BY key").all() as {
       key: string;
       value: Uint8Array;
@@ -186,7 +190,17 @@ describe("P71 objects in workerd's format", () => {
     ]);
     const file = readdirSync(dir).find((f) => f.includes("dca20044"));
     const { db } = tables(join(dir, file as string));
-    expect(db.prepare("SELECT key, value FROM _cf_METADATA").all()).toEqual([{ key: 2, value: 2 }]);
+    // As a `workerd serve --data-dir` run of the same calls leaves it: _cf_METADATA alone, key 2 an
+    // INTEGER.
+    expect(db.prepare("SELECT key, typeof(value) AS t, value FROM _cf_METADATA").all()).toEqual([
+      { key: 2, t: "integer", value: 2 },
+    ]);
+    expect(db.prepare("SELECT name, sql FROM sqlite_master").all()).toEqual([
+      {
+        name: "_cf_METADATA",
+        sql: "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+      },
+    ]);
     db.close();
   });
 });
