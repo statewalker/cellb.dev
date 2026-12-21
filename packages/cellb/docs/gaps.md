@@ -124,6 +124,19 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date; `nodejs_compat_v2` alone does not imply it). A Node host shares its real `process`
   with the Worker, so a variable the host process already set keeps its value there.
+- **`cellb serve` writes a few things on the wire unlike workerd serve.** Its status line says
+  `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
+  the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a body is never
+  compressed for the `Content-Encoding` the Worker set (workerd's `encodeBody: "automatic"`); a
+  FormData body is the host's multipart text, with another boundary; a WebSocket upgrade CellB
+  refuses is answered `HTTP/1.1 <status> Error`; a workerd-format node's `close()` drops the
+  requests in flight, where a celld-format node's drains them.
+- **The client going away aborts the request's signal, and stops nothing else.** With
+  `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
+  workerd also cancels the request's own work then (its subrequests and timers outside
+  `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
+  also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
+  request `signal` follows its caller's `signal`, whatever the flags.
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.
