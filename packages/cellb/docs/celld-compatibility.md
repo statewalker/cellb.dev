@@ -143,8 +143,12 @@ KV, Queues and Workflows are the exceptions, since celld is deprecated: CellB ru
 services, not celld's, in both storage formats, so a KV namespace, a queue and a Workflow instance
 keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory)
 and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
-celld's cells moves into workerd's services once, when the project first opens
-([KV](services/kv.md), [Queues](services/queues.md), [Workflows](services/workflows.md)).
+celld's cells moves into workerd's services once, when the project first opens, from a data
+directory or from a fleet's bucket, where each old cell's owner moves it
+([KV](services/kv.md), [Queues](services/queues.md), [Workflows](services/workflows.md)). So a
+CellB node must not join a celld fleet whose KV namespaces or queues celld nodes still use: once it
+can take their cells it moves them, and celld nodes then read them empty; while a celld node holds
+one, the CellB node's own calls to that namespace or queue fail.
 
 Without a fleet bucket, R2 keeps its objects in the project's FilesApi.
 

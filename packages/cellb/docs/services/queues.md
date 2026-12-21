@@ -85,9 +85,13 @@ This holds in both storage formats: celld's format keeps celld's layout for Dura
 and R2, but Queues run workerd's service there too.
 
 Messages an older CellB kept pending in celld's layout (a cell `__Queue:<queue>`) move into the
-service the first time the project opens, in either format, with their remaining delay; their
-attempt counts start afresh, and messages on their way to a dead-letter queue stay in the old cell
-(`src/bindings/celld-migration.ts`).
+service the first time the project opens, in either format, from a data directory or a bucket,
+with their remaining delay; their attempt counts start afresh, and messages on their way to a
+dead-letter queue stay in the old cell (`src/bindings/celld-migration.ts`). On a bucket the old
+cell (`cells/__Queue:<hex>/` in a celld fleet, the namespace `<script>-__Queue` in a workerd
+cluster) is moved by its one owner, once, as a [KV namespace's](kv.md) is: until a node knows the
+move is done its producers' calls wait, and while the move fails they fail with the reason, a call
+5 seconds later trying again.
 
 ## How it is checked
 
@@ -100,7 +104,9 @@ in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `queues` too i
 on `workerd serve --data-dir` and on CellB and compares the shards' files, schemas and rows;
 `test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding and the consumer's messages (a
 handler that throws, in both formats), `test/p08e-queue-concurrency.test.ts` `max_concurrency`,
-and `test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout messages in each format.
+and `test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout messages in each format;
+`test/p08l-storage-format-choice.test.ts` and `e2e-browser/bucket-029.spec.ts` read the messages
+CellB 0.29.0 left pending in a fleet's bucket and in a browser's.
 
 ## What breaks
 
@@ -120,7 +126,7 @@ in front of workerd's service, so it answers as `workerd serve`'s does:
   `Buffer`s stay intact);
 - a queue no longer round-trips with celld through a bucket, since celld is deprecated: a celld
   node does not read workerd's layout, and CellB reads celld's only to move an older CellB's
-  pending messages once (above).
+  pending messages once (above), emptying celld's cell, which celld nodes then read empty.
 
 In `queue()`, message ids are 32 hex digits and a `bytes` body is an `ArrayBuffer`, as workerd
 serve's queue service hands them over.

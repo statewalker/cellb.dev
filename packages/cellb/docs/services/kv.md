@@ -71,9 +71,22 @@ This holds in both storage formats: celld's format keeps celld's layout for Dura
 and R2, but KV runs workerd's service there too.
 
 Data an older CellB kept in celld's layout (a cell `__KvNamespace:<id>/0`, large values in
-`files/kv-blobs/`) moves into the service the first time the project opens, in either format; the
-binding's calls wait for it (`src/bindings/celld-migration.ts`). An expiration less than 60
-seconds away is written with 60 seconds, workerd's minimum.
+`files/kv-blobs/`) moves into the service the first time the project opens, in either format, from
+a data directory or a bucket; the binding's calls wait for it (`src/bindings/celld-migration.ts`).
+An expiration less than 60 seconds away is written with 60 seconds, workerd's minimum, and one
+after 2038 is kept. Keys `.` and `..`, which CellB 0.29 took and workerd refuses, stay in the old
+cell, with a warning.
+
+On a bucket (a fleet node's, celld's fleet or a workerd cluster, or a browser's) the old cell is
+an object of the bucket: `cells/__KvNamespace:<hex>/` in a celld fleet, the namespace
+`<script>-__KvNamespace` in a workerd cluster, where CellB 0.29 kept it. Each node looks for it in
+the bucket's listing, which creates nothing, and asks it through the runtime to move its data: its
+one owner moves it inside the cell, once, and answers only when the move is durable. Until a node
+has that answer its binding's calls wait; while the move fails (its owner cannot be reached, say)
+they fail with the reason, and a call 5 seconds later tries again, so no node reads the namespace
+half moved, or empty. Values over 64 KiB stay in the old cell, unread, with a warning: the service
+keeps such values as blobs in the node's own files, which no other node of the bucket reads (a
+Node fleet node keeps them in memory).
 
 ## How it is checked
 
@@ -88,6 +101,10 @@ byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and
 beyond Latin-1 among them; and CellB reads what `workerd serve` stored as `workerd serve` does.
 `test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding's refusals and shapes, and
 `test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout data in each format.
+`test/p08l-storage-format-choice.test.ts` reads what CellB 0.29.0 left in a celld fleet's and a
+workerd cluster's bucket (`test/fixtures/cellb-0.29/`), two nodes starting at once and an owner
+that cannot be reached among them, and `e2e-browser/bucket-029.spec.ts` does in a browser's OPFS
+bucket.
 
 ## What breaks
 
@@ -109,4 +126,4 @@ workerd's service, so it answers as `workerd serve`'s does:
   RPC receiver does not implement the method "delete".`;
 - a namespace no longer round-trips with celld through a bucket, since celld is deprecated: a
   celld node does not read workerd's layout, and CellB reads celld's only to move an older
-  CellB's data once (above).
+  CellB's data once (above), emptying celld's cell, which celld nodes then read empty.
