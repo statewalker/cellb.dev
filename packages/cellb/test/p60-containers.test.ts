@@ -16,8 +16,14 @@ import { createCellRuntime, DurableObject, filesApiChangeLog } from "../src/inde
 import { buildProject, loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 import { MemoryLeases } from "./memory-lease.js";
 
-/** An engine whose containers answer HTTP with what they were started with. */
-function fakeEngine(delays: { startMs?: number; execMs?: number } = {}) {
+/**
+ * An engine whose containers answer HTTP with what they were started with (or with what `answer`
+ * gives).
+ */
+function fakeEngine(
+  delays: { startMs?: number; execMs?: number } = {},
+  answer?: (req: Request) => Response | undefined,
+) {
   const starts: ContainerSpec[] = [];
   const destroyed: string[] = [];
   let live = 0;
@@ -41,6 +47,7 @@ function fakeEngine(delays: { startMs?: number; execMs?: number } = {}) {
         monitor: () => exited,
         waitForPort: async () => {},
         fetch: async (_port, req) =>
+          answer?.(req) ??
           Response.json({
             path: new URL(req.url).pathname,
             env: spec.env,
@@ -357,6 +364,30 @@ describe("createContainer: lifecycle edges", () => {
     const c = createContainer(engine, image, { refuse: () => "the runtime is closing" });
     await expect(c.start()).rejects.toThrow(/the runtime is closing/);
     expect(starts).toEqual([]);
+  });
+});
+
+// A port's fetch() is workerd's Fetcher (a ServiceStub): it follows a redirect the container
+// answers as every Fetcher does (fetchThrough, statewalker/cellb.dev#532).
+describe("createContainer: a port's fetch() is a Fetcher's", () => {
+  it("follows the redirects the container answers, as its request's mode asks", async () => {
+    const seen: string[] = [];
+    const { engine } = fakeEngine({}, (req) => {
+      const path = new URL(req.url).pathname;
+      seen.push(`${req.method} ${path} ${req.redirect}`);
+      return path === "/to"
+        ? new Response(null, { status: 302, headers: { location: "/echo" } })
+        : undefined;
+    });
+    const c = createContainer(engine, image);
+    await c.start();
+    const port = c.getTcpPort(8080);
+    const res = await port.fetch("http://container/to");
+    expect([res.status, res.url, res.redirected]).toEqual([200, "http://container/echo", true]);
+    expect(((await res.json()) as { path: string }).path).toBe("/echo");
+    expect(seen).toEqual(["GET /to manual", "GET /echo manual"]);
+    expect((await port.fetch("http://container/to", { redirect: "manual" })).status).toBe(302);
+    await c.destroy();
   });
 });
 

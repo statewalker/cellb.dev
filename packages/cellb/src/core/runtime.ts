@@ -499,6 +499,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (!c) {
         const self: Container = createContainer(engine, image, {
           label: id.name ?? id.toString(),
+          redirects: opts.redirects,
           // a closing runtime starts no container: close() would not destroy it; nor does one
           // whose cell's lease has gone (an event still running on the old instance), which
           // nothing would destroy either while the next owner runs its own
