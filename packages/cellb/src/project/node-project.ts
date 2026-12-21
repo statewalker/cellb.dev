@@ -33,12 +33,14 @@ import {
 import { ctxExports } from "../core/handles.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { cachelessFetch, workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
@@ -57,6 +59,8 @@ import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   cacheOptionEnabled,
   checkRunnableConfig,
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   containerFileText,
   createProjectRuntime,
   enhancedErrorSerialization,
@@ -120,6 +124,21 @@ export * from "node:fs/promises";
 const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
+
+/**
+ * Worker code's `node:module` (an ES module's import) under nodejs_compat on Node: Node's own, but
+ * `createRequire()` takes only what workerd's takes (node-compat/module.ts).
+ */
+const MODULE_OVERLAY = `import * as real from "node:module";
+import { createRequirePath } from "cellb:module-check";
+export * from "node:module";
+export function createRequire(path) {
+  return real.createRequire(createRequirePath(path));
+}
+export default new Proxy(real.default, {
+  get: (target, key, receiver) =>
+    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),
+});`;
 
 /** Each module of loaded code as ES module text, as it was given (moduleText). */
 function moduleTexts(code: WorkerCode): Record<string, string> {
@@ -255,6 +274,14 @@ export async function bundleWorker(
     navigator?: { global: boolean; language: boolean };
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
+    /**
+     * The Worker's compiled compatibility flags (compatibilityFlagsOf): its modules then see
+     * workerd's `import.meta` for them (import-meta.ts), and its `Cloudflare` holds them, unless
+     * `cloudflare` is given. Without: the bundle's real `import.meta`, and the realm's `Cloudflare`.
+     */
+    compatibilityFlags?: ReadonlySet<string>;
+    /** The bundle's `Cloudflare` (cloudflareGlobalOf). */
+    cloudflare?: object;
   } = {},
 ): Promise<WorkerModule> {
   // A process of the bundle's own: the real one, but for `env`.
@@ -298,6 +325,22 @@ export async function bundleWorker(
         opts.scope?.waitUntil,
       ),
     );
+  }
+  // …its `Cloudflare`, and how its `import.meta` is made workerd's.
+  const cloudflare =
+    opts.cloudflare ?? (opts.compatibilityFlags && cloudflareGlobalOf(opts.compatibilityFlags));
+  {
+    const g = globalThis as Record<string, unknown>;
+    if (cloudflare) {
+      g.__cellsCloudflares ??= {};
+      (g.__cellsCloudflares as Record<string, unknown>)[outboundKey] = cloudflare;
+    }
+    if (opts.compatibilityFlags) {
+      g.__cellsImportMetas ??= {};
+      (g.__cellsImportMetas as Record<string, unknown>)[outboundKey] = importMetaShaper(
+        opts.compatibilityFlags,
+      );
+    }
   }
   // …and a bundle-local `console` that also feeds its Tail Workers.
   const consoleKey = logs ? `c${Math.random().toString(36).slice(2)}` : "";
@@ -355,13 +398,21 @@ export async function bundleWorker(
     // node:path), as they may under workerd's nodejs_compat. In an ES module bundle esbuild's
     // require shim needs a `require` in scope: vitest's module runner provides one, plain Node
     // does not.
-    ...(opts.nodeCompat
-      ? {
-          banner: {
-            js: 'import { createRequire as __cellbCreateRequire } from "node:module";\nconst require = __cellbCreateRequire(import.meta.url);',
-          },
-        }
-      : {}),
+    // Then, the bundle's `import.meta` is made workerd's (after `require`, which needs the file's).
+    banner: {
+      js: [
+        ...(opts.nodeCompat
+          ? [
+              // One single-quoted string: a shard thread's bundle of this file (node-shards.ts)
+              // replaces `import.meta.url` in it with a double-quoted string.
+              'import { createRequire as __cellbCreateRequire } from "node:module";\nconst require = __cellbCreateRequire(import.meta.url);',
+            ]
+          : []),
+        ...(opts.compatibilityFlags
+          ? [`globalThis.__cellsImportMetas[${JSON.stringify(outboundKey)}](import.meta);`]
+          : []),
+      ].join("\n"),
+    },
     define: {
       ...workersGlobalDefines(),
       ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
@@ -420,6 +471,20 @@ export async function bundleWorker(
               contents: a.path === "fs" ? FS_OVERLAY : FS_PROMISES_OVERLAY,
               loader: "js",
             }));
+            // `node:module` as an ES module imports it (a CommonJS `require()` gets Node's own).
+            b.onResolve({ filter: /^(node:)?module$/ }, (a) =>
+              a.namespace === "cells-module" || a.kind === "require-call"
+                ? { path: "node:module", external: true }
+                : { path: "module", namespace: "cells-module" },
+            );
+            b.onResolve({ filter: /^cellb:module-check$/ }, () => ({
+              path: ownModule(join(import.meta.dirname, "../node-compat"), "module"),
+              external: true,
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-module" }, () => ({
+              contents: MODULE_OVERLAY,
+              loader: "js",
+            }));
             b.onResolve({ filter: /^node:/ }, (a) => ({ path: a.path, external: true }));
             // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
             b.onResolve({ filter: nodeBuiltinName }, (a) => ({
@@ -437,7 +502,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}]; export const Cloudflare = ((realm) => realm.__cellsCloudflares?.[${JSON.stringify(outboundKey)}] ?? realm.Cloudflare)(globalThis);`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -594,8 +659,15 @@ export async function loadNodeProject(
   const ownEnv = nodeCompat && processEnvMode === "own";
   const textVars = populatesProcessEnv(config) ? processEnvOf(config) : {};
   if (!ownEnv) for (const [k, v] of Object.entries(textVars)) process.env[k] ??= v;
+  // The project's own `Cloudflare` (its compiled flags), which its code reads by name; the realm's
+  // global is the last project's loaded.
+  const compatibilityFlags = compatibilityFlagsOf(config);
+  const cloudflare = cloudflareGlobalOf(compatibilityFlags);
+  setRealmCloudflare(cloudflare);
   const module = config.main
     ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
+        compatibilityFlags,
+        cloudflare,
         nodeCompat,
         nodeAls,
         standardBinaryType,

@@ -24,7 +24,7 @@ import {
   type WorkerModule,
 } from "../core/runtime.js";
 import { chooseStorageFormat } from "../core/storage-format.js";
-import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
@@ -38,6 +38,8 @@ import {
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import { cacheOptionEnabled, enhancedErrorSerialization } from "./compat-flags.js";
 import {
+  alwaysOnFlagsOffByDate,
+  compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
 } from "./compatibility-flags.js";
@@ -749,8 +751,6 @@ export function createProjectRuntime(
   for (const s of config.services ?? [])
     if (s.service !== config.name && !support.services.supported)
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
-  // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
-  enableCompatibilityFlags(config.compatibility_flags ?? []);
   // How the project's Fetchers follow redirects (statewalker/cellb.dev#532).
   const redirects = redirectsOf(config);
   const sqlExtensions: string[] = [];
@@ -765,6 +765,13 @@ export function createProjectRuntime(
     unsupported.push(
       `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
     );
+  // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
+  // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.
+  if (config.compatibility_date)
+    for (const off of alwaysOnFlagsOffByDate(config.compatibility_date, config.compatibility_flags))
+      unsupported.push(
+        `compatibility_date: ${off.flag} is off until ${off.from}${off.with ? ` (implied by ${off.with})` : ""}, but CellB behaves as with it on`,
+      );
 
   const runtime = createCellRuntime({
     worker,
@@ -1238,6 +1245,19 @@ export function compatibilityFlagsOf(config: WranglerConfig): ReadonlySet<string
 /** Whether the flag `enable` (its enable name) is on for `config`. */
 export function compatibilityFlagOn(config: WranglerConfig, enable: string): boolean {
   return compatibilityFlagsOf(config).has(enable);
+}
+
+/**
+ * The `Cloudflare` global workerd gives a Worker whose compiled flags are `flags`
+ * (compatibilityFlagsOf, or a loaded Worker's own): its `compatibilityFlags` are every flag of the
+ * schema, `true` or `false` (compatibilityFlagsObject), and with `set_tostring_tag` it is an
+ * `[object Cloudflare]` (core/workerd-extensions.ts). One per Worker: the hosts substitute it for
+ * the global in the Worker's code, as `navigator`.
+ */
+export function cloudflareGlobalOf(flags: ReadonlySet<string>): object {
+  return cloudflareGlobal(compatibilityFlagsObject(flags), {
+    toStringTag: flags.has("set_tostring_tag"),
+  });
 }
 
 /**

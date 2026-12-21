@@ -80,7 +80,7 @@ test("a built counter: cells kept in OPFS under `data` across loads", async ({ p
     ["/?name=alpha"],
   ]);
   expect(r.name).toBe("counter");
-  expect(r.unsupported).toEqual([]);
+  expect(r.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
   const n = (run: Run) => run.map((x) => JSON.parse(x.body).n);
   expect(n(r.out[0])).toEqual([1, 2, 1]);
   expect(n(r.out[1])).toEqual([3]);
@@ -325,7 +325,7 @@ test("env.IMAGES: info() and transforms (OffscreenCanvas) in the project's worke
 }) => {
   const url = await build(page, "images-binding", "e2e-browser/projects/images-binding");
   const r = await load(page, url, [["/info", "/webp", "/rotate-png", "/not-image"]]);
-  expect(r.unsupported).toEqual([]);
+  expect(r.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
   const [info, webp, rotated, notImage] = r.out[0].map((x) => JSON.parse(x.body));
   expect(info).toMatchObject({ format: "image/png", width: 40, height: 20 });
   expect(webp).toMatchObject({

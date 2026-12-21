@@ -131,7 +131,7 @@ describe("P92 version_metadata and accepted compatibility flags", () => {
         files: new MemFilesApi(),
       });
       try {
-        expect(unsupported).toEqual([]);
+        expect(unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
         versions.push(await (await runtime.fetch(new Request("http://w/"))).json());
       } finally {
         await runtime.close();

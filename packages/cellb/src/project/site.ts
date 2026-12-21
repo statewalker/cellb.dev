@@ -4,6 +4,7 @@ import { newDefaultTransform, newModuleServer, type Transform } from "@statewalk
 import { SiteBuilder, type SiteHandler } from "@statewalker/webrun-site-builder";
 import { nativeAsyncContext } from "../core/async-context.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
+import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { TIMER_GLOBALS } from "./scheduler.js";
 import { ESM_HEADER, LOADED_CONSOLES, WORKERS_MODULE_NAMES } from "./site-loader.js";
@@ -16,6 +17,25 @@ function loweringTransform(): Transform {
     async transform(file, rewrite) {
       const r = await base.transform(file, rewrite);
       return { ...r, code: lowerAwait(r.code) };
+    },
+  };
+}
+
+const USES_IMPORT_META = /\bimport\s*\.\s*meta\b/;
+
+/**
+ * `base`, then the project's modules that read `import.meta` start by making it workerd's
+ * (import-meta.ts: as the modules of a bundle, each sees the one module `workerd serve` makes of
+ * the project), on the line the module starts on (after a `#!` line).
+ */
+function importMetaTransform(base: Transform): Transform {
+  return {
+    async transform(file, rewrite) {
+      const r = await base.transform(file, rewrite);
+      if (file.format === "cjs" || !USES_IMPORT_META.test(r.code)) return r;
+      const at = r.code.startsWith("#!") ? r.code.indexOf("\n") + 1 : 0;
+      if (r.code.startsWith("#!") && at === 0) return r;
+      return { ...r, code: `${r.code.slice(0, at)}${IMPORT_META_PRELUDE}${r.code.slice(at)}` };
     },
   };
 }
@@ -92,7 +112,7 @@ export function createProjectSite(opts: {
     target: "browser",
     provided,
     globals,
-    transform,
+    transform: importMetaTransform(transform ?? newDefaultTransform(true)),
   });
   // One module server per loaded Worker: its globals proxy (one per project root in
   // webrun-modules) can then bind `console` to that Worker's own console (Tail Workers).

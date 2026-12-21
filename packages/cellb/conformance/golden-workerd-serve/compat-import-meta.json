@@ -1,0 +1,92 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /meta",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "index": {
+          "prototype": null,
+          "extensible": true,
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "attrs": [
+            ["main", true, true, true],
+            ["url", true, true, true],
+            ["filename", true, true, true],
+            ["dirname", true, true, true],
+            ["resolve", true, true, true]
+          ],
+          "values": {
+            "main": true,
+            "url": "file:///bundle/index.js",
+            "filename": "/bundle/index.js",
+            "dirname": "/bundle",
+            "resolve": "function \"\" length 0"
+          }
+        },
+        "other": {
+          "prototype": null,
+          "extensible": true,
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "attrs": [
+            ["main", true, true, true],
+            ["url", true, true, true],
+            ["filename", true, true, true],
+            ["dirname", true, true, true],
+            ["resolve", true, true, true]
+          ],
+          "values": {
+            "main": true,
+            "url": "file:///bundle/index.js",
+            "filename": "/bundle/index.js",
+            "dirname": "/bundle",
+            "resolve": "function \"\" length 0"
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /resolve",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "relative": "file:///bundle/x.js",
+        "parent": "file:///y.js",
+        "absolute": "file:///z.js",
+        "bare": "file:///bundle/lodash",
+        "nodePrefixed": "node:fs",
+        "nodeBare": "node:fs",
+        "nodeSubpath": "node:fs/promises",
+        "sys": "node:util",
+        "nodeSys": "node:util",
+        "unknownNode": "node:nope",
+        "url": "https://example.com/b.js",
+        "empty": "file:///bundle/index.js",
+        "query": "file:///bundle/a.js?x=1#y",
+        "encodedDots": "file:///w.js",
+        "encoded": "file:///bundle/%66.js",
+        "number": "file:///bundle/1",
+        "object": "file:///bundle/o.js",
+        "symbol": "TypeError: Cannot convert a Symbol value to a string",
+        "invalid": "TypeError: Invalid module specifier: http://[::1",
+        "none": "TypeError: import.meta.resolve requires a specifier argument",
+        "extra": "file:///bundle/e.js"
+      }
+    },
+    {
+      "request": "GET /create-require",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "importMetaUrl": "function",
+        "fileUrl": "function",
+        "absolute": "function",
+        "urlObject": "object",
+        "relative": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received './index.js'",
+        "https": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'https://example.com/x.js'",
+        "none": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'undefined'"
+      }
+    }
+  ]
+}

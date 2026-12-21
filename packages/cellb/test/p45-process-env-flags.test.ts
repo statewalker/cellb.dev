@@ -65,7 +65,7 @@ describe("P45 process.env compatibility flags", () => {
     );
     const p = await loadNodeProject(dir, { openSql: nodeSqliteOpener(), files: new MemFilesApi() });
     try {
-      expect(p.unsupported).toEqual([]);
+      expect(p.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
       const res = await p.runtime.fetch(new Request("http://w/"));
       expect(await res.json()).toEqual({ v: filled ? "yes" : null });
     } finally {

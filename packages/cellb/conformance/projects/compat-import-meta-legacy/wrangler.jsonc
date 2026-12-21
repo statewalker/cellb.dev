@@ -1,0 +1,7 @@
+{
+  // The day before new_module_registry's date: the original registry, whose `import.meta` is an
+  // empty object (statewalker/cellb.dev#274).
+  "name": "compat-import-meta-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-11-16"
+}
