@@ -74,7 +74,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Object alarms | `wd-delete-all-deletes-alarm-enabled` | alike | celld 0.6.3 |
 | Durable Object SQL storage | `wd-sql-cursor-close` | alike | workerd serve |
 | Durable Object SQL storage | `wd-sql-default` | differs: workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries | celld 0.6.3 |
-| Durable Object SQL storage | `wd-sql` | alike | workerd serve; Chromium: testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet) |
+| Durable Object SQL storage | `wd-sql` | alike | workerd serve |
 | Durable Object SQL storage | `wd-sql-resizable-arraybuffer` | alike | celld 0.6.3 |
 | Durable Object SQL storage | `wd-sql-restrict-names` | alike | celld 0.6.3 |
 | WebSockets, hibernation | `wsecho` | alike | celld 0.6.3 |

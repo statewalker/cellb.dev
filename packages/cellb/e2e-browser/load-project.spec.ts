@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { goldenDir } from "../conformance/scenarios.ts";
 import { buildProject } from "../src/project/build.ts";
 import { files as helloHono } from "../test/fixtures/hello-hono-sources.ts";
 
@@ -101,10 +102,12 @@ test("a fresh project's OPFS pool starts small and grows as its cells open", asy
   expect(await slots(page, r.data)).toBeGreaterThanOrEqual(2 * 25);
 });
 
-test("a built project with assets answers as celld does", async ({ page }) => {
+// Judged by the scenario's own golden (goldenDir: workerd serve's since assets-api moved to
+// workerd's router, which answers `/about/` with a 307 to `/about` where celld answers 299).
+test("a built project with assets answers as its scenario's judge does", async ({ page }) => {
   const url = await build(page, "assets-api", "conformance/projects/assets-api");
   const golden = JSON.parse(
-    readFileSync(join(PKG, "conformance/golden/assets-api.json"), "utf8"),
+    readFileSync(join(PKG, `conformance/${goldenDir("assets-api")}/assets-api.json`), "utf8"),
   ).transcript.filter((s: { request?: string }) => s.request?.startsWith("GET "));
   const paths = [...new Set<string>(golden.map((s: { request: string }) => s.request.slice(4)))]
     .filter((p) => !p.includes(" "))

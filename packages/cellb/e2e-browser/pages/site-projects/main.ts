@@ -10,7 +10,7 @@ interface Job {
   scenario: string;
   config: { main?: string };
   files: [string, string][]; // project files: path, base64
-  assets: [string, string][];
+  assets: [string, string, string?][]; // path, base64, mtime in ns
   wsServer?: string;
 }
 

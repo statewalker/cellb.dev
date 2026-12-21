@@ -354,6 +354,9 @@ async function importWorkerCode(
   };
   // cloudflare:sockets' connect() of this realm's Worker code.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
+  // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
+  // gated setTimeout.
+  (globalThis as Record<string, unknown>).__cellsGlobals = globals;
   if ("site" in code) {
     workersHostRegistry({
       workersModule,

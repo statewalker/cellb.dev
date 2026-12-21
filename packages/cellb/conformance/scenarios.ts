@@ -609,8 +609,6 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
     judge: "workerd-serve",
-    browserGap:
-      "testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet)",
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },

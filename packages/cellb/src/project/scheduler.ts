@@ -1,6 +1,11 @@
-/** workerd's `scheduler` global as a JS expression, for browser bundles (see workers-globals.ts). */
+/**
+ * workerd's `scheduler` global as a JS expression, for a site's modules (see workers-globals.ts):
+ * its timers are the host's gated ones (`__cellsGlobals.gatedSetTimeout`, as TIMERS_MODULE_SOURCE
+ * below), so that one set outside a Durable Object's open blockConcurrencyWhile() sections waits
+ * for them; the realm's own without.
+ */
 export const SCHEDULER_EXPRESSION =
-  "({ wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) })";
+  "({ wait: (ms) => new Promise((resolve) => (globalThis.__cellsGlobals?.gatedSetTimeout ?? globalThis.setTimeout)(resolve, ms)) })";
 
 /**
  * The timer globals of a browser bundle (part of its injected globals module): workerd's timers

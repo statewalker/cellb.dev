@@ -218,8 +218,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   statewalker/cellb.dev#339). Telling where code comes from needs async context: Node has it; a
   browser has none (Chromium has no `AsyncContext`), so there CellB reads the `node:async_hooks`
   polyfill's frames (nodejs_compat) and V8's async stack traces instead, which tell sections and
-  timers apart but not another request's settlement (still settled at once in Chromium), and code
-  whose origin neither shows runs as called. A native promise's own resolvers (`new
+  timers apart but not another request's settlement (still settled at once in Chromium), and, in
+  any browser, what runs synchronously inside an event's handler or a section's callback (up to
+  its first `await`: a timer set there, a SQL cursor of another object refused there); code whose
+  origin none of these shows runs as called. A native promise's own resolvers (`new
   Promise(executor)`, an `async` function) settle at once everywhere: JavaScript runs their
   reactions when they are resolved, and only workerd's isolate can queue them in another context.
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
