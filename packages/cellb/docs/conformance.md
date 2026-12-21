@@ -59,7 +59,9 @@ asset's ETag is workerd's hash of the file's path, size and modification time, s
 gives each asset of a conformance project one mtime, 2026-01-01 (`conformance/asset-times.ts`:
 `record-workerd-serve.ts` sets it on its copy of the project, the Node and Chromium targets load
 the assets with it). An ETag that is a SHA-256 (celld's, and CellB's for a file without an mtime)
-is still compared by shape only (`<etag>`).
+is still compared by shape only (`<etag>`). The conformance examples' pages load each project from
+its `cellb build` folder over HTTP, whose files have no mtime: there CellB's SHA-256 ETag is taken
+for workerd's, the [documented difference](services/static-assets.md#where-cellb-differs-from-workerd-serve).
 
 A scenario with `hostLog: true` ends with a `HOST LOG` exchange: what the host printed about the
 project's config before it served (`workerd serve`'s stderr up to `Listening on`: its services'

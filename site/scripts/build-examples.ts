@@ -200,6 +200,12 @@ for (const [name, s] of Object.entries(scenarios)) {
     seconds: runSeconds(s),
     logs: !!s.logs,
     needsServer: !!s.wsServer,
+    // workerd serve's asset ETags hold each file's time, which a built folder loaded over HTTP
+    // has none of (lib/conformance-run.ts aligns that documented difference; the page says so).
+    assetEtags:
+      s.judge === "workerd-serve" &&
+      !!s.headers?.includes("etag") &&
+      files.some((f) => /^wrangler\.jsonc?$/.test(f.path) && /"assets"\s*:/.test(f.text)),
     // Judged by a workerd recording: through Miniflare (golden-workerd) or `workerd serve`.
     judge: s.judge ? "workerd" : "celld",
     // The example pages run in a tab: a browser-only gap is a known difference there.
