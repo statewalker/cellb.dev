@@ -961,6 +961,18 @@ export function populatesProcessEnv(config: WranglerConfig): boolean {
   return (config.compatibility_date ?? "") >= "2025-04-01";
 }
 
+/**
+ * workerd's `handle_cross_request_promise_resolution` (on from compatibility date 2024-10-14, off
+ * with `no_handle_cross_request_promise_resolution`): a promise settled from another request runs
+ * its continuations in the context that made it.
+ */
+export function handlesCrossRequestPromises(config: WranglerConfig): boolean {
+  const flags = config.compatibility_flags ?? [];
+  if (flags.includes("no_handle_cross_request_promise_resolution")) return false;
+  if (flags.includes("handle_cross_request_promise_resolution")) return true;
+  return (config.compatibility_date ?? "") >= "2024-10-14";
+}
+
 /** The text `vars` of a project, as `process.env` holds them. */
 export function processEnvOf(config: WranglerConfig): Record<string, string> {
   const env: Record<string, string> = {};

@@ -128,10 +128,26 @@ export function outsideSpans<R>(fn: () => R): R {
   return store ? store.run(undefined as unknown as Current, fn) : fn();
 }
 
+// The span of a caller on another node (workerd's `startEvent.userSpanContext`), for the call
+// it makes here: one store per realm too.
+const REMOTE_KEY = Symbol.for("cellb.telemetry.remoteParent");
+const remoteRealm = globalThis as unknown as Record<symbol, Store<unknown> | null | undefined>;
+if (remoteRealm[REMOTE_KEY] === undefined) remoteRealm[REMOTE_KEY] = makeStore() ?? null;
+const remoteStore = (remoteRealm[REMOTE_KEY] ?? undefined) as Store<SpanContext> | undefined;
+
+/**
+ * Runs `fn` as code called from span `parent` of another node, whose trace the calls `fn` makes
+ * continue (a cluster peer's `startEvent.userSpanContext`, statewalker/cellb.dev#515).
+ */
+export function withRemoteParent<R>(parent: SpanContext | undefined, fn: () => R): R {
+  return parent && remoteStore ? remoteStore.run(parent, fn) : fn();
+}
+
 /** The current span as the trace a call continues. */
 export function currentSpanContext(): SpanContext | undefined {
   const c = currentSpan();
-  return c && { traceId: c.invocation.traceId, spanId: c.spanId, flags: c.invocation.flags };
+  if (c) return { traceId: c.invocation.traceId, spanId: c.spanId, flags: c.invocation.flags };
+  return remoteStore?.getStore();
 }
 
 /**

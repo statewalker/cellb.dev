@@ -26,5 +26,7 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
+  // The injected globals module's own (statewalker/cellb.dev#339).
+  defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";
   return defines;
 }

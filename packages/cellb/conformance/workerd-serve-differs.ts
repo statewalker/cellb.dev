@@ -12,6 +12,4 @@ export const differs: Record<string, string> = {
   // never opens and nothing is stored. CellB lets Worker code reach loopback (#388).
   wsclient: "loopback: workerd serve refuses to connect to 127.0.0.1, CellB connects",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
-  "wd-actor-cross-context-promise":
-    "a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339)",
 };
