@@ -1,9 +1,9 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
 import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
-import type { QueueConsumerConfig } from "../bindings/celld-queues.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
+import type { QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
@@ -183,7 +183,7 @@ export interface WorkflowConfig {
   class_name: string;
 }
 
-/** Runs the Worker's `queue(batch, env, ctx)` handler for a batch celld's queue cell leased. */
+/** Runs the Worker's `queue(batch, env, ctx)` handler for a batch workerd's queue service delivers. */
 interface QueueDispatcher {
   deliver(batch: unknown): Promise<void>;
 }
@@ -211,6 +211,11 @@ export interface ProjectHost
   loadModules?: ModuleLoader;
   /** Blob store of the KV simulator (large values): OPFS in a browser, a directory or S3 on a server. */
   files: FilesApi;
+  /**
+   * The state directory as `workerd serve`'s `--data-dir` holds it, for the files of workerd's
+   * services (KV's large values in `kv/blobs/`): the data directory on Node; `files` by default.
+   */
+  stateFiles?: FilesApi;
   /** The OpenAI-compatible endpoint behind the `ai` binding; without it the binding is unsupported. */
   ai?: WorkersAiOptions;
   /** The CDP browser endpoint behind the `browser` binding (Kitesurf); without it the binding is unsupported. */
@@ -233,14 +238,14 @@ export interface ProjectHost
 
 /**
  * The implementations of the bindings a project declares, loaded on demand: a project with
- * Durable Objects only loads none of them (Miniflare's D1 simulator, celld's KV and queue code,
+ * Durable Objects only loads none of them (Miniflare's D1 simulator, workerd's KV and queue services,
  * workerd's Workflows engine, R2, assets, cron and Worker Loaders), and a browser bundle keeps
  * them in chunks of their own.
  */
 export interface ProjectBindings {
-  kv?: typeof import("../bindings/celld-kv.js");
+  kv?: typeof import("../bindings/workerd-services.js");
   d1?: typeof import("../miniflare-compat/vendored.js");
-  queues?: typeof import("../bindings/celld-queues.js");
+  queues?: typeof import("../bindings/workerd-services.js");
   workflows?: typeof import("../bindings/workflows.js");
   r2?: typeof import("../bindings/r2.js");
   r2Celld?: typeof import("../bindings/r2-celld.js");
@@ -254,11 +259,11 @@ export async function loadProjectBindings(config: WranglerConfig): Promise<Proje
   const when = <T>(cond: unknown, load: () => Promise<T>) =>
     cond ? load() : Promise.resolve(undefined);
   const [kv, d1, queues, workflows, r2, r2Celld, cron, assets, workerLoader] = await Promise.all([
-    when(config.kv_namespaces?.length, () => import("../bindings/celld-kv.js")),
+    when(config.kv_namespaces?.length, () => import("../bindings/workerd-services.js")),
     when(config.d1_databases?.length, () => import("../miniflare-compat/vendored.js")),
     when(
       config.queues?.producers?.length || config.queues?.consumers?.length,
-      () => import("../bindings/celld-queues.js"),
+      () => import("../bindings/workerd-services.js"),
     ),
     when(config.workflows?.length, () => import("../bindings/workflows.js")),
     when(config.r2_buckets?.length, () => import("../bindings/r2.js")),
@@ -427,11 +432,17 @@ export function createProjectRuntime(
     };
   }
   const worker: WorkerModule = { ...module };
-  let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["celldKv"]> | undefined;
+  // KV: workerd's own service (vendor/workerd-services/kv.js), as `workerd serve` runs it: its
+  // namespaces are its Durable Objects, kept where and as workerd serve keeps them.
+  let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined;
   if (config.kv_namespaces?.length) {
-    kv = binding(host, "kv", "kv_namespaces").celldKv(host.files);
-    worker.__KvNamespace = kv.KvNamespaceCell as never;
-    durableObjects[KV_OBJECTS] = { className: "__KvNamespace" };
+    kv = binding(host, "kv", "kv_namespaces").workerdKv({ files: host.stateFiles ?? host.files });
+    worker.__WorkerdKVNamespace = kv.KVNamespace as never;
+    durableObjects[KV_OBJECTS] = {
+      className: "__WorkerdKVNamespace",
+      env: kv.env,
+      workerdState: kv.state,
+    };
   }
   if (config.d1_databases?.length) {
     worker.__D1Database = binding(host, "d1", "d1_databases").D1DatabaseObject;
@@ -439,20 +450,23 @@ export function createProjectRuntime(
   }
   // Queues: every queue is a cell of a runtime-supplied class (as on celld).
   const consumers = new Map((config.queues?.consumers ?? []).map((c) => [c.queue, c]));
-  // celld's own queue code (vendor/celld/queues.js): its queue cell, producer and consumer
-  // batch, so a queue's cell (and pending messages) is celld's format.
+  // workerd's own Queues service (vendor/workerd-services/queues.js), as `workerd serve` runs it:
+  // a queue's shard is its Durable Object, kept where and as workerd serve keeps it.
   let queueDispatcher: QueueDispatcher | undefined;
-  let queues: ReturnType<NonNullable<ProjectBindings["queues"]>["celldQueues"]> | undefined;
+  let queues: ReturnType<NonNullable<ProjectBindings["queues"]>["workerdQueues"]> | undefined;
   if (config.queues?.producers?.length || consumers.size) {
-    queues = binding(host, "queues", "queues").celldQueues({
-      namespace: () => runtime.env[QUEUE_OBJECTS] as never,
+    queues = binding(host, "queues", "queues").workerdQueues({
       consumers: [...consumers.values()],
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       runConsumer: (batch) => queueDispatcher!.deliver(batch as never),
     });
-    worker.__Queue = queues.QueueCell as never;
-    durableObjects[QUEUE_OBJECTS] = { className: "__Queue" };
+    worker.__WorkerdQueueShard = queues.QueueShard as never;
+    durableObjects[QUEUE_OBJECTS] = {
+      className: "__WorkerdQueueShard",
+      env: queues.env,
+      workerdState: queues.state,
+    };
   }
   // Workflows: workerd's own engine (vendor/workerd-workflows), as `workerd serve` runs it: a
   // service of its own whose Durable Objects are the instances, one namespace per Workflow
@@ -548,9 +562,7 @@ export function createProjectRuntime(
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share.
     namespaceKeys: {
-      __KvNamespace: "cells:v1:kv:__KvNamespace",
       __D1Database: "cells:v1:d1:__D1Database",
-      __Queue: "cells:v1:queue:__Queue",
     },
     storage: host.storage,
     format: host.format,
@@ -579,11 +591,20 @@ export function createProjectRuntime(
     };
   }
   if (config.images?.binding) env[config.images.binding] = imagesBinding(host.images);
-  // KV: celld's own client against celld's own namespace cell (cell name "<id>/<shard>").
-  for (const ns of config.kv_namespaces ?? [])
-    env[ns.binding] = new kv!.KvNamespace(() => env[KV_OBJECTS], `${ns.id}/0`);
+  // The services reach their objects as SHARD; the Worker does not.
+  if (kv) {
+    kv.env.SHARD = env[KV_OBJECTS];
+    delete env[KV_OBJECTS];
+  }
+  if (queues) {
+    queues.env.SHARD = env[QUEUE_OBJECTS];
+    delete env[QUEUE_OBJECTS];
+  }
+  // KV: workerd's binding over the service, props {"namespace": <id, else the binding name>}.
+  for (const ns of config.kv_namespaces ?? []) env[ns.binding] = kv!.binding(ns.id ?? ns.binding);
   for (const p of config.queues?.producers ?? [])
     env[p.binding] = queues!.producer(p.queue, p.delivery_delay ?? 0);
+  migrateCelldData(host, config, kv, queues);
   if (consumers.size) {
     const handler = defaultHandler(module.default, "queue");
     if (!handler) unsupported.push("queues.consumers without a queue() handler");
@@ -914,4 +935,42 @@ export function processEnvOf(config: WranglerConfig): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(config.vars ?? {})) if (typeof v === "string") env[k] = v;
   return env;
+}
+
+/**
+ * KV entries and queued messages an older CellB kept in celld's layout move into workerd's
+ * services the first time the project opens them (bindings/celld-migration.ts); the bindings'
+ * calls wait for it. Nothing is loaded when the store has no such cell.
+ */
+function migrateCelldData(
+  host: ProjectHost,
+  config: WranglerConfig,
+  kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined,
+  queues: ReturnType<NonNullable<ProjectBindings["queues"]>["workerdQueues"]> | undefined,
+): void {
+  const openSql = host.openSql;
+  if (!openSql.has) return;
+  const kvIds = kv ? (config.kv_namespaces ?? []).map((n) => n.id ?? n.binding) : [];
+  const queueNames = queues
+    ? [
+        ...new Set([
+          ...(config.queues?.producers ?? []).map((p) => p.queue),
+          ...(config.queues?.consumers ?? []).flatMap((c) =>
+            c.dead_letter_queue ? [c.queue, c.dead_letter_queue] : [c.queue],
+          ),
+        ]),
+      ]
+    : [];
+  if (!kvIds.length && !queueNames.length) return;
+  const run = (async () => {
+    const m = await import("../bindings/celld-migration.js");
+    if (!m.hasCelldData(openSql, kvIds, queueNames)) return;
+    const files = host.files;
+    if (kv) for (const id of kvIds) await m.migrateCelldKv(openSql, files, id, kv.direct(id));
+    if (queues) for (const q of queueNames) await m.migrateCelldQueue(openSql, q, queues.direct(q));
+  })().catch((e) => {
+    console.error("cellb: moving celld-layout KV and queue data failed; it stays in place", e);
+  });
+  kv?.waitFor(run);
+  queues?.waitFor(run);
 }

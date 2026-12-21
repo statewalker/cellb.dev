@@ -1,22 +1,20 @@
 import { serialize } from "../v8/serialize.js";
-import { jsgInt } from "./kv-workerd.js";
+import { jsgInt, statusTextOf } from "./kv-workerd.js";
 
 /**
- * The Queue producer binding as `workerd serve` answers it: workerd's binding
- * (src/workerd/api/queue.c++) in front of workerd's own queue service
- * (src/workerd/server/queues/queues.js), whose refusals reach the Worker as
- * `Queue send failed: <statusText>`. Messages are still stored by celld's queue cell
- * (`vendor/celld/queues.js`, its `__queueSend`), so a queue's backlog stays celld's format.
+ * The Queue producer binding as workerd's (src/workerd/api/queue.c++): the requests it makes to
+ * its service (`POST /message` with `X-Msg-Fmt` and `X-Msg-Delay-Secs`, `POST /batch` with the
+ * bodies in base64, `GET /metrics`), with only the checks the binding itself makes; the service,
+ * workerd serve's own (`vendor/workerd-services/queues.js`), refuses what is too large and stores
+ * the messages. A refusal reaches the Worker as `Queue send failed: <statusText>`, or
+ * `<cause> (<code>)` under `queue_expose_error_codes`.
  */
 
-/** The queue cell's producer methods (celld's `__QueueCell`). */
-export interface QueueCellStub {
-  __queueSend(request: {
-    entries: { body: Uint8Array; contentType: string; size: number; delaySeconds: number }[];
-  }): Promise<QueueCellMetrics>;
-  __queueMetrics(): Promise<QueueCellMetrics>;
+/** A service the binding sends its requests to (workerd's subrequest channel). */
+export interface QueueFetcher {
+  fetch(request: Request): Promise<Response>;
 }
-interface QueueCellMetrics {
+interface QueueMetrics {
   backlogCount: number;
   backlogBytes: number;
   oldestMessageTimestamp?: number | null;
@@ -38,11 +36,6 @@ export function queueCompat(date = "2024-03-18", flags: string[] = []): QueueCom
     exposeErrorCodes: on("queue_expose_error_codes", "no_queue_expose_error_codes", "2026-03-12"),
   };
 }
-
-// queues.js's limits (production's): 128 KB a message, 100 messages and 256 KB a batch.
-const MAX_MESSAGE_BYTES = 128_000;
-const MAX_BATCH_MESSAGES = 100;
-const MAX_BATCH_BYTES = 256_000;
 
 const encoder = new TextEncoder();
 
@@ -94,50 +87,84 @@ function encode(body: unknown, contentType: string, detach: boolean): Uint8Array
   }
 }
 
-const metricsView = (m: QueueCellMetrics) => ({
+const metricsView = (m: QueueMetrics) => ({
   backlogCount: m.backlogCount,
   backlogBytes: m.backlogBytes,
   // The epoch (an empty queue) is left out, as the binding's clearEpochSentinel does.
   oldestMessageTimestamp: m.oldestMessageTimestamp ? new Date(m.oldestMessageTimestamp) : undefined,
 });
 
-/** The Queue producer binding, as workerd serve's. */
-export class WorkerdQueue {
-  readonly #stub: () => QueueCellStub;
-  readonly #compat: QueueCompat;
-  readonly #deliveryDelay: number;
+const b64 = (bytes: Uint8Array) => {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
 
-  constructor(stub: () => QueueCellStub, compat: QueueCompat, deliveryDelay = 0) {
-    this.#stub = stub;
+/** The Queue producer binding, as workerd's. */
+export class WorkerdQueue {
+  readonly #service: () => QueueFetcher;
+  readonly #compat: QueueCompat;
+  readonly #deliveryDelay: number | undefined;
+
+  /**
+   * `deliveryDelay`: wrangler's `delivery_delay` of the producer, which workerd serve does not
+   * read; CellB sends it as the delay of a message that names none.
+   */
+  constructor(service: () => QueueFetcher, compat: QueueCompat, deliveryDelay?: number) {
+    this.#service = service;
     this.#compat = compat;
-    this.#deliveryDelay = deliveryDelay;
+    this.#deliveryDelay = deliveryDelay || undefined;
   }
 
-  #refused(method: "send" | "sendBatch") {
-    // workerd serve's service sets no status text nor error headers: a 413's standard text.
-    return new Error(
-      this.#compat.exposeErrorCodes
-        ? "Unknown Internal Error (15000)"
-        : `Queue ${method} failed: Payload Too Large`,
-    );
+  /** The service's answer, refused as the binding refuses it. */
+  async #answer(method: "send" | "sendBatch" | "metrics", r: Response): Promise<unknown> {
+    if (r.status !== 200) {
+      await r.body?.cancel();
+      if (this.#compat.exposeErrorCodes || method === "metrics") {
+        const cause = r.headers.get("CF-Queues-Error-Cause") ?? "Unknown Internal Error";
+        const code = r.headers.get("CF-Queues-Error-Code") ?? "15000";
+        throw new Error(`${cause} (${code})`);
+      }
+      throw new Error(`Queue ${method} failed: ${statusTextOf(r)}`);
+    }
+    const text = await r.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      const what = method === "metrics" ? "metrics" : "send";
+      throw new Error(`Failed to parse queue ${what} response${text}`);
+    }
   }
 
   async send(body: unknown, options?: { contentType?: unknown; delaySeconds?: unknown }) {
     if (body === undefined) throw new TypeError("Message body cannot be undefined");
+    const headers = new Headers({ "content-type": "application/octet-stream" });
     let contentType: string | undefined;
     let delaySeconds = this.#deliveryDelay;
     if (options !== undefined && options !== null) {
-      if (options.contentType !== undefined)
+      if (options.contentType !== undefined) {
         contentType = validateContentType(String(options.contentType));
+        headers.append("X-Msg-Fmt", contentType);
+      }
       if (options.delaySeconds !== undefined) delaySeconds = jsgInt(options.delaySeconds);
     }
-    const type = contentType ?? (this.#compat.jsonMessages ? "json" : "v8");
-    const bytes = encode(body, type, true);
-    if (bytes.byteLength > MAX_MESSAGE_BYTES) throw this.#refused("send");
-    const metrics = await this.#stub().__queueSend({
-      entries: [{ body: bytes, contentType: type, size: bytes.byteLength, delaySeconds }],
-    });
-    return { metadata: { metrics: metricsView(metrics) } };
+    if (delaySeconds !== undefined) headers.append("X-Msg-Delay-Secs", String(delaySeconds));
+    let type = contentType;
+    if (type === undefined && this.#compat.jsonMessages) {
+      type = "json";
+      headers.append("X-Msg-Fmt", "json");
+    }
+    const bytes = encode(body, type ?? "v8", true);
+    const r = await this.#service().fetch(
+      new Request("https://fake-host/message", {
+        method: "POST",
+        headers,
+        body: bytes as BodyInit,
+      }),
+    );
+    const sent = (await this.#answer("send", r)) as { metadata: { metrics: QueueMetrics } };
+    return { metadata: { metrics: metricsView(sent.metadata.metrics) } };
   }
 
   async sendBatch(messages: Iterable<unknown>, options?: { delaySeconds?: unknown }) {
@@ -153,7 +180,10 @@ export class WorkerdQueue {
     if (list.length === 0) throw new TypeError("sendBatch() requires at least one message");
     const batchDelay =
       options?.delaySeconds !== undefined ? jsgInt(options.delaySeconds) : this.#deliveryDelay;
-    const entries = list.map((m) => {
+    let total = 0;
+    let largest = 0;
+    // queue.c++ writes the JSON by hand: `"delaySecs": <n>` with its space.
+    const parts = list.map((m) => {
       if (m === null || (typeof m !== "object" && typeof m !== "function"))
         throw new TypeError(
           "Incorrect type: the provided value is not of type 'MessageSendRequest'.",
@@ -161,33 +191,47 @@ export class WorkerdQueue {
       const message = m as { body?: unknown; contentType?: unknown; delaySeconds?: unknown };
       if (message.body === undefined) throw new TypeError("Message body cannot be undefined");
       const delaySeconds =
-        message.delaySeconds !== undefined ? jsgInt(message.delaySeconds) : batchDelay;
-      let type: string;
+        message.delaySeconds !== undefined ? jsgInt(message.delaySeconds) : undefined;
+      let type: string | undefined;
       let bytes: Uint8Array;
       if (message.contentType !== undefined) {
         const asked = String(message.contentType);
         type = validateContentType(asked);
         // sendBatch serializes with the type as written ("TEXT" passes the check, then fails).
         bytes = encode(message.body, asked, false);
-      } else {
-        type = this.#compat.jsonMessages ? "json" : "v8";
+      } else if (this.#compat.jsonMessages) {
+        type = "json";
         bytes = encode(message.body, type, false);
-      }
-      return { body: bytes, contentType: type, size: bytes.byteLength, delaySeconds };
+      } else bytes = encode(message.body, "v8", false);
+      total += bytes.byteLength;
+      largest = Math.max(largest, bytes.byteLength);
+      return (
+        `{"body":"${b64(bytes)}"` +
+        (type !== undefined ? `,"contentType":"${type}"` : "") +
+        (delaySeconds !== undefined ? `,"delaySecs": ${delaySeconds}` : "") +
+        "}"
+      );
     });
-    const total = entries.reduce((n, e) => n + e.size, 0);
-    const largest = Math.max(0, ...entries.map((e) => e.size));
-    if (
-      entries.length > MAX_BATCH_MESSAGES ||
-      largest > MAX_MESSAGE_BYTES ||
-      total > MAX_BATCH_BYTES
-    )
-      throw this.#refused("sendBatch");
-    const metrics = await this.#stub().__queueSend({ entries });
-    return { metadata: { metrics: metricsView(metrics) } };
+    const headers = new Headers({
+      "CF-Queue-Batch-Count": String(list.length),
+      "CF-Queue-Batch-Bytes": String(total),
+      "CF-Queue-Largest-Msg": String(largest),
+      "content-type": "application/json",
+    });
+    if (batchDelay !== undefined) headers.set("X-Msg-Delay-Secs", String(batchDelay));
+    const r = await this.#service().fetch(
+      new Request("https://fake-host/batch", {
+        method: "POST",
+        headers,
+        body: `{"messages":[${parts.join(",")}]}`,
+      }),
+    );
+    const sent = (await this.#answer("sendBatch", r)) as { metadata: { metrics: QueueMetrics } };
+    return { metadata: { metrics: metricsView(sent.metadata.metrics) } };
   }
 
   async metrics() {
-    return metricsView(await this.#stub().__queueMetrics());
+    const r = await this.#service().fetch(new Request("https://fake-host/metrics"));
+    return metricsView((await this.#answer("metrics", r)) as QueueMetrics);
   }
 }
