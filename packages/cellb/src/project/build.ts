@@ -14,7 +14,7 @@ import {
   builtConfig,
 } from "./built-project.js";
 import { readAssetDirectory, readWranglerConfig } from "./node-project.js";
-import { checkRunnableConfig, hasNodeCompat } from "./wrangler.js";
+import { bundlesNodePolyfills, checkRunnableConfig } from "./wrangler.js";
 
 export interface BuildProjectOptions {
   /**
@@ -39,7 +39,8 @@ export async function buildProject(
   outDir = resolve(outDir);
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
-  const nodeCompat = hasNodeCompat(config);
+  // nodejs_compat, or nodejs_als alone (whose node:async_hooks rides on the polyfills).
+  const nodeCompat = bundlesNodePolyfills(config);
   const code = config.main
     ? await bundleWorkerForBrowser(resolve(dir, config.main), {
         nodeCompat,

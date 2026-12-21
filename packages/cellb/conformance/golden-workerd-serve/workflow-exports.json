@@ -1,0 +1,64 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /keys",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "keys": ["default", "helper", "Entry", "Flow", "Obj", "Unbound"],
+        "types": {
+          "default": "function",
+          "helper": "function",
+          "Entry": "function",
+          "Flow": "object",
+          "Obj": "function",
+          "Unbound": "function"
+        },
+        "has": {
+          "Flow": true,
+          "Spare": false,
+          "Spare2": true
+        },
+        "fromObject": ["default", "helper", "Entry", "Flow", "Obj", "Unbound"]
+      }
+    },
+    {
+      "request": "GET /flow",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "same": false,
+        "stable": true,
+        "constructor": "WorkflowImpl",
+        "envConstructor": "WorkflowImpl",
+        "sameProto": true,
+        "methods": [["get", "create", "createBatch", "deleteBatch"], []],
+        "envMethods": [["get", "create", "createBatch", "deleteBatch"], []],
+        "own": [],
+        "tag": "[object WrappedBinding]",
+        "fetch": "undefined"
+      }
+    },
+    {
+      "request": "GET /use",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "create": {
+          "ok": "made-by-exports"
+        },
+        "get": {
+          "ok": "made-by-exports"
+        },
+        "getBack": {
+          "ok": "made-by-exports"
+        },
+        "batch": {
+          "ok": ["batch-a", "batch-b"]
+        },
+        "missing": "Error: instance.not_found"
+      }
+    }
+  ]
+}

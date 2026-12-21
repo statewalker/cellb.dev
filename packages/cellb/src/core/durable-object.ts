@@ -78,6 +78,17 @@ const ENTRYPOINT = Symbol.for("cellb.WorkerEntrypoint");
 export const isWorkerEntrypoint = (v: unknown): boolean =>
   typeof v === "function" && (v as unknown as Record<symbol, unknown>)[ENTRYPOINT] === true;
 
+/** Brands WorkflowEntrypoint subclasses across copies of this module (a loaded Worker bundles its own). */
+const WORKFLOW = Symbol.for("cellb.WorkflowEntrypoint");
+
+export const isWorkflowEntrypoint = (v: unknown): boolean =>
+  typeof v === "function" && (v as unknown as Record<symbol, unknown>)[WORKFLOW] === true;
+
+/** Brands `cls` (`cloudflare:workers`'s `WorkflowEntrypoint`) and its subclasses as Workflows. */
+export function brandWorkflowEntrypoint(cls: object): void {
+  Object.defineProperty(cls, WORKFLOW, { value: true });
+}
+
 /** The type of `WorkerEntrypoint`: the constructor is `workersBaseClass`'s. */
 declare class WorkerEntrypointClass<Env = unknown> {
   protected ctx: ExecutionContext;

@@ -130,6 +130,9 @@ const json = { "content-type": "application/json" };
 const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
+const SITE_GLOBAL_OBJECT =
+  "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
+
 export const scenarios: Record<string, Scenario> = {
   hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }], judge: "workerd-serve" },
   webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }], judge: "workerd-serve" },
@@ -463,6 +466,37 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "node-compat": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // workerd's compatibility flags by date and by flag (statewalker/cellb.dev#274): nodejs_compat
+  // and what it implies, nodejs_als, the navigator, WebSocketPair's binaryType, deleteAll()'s alarm.
+  "compat-dated": {
+    steps: ["/navigator", "/pair", "/alarm", "/node", "/als"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-dated-off": {
+    steps: ["/navigator", "/pair", "/alarm"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-early": {
+    steps: ["/navigator", "/pair", "/alarm"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-early-on": {
+    steps: ["/navigator", "/pair", "/alarm", "/als"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  // The navigator through the global object (`globalThis.navigator`), with the flag and without.
+  "compat-dated-global": {
+    project: "compat-dated",
+    steps: [{ path: "/global" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-early-global": {
+    project: "compat-early",
+    steps: [{ path: "/global" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
   "assets-force": {
     steps: [
       "/",
@@ -676,6 +710,39 @@ export const scenarios: Record<string, Scenario> = {
       ...["/cross", "/assets", "/exports", "/immutable"].map((path) => ({ path })),
     ],
     statusText: true,
+    judge: "workerd-serve",
+  },
+  // A Fetcher follows the redirects the other side answers, as the request's `redirect` mode
+  // asks (statewalker/cellb.dev#532): `ctx.exports`, a Durable Object's stub, the assets binding;
+  // a service binding in fetcher-redirects-services.
+  "fetcher-redirects": {
+    steps: [
+      ...["hop", "default", "object"].map((via) => ({ path: `/run?via=${via}` })),
+      ...["/assets", "/requests", "/incoming", "/pass?status=302&to=/echo", "/pass-object"].map(
+        (path) => ({ path }),
+      ),
+    ],
+    headers: ["location"],
+    judge: "workerd-serve",
+  },
+  "fetcher-redirects-services": {
+    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo"].map((path) => ({ path })),
+    headers: ["location"],
+    judge: "workerd",
+  },
+  // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
+  "fetcher-redirect-flags": {
+    steps: [
+      ...["hop", "default", "object"].map((via) => ({ path: `/run?via=${via}` })),
+      { path: "/requests" },
+      { path: "/assets" },
+    ],
+    judge: "workerd-serve",
+  },
+  // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
+  // classes of the services the bindings use (statewalker/cellb.dev#533).
+  "workflow-exports": {
+    steps: [{ path: "/keys" }, { path: "/flow" }, { path: "/use" }],
     judge: "workerd-serve",
   },
 };

@@ -8,8 +8,11 @@
 import {
   closeReasonByteLimit,
   crossRequestPromises,
+  Navigator,
+  navigator,
   network,
   pedanticWpt,
+  redirectError,
   standardBinaryType,
 } from "cellb:compat";
 import {
@@ -20,6 +23,8 @@ import {
   gatedWithResolvers,
   PedanticWebSocket,
   PedanticWorkersResponse,
+  RedirectErrorWorkersRequest,
+  WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
@@ -32,11 +37,16 @@ export {
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
-  WorkersRequest as Request,
 } from "cellb:ws";
 
 // The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
+
+/**
+ * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
+ * `redirect: "error"` (statewalker/cellb.dev#532).
+ */
+export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
@@ -45,12 +55,13 @@ const NativePromise = globalThis.Promise;
 export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
 
 /**
- * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client
+ * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its
+ * `websocket_standard_binary_type`: a client starts as "blob", else "arraybuffer". Client
  * sockets reach the addresses the bundle's internet service allows ("cellb:compat"'s `network`,
  * core/network.ts; by default public ones only).
  */
 export const WebSocket = network
-  ? workersWebSocketWithin(network, pedanticWpt)
+  ? workersWebSocketWithin(network, pedanticWpt, standardBinaryType)
   : pedanticWpt
     ? PedanticWebSocket
     : WorkersWebSocket;
@@ -64,6 +75,13 @@ export const WebSocketPair = webSocketPairClass({
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
 });
+
+/**
+ * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):
+ * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
+ * `enable_navigator_language` flags ("cellb:compat", one per bundle).
+ */
+export const __cellbWritableGlobals = { navigator, Navigator };
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";

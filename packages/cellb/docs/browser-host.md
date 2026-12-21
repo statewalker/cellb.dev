@@ -55,6 +55,16 @@ fails, and what differs in Firefox and WebKit.
   `startProjectShards` or `joinProjectShards` ([Workers](services/workers.md)).
 - **Without an open page nothing runs.** No page means no Dedicated Worker and no SQLite. Cells
   that must stay reachable live on a fleet bucket that server nodes share.
+- **A page's Content Security Policy decides what CellB can compile.** SQLite is WebAssembly, so
+  `script-src` needs `'wasm-unsafe-eval'`, and code a Worker Loader loads from Blob URLs needs
+  `blob:`. A Worker Loader's `commonJsModule` runs, as on workerd, as a sloppy-mode function of
+  `module`, `exports` and `require`, which only `new Function` builds from source. Under a policy
+  without `'unsafe-eval'` (the realm building the module tries `new Function` once), the module's
+  code is instead the body of a strict-mode function in the ES module: nearly every CommonJS
+  module runs so unchanged, `this` still `module.exports`. One strict mode cannot parse (`with`,
+  an octal literal, `await` as a name) throws `EvalError` saying so, and one that relies on
+  sloppy mode at run time (assigning an undeclared name, `this` of a plain call) behaves as in
+  strict mode.
 
 ## Four topologies
 

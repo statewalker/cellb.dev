@@ -48,14 +48,17 @@ import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
+import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
+  bundlesNodePolyfills,
   createProjectRuntime,
   handlesCrossRequestPromises,
-  hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
+  navigatorFlagsOf,
   populatesProcessEnv,
   processEnvOf,
+  redirectsOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -400,7 +403,8 @@ async function importWorkerCode(
   scope: WorkerScope,
   internet: { network: WorkerNetwork; fetch: typeof fetch },
 ): Promise<WorkerModule> {
-  const nodeCompat = hasNodeCompat(config);
+  // nodejs_compat, or nodejs_als alone, whose node:async_hooks rides on the polyfills.
+  const nodeCompat = bundlesNodePolyfills(config);
   if (nodeCompat) {
     installNodeGlobals();
     // node:* for bundles built with cellbHostModule (another bundler than bundleWorkerForBrowser);
@@ -423,7 +427,10 @@ async function importWorkerCode(
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    Request: workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
+    Request: redirectsOf(config).redirectError
+      ? workersGlobals.RedirectErrorWorkersRequest
+      : workersGlobals.WorkersRequest,
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
@@ -431,6 +438,7 @@ async function importWorkerCode(
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,
+      webSocketFlagsOf(config).standardBinaryType,
     ),
     fetch: internet.fetch,
     // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
@@ -438,6 +446,8 @@ async function importWorkerCode(
     gatedWithResolvers: handlesCrossRequestPromises(config)
       ? workersGlobals.gatedWithResolvers
       : undefined,
+    // workerd's navigator (workers-navigator.ts), whose beacons go through the internet service.
+    ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(internet.fetch, scope.waitUntil)),
   };
   // cloudflare:sockets' connect() of this realm's Worker code.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
@@ -487,7 +497,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = workersFetch(guardedFetch(hostFetch, network));
+  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

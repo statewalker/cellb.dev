@@ -11,7 +11,19 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { compileCompatibilityFlags } from "../src/project/compatibility-flags.js";
+import {
+  type CompatFlag,
+  type CompatStatus,
+  capnpFile,
+  type FlagStatus,
+  flagTableFile,
+  parseCompatFlags,
+  readCapnpCopy,
+  renderFlagTableModule,
+  STATUS,
+} from "./compat-flags.js";
 import { type Scenario, scenarios } from "./scenarios.js";
 import { differs } from "./workerd-serve-differs.js";
 
@@ -54,6 +66,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
   ],
   ["HTMLRewriter", (n) => n.startsWith("html-rewriter")],
   ["Node.js compatibility", (n) => n === "node-compat" || n === "wd-als"],
+  ["Compatibility flags", (n) => n.startsWith("compat-")],
   ["Vectorize-style search", (n) => n === "vectordb"],
   [
     "Durable Objects / cells",
@@ -160,13 +173,112 @@ export function renderMatrix(): string {
       lines.push(`| ${feature} | \`${name}\` | ${vs} | ${judgeOf(s)}${gap} |`);
     }
   }
-  lines.push("");
+  lines.push("", ...renderCompatFlags());
   return lines.join("\n");
+}
+
+/** The date a new project takes with the pinned workerd: its release's (1.20261217.1 → 2026-12-17). */
+export function newProjectDate(release = readCapnpCopy().release): string {
+  const m = /^\d+\.(\d{4})(\d{2})(\d{2})\./.exec(release);
+  if (!m) throw new Error(`workerd release ${release}: no date`);
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+/**
+ * Whether a new project (no flags, `newProjectDate`) can tell CellB from workerd by the flag: a
+ * `differs` flag CellB always behaves as on is seen while workerd has it off for such a project,
+ * and the other way round.
+ */
+export function seenByNewProjects(status: FlagStatus, onForNew: boolean): boolean {
+  if (status.status !== "differs") return false;
+  if (status.as) return (status.as === "enabled") !== onForNew;
+  return !!status.newProjects;
+}
+
+const STATUS_MEANING: Record<CompatStatus, string> = {
+  honoured: "read by date and by flag, both ways, as workerd reads it",
+  "as-enabled":
+    "always as with the flag on, and no Worker can tell (the old behaviour is unreachable)",
+  "as-disabled": "always as with the flag off, and no Worker can tell",
+  "not-applicable":
+    "the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it)",
+  differs: "a Worker can tell CellB from workerd",
+};
+
+/** The page's "Compatibility flags" section: workerd's flags and CellB's status for each. */
+function renderCompatFlags(): string[] {
+  const { release, path, blob } = readCapnpCopy();
+  const flags = parseCompatFlags();
+  const date = newProjectDate(release);
+  const onForNew = compileCompatibilityFlags(
+    date,
+    [],
+    flags.map((f) => ({ ...f, date: f.allDates ? "*" : f.date })),
+  );
+  const statusOf = (f: CompatFlag) => STATUS[f.enable] as FlagStatus;
+  const by = new Map<CompatStatus, CompatFlag[]>();
+  for (const f of flags) by.set(statusOf(f).status, [...(by.get(statusOf(f).status) ?? []), f]);
+  const differing = by.get("differs") ?? [];
+  const seen = differing.filter((f) => seenByNewProjects(statusOf(f), onForNew.has(f.enable)));
+  const pkg = (file: string) => relative(resolve(here, ".."), file);
+  const lines = [
+    "## Compatibility flags",
+    "",
+    `workerd ${release} has **${flags.length}** compatibility flags (\`${path}\`, git blob`,
+    `\`${blob.slice(0, 12)}\`, copied in \`${pkg(capnpFile)}\`), ${flags.filter((f) => f.experimental).length} of them experimental (workerd`,
+    "takes those only with `--experimental`). CellB compiles a project's `compatibility_date` and",
+    "`compatibility_flags` as workerd does (`src/project/compatibility-flags.ts`, its table",
+    `\`${pkg(flagTableFile)}\` generated from the copy; \`test/p274-compat-flags.test.ts\` checks it`,
+    "against `workerd serve`), refuses nothing it would take, and reports a flag it does not",
+    "honour, and a flag named both ways (workerd refuses those). What it does with each flag is",
+    "kept in `conformance/compat-flags.ts`:",
+    "",
+    "| CellB | Flags | Meaning |",
+    "|---|---|---|",
+  ];
+  for (const status of Object.keys(STATUS_MEANING) as CompatStatus[])
+    lines.push(`| ${status} | ${by.get(status)?.length ?? 0} | ${STATUS_MEANING[status]} |`);
+  lines.push(
+    "",
+    `Of the ${differing.length} that differ, **${seen.length}** differ for a new project (no flags, the`,
+    `release's date ${date}); the other ${differing.length - seen.length} only for an older date or a flag named in`,
+    '`compatibility_flags`. "New project" below is whether the flag is on for such a project.',
+    "",
+    "| Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |",
+    "|---|---|---|---|---|---|---|---|",
+  );
+  for (const f of flags) {
+    const s = statusOf(f);
+    const on = f.allDates ? "every date" : (f.date ?? "");
+    const implied = f.impliedBy
+      .map((rule) => `${rule.flags.map((n) => `\`${n}\``).join(" or ")} from ${rule.date}`)
+      .join("; ");
+    const cellb =
+      s.status === "differs"
+        ? seenByNewProjects(s, onForNew.has(f.enable))
+          ? "**differs** (new projects too)"
+          : "differs (old dates, flags)"
+        : s.status;
+    const notes = [
+      s.note,
+      s.code?.length ? `Code: ${s.code.map((c) => `\`${c}\``).join(", ")}.` : "",
+      s.issue ? `statewalker/cellb.dev#${s.issue}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    lines.push(
+      `| \`${f.enable}\` | ${f.disable ? `\`${f.disable}\`` : ""} | ${on} | ${implied} | ${f.experimental ? "yes" : ""} | ${onForNew.has(f.enable) ? "on" : "off"} | ${cellb} | ${cell(notes)} |`,
+    );
+  }
+  lines.push("");
+  return lines;
 }
 
 export const matrixFile = resolve(here, "../docs/workerd-matrix.md");
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  writeFileSync(flagTableFile, renderFlagTableModule());
+  console.log(`wrote ${flagTableFile}`);
   writeFileSync(matrixFile, renderMatrix());
   console.log(`wrote ${matrixFile}`);
 }

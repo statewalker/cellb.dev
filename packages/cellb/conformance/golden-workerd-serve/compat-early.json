@@ -1,0 +1,31 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /navigator",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "navigator": "undefined",
+        "Navigator": "undefined"
+      }
+    },
+    {
+      "request": "GET /pair",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "binaryType": ["arraybuffer", "arraybuffer"]
+      }
+    },
+    {
+      "request": "GET /alarm",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "alarmKept": true,
+        "k": null
+      }
+    }
+  ]
+}

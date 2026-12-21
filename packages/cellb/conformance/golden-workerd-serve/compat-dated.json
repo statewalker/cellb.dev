@@ -1,0 +1,56 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /navigator",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "navigator": "Navigator",
+        "keys": ["languages", "language", "platform", "hardwareConcurrency", "userAgent"],
+        "userAgent": "Cloudflare-Workers",
+        "hardwareConcurrency": 1,
+        "platform": "",
+        "language": "en",
+        "languages": ["en"],
+        "sendBeacon": "function",
+        "instance": true,
+        "assigned": "TypeError"
+      }
+    },
+    {
+      "request": "GET /pair",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "binaryType": ["blob", "blob"]
+      }
+    },
+    {
+      "request": "GET /alarm",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "alarmKept": false,
+        "k": null
+      }
+    },
+    {
+      "request": "GET /node",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "buffer": "aGk=",
+        "env": "hello"
+      }
+    },
+    {
+      "request": "GET /als",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "store": "stored"
+      }
+    }
+  ]
+}
