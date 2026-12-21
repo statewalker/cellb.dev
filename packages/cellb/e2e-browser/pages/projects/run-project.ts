@@ -129,6 +129,8 @@ export async function runProject(job: {
       pool: job.pool ?? `cells-${run}`,
       filesDir: `files-${run}`,
       assetFiles,
+      // Judged by workerd serve's recordings: workerd's ids and tables, as P73 runs them.
+      format: scenarios[job.scenario]?.judge === "workerd-serve" ? "workerd" : undefined,
       bucket: !b
         ? undefined
         : "idb" in b
