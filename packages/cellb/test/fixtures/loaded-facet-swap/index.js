@@ -45,10 +45,19 @@ export class Holder extends DurableObject {
   }
 }
 
+/** Holder's drop: aborts the facet, deletes it, and bumps it again. */
+Holder.prototype.drop = async function () {
+  this.ctx.facets.abort("counter");
+  await this.ctx.facets.delete("counter");
+  return this.bump();
+};
+
 export default {
   async fetch(request, env) {
     const h = env.HOLDER.getByName("h");
-    const version = new URL(request.url).searchParams.get("swap");
+    const params = new URL(request.url).searchParams;
+    const version = params.get("swap");
+    if (params.get("drop")) return Response.json(await h.drop());
     return Response.json(version ? await h.swap(version) : await h.bump());
   },
 };

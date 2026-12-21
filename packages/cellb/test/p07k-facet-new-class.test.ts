@@ -9,7 +9,12 @@ import { loadProject, nodeSqliteOpener } from "../src/node.js";
 // facet again from `start`, so it may run another class; its SQLite stays (as workerd and
 // Cloudflare: "a later get() can restart the facet with a different class"). Stubs taken before
 // the abort throw its reason.
+const built: string[] = [];
 class One extends DurableObject {
+  constructor(ctx: any, env: any) {
+    super(ctx, env);
+    built.push(new.target.name);
+  }
   async who() {
     const n = ((await this.ctx.storage.get<number>("n")) ?? 0) + 1;
     await this.ctx.storage.put("n", n);
@@ -50,9 +55,12 @@ describe("P07k a facet aborted and got again runs the new class over the same da
       openSql: nodeSqliteOpener(),
     });
     const p = (rt.env.P as any).getByName("p");
+    built.length = 0;
     expect(await p.who()).toEqual({ class: "One", n: 1 });
     expect(await p.swap("Two")).toEqual({ now: { class: "Two", n: 2 }, before: "new code" });
     expect(await p.swap("One")).toEqual({ now: { class: "One", n: 3 }, before: "new code" });
+    // after an abort only the next class is built: the old one is not constructed again
+    expect(built).toEqual(["One", "Two", "One"]);
   });
 
   // each code id runs in an isolate of its own (a worker thread): the facet's database is a file
@@ -72,6 +80,13 @@ describe("P07k a facet aborted and got again runs the new class over the same da
         before: "new code",
       });
       expect(await get()).toEqual({ version: "v3", n: 4 });
+      // aborted and got again on the same code: a fresh instance, the same database
+      expect(await get("?swap=v3")).toEqual({
+        now: { version: "v3", n: 5 },
+        before: "new code",
+      });
+      // aborted, then deleted: the isolate's database is deleted too
+      expect(await get("?drop=1")).toEqual({ version: "v3", n: 1 });
     } finally {
       await loaded.close();
     }

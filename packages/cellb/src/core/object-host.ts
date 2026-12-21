@@ -1062,8 +1062,11 @@ function createFacets(
           if ("isolated" in r) {
             // the database moves to this isolate: a host of this realm, or another isolate's
             // class, lets it go first
-            await release(name, r.isolated);
             const cellKey = `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`;
+            // the same isolated class as before its abort: a fresh instance in that isolate
+            const again = isolates.get(name)?.iso === r.isolated;
+            await release(name, r.isolated);
+            if (again) await r.isolated.restart(cellKey);
             isolates.set(name, { iso: r.isolated, cellKey });
             return isolated(
               r.isolated,
@@ -1108,13 +1111,14 @@ function createFacets(
       const n = (generation.get(name)?.n ?? 0) + 1;
       generation.set(name, { n, reason: reason ?? new Error(`Facet "${name}" was aborted`) });
       // The database stays. The facet is forgotten, so the next get() calls its start again,
-      // which may give another class (#500); its instance settles (replaced, or its isolate lets
-      // the database go) before that start.
+      // which may give another class (#500), and only then builds an instance: of the new class
+      // on the kept host, or in an isolate (the previous one lets the database go first). The
+      // old class is not constructed again; its instance is unreachable (old stubs throw).
       const prev = running.get(name);
       running.delete(name);
       if (!prev) return;
       const settled: Promise<void> = Promise.all([settling.get(name), prev])
-        .then(([, t]) => t.restart())
+        .then(() => {})
         .catch(() => {})
         .finally(() => {
           if (settling.get(name) === settled) settling.delete(name);
@@ -1130,9 +1134,11 @@ function createFacets(
       await settling.get(name);
       if (p) await (await p).delete();
       else {
-        // aborted since: delete through its host, if it ran in this realm
+        // aborted since: delete through its host in this realm, or its isolated class
         const h = hosts.get(name);
+        const iso = isolates.get(name);
         if (h) await local(h).delete();
+        else if (iso) await isolated(iso.iso, iso.cellKey).delete();
       }
     },
   };
