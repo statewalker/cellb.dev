@@ -10,11 +10,13 @@ import { ObjectStoreBucket } from "./cluster-bucket.js";
 import { putThroughService, statusTextOf, WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
 import { bucketService } from "./r2-blobs.js";
+import { readyGate } from "./ready-gate.js";
 import { ServiceResponse, serviceRequest, utf8Text } from "./workerd-headers.js";
 
 // The cells an older CellB kept KV namespaces and queues in (celld's layout), which a project on
 // a bucket opens to move their data in (celld-migration.ts).
 export { type CelldCellsEnv, CelldKvCell, CelldQueueCell } from "./celld-migration.js";
+export { RETRY_MOVE_MS } from "./ready-gate.js";
 
 /**
  * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
@@ -127,47 +129,6 @@ export function diskService(
 
 interface Engine {
   default: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
-}
-
-/** How long after a failed `waitUntilDone` task the next call tries it again. */
-export const RETRY_MOVE_MS = 5_000;
-
-/**
- * Calls held until a promise settles (whatever its outcome, `waitFor`), or until a task succeeds
- * (`waitUntilDone`): while it fails, each call fails with its error (never runs as though there
- * were nothing to wait for), and the first call `RETRY_MOVE_MS` after a failure tries it again.
- */
-function readyGate() {
-  let held: Promise<unknown> | undefined;
-  let failed: { task: () => Promise<unknown>; at: number } | undefined;
-  const attempt = (task: () => Promise<unknown>) => {
-    failed = undefined;
-    const p = task().then(
-      () => undefined,
-      (e) => {
-        if (held === p) failed = { task, at: Date.now() };
-        throw e;
-      },
-    );
-    p.catch(() => {}); // the calls that wait for it report it
-    held = p;
-  };
-  return {
-    ready() {
-      if (failed && Date.now() - failed.at >= RETRY_MOVE_MS) attempt(failed.task);
-      return held;
-    },
-    waitFor(p: Promise<unknown>) {
-      failed = undefined;
-      held = p.then(
-        () => undefined,
-        () => undefined,
-      );
-    },
-    waitUntilDone(task: () => Promise<unknown>) {
-      attempt(task);
-    },
-  };
 }
 
 /**

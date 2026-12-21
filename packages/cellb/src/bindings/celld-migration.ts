@@ -3,6 +3,7 @@ import { DurableObject } from "../core/durable-object.js";
 import { idFromName } from "../core/id.js";
 import type { OpenCellSql, SyncSqlDriver } from "../ports.js";
 import { deserialize } from "../v8/serialize.js";
+import { once } from "./ready-gate.js";
 
 /**
  * Moves the KV entries and queued messages that CellB kept in celld's layout (before it ran
@@ -517,19 +518,6 @@ export interface CelldCellsEnv {
   /** A producer of a queue, not waiting for the move (what it sends through). */
   queue?: (queue: string) => QueueSend;
   log?: (message: string) => void;
-}
-
-/**
- * One move at a time per cell: a call while one runs (another node's, routed to this cell's
- * owner) gets its outcome, so each node's call returns only once the data moved.
- */
-function once<T>(moving: Map<string, Promise<T>>, key: string, move: () => Promise<T>): Promise<T> {
-  let p = moving.get(key);
-  if (!p) {
-    p = move().finally(() => moving.delete(key));
-    moving.set(key, p);
-  }
-  return p;
 }
 
 /**

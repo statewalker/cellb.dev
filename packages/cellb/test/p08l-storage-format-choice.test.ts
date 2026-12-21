@@ -414,15 +414,21 @@ describe("P08l a fleet node's bucket", () => {
       log,
     });
     try {
-      // Everything it wrote: its objects and R2's in place, D1's and KV's, which CellB 0.29 kept
-      // under other namespaces of a workerd cluster's bucket (`fmt-__D1Database`,
-      // `fmt-__KvNamespace`), moved into workerd's D1 and KV objects.
+      // Everything it wrote: its objects in place; D1's and KV's, which CellB 0.29 kept under
+      // other namespaces of a workerd cluster's bucket (`fmt-__D1Database`, `fmt-__KvNamespace`),
+      // moved into workerd's D1 and KV objects; and R2's, which it kept in celld's layout
+      // (`r2/<bucket>/`), moved into workerd's cluster's (bindings/r2-cluster.ts).
       const r = await fetch(`${node.url}/read?unique=${written.unique}`);
       expect(await r.json()).toEqual(read());
     } finally {
       await node.close();
     }
     expect(log).not.toHaveBeenCalled();
+    expect(await store.list("r2/")).toEqual([]);
+    expect(await store.list("v1/services/r2/")).toEqual(["v1/services/r2/bucket/k"]);
+    const moved = (await store.get("v1/services/r2/bucket/k"))!;
+    expect(new TextDecoder().decode(moved.body)).toBe("hello");
+    expect(Object.keys(moved.attrs?.metadata ?? {})).toEqual(["workerd-r2"]);
   }, 60_000);
 
   it("an empty bucket: workerd's cluster, which needs its key", async () => {

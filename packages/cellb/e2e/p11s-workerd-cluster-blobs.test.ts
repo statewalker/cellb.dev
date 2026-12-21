@@ -175,4 +175,111 @@ describe.skipIf(!enabled)("P11s KV's and R2's blobs in a workerd cluster's bucke
     const sizes = await Promise.all(blobs.map(async (k) => (await store.get(k))?.body.length));
     expect(sizes.sort()).toEqual([100_000, 200_000]);
   }, 300_000);
+
+  it("a workerd node and a CellB node read each other's R2 objects, kept as workerd keeps them", async () => {
+    const dir = blobsProject();
+    const prefix = `p11s-r2-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const c = await cellb(dir, prefix, 20_000, 30_000, key, { scriptName: SCRIPT });
+    try {
+      const json = async (node: { get(p: string): Promise<string> }, path: string) =>
+        JSON.parse(await eventually(() => node.get(path)));
+      const fromW = await json(w, "/r2/put?key=from-workerd&n=300000&seed=3");
+      const fromC = await json(c, "/r2/put?key=from-cellb&n=400000&seed=4");
+      // Each R2 object is an object of the cluster's bucket, at `v1/services/r2/<bucket>/<key>`.
+      const store = clusterBucket(prefix);
+      expect(await store.list("v1/services/r2/")).toEqual([
+        "v1/services/r2/photos/from-cellb",
+        "v1/services/r2/photos/from-workerd",
+      ]);
+      // The same headers and the same R2 record (`x-amz-meta-workerd-r2`), but the upload time.
+      const stored = async (k: string) => {
+        const o = await store.get(`v1/services/r2/photos/${k}`);
+        const { metadata, ...headers } = o?.attrs ?? {};
+        const record = JSON.parse(metadata?.["workerd-r2"] ?? "null");
+        expect(typeof record?.uploaded).toBe("number");
+        delete record.uploaded;
+        delete record.custom.n;
+        return { headers, metadata: Object.keys(metadata ?? {}), record, size: o?.body.length };
+      };
+      expect({ ...(await stored("from-cellb")), size: 0 }).toEqual({
+        ...(await stored("from-workerd")),
+        size: 0,
+      });
+      for (const node of [w, c]) {
+        expect(await json(node, "/r2/get?key=from-workerd")).toEqual({
+          size: 300_000,
+          sha: await sha(300_000, 3),
+          etag: fromW.etag,
+          contentType: "application/x-test",
+          custom: { n: "300000", city: "東京" },
+        });
+        expect(await json(node, "/r2/get?key=from-cellb")).toEqual({
+          size: 400_000,
+          sha: await sha(400_000, 4),
+          etag: fromC.etag,
+          contentType: "application/x-test",
+          custom: { n: "400000", city: "東京" },
+        });
+        expect(await json(node, "/r2/list")).toEqual(["from-cellb", "from-workerd"]);
+      }
+    } finally {
+      await c.stop();
+      await w.stop();
+    }
+  }, 300_000);
+
+  it("R2's multipart uploads and puts over 8 MiB are S3's, across a workerd and a CellB node", async () => {
+    const dir = blobsProject();
+    const prefix = `p11s-mp-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const c = await cellb(dir, prefix, 20_000, 30_000, key, { scriptName: SCRIPT });
+    try {
+      const json = async (node: { get(p: string): Promise<string> }, path: string) =>
+        JSON.parse(await eventually(() => node.get(path)));
+      const MIB = 1024 * 1024;
+      // Begun on one node, its parts from both, completed on the other.
+      const { id } = await json(w, "/r2/begin?key=parts&by=workerd");
+      const p1 = await json(c, `/r2/part?key=parts&id=${id}&part=1&n=${5 * MIB}&seed=5`);
+      const p2 = await json(w, `/r2/part?key=parts&id=${id}&part=2&n=${MIB}&seed=6`);
+      const done = await json(
+        c,
+        `/r2/complete?key=parts&id=${id}&parts=${encodeURIComponent(JSON.stringify([p1, p2]))}`,
+      );
+      expect(done.size).toBe(6 * MIB);
+      expect(done.etag).toMatch(/^[0-9a-f]{32}-2$/);
+      const { id: id2 } = await json(c, "/r2/begin?key=parts-2&by=cellb");
+      const q1 = await json(w, `/r2/part?key=parts-2&id=${id2}&part=1&n=${5 * MIB}&seed=7`);
+      const q2 = await json(c, `/r2/part?key=parts-2&id=${id2}&part=2&n=1000&seed=8`);
+      await json(
+        w,
+        `/r2/complete?key=parts-2&id=${id2}&parts=${encodeURIComponent(JSON.stringify([q1, q2]))}`,
+      );
+      // A put over 8 MiB is a multipart upload of S3's on both: the same etag for the same bytes.
+      const big = 9 * MIB;
+      const wBig = await json(w, `/r2/put?key=big-w&n=${big}&seed=9`);
+      const cBig = await json(c, `/r2/put?key=big-c&n=${big}&seed=9`);
+      expect(wBig.etag).toMatch(/^[0-9a-f]{32}-2$/);
+      expect(cBig.etag).toBe(wBig.etag);
+      for (const node of [w, c]) {
+        expect(await json(node, "/r2/get?key=parts")).toMatchObject({
+          size: 6 * MIB,
+          etag: done.etag,
+          contentType: "application/x-parts",
+          custom: { by: "workerd" },
+        });
+        expect(await json(node, "/r2/get?key=parts-2")).toMatchObject({
+          size: 5 * MIB + 1000,
+          contentType: "application/x-parts",
+          custom: { by: "cellb" },
+        });
+        expect((await json(node, "/r2/get?key=big-c")).sha).toBe(await sha(big, 9));
+      }
+    } finally {
+      await c.stop();
+      await w.stop();
+    }
+  }, 300_000);
 });
