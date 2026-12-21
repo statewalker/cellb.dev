@@ -143,13 +143,25 @@ let nodeModules: Set<string> | undefined;
 let flagDates: string[] | undefined;
 
 /**
- * The flags CellB behaves as with on whatever the date and flags (`ALWAYS_ON_FLAGS`: the
- * compatibility matrix's `differs` as enabled; its Node.js modules only under nodejs_compat or
- * nodejs_compat_v2) that `date` leaves off but a later date turns on for a Worker with `flags`,
- * in workerd's code order, each with the first such date: its enable date, or the date a flag
- * the Worker has (or one that date turns on) implies it from. A flag no date turns on is not one
- * (one only naming it turns on, or one off by the Worker's flags: its disable name is reported as
- * a flag CellB does not honour).
+ * The legacy module registry's own flags: the new one reads none of them (new_module_registry's
+ * comment in compatibility-date.capnp), so under it a date that leaves one off changes nothing.
+ */
+const LEGACY_REGISTRY_FLAGS = new Set([
+  "export_commonjs_default",
+  "require_returns_default_export",
+  "throw_on_unrecognized_import_assertion",
+  "disable_top_level_await_in_require",
+]);
+
+/**
+ * The flags CellB behaves as with on whatever the date and flags that `date` leaves off but a
+ * later date turns on, for a Worker with `flags`, in workerd's code order, each with the first
+ * such date: its enable date, or the date a flag the Worker has (or one that date turns on)
+ * implies it from. They are `ALWAYS_ON_FLAGS` (the compatibility matrix's `differs` as enabled),
+ * the Node.js modules among them only under nodejs_compat or nodejs_compat_v2, the legacy module
+ * registry's only without the new one. A flag no date turns on is not one (one only naming it
+ * turns on, or one off by the Worker's flags: its disable name is reported as a flag CellB does
+ * not honour).
  */
 export function alwaysOnFlagsOffByDate(
   date: string,
@@ -168,8 +180,11 @@ export function alwaysOnFlagsOffByDate(
   ].sort();
   const now = compileCompatibilityFlags(date, flags);
   const nodeCompat = now.has("nodejs_compat") || now.has("nodejs_compat_v2");
+  const newRegistry = now.has("new_module_registry") && !now.has("python_workers");
   const cellbOn = (f: CompatibilityFlagInfo) =>
-    alwaysOn?.has(f.enable) && (nodeCompat || !nodeModules?.has(f.enable));
+    alwaysOn?.has(f.enable) &&
+    (nodeCompat || !nodeModules?.has(f.enable)) &&
+    !(newRegistry && LEGACY_REGISTRY_FLAGS.has(f.enable));
   const pending = new Set(table.filter((f) => cellbOn(f) && !now.has(f.enable)));
   const from = new Map<CompatibilityFlagInfo, FlagOffByDate>();
   for (const day of flagDates) {

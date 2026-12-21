@@ -1,10 +1,12 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { createProjectRuntime } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
+import { createRequirePath } from "../src/node-compat/module.js";
 import {
   alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
@@ -178,6 +180,22 @@ describe("import.meta", () => {
   }, 30_000);
 });
 
+describe("node:module's createRequire()", () => {
+  it("takes a file: URL or an absolute path, else throws workerd's error", () => {
+    for (const ok of ["file:///bundle/index.js", "/bundle/index.js", new URL("file:///x.js")])
+      expect(createRequirePath(ok)).toBe(String(ok));
+    for (const bad of [undefined, "./x.js", "https://example.com/", "it's", "a\"b'c", "a\nb"])
+      expect(() => createRequirePath(bad)).toThrow(
+        Object.assign(
+          new TypeError(
+            `The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received ${inspect(String(bad))}`,
+          ),
+          { code: "ERR_INVALID_ARG_VALUE" },
+        ),
+      );
+  });
+});
+
 describe("a date CellB cannot honour", () => {
   it("names each flag CellB behaves as on that the date leaves off", () => {
     expect(alwaysOnFlagsOffByDate("2026-01-21", ["nodejs_compat"])).toContainEqual({
@@ -208,6 +226,13 @@ describe("a date CellB cannot honour", () => {
       from: "2025-09-01",
       with: "enable_nodejs_http_modules",
     });
+    // The legacy module registry's flags do nothing under the new one.
+    expect(alwaysOnFlagsOffByDate("2022-01-01", []).map((f) => f.flag)).toContain(
+      "export_commonjs_default",
+    );
+    expect(
+      alwaysOnFlagsOffByDate("2022-01-01", ["new_module_registry"]).map((f) => f.flag),
+    ).not.toContain("export_commonjs_default");
     // A new project: what the release's later flags turn on, and nothing no date does.
     const fresh = alwaysOnFlagsOffByDate("2026-12-17", []);
     expect(fresh).toContainEqual({ flag: "webcrypto_ed25519_spec_verify", from: "2027-01-12" });

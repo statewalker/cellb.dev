@@ -188,9 +188,32 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   cannot connect to the specified address"), and any other `connect()` throws ("cloudflare:sockets
   is not supported by cellb"): CellB opens no raw TCP sockets from Worker code. The in-browser
   `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
-- **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a
-  project running in the realm enabled, so projects that share a realm (a fragment host, a
-  browser shard) see the union of their flags; unknown names are undefined, as on workerd.
+- **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
+  `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,
+  `[object Cloudflare]` from 2024-09-26, `set_tostring_tag`) whose `compatibilityFlags` is
+  workerd's object (every enable flag of workerd's schema, experimental ones too, in its field
+  order, `true` or `false` as the project's date and flags compile, frozen, with no prototype),
+  so a new project reads `nodejs_compat: true` without naming it. A bundle gives the project's
+  to its code by name and as `globalThis.Cloudflare` and `self.Cloudflare`, and a site's modules
+  get it by name, as for `navigator`; but where projects share a realm (a fragment host, a
+  browser shard, an in-browser site), code reading the realm's `globalThis.Cloudflare` outside a
+  bundle sees the last-loaded project's. Code a Worker Loader loads gets the realm's, not one of
+  its own `compatibilityFlags` ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+- **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
+  one module, `index.js`, so CellB gives every module of a project what that module sees: from
+  2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`
+  `/bundle/index.js`, `dirname` `/bundle` and workerd's `resolve()` (against that URL; a bare
+  Node.js built-in as `node:<name>` under nodejs_compat_v2; workerd's errors), before it an empty
+  object with no prototype, on Node, in browser bundles and on sites (each host reshapes the
+  module's own `import.meta`). So a library reading the file it was loaded from through
+  `import.meta` finds `/bundle`, and before 2026-11-17 `createRequire(import.meta.url)` throws
+  workerd's `ERR_INVALID_ARG_VALUE` TypeError: `node:module`'s `createRequire()` takes what
+  workerd's takes, a `file:` URL or an absolute path (CellB's own `require` for nodejs_compat
+  bundles is made before). The `require()` it makes is the host's: Node's on Node (a Node.js
+  built-in's CommonJS object), the polyfills in a browser, bare names whatever
+  `nodejs_compat_v2`, the host's not-found errors. A dynamic `import()` the bundle cannot answer
+  fails with the host's error, not workerd's (`Module not found: file:///bundle/<specifier>`,
+  `No such module "<specifier>".` before 2026-11-17).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.

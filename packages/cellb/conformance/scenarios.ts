@@ -508,15 +508,15 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "compat-import-meta": {
-    steps: [{ path: "/meta" }, { path: "/resolve" }],
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
   "compat-import-meta-legacy": {
-    steps: [{ path: "/meta" }, { path: "/resolve" }],
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
   "compat-import-meta-early": {
-    steps: [{ path: "/meta" }, { path: "/resolve" }],
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
   "assets-force": {

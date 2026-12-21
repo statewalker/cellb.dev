@@ -135,6 +135,20 @@
         "none": "TypeError: import.meta.resolve requires a specifier argument",
         "extra": "file:///bundle/e.js"
       }
+    },
+    {
+      "request": "GET /create-require",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "importMetaUrl": "function",
+        "fileUrl": "function",
+        "absolute": "function",
+        "urlObject": "object",
+        "relative": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received './index.js'",
+        "https": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'https://example.com/x.js'",
+        "none": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'undefined'"
+      }
     }
   ]
 }

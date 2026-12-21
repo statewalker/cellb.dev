@@ -119,6 +119,21 @@ const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
 
+/**
+ * Worker code's `node:module` (an ES module's import) under nodejs_compat on Node: Node's own, but
+ * `createRequire()` takes only what workerd's takes (node-compat/module.ts).
+ */
+const MODULE_OVERLAY = `import * as real from "node:module";
+import { createRequirePath } from "cellb:module-check";
+export * from "node:module";
+export function createRequire(path) {
+  return real.createRequire(createRequirePath(path));
+}
+export default new Proxy(real.default, {
+  get: (target, key, receiver) =>
+    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),
+});`;
+
 /** Each module of loaded code as ES module text, as it was given (moduleText). */
 function moduleTexts(code: WorkerCode): Record<string, string> {
   const texts: Record<string, string> = {};
@@ -433,6 +448,20 @@ export async function bundleWorker(
             }));
             b.onLoad({ filter: /.*/, namespace: "cells-fs" }, (a) => ({
               contents: a.path === "fs" ? FS_OVERLAY : FS_PROMISES_OVERLAY,
+              loader: "js",
+            }));
+            // `node:module` as an ES module imports it (a CommonJS `require()` gets Node's own).
+            b.onResolve({ filter: /^(node:)?module$/ }, (a) =>
+              a.namespace === "cells-module" || a.kind === "require-call"
+                ? { path: "node:module", external: true }
+                : { path: "module", namespace: "cells-module" },
+            );
+            b.onResolve({ filter: /^cellb:module-check$/ }, () => ({
+              path: ownModule(join(import.meta.dirname, "../node-compat"), "module"),
+              external: true,
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-module" }, () => ({
+              contents: MODULE_OVERLAY,
               loader: "js",
             }));
             b.onResolve({ filter: /^node:/ }, (a) => ({ path: a.path, external: true }));
