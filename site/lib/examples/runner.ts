@@ -61,10 +61,14 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     const sqlite3 = config.compatibility_flags?.includes("sqlite_vec")
       ? await ((await import(/* @vite-ignore */ VEC_MODULE)).default as () => Promise<unknown>)()
       : undefined;
-    let host = await loadProject(url, { data: run, sqlite3 });
+    // What the host itself reports (asset routing warnings, as `workerd serve` on its stderr).
+    const hostLog: string[] = [];
+    const log = (message: string) => hostLog.push(...message.split("\n"));
+    let host = await loadProject(url, { data: run, sqlite3, log });
     let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {
       origin: "http://127.0.0.1:18701",
+      hostLog: () => hostLog,
       wsServer: REFERENCE_SERVER,
       fetch: async (req) => {
         post({ type: "request", label: `${req.method} ${new URL(req.url).pathname}` });
@@ -74,7 +78,7 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
       restart: async () => {
         post({ type: "request", label: "restart" });
         await host.close();
-        host = await loadProject(url, { data: run, sqlite3 });
+        host = await loadProject(url, { data: run, sqlite3, log });
         WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
       },
       websocket: (url) =>
