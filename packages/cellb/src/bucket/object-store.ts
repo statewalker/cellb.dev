@@ -177,36 +177,43 @@ export function filesApiObjectStore(
     return out;
   };
   const kind = async (p: string) => (await files.stats(p))?.kind;
-  const isFile = async (p: string) => (await kind(p)) === "file";
   /** The names `key` may be kept at: its own (if a path) first, then its escaped one. */
   const names = (key: string) => (pathlike(key) ? [key, escapedName(key)] : [escapedName(key)]);
-  /** The name `key` is kept at now, if it is stored. */
-  const located = async (key: string) => {
-    for (const name of names(key)) if (await isFile(path(name))) return name;
-    return undefined;
-  };
-  const isEmptyDirectory = async (p: string) => {
-    if ((await kind(p)) !== "directory") return false;
-    for await (const _ of files.list(p)) return false;
-    return true;
+  /**
+   * Where `key` is kept now (`name`, undefined if it is not stored), and what its own name holds
+   * (`own`: a stored key's file, a directory of other keys, or nothing).
+   */
+  const locate = async (key: string) => {
+    const own = pathlike(key) ? await kind(path(key)) : undefined;
+    if (own === "file") return { name: key, own };
+    const escaped = escapedName(key);
+    return { name: (await kind(path(escaped))) === "file" ? escaped : undefined, own };
   };
   /** The name a write of `key` uses: its own, unless the tree keeps that from being a file. */
-  const target = async (key: string) => {
+  const target = async (key: string, own: string | undefined) => {
+    if (own === "file") return key;
     if (!plain(key)) return escapedName(key);
+    // The nearest existing ancestor must be a directory (then so are those above it).
     const segments = key.split("/");
-    for (let i = 1; i < segments.length; i++)
-      if (await isFile(path(segments.slice(0, i).join("/")))) return escapedName(key);
-    for (const p of [path(key), etagPath(key)]) {
+    for (let i = segments.length - 1; i > 0; i--) {
+      const up = await kind(path(segments.slice(0, i).join("/")));
+      if (up === "file") return escapedName(key);
+      if (up === "directory") break;
+    }
+    if (own === "directory") {
       // A directory its keys' deletes left empty is no longer in the way.
-      if (await isEmptyDirectory(p)) await files.remove(p);
-      if ((await kind(p)) === "directory") return escapedName(key);
+      for await (const _ of files.list(path(key))) return escapedName(key);
+      await files.remove(path(key));
+      if ((await kind(etagPath(key))) === "directory") await files.remove(etagPath(key));
     }
     return key;
   };
   /** Removes the files of `key` kept at `name` (never a directory of other keys). */
   const removeAt = async (name: string) => {
-    for (const p of [path(name), etagPath(name), attrsPath(name)])
-      if (await isFile(p)) await files.remove(p);
+    if ((await kind(path(name))) !== "file") return;
+    await files.remove(path(name));
+    await files.remove(etagPath(name));
+    await files.remove(attrsPath(name));
   };
   let lock: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -214,8 +221,7 @@ export function filesApiObjectStore(
     lock = r.catch(() => {});
     return r;
   };
-  const get = async (key: string): Promise<StoredObject | undefined> => {
-    const name = await located(key);
+  const getAt = async (name: string | undefined): Promise<StoredObject | undefined> => {
     if (name === undefined) return undefined;
     const body = await read(path(name));
     if (!body) return undefined;
@@ -233,18 +239,21 @@ export function filesApiObjectStore(
     };
   };
   return {
-    get,
+    async get(key) {
+      return getAt((await locate(key)).name);
+    },
     put(key, body, cond, attrs) {
       return serial(async () => {
-        checkConditions(key, await get(key), cond);
+        const at = await locate(key);
+        checkConditions(key, await getAt(at.name), cond);
         const etag = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
-        const name = await target(key);
+        const name = await target(key, at.own);
         await files.write(path(name), [body]);
         await files.write(etagPath(name), [utf8.encode(etag)]);
         await files.write(attrsPath(name), [
           utf8.encode(JSON.stringify({ attrs, modifiedMs: Date.now() })),
         ]);
-        for (const other of names(key)) if (other !== name) await removeAt(other);
+        if (at.name !== undefined && at.name !== name) await removeAt(at.name);
         return etag;
       });
     },
