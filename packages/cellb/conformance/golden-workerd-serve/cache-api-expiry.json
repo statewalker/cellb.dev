@@ -1,0 +1,120 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /expiry-put",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "maxAge": 200,
+        "sMaxAge": 200,
+        "age": 200,
+        "expires": 200,
+        "heuristic": 200,
+        "staleWhileRevalidate": 200,
+        "immutableMaxAge": 200,
+        "immutableExpires": 200,
+        "long": 200,
+        "deleted": 200,
+        "named": 200
+      }
+    },
+    {
+      "request": "GET /expiry-get",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "deletedExpired": false,
+        "maxAge": "miss",
+        "sMaxAge": "miss",
+        "age": "miss",
+        "expires": "miss",
+        "heuristic": "miss",
+        "staleWhileRevalidate": "miss",
+        "immutableMaxAge": "miss",
+        "immutableExpires": 200,
+        "long": 200,
+        "deleted": "miss",
+        "named": "miss",
+        "deleteLong": true
+      }
+    },
+    {
+      "request": "GET /persist-put",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "default": 200,
+        "short": 200
+      }
+    },
+    {
+      "request": "GET /persist-get",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "default": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            [
+              "cache-control",
+              "max-age=3600"
+            ],
+            [
+              "cf-cache-status",
+              "HIT"
+            ],
+            [
+              "content-length",
+              "15"
+            ],
+            [
+              "content-type",
+              "text/plain;charset=UTF-8"
+            ],
+            [
+              "etag",
+              "\"p\""
+            ]
+          ],
+          "bodyNull": false,
+          "body": "kept in default"
+        },
+        "named": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            [
+              "cache-control",
+              "max-age=3600"
+            ],
+            [
+              "cf-cache-status",
+              "HIT"
+            ],
+            [
+              "content-length",
+              "13"
+            ],
+            [
+              "content-type",
+              "text/plain;charset=UTF-8"
+            ]
+          ],
+          "bodyNull": false,
+          "body": "kept in named"
+        },
+        "otherName": "miss",
+        "short": "miss",
+        "conditional": 304
+      }
+    }
+  ]
+}
