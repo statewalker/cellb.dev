@@ -240,7 +240,13 @@ const sqliteMessage = (e: unknown) =>
 interface CursorOwner {
   opened(cursor: object): WeakRef<object>;
   released(ref: WeakRef<object>): void;
+  /** Throws when called from another Durable Object than the cursor's. */
+  check(): void;
 }
+
+/** workerd's IoContext::throwNotCurrentJsError(), for a cursor's state (an IoOwn). */
+const DIFFERENT_OBJECT =
+  "Cannot perform I/O on behalf of a different Durable Object. I/O objects (such as streams, request/response bodies, and others) created in the context of one Durable Object cannot be accessed from a different Durable Object in the same isolate. This is a limitation of Cloudflare Workers which allows us to improve overall performance. (I/O type: workerd::api::SqlStorage::Cursor::State)";
 
 /**
  * `ctx.storage.sql.exec()` cursor (iterable, one-shot like the CF one). The rows are read at
@@ -276,6 +282,7 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
   }
   /** The next row; reading one opens the statement, reading past the last releases it. */
   #step(): unknown[] | undefined {
+    if (this.holdsStatement) this.#owner?.check();
     if (this.#pos >= this.#rows.length) {
       this.close();
       return undefined;
@@ -327,6 +334,7 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
   }
   /** Releases the statement; the rows not read are dropped. Calling it again does nothing. */
   close(): void {
+    if (this.holdsStatement) this.#owner?.check();
     this.#readAtClose ??= this.rowsRead;
     this.#rows = []; // as workerd: a closed cursor reads as done
     this.#pos = 0;
@@ -376,6 +384,11 @@ export class SqlStorage {
    * open, where async context tells them apart.
    */
   outsideTransaction?: () => boolean;
+  /**
+   * Set by `ctx.storage`: true when called from an event of another Durable Object, where async
+   * context tells (a cursor is then refused, as workerd's).
+   */
+  foreignObject?: () => boolean;
   #warnedOutside = false;
   // Transaction-log capture (only when the durability port asks for it).
   readonly #capture: boolean;
@@ -538,6 +551,9 @@ export class SqlStorage {
       return ref;
     },
     released: (ref) => void this.#openCursors.delete(ref),
+    check: () => {
+      if (this.foreignObject?.()) throw new Error(DIFFERENT_OBJECT);
+    },
   };
 
   /** A cursor still holds its statement open (collected ones are pruned). */

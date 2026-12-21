@@ -155,6 +155,38 @@ describe("P89 SqlStorageCursor.close() and the lock of an open cursor", () => {
       expect(() => sql.exec("SELECT json('not json') FROM big")).toThrow(/malformed JSON/);
     }));
 
+  it("a cursor used from another Durable Object throws, as workerd's I/O objects", async () => {
+    const rt = createCellRuntime({
+      worker: { O, default: {} },
+      durableObjects: { O: { className: "O" } },
+      openSql: nodeSqliteOpener(),
+    });
+    const ns = rt.env.O as { getByName(n: string): Parameters<typeof runInDurableObject>[0] };
+    let stashed: Cursor | undefined;
+    try {
+      await runInDurableObject(ns.getByName("owner"), async (_o, ctx) => {
+        const sql = ctx.storage.sql as Sql;
+        setUp(sql);
+        stashed = sql.exec("SELECT id FROM big ORDER BY id");
+        stashed.next();
+      });
+      await runInDurableObject(ns.getByName("other"), async () => {
+        const cursor = stashed as Cursor;
+        expect(() => cursor.next()).toThrow(
+          /^Cannot perform I\/O on behalf of a different Durable Object\./,
+        );
+        expect(() => cursor.close()).toThrow(/different Durable Object/);
+        expect(() => cursor[Symbol.dispose]()).toThrow(/different Durable Object/);
+      });
+      await runInDurableObject(ns.getByName("owner"), async (_o, ctx) => {
+        (stashed as Cursor).close();
+        (ctx.storage.sql as Sql).exec("DROP INDEX other_v");
+      });
+    } finally {
+      await rt.close();
+    }
+  });
+
   it("a cursor dropped unfinished releases its statement once collected, as workerd's", async () => {
     const rt = createCellRuntime({
       worker: { O, default: {} },

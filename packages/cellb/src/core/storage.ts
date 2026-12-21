@@ -215,6 +215,7 @@ export class DurableObjectStorage extends AsyncKvApi {
     this.kv = kv;
     this.#sync = sync;
     sql.outsideTransaction = () => this.#otherEvent();
+    sql.foreignObject = () => this.#foreign();
   }
   /**
    * Async writes from another event wait while a transaction() is open, as that event would on
@@ -254,7 +255,13 @@ export class DurableObjectStorage extends AsyncKvApi {
   #txnOwner: unknown;
   /** Runs one event's handler under a token of its own (the object host delivers through it). */
   runEvent<R>(fn: () => R): R {
-    return this.#events ? this.#events.run({}, fn) : fn();
+    const run = () => (this.#events ? this.#events.run({}, fn) : fn());
+    return currentObject ? currentObject.run(this, run) : run();
+  }
+  /** Called from an event of another Durable Object (as far as async context tells). */
+  #foreign(): boolean {
+    const current = currentObject?.get();
+    return current !== undefined && current !== this;
   }
   /** The open transaction's end, when a write from the calling event must wait for it. */
   #waitFor(): Promise<void> | undefined {
@@ -473,6 +480,9 @@ export class DurableObjectStorage extends AsyncKvApi {
     this.onAlarmChange(null);
   }
 }
+
+/** The storage of the Durable Object whose event runs now, where async context tells. */
+const currentObject = asyncSlot("cellb.object");
 
 const NO_PITR =
   "This Durable Object's storage back-end does not implement point-in-time recovery.";
