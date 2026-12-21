@@ -186,9 +186,7 @@ describe("P71 objects in workerd's format", () => {
     ]);
     const file = readdirSync(dir).find((f) => f.includes("dca20044"));
     const { db } = tables(join(dir, file as string));
-    expect(db.prepare("SELECT key, value FROM _cf_METADATA").all()).toEqual([
-      { key: 2, value: 2 },
-    ]);
+    expect(db.prepare("SELECT key, value FROM _cf_METADATA").all()).toEqual([{ key: 2, value: 2 }]);
     db.close();
   });
 });

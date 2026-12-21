@@ -8,7 +8,8 @@ const FORBIDDEN_INTERNAL = /\b_cf_\w+/i;
 /** SQLite's own functions, which workerd's allowlist leaves out (sqlite_version() and its kin). */
 const INTERNAL_FUNCTION = /\b(sqlite_\w+)\s*\(/i;
 const VIRTUAL_TABLE = /^\s*CREATE\s+VIRTUAL\s+TABLE\b[^;]*?\bUSING\s+"?(\w+)/i;
-const VTABLE_MODULES = new Set(["fts5", "fts5vocab", "rtree", "rtree_i32"]);
+// workerd's four, and sqlite-vec's vec0, which celld and cellb load (celld's vectordb example).
+const VTABLE_MODULES = new Set(["fts5", "fts5vocab", "rtree", "rtree_i32", "vec0"]);
 /** Creating or dropping an object with an internal name (any case): celld refuses it outright. */
 const FORBIDDEN_DDL = /^\s*(CREATE|DROP)\b[^(]*?\b_cf_/i;
 
@@ -248,7 +249,7 @@ function refusal(query: string, kvColumn = "scope"): string | undefined {
   if (pragma) return pragma;
   const code = withoutLiterals(query);
   if (FORBIDDEN_TXN.test(code) || FORBIDDEN_DDL.test(code)) return "not authorized";
-  // workerd's authorizer: no sqlite_*() function, virtual tables of its four modules only.
+  // workerd's authorizer: no sqlite_*() function, virtual tables of known modules only.
   const fn = INTERNAL_FUNCTION.exec(code);
   if (fn) return `not authorized to use function: ${fn[1]}`;
   const vtable = VIRTUAL_TABLE.exec(code);

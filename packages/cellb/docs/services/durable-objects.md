@@ -115,8 +115,10 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
   `ctx.exports.Notes.getByName("a")` works with no `durable_objects` binding, and a binding to the
   class reaches the same objects. Such a class gets no name in `env`. The `workers-module`
   scenario is judged against workerd.
-- **A timer set before `blockConcurrencyWhile()` fires while its callback runs**, as on celld;
-  workerd holds it.
+- **A promise settled from another request runs during `blockConcurrencyWhile()`**; workerd holds
+  its continuation until the section ends (statewalker/cellb.dev#339). Timers are held as on
+  workerd, and sibling sections run in turn, where async context tells them apart (Node; not
+  Chromium, which has no `AsyncContext`).
 
 ## How it is checked
 

@@ -60,9 +60,12 @@ those transcripts, and that CellB matches:
 - A Durable Object `stub.fetch()` whose handler throws rejects with `rejected: <name>: <message>`; RPC
   errors keep their name, message and own properties such as `code`.
 - SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
-  prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
+  prohibited`); `sql.exec()` with several statements sums `rowsWritten`. SQLite's own errors carry
+  workerd's code suffix (`no such table: t: SQLITE_ERROR`, `database table is locked:
+  SQLITE_LOCKED`), as workerd serve words them.
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
-  celld. There is no Durable Object bookmark API, as on celld.
+  celld. Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
+  `getBookmarkForTime()` and `onNextSessionRestoreBookmark()` refuse (no point-in-time recovery).
 - KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
   `R2 <op> (binding <NAME>): …`).
 - Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd

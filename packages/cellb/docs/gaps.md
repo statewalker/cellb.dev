@@ -10,7 +10,7 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 
 | Scenario | What differs |
 |---|---|
-| `wd-sql-default` | CellB and celld stop at the same assertion, `sql.ingest()`'s syntax error, which CellB words as celld does (`sql-ingest` agrees), but celld's report of it carries celld's own stack frames. |
+| `wd-sql-default` | celld stops at `sql.ingest()`'s syntax error and reports it with its own stack frames; CellB words SQL errors as workerd and goes further. Against workerd serve it stays pinned: workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do. |
 | `wd-actor-fetch-rejection` | No global `addEventListener('unhandledrejection')` in Node; celld's own `assert` rethrows its `rejected: … [at …]` error. |
 | `wd-websocket-hibernation` | The other way round: celld fails this workerd test with an error that reads "got" followed by an empty value; CellB passes it, as workerd does. |
 | `wd-websocket-constructor-gaps` | The host's own classes: Node's `WebSocket` takes `'BLOB'` as `'blob'`, and Chromium's `CloseEvent` keeps lone surrogates in a close reason. |
@@ -202,10 +202,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **An OPFS fleet bucket has one writer at a time.** Its conditional writes are checked first and
   written afterwards, so two tabs using it at once can both win.
 - **`Set-Cookie` cannot reach a page** through a ServiceWorker, and a browser `Response` drops it.
-- **The input gate does not hold timers, as on celld.** A timer set before
-  `blockConcurrencyWhile()` fires while its callback runs; workerd holds it until the callback
-  ends. `wd-actor-block-concurrency-timer` records celld doing the same as CellB, and that
-  scenario is judged against celld.
+- **A promise settled from another request runs during `blockConcurrencyWhile()`.** workerd
+  queues its continuation behind the input lock; JavaScript runs a native promise's reactions as
+  soon as it is resolved (`wd-actor-cross-context-promise`, statewalker/cellb.dev#339). Timers do
+  wait: a `scheduler.wait()` set outside the open sections resolves once they end, and sibling
+  sections run one after another (statewalker/cellb.dev#346). Both need async context, so in
+  Chromium (no `AsyncContext`) timers fire and sections run as called.
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
   does not, and what celld does there is not recorded.
 - **Some celld examples are not run.** These are `python` (Pyodide Python Workers, which CellB refuses:
