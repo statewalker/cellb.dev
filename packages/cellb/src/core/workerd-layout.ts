@@ -346,7 +346,10 @@ export function openAlarmTable(db: SyncSqlDriver, { wal = true } = {}): SyncSqlD
  * The alarms CellB's own index held for storage `storage` move into its namespace's
  * metadata.sqlite (`_cf_ALARM`), with the name the moved objects recorded (`_cf_METADATA` key
  * 0x63656c6c, which workerd's format no longer writes); the index goes once it is empty.
- * `open(path)` opens a database of the directory; `metadata` the namespace's alarm table.
+ * `open(path)` opens a database of the directory; `metadata` the namespace's alarm table, opened
+ * only when there is something to move: the runtime opens (and so creates) every placed
+ * namespace's at start, as workerd does, once its store has room for them (an OPFS pool grows
+ * first).
  */
 export function moveLegacyAlarms(
   layout: DataDirLayout,
@@ -356,8 +359,11 @@ export function moveLegacyAlarms(
   metadata: () => SyncSqlDriver,
   former: readonly string[] = [storage],
 ) {
-  // Opening the namespace's metadata.sqlite creates it, as workerd does at start.
-  const target = metadata();
+  let opened: SyncSqlDriver | undefined;
+  const target = () => {
+    opened ??= metadata();
+    return opened;
+  };
   try {
     if (layout.files.exists(LEGACY_ALARMS)) {
       const index = open(LEGACY_ALARMS);
@@ -377,7 +383,7 @@ export function moveLegacyAlarms(
             [...former],
           ).rows;
           for (const [id, at, name] of rows)
-            target.exec(
+            target().exec(
               "INSERT INTO _cf_ALARM VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time, actor_name = COALESCE(excluded.actor_name, _cf_ALARM.actor_name)",
               [String(id), BigInt(Math.trunc(Number(at))) * 1_000_000n, name ?? null],
             );
@@ -403,7 +409,7 @@ export function moveLegacyAlarms(
           .rows[0]?.[0];
         if (name == null) continue;
         // workerd keeps the name with the alarm only (`_cf_ALARM.actor_name`).
-        target.exec(
+        target().exec(
           "UPDATE _cf_ALARM SET actor_name = ? WHERE actor_id = ? AND actor_name IS NULL",
           [new TextDecoder().decode(name as Uint8Array), id],
         );
@@ -413,7 +419,7 @@ export function moveLegacyAlarms(
       }
     }
   } finally {
-    target.close();
+    opened?.close();
   }
 }
 

@@ -745,7 +745,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         if (m !== "constructor" && typeof d.value === "function") exported[m] = d.value.bind(ns);
   }
 
-  alarms.restore();
+  // Each placed namespace's metadata.sqlite opens now, its alarms armed, as workerd serve opens
+  // them at start; a store that must make room for them first (an OPFS pool) says so, and they
+  // open once it has. Its cells wait for that room too (`room`) before their first event.
+  const metadataRoom = placed.size ? opts.openSql.metadataRoom?.() : undefined;
+  if (!metadataRoom) alarms.restore();
+  else {
+    const restore = () => {
+      if (!closed) alarms.restore();
+    };
+    void metadataRoom.then(restore, restore);
+  }
   // Alarms published by any node in a shared wake index (celld's): this node fires them too.
   // An entry is only a hint: firing opens the cell and runs alarm() only if its stored alarm
   // is still due at that time.

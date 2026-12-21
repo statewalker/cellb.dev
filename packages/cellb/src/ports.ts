@@ -145,6 +145,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    */
   openNamespaceMetadata?(storage: string): SyncSqlDriver | undefined;
   /**
+   * Called once the runtime has placed its namespaces, before it opens their `metadata.sqlite`
+   * (as workerd serve does at start): a promise to await first when the store must make room
+   * for them (an OPFS pool grows asynchronously), else undefined.
+   */
+  metadataRoom?(): Promise<void> | undefined;
+  /**
    * Deletes the stored facet `cellKey` (`<root>/facets/<name>…`) of a placed namespace with the
    * facets beneath it, as workerd's `ctx.facets.delete` does: their databases removed, their
    * numbers kept in the root's `<id>.facets`. Answers what deletes them, to call with none of

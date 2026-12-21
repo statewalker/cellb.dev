@@ -369,6 +369,9 @@ export async function sahpoolOpener(
   const STALL_MS = opts.stallMs ?? 30_000; // a slot request still pending then no longer counts
   const reserved = new Set<string>();
   const opened = new Map<string, { path: string }>(); // the open cells' databases
+  // The placed namespaces' metadata.sqlite (workerd's layout), by pool name: the runtime opens
+  // each at start, so they count, with their journals, until they are made.
+  const metadataFiles = new Set<string>();
   // Slot requests under way, each tracked on its own: at most STEP slots are asked for at once,
   // and slots already asked for count toward what a waiter still needs. A waiter checks again
   // whenever a request settles, so it goes on as soon as the slots it needs are there. A request
@@ -444,14 +447,18 @@ export async function sahpoolOpener(
     for (let i = 0; i < n; i++) track(1, pool.addCapacity(1));
   };
   const needed = () => {
-    // Journals not made yet. Without the pool's file names (older SQLite WASM builds) none
-    // is counted, as before: the files that exist are.
-    let journals = 0;
+    // Journals and namespace metadata not made yet. Without the pool's file names (older
+    // SQLite WASM builds) none is counted, as before: the files that exist are.
+    let toCome = 0;
     if (pool.getFileNames) {
       const files = new Set(pool.getFileNames());
-      for (const { path } of opened.values()) if (!files.has(`${path}-journal`)) journals++;
+      for (const { path } of opened.values()) if (!files.has(`${path}-journal`)) toCome++;
+      for (const path of metadataFiles) {
+        if (!files.has(path)) toCome++;
+        if (!files.has(`${path}-journal`)) toCome++;
+      }
     }
-    return pool.getFileCount() + journals + SLOTS_PER_CELL * reserved.size;
+    return pool.getFileCount() + toCome + SLOTS_PER_CELL * reserved.size;
   };
   /**
    * Grows until `target()` fits. After a request fails, adds nothing or stalls, it asks for more
@@ -597,6 +604,8 @@ export async function sahpoolOpener(
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
             if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
+            const metadata = layout.metadataPath(storage);
+            if (metadata) metadataFiles.add(poolName(metadata));
             if (o.adopt) return true;
             flushWrites?.();
             const former = [storage, ...(o.formerStorages ?? [])];
@@ -620,6 +629,12 @@ export async function sahpoolOpener(
             const path = layout.metadataPath(storage);
             // The pool has no shared memory: a rollback journal, as its cells'.
             return path ? openAlarmTable(openFile(path), { wal: false }) : undefined;
+          },
+          /** Room for the placed namespaces' metadata.sqlite, which the runtime opens next. */
+          metadataRoom() {
+            const target = needed();
+            if (target <= pool.getCapacity()) return undefined;
+            return growTo(() => target);
           },
           deleteFacet(cellKey: string) {
             const remove = layout.facetDeleter(cellKey);
