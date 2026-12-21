@@ -195,11 +195,31 @@ facets, D1, KV and the alarm indexes (`test/p08j-workerd-serve-data-dir.test.ts`
 the same bytes: what either side draws at random or reads from the clock (R2's blob names and
 versions, queue message ids and times, alarm times taken from `Date.now()`); files written after
 other histories (a database that was vacuumed, or written by another SQLite version) hold the same
-rows in other pages. Not laid out yet: the cron engine's own state (workerd serve's cron.js keeps
-each schedule as a `Schedule` object in `cron/Schedule/`, its alarm the next occurrence; CellB
-keeps its own `__cellb_cron.sqlite`), the Cache API's entries (kept in memory), and workerd's
-cluster layout (`do/<uniqueKey>/`, `.cluster`). Workflows' instances are objects of their
-namespace in `workflows/`.
+rows in other pages. Cron Triggers run workerd's own cron service (its `cron.js`, vendored
+unchanged): each Worker's schedule is the `Schedule` object `idFromName(<name>)` in
+`cron/Schedule/` (`name`, `at`, `owed`, `fired`), its alarm in that namespace's
+`metadata.sqlite`, byte for byte as workerd serve keeps it ([Cron Triggers](services/cron-triggers.md)).
+Not laid out yet: the Cache API's entries (kept in memory). Workflows' instances are objects of
+their namespace in `workflows/`.
+
+A node of workerd's cluster (`workerdBucket`, as `workerd serve --cluster-addr`) keeps its
+objects in `do/<uniqueKey>/` instead, each such directory marked with workerd's empty `.cluster`
+file, its alarms in the `metadata.sqlite` there; the bucket is their truth. Where they differ:
+workerd removes an object's local files when it evicts it to the bucket (a clean stop leaves
+`.cluster` and `metadata.sqlite`), and keeps its own capture under `<id>.sqlite.log/`; CellB
+keeps its local copy, and vouches for it in `__cellb-copies.sqlite` (one restored from the bucket
+when it is not current). Neither moves a directory an earlier run without the cluster left in
+`<uniqueKey>/`: the cluster does not use it.
+
+A class deleted by a migration (`deleted_classes`) keeps its directory as it was, its objects
+and its alarm rows, as workerd serve keeps it; no directory is made for a class deleted before it
+stored anything (`test/p08j-workerd-serve-data-dir.test.ts`). CellB's earlier flat files of a
+deleted class stay where they are, under their flat names.
+
+Facets of a Worker Loader's class (run in the loaded Worker's isolate) are laid out as facets of
+the project's own classes, the same numbers in the root's `<id>.facets`, and deleted the same way,
+their facets with them; their tables are the root's format's. In a browser the isolate keeps its
+facets in its own OPFS pool, outside the layout, and a deleted one is emptied there.
 
 `ctx.facets.delete(name)` removes the facet's database and its facets' (deepest first, each WAL
 before its database) and keeps their entries in `<id>.facets`, as workerd's `deleteFacet` does: a
@@ -211,7 +231,11 @@ In a browser, in workerd's format, the OPFS pool holds the same tree under the s
 and the facet tree index is written through the pool's VFS. Its databases keep a rollback journal
 (`journal_mode=PERSIST`, the pool has no shared memory for WAL): the same rows and pages, the
 header's journal bytes 1 where Node's say WAL. `exportCells()` and `importCells` carry the tree to
-and from `exportCellFiles`/`importCellFiles` (`e2e-browser/cell-move.spec.ts`).
+and from `exportCellFiles`/`importCellFiles` (`e2e-browser/cell-move.spec.ts`). The browser
+fragment host (`joinFragmentShards({ format: "workerd" })`) lays each shard's pool out so: a
+fragment's `exportData()` carries the tree, each namespace's `metadata.sqlite` with every shard's
+alarm rows, and `importData()` gives each shard its objects' files and only their alarm rows
+(`e2e-browser/fragment-handover.spec.ts`).
 
 A data directory (or an OPFS pool) an earlier CellB wrote (`<Class>_<id>.sqlite` for each object, facets as
 `<Class>_<id>_facets_<segment>.sqlite`, alarms in `__cellb_alarms.sqlite`, class keys in

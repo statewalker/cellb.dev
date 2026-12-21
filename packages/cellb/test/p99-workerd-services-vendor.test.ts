@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error — a script, not typed
 import { COMMIT, MODULES, header, sha256, unwrap } from "../scripts/vendor-workerd-services.mjs";
 
-// vendor/workerd-services/{kv,queues}.js are workerd serve's KV and Queues services unchanged:
+// vendor/workerd-services/{kv,queues,cron}.js are workerd serve's KV, Queues and cron services
+// unchanged:
 // unwrapped, each is the file whose SHA-256 PROVENANCE records (scripts/vendor-workerd-services.mjs).
 const dir = join(__dirname, "../vendor/workerd-services");
 const provenance = readFileSync(join(dir, "PROVENANCE"), "utf8");
 
-describe("P99 workerd serve's KV and Queues services, vendored", () => {
+describe("P99 workerd serve's KV, Queues and cron services, vendored", () => {
   for (const m of Object.values(MODULES) as { path: string; file: string }[])
     it(`${m.file} is the upstream file, unchanged, at the pinned commit`, () => {
       expect(provenance).toContain(`commit  ${COMMIT}`);

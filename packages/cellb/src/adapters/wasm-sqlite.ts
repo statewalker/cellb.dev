@@ -321,6 +321,8 @@ export async function sahpoolOpener(
   OpenCellSql & {
     reserve(n: number): Promise<number>;
     release(): void;
+    /** A database of the pool by its path (`exportFiles()`' names), not a cell's. */
+    openPath(path: string): SyncSqlDriver;
     exportFiles?(): [string, Uint8Array][];
     importFiles?(
       files: readonly [string, Uint8Array][],
@@ -556,7 +558,15 @@ export async function sahpoolOpener(
   };
   return Object.assign(open, {
     room,
+    openPath: openFile,
     has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey, false)),
+    removeOwn: (cellKey: string) => {
+      if (!cellKey.startsWith("__cellb/") || !pool.unlink) return;
+      flushWrites?.();
+      const path = pathOf(cellKey, false);
+      for (const n of pool.getFileNames?.() ?? [])
+        if (n === path || n === `${path}-journal`) pool.unlink(n);
+    },
     ...(layout
       ? {
           /**
@@ -567,10 +577,15 @@ export async function sahpoolOpener(
           namespace(
             storage: string,
             uniqueKey: string,
-            o: { dir?: string; formerStorages?: readonly string[]; adopt?: boolean } = {},
+            o: {
+              dir?: string;
+              formerStorages?: readonly string[];
+              adopt?: boolean;
+              cluster?: boolean;
+            } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
-            if (!layout.place(storage, uniqueKey, o.dir)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
             if (o.adopt) return true;
             flushWrites?.();
             const former = [storage, ...(o.formerStorages ?? [])];

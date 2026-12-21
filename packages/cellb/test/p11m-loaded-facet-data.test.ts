@@ -112,3 +112,47 @@ describe("P11m a deleted class's objects take their facets' files with them", ()
     );
   });
 });
+
+describe("P11m facets of loaded code in workerd's format", () => {
+  const workerdFacet = /^[\w-]+-Holder\/[0-9a-f]{64}\.\d+\.sqlite$/;
+  const tablesOf = (path: string) => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    const rows = db
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE name LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name",
+      )
+      .all()
+      .map((r) => String(r.sql));
+    db.close();
+    return rows;
+  };
+  it("keep workerd's tables; one an earlier CellB wrote in celld's tables is converted on open", async () => {
+    const data = tempData();
+    const first = await loadProject(project, { data, format: "workerd" });
+    expect(await probe(first.fetch)).toEqual([1, 2]);
+    await first.close();
+    const [file] = listed(data).filter((f) => workerdFacet.test(f));
+    expect(file).toBeDefined();
+    const path = join(data, file);
+    expect(tablesOf(path).some((t) => t.includes("scope"))).toBe(false);
+    // As CellB 0.29 left it: the isolate kept the facet in celld's tables, under a scope.
+    const db = new DatabaseSync(path);
+    const rows = db.prepare("SELECT key, value FROM _cf_KV").all();
+    db.exec("DROP TABLE _cf_KV");
+    db.exec("CREATE TABLE _cf_KV (scope TEXT, k TEXT, v TEXT, PRIMARY KEY(scope,k))");
+    db.exec(
+      "CREATE TABLE _cf_ALARM (scope TEXT PRIMARY KEY, at_ms INTEGER, retry INTEGER DEFAULT 0, counted_retry INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0)",
+    );
+    db.exec("CREATE TABLE _cf_METADATA (scope TEXT PRIMARY KEY, actor_name TEXT)");
+    for (const r of rows)
+      db.prepare("INSERT INTO _cf_KV VALUES ('Holder:old', ?, ?)").run(
+        r.key as string,
+        r.value as Uint8Array,
+      );
+    db.close();
+    const second = await loadProject(project, { data, format: "workerd" });
+    expect(await probe(second.fetch)).toEqual([3, 4]);
+    await second.close();
+    expect(tablesOf(path).join("\n")).not.toMatch(/scope/);
+  }, 60_000);
+});

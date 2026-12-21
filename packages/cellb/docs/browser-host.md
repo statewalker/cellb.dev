@@ -427,13 +427,16 @@ await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
 
 - `exportData(id, { handOver })` reads every shard's pool of the fragment, whichever tab runs the
   shard, in a worker of its own started with `spawn(-1)`. It refuses while any open tab has the
-  fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names. Each
-  shard keeps its own alarm index; the export holds one with every shard's rows, as a single
-  runtime keeps it. An empty database is left out.
+  fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names
+  (with `joinFragmentShards({ format: "workerd" })`, workerd's layout's paths). Each shard keeps
+  its own alarm index (CellB's `__cellb_alarms.sqlite`, or in workerd's format each namespace's
+  `metadata.sqlite`); the export holds one with every shard's rows, as a single runtime keeps it.
+  An empty database is left out.
 - `handOver` writes a marker in OPFS (`.cellb-fragment-handovers/<id>`). Every tab's `add` and
   `enable` refuse the fragment, and so does a shard worker asked to load it.
 - `importData(id, files, { overwrite })` writes each database into the pool of the shard that owns
-  its object (`shardOf(id)`), and each alarm into that shard's index. It runs before the fragment
+  its object (`shardOf(id)`), and each alarm into that shard's index (a namespace's
+  `metadata.sqlite` to each shard with only its own rows). It runs before the fragment
   is added, or while no tab has it enabled. It refuses a fragment that holds cells, or that was
   handed over, unless `overwrite`.
 - Not moved: R2 objects and the fragment's files directory.

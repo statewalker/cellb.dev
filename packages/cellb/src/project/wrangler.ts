@@ -361,6 +361,10 @@ const D1_WORKERD_STATE = {
   formerStorages: ["__D1Database_workerd"],
 };
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
+/** The binding of workerd's cron service's `Schedule` objects (the service's, not the Worker's). */
+const CRON_OBJECTS = "__CELLS_CRON_OBJECTS";
+/** The state CellB's celld-format scheduler kept: the last occurrence each expression fired. */
+const LEGACY_CRON = "__cellb/cron";
 /** Prefix of the bindings of a Workflow's instances (the engine's, removed from the Worker's env). */
 const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS:";
 /**
@@ -421,15 +425,16 @@ export function createProjectRuntime(
   // Class migrations, applied once per tag and recorded with the project's data (#182).
   // `new_classes` are KV-backed on Cloudflare; SQLite here (a superset).
   // In workerd's format, as workerd serve derives them from the config, with nothing recorded.
-  const classes =
-    (host.format ?? host.storage?.format ?? defaultStorageFormat()) === "workerd"
-      ? workerdClassMigrations(
-          config.migrations ?? [],
-          (config.durable_objects?.bindings ?? []).map((b) => b.class_name),
-        )
-      : applyClassMigrations(host.openSql, config.migrations ?? [], {
-          bucket: !!host.storage,
-        });
+  const workerdFormat =
+    (host.format ?? host.storage?.format ?? defaultStorageFormat()) === "workerd";
+  const classes = workerdFormat
+    ? workerdClassMigrations(
+        config.migrations ?? [],
+        (config.durable_objects?.bindings ?? []).map((b) => b.class_name),
+      )
+    : applyClassMigrations(host.openSql, config.migrations ?? [], {
+        bucket: !!host.storage,
+      });
   unsupported.push(...classes.unsupported);
   // wrangler's module rule types: the bundles apply CompiledWasm, Data and Text (module-rules.ts)
   for (const [i, r] of (config.rules ?? []).entries())
@@ -571,6 +576,35 @@ export function createProjectRuntime(
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
       durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+    }
+  }
+  // Cron Triggers in workerd's format: workerd's own cron service (vendor/workerd-services/cron.js),
+  // as `workerd serve` runs it: each Worker's schedule is its Durable Object's alarm, kept where
+  // and as workerd serve keeps it (`cron/Schedule/`). celld's format keeps celld's scheduler
+  // (startCronTriggers, below).
+  const crons = config.triggers?.crons ?? [];
+  const scheduled = crons.length ? defaultHandler(module.default, "scheduled") : undefined;
+  if (crons.length && !scheduled) unsupported.push("triggers.crons without a scheduled() handler");
+  let cron: ReturnType<NonNullable<ProjectBindings["cron"]>["workerdCron"]> | undefined;
+  let runCron: ((c: unknown) => Promise<void>) | undefined;
+  if (scheduled && workerdFormat) {
+    const impl = binding(host, "cron", "triggers.crons");
+    const target = config.name ?? "worker";
+    const refused = impl.cronTargetRefusal(target);
+    if (refused) unsupported.push(refused);
+    else {
+      cron = impl.workerdCron({
+        target,
+        crons,
+        runScheduled: (c) => runCron!(c),
+        now: () => (host.clock ?? systemClock).now(),
+      });
+      worker.__WorkerdSchedule = cron.Schedule as never;
+      durableObjects[CRON_OBJECTS] = {
+        className: "__WorkerdSchedule",
+        env: cron.env,
+        workerdState: cron.state,
+      };
     }
   }
   if (config.ai && !support.ai.supported)
@@ -737,24 +771,49 @@ export function createProjectRuntime(
       ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
       : workerLoader(withInternet(host.loadModules, internet));
   }
-  // Cron Triggers (validated at load time like `celld deploy` does).
-  const crons = config.triggers?.crons ?? [];
-  if (crons.length) {
-    const scheduled = defaultHandler(module.default, "scheduled");
-    if (!scheduled) unsupported.push("triggers.crons without a scheduled() handler");
-    else {
+  const runScheduled = (c: unknown, x: unknown) =>
+    runtime.runTracedEvent(
+      {
+        type: "scheduled",
+        cron: (c as { cron: string }).cron,
+        scheduledTime: (c as { scheduledTime: number }).scheduledTime,
+      },
+      async () => scheduled?.(c, env, x as object),
+    );
+  if (cron) {
+    // The service reaches its objects as SCHEDULE; the Worker does not.
+    cron.env.SCHEDULE = env[CRON_OBJECTS];
+    delete env[CRON_OBJECTS];
+    runCron = async (c) => {
+      const pending: Promise<unknown>[] = [];
+      try {
+        await runScheduled(
+          c,
+          asExecutionContext({
+            waitUntil: (p: Promise<unknown>) => pending.push(p),
+            passThroughOnException() {},
+          }),
+        );
+      } finally {
+        await Promise.allSettled(pending);
+      }
+    };
+    // workerd sends the service one scheduled event at startup, which arms every schedule.
+    const started = startWorkerdCron(host, cron).catch((e) =>
+      console.error("cellb: arming the cron triggers failed", e),
+    );
+    const close = runtime.close.bind(runtime);
+    runtime.close = async () => {
+      await started;
+      await close();
+    };
+  } else if (scheduled && !workerdFormat) {
+    // Cron Triggers in celld's format (validated at load time like `celld deploy` does).
+    {
       const db = host.openSql("__cellb/cron");
       const stop = binding(host, "cron", "triggers.crons").startCronTriggers(
         crons,
-        (c, x) =>
-          runtime.runTracedEvent(
-            {
-              type: "scheduled",
-              cron: (c as { cron: string }).cron,
-              scheduledTime: (c as { scheduledTime: number }).scheduledTime,
-            },
-            async () => scheduled(c, env, x),
-          ),
+        runScheduled,
         host.clock ?? systemClock,
         cronState(db),
       );
@@ -869,6 +928,34 @@ export function createProjectRuntime(
     });
   }
   return { runtime, unsupported };
+}
+
+/**
+ * Arms workerd's cron service's schedules, after moving in the state CellB kept before in
+ * workerd's format (`__cellb_cron.sqlite`, the last occurrence each expression fired): its latest
+ * becomes the schedule's `fired`, and the file goes.
+ */
+async function startWorkerdCron(
+  host: ProjectHost,
+  cron: ReturnType<NonNullable<ProjectBindings["cron"]>["workerdCron"]>,
+) {
+  let lastFired: number | undefined;
+  const had = host.openSql.has?.(LEGACY_CRON);
+  if (had) {
+    const db = host.openSql(LEGACY_CRON);
+    try {
+      const has = db.exec(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_state'",
+        [],
+      ).rows.length;
+      const row = has ? db.exec("SELECT max(scheduled_time) FROM cron_state", []).rows[0] : [];
+      if (row?.[0] != null) lastFired = Number(row[0]);
+    } finally {
+      db.close();
+    }
+  }
+  await cron.start(lastFired);
+  if (had) host.openSql.removeOwn?.(LEGACY_CRON);
 }
 
 /** Last fired occurrence per cron expression, in a small SQLite database of the host. */

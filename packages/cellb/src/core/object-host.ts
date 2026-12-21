@@ -321,10 +321,9 @@ export class ObjectHost {
     const durability = opts.durability;
     const removesFacets =
       !!opts.openSql.deleteFacet &&
-      !opts.backup &&
-      !durability.capturePages &&
-      !durability.captureChanges &&
-      opts.format === "workerd";
+      opts.format === "workerd" &&
+      (opts.openSql.decidesFacetDeletes ||
+        (!opts.backup && !durability.capturePages && !durability.captureChanges));
     state.facets = createFacets(
       {
         ...opts,
@@ -1049,13 +1048,19 @@ function createFacets(
   });
   /** A class of isolated loaded code: the facet's instance and SQLite live in the isolate. */
   const isolated = (iso: IsolatedClass, cellKey: string, idName?: string): FacetTarget => {
-    const attached = iso.attach?.(cellKey, parent.epoch?.(), idName);
+    const attached = iso.attach?.(cellKey, parent.epoch?.(), idName, {
+      format: parent.format,
+      removesFacets: !!parent.removeStored,
+    });
     const ready = async () => attached;
+    const end = iso.end;
     return {
       call: async (method, args) => (await ready(), iso.call(cellKey, method, args)),
       fetch: async (req) => (await ready(), iso.fetch(cellKey, req)),
       restart: async () => (await ready(), iso.restart(cellKey)),
       delete: async () => (await ready(), iso.delete(cellKey)),
+      // Its files go as a facet's of the parent's own class: the isolate closes them first.
+      ...(end ? { end: async () => (await ready().catch(() => {}), end(cellKey)) } : {}),
     };
   };
 

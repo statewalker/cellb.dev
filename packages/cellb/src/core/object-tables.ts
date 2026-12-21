@@ -331,8 +331,40 @@ class WorkerdTables implements ObjectTables {
     );
     return v == null ? undefined : new TextDecoder().decode(bytes(v));
   }
-  rescope(_exec: Exec) {
-    // workerd's tables have no scope: a facet's database is its own lane
+  rescope(exec: Exec) {
+    // workerd's tables have no scope: a facet's database is its own lane. A facet of loaded code
+    // that CellB 0.29 kept in celld's tables in this format (its isolate ran celld's) moves to
+    // workerd's here, on its first open.
+    const celld = exec(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_KV' AND sql LIKE '%scope%'",
+    ).rows.length;
+    if (!celld) return;
+    exec("SAVEPOINT cellb_from_celld"); // all or nothing
+    try {
+      this.#fromCelld(exec);
+      exec("RELEASE cellb_from_celld");
+    } catch (e) {
+      exec("ROLLBACK TO cellb_from_celld");
+      exec("RELEASE cellb_from_celld");
+      throw e;
+    }
+  }
+  /** Moves celld's KV rows and alarm into workerd's tables; celld's tables and triggers go. */
+  #fromCelld(exec: Exec) {
+    const rows = exec("SELECT k, v FROM _cf_KV ORDER BY rowid").rows;
+    const at = tryRead(
+      () => exec("SELECT max(at_ms) FROM _cf_ALARM WHERE at_ms IS NOT NULL").rows[0]?.[0],
+    );
+    for (const t of ["_cf_WAKE_insert", "_cf_WAKE_update", "_cf_WAKE_delete"])
+      exec(`DROP TRIGGER IF EXISTS ${t}`);
+    for (const t of ["_cf_KV", "_cf_ALARM", "_cf_METADATA", "_cf_FACETS", "_cf_WAKE"])
+      exec(`DROP TABLE IF EXISTS ${t}`);
+    if (rows.length) {
+      exec(KV_TABLE);
+      for (const [k, v] of rows)
+        exec("INSERT OR REPLACE INTO _cf_KV (key, value) VALUES (?, ?)", [k, bytes(v)]);
+    }
+    if (at != null) this.#writeAlarm(exec, Number(at));
   }
   /** workerd's ActorSqlite::getCurrentBookmark(): one more than the stored one, else 0. */
   nextBookmark(exec: Exec): bigint {
