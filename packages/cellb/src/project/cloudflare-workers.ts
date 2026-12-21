@@ -2,13 +2,24 @@
  * The `cloudflare:workers` module for Worker code run by cellb (mapped by the
  * bundler / webrun-modules). Exposes the classes Workers code imports.
  */
+import { isExecutionContext } from "../core/durable-object.js";
+
 export { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
 
-/** Base class of Workflows (`class X extends WorkflowEntrypoint { run(event, step) }`). */
+/**
+ * Base class of Workflows (`class X extends WorkflowEntrypoint { run(event, step) }`). As
+ * workerd's, it takes an ExecutionContext (a handler's or an entrypoint's `ctx`) and an object
+ * (functions included), and refuses anything else with JSG's TypeError.
+ */
 export class WorkflowEntrypoint<Env = unknown> {
   protected ctx: unknown;
   protected env: Env;
   constructor(ctx: unknown, env: Env) {
+    const prefix = "Failed to construct 'WorkflowEntrypoint': ";
+    if (!isExecutionContext(ctx))
+      throw new TypeError(`${prefix}constructor parameter 1 is not of type 'ExecutionContext'.`);
+    if ((typeof env !== "object" || env === null) && typeof env !== "function")
+      throw new TypeError(`${prefix}constructor parameter 2 is not of type 'Object'.`);
     this.ctx = ctx;
     this.env = env;
   }

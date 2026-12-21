@@ -300,6 +300,7 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/create?id=d1&kind=long" },
       { path: "/create?id=d2&kind=long" },
       { path: "/delete-batch?ids=d1,d2" },
+      { path: "/construct" },
     ],
     judge: "workerd-serve",
   },
@@ -478,9 +479,15 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "worker-details": {
-    steps: ["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
-      (path) => ({ path }),
-    ),
+    steps: [
+      ...["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
+        (path) => ({ path }),
+      ),
+      {
+        path: "/cf-ip",
+        headers: { "x-forwarded-for": "203.0.113.7", "cf-connecting-ip": "203.0.113.8" },
+      },
+    ],
     headers: ["location", "set-cookie", "x-multi"],
     // stack frames point into each engine's own bundle
     textMask: [[" \\[at [^\\]]*\\]", ""]],
@@ -513,6 +520,7 @@ export const scenarios: Record<string, Scenario> = {
       { ws: "/?tag=red", send: ["hello", "ping", "info"], receive: 3 },
       { path: "/no-upgrade" },
       { path: "/pair" },
+      { path: "/close-before-accept" },
     ],
     judge: "workerd-serve",
   },

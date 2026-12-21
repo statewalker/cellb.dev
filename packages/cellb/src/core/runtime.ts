@@ -23,7 +23,8 @@ import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
-import type { ExecutionContext } from "./durable-object.js";
+import { LOCAL_CLIENT_IP } from "./client-address.js";
+import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
@@ -890,18 +891,22 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
       req = closingWith(req, closing.signal);
       let passThrough = false;
-      const ctx = {
+      const ctx = asExecutionContext({
         waitUntil,
         passThroughOnException() {
           passThrough = true;
         },
         exports: exportsObj,
-      } as ExecutionContext;
+      }) as ExecutionContext;
       // workerd serve's ingress: an inbound request has a `cf` object describing its peer
-      // (listen/mod.rs's peer_cf_blob), the client's address and nothing of the edge's. A
-      // request handed to the runtime names no peer: the local host's address stands for it.
+      // (listen/mod.rs's peer_cf_blob), the client's socket address and nothing of the edge's.
+      // A server sets it (`withClientAddress`); a request handed to the runtime with none names
+      // no peer, and the local host stands for it.
       if ((req as { cf?: unknown }).cf === undefined)
-        Object.defineProperty(req, "cf", { value: { clientIp: "127.0.0.1" }, enumerable: true });
+        Object.defineProperty(req, "cf", {
+          value: { clientIp: LOCAL_CLIENT_IP },
+          enumerable: true,
+        });
       try {
         const call = async () => {
           const r = await rejections(() => handler(req, env, ctx));

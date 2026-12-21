@@ -201,6 +201,18 @@
         },
         "left": ["instance.not_found", "instance.not_found"]
       }
+    },
+    {
+      "request": "GET /construct",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "plainObject": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+        "missing": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
+        "executionContext": "ok true true",
+        "badEnv": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 2 is not of type 'Object'.",
+        "functionEnv": "ok true true"
+      }
     }
   ]
 }

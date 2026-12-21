@@ -31,6 +31,22 @@ export interface ExecutionContext {
   passThroughOnException(): void;
 }
 
+/**
+ * Brands the `ctx` objects the runtime makes for handlers and entrypoints as ExecutionContexts,
+ * across copies of this module and realms (a loaded Worker bundles its own): workerd's
+ * `WorkflowEntrypoint` takes only an ExecutionContext.
+ */
+const EXECUTION_CONTEXT = Symbol.for("cellb.ExecutionContext");
+
+/** Marks `ctx` as an ExecutionContext (non-enumerable: a spread copy is not one). */
+export function asExecutionContext<T extends object>(ctx: T): T {
+  Object.defineProperty(ctx, EXECUTION_CONTEXT, { value: true });
+  return ctx;
+}
+
+export const isExecutionContext = (v: unknown): boolean =>
+  !!v && typeof v === "object" && (v as Record<symbol, unknown>)[EXECUTION_CONTEXT] === true;
+
 /** Brands RpcTarget instances across copies of this module (a loaded Worker bundles its own). */
 const RPC_TARGET = Symbol.for("cellb.RpcTarget");
 

@@ -104,6 +104,20 @@
       "status": 500,
       "contentType": null,
       "body": ""
+    },
+    {
+      "request": "GET /cf-ip",
+      "headers": {
+        "location": null,
+        "set-cookie": null,
+        "x-multi": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "clientIp": "127.0.0.1:<port>",
+        "forwardedFor": "203.0.113.7"
+      }
     }
   ]
 }

@@ -55,7 +55,8 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
 ## Where CellB matches workerd or celld
 
 - The ends of a `WebSocketPair` answer as workerd's, judged by recordings of `workerd serve`:
-  - `send()` before `accept()` throws a TypeError (celld queues the frame instead);
+  - `send()` before `accept()` throws a TypeError (celld queues the frame instead), and so does
+    `close()`, once its code and reason passed their checks;
   - `send(Blob)` sends the Blob's bytes as a binary message, counted in `bufferedAmount` at once
     and sent in order with the sends around it;
   - `onopen`, `onmessage`, `onclose` and `onerror` are event handlers: `null` by default, `null`
@@ -89,3 +90,7 @@ tests (`wd-websocket-*`), on Node and in Chromium.
 - **A client socket to a loopback or private address opens** (`new WebSocket("ws://127.0.0.1/")`).
   `workerd serve` with a wrangler configuration connects only to public addresses
   ([Gaps](../gaps.md)).
+- **`close()` checks codes and reasons as workerd does under `pedantic_wpt` and
+  `websocket_close_reason_byte_limit`, whatever the project's flags.** Only 1000 and 3000–4999
+  pass, and a reason over 123 UTF-8 bytes is refused; without those flags workerd also takes the
+  other codes from 1000 to 4999 but 1004–1006 and 1015, and reasons of any length.
