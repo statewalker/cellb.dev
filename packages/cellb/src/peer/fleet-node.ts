@@ -36,7 +36,12 @@ import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js
 import { createLogFollower } from "./log-follower.js";
 import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
-import { sendAnswer, sendInternalError, servesAsWorkerd } from "./workerd-http.js";
+import {
+  sendAnswer,
+  sendInternalError,
+  servesAsWorkerd,
+  withClientSignal,
+} from "./workerd-http.js";
 
 /**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
@@ -298,8 +303,12 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       const chunks: Buffer[] = [];
       // Read whole: a stream the handler cancels unread can crash Node's adapter.
       if (hasBody) for await (const c of req) chunks.push(c as Buffer);
+      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
       answer = await ingress(
-        await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
+        withClientSignal(
+          await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
+          res,
+        ),
       );
     } catch (e) {
       return failed(req, res, e, o);
@@ -509,14 +518,18 @@ async function serveRuntime(
       for (const [k, v] of Object.entries(req.headers))
         if (typeof v === "string") headers.set(k, v);
         else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
+      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
       answer = await ingress(
-        withClientAddress(
-          new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-            method: req.method,
-            headers,
-            body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-          }),
-          peerOf(req),
+        withClientSignal(
+          withClientAddress(
+            new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
+              method: req.method,
+              headers,
+              body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
+            }),
+            peerOf(req),
+          ),
+          res,
         ),
       );
     } catch (e) {

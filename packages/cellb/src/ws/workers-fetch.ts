@@ -8,7 +8,7 @@
  * ASCII alone.
  */
 
-import { bodyLength, carryBodyLength, noteBodyLength } from "./body-length.js";
+import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
 import {
   byteEntries,
   checkStatusText,
@@ -27,6 +27,7 @@ import {
   utf8Text,
   WorkersHeaders,
 } from "./fetch-text.js";
+import { ignoreForSubrequests, signalFor, takesIgnoredSignal } from "./request-signal.js";
 import { CellsResponse, type CfWebSocket } from "./server.js";
 import { CellsRequest } from "./upgrade.js";
 
@@ -213,12 +214,47 @@ export function hostRequestInit(init?: RequestInit | null): RequestInit | undefi
 }
 
 /**
+ * `init` with `signal` as its signal, a Request as init read into a dictionary first; `undefined`
+ * leaves it as it is.
+ */
+function withSignal(
+  init: RequestInit | undefined,
+  signal: AbortSignal | null | undefined,
+): RequestInit | undefined {
+  if (signal === undefined) return init;
+  if (init === undefined) return { signal };
+  const proto = Object.getPrototypeOf(init);
+  if (proto === Object.prototype || proto === null) return { ...init, signal };
+  const dict: Record<string, unknown> = {};
+  for (const k of REQUEST_INIT) {
+    const v = (init as Record<string, unknown>)[k];
+    if (v !== undefined) dict[k] = v;
+  }
+  dict.signal = signal;
+  return dict as RequestInit;
+}
+
+/**
+ * The request Worker code sends with a stub's `fetch(input, init)` (a Durable Object's, a
+ * service's): workerd's Request, without a signal a subrequest does not take
+ * (ws/request-signal.ts), as workerd's `fetch` drops it.
+ */
+export function subrequestOf(input: RequestInfo | URL, init?: RequestInit): WorkersRequest {
+  const hostInit = hostRequestInit(init);
+  return new WorkersRequest(input, withSignal(hostInit, signalFor(input, hostInit, true)));
+}
+
+/**
  * workerd's `Request`: its headers are the text Worker code set (kept as UTF-8, as the host
- * holds bytes), and any host Request is one (`instanceof Request`).
+ * holds bytes), and any host Request is one (`instanceof Request`). A copy of an incoming
+ * request (`new Request(request)`, `request.clone()`) takes its signal as Worker code reads it,
+ * one a subrequest does not take included (ws/request-signal.ts), as workerd's copy keeps it.
  */
 export class WorkersRequest extends CellsRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
-    super(input, hostRequestInit(init));
+    const hostInit = hostRequestInit(init);
+    super(input, withSignal(hostInit, signalFor(input, hostInit, false)));
+    if (takesIgnoredSignal(input, hostInit)) ignoreForSubrequests(super.signal);
   }
 
   override get headers(): Headers {
@@ -227,8 +263,12 @@ export class WorkersRequest extends CellsRequest {
 
   override clone(): Request {
     const copy = presentRequest(super.clone());
-    // workerd's clone keeps the guard of the headers it copies.
+    // workerd's clone keeps the guard of the headers it copies, and the signal.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
+    if (Object.getOwnPropertyDescriptor(this, "signal")) {
+      const signal = this.signal;
+      Object.defineProperty(copy, "signal", { configurable: true, get: () => signal });
+    }
     return copy;
   }
 }
@@ -533,6 +573,8 @@ const withoutFragment = (url: string): string => {
  * unless it answers a HEAD request (`method`); a WebSocket handshake is handed over as it is.
  */
 export function crossedResponse(res: Response, url?: string, method?: string): Response {
+  // A body from elsewhere, which workerd's server writes once the caller's handler is done.
+  noteProxiedBody(res.body);
   if (handsOver(res)) return presentResponse(res);
   const text = reasonPhrase(res);
   if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url);
@@ -650,17 +692,19 @@ export function crossingFetch(base: (req: Request) => Promise<Response>): typeof
  * workerd reads one). Wrapping twice changes nothing.
  */
 export function workersFetch(base: typeof fetch): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) =>
-    presentResponse(
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const hostInit = hostRequestInit(init);
+    return presentResponse(
       receivedLength(
         await base(
           input instanceof HostRequest ? hostRequest(input) : input,
-          hostRequestInit(init),
+          withSignal(hostInit, signalFor(input, hostInit, true)),
         ),
       ),
       WorkersResponse,
       true,
-    )) as typeof fetch;
+    );
+  }) as typeof fetch;
 }
 
 /**
@@ -669,6 +713,8 @@ export function workersFetch(base: typeof fetch): typeof fetch {
  * changes the length. An answer a Fetcher's Worker made keeps what its body holds.
  */
 function receivedLength(res: Response): Response {
+  // A body from elsewhere, which workerd's server writes once the caller's handler is done.
+  noteProxiedBody(res.body);
   const network = res.type === "basic" || res.type === "cors";
   if (!network || res.body === null || bodyLength(res.body) !== undefined) return res;
   const length = res.headers.get("content-length");

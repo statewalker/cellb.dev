@@ -7,7 +7,8 @@
  * a fleet node's listener asks here (peer/workerd-http.ts).
  *
  * The lengths are kept by stream, in one registry per realm (a global symbol's), whichever copy
- * of this module notes them.
+ * of this module notes them. So are the bodies workerd's server writes once the handler is done
+ * (`proxiedBody`).
  */
 
 /** A text body: its UTF-8 is measured when asked. */
@@ -15,15 +16,19 @@ type Noted = number | string;
 
 const REGISTRY = Symbol.for("cellb.bodyLengths");
 const CLOSING = Symbol.for("cellb.closesConnection");
+const PROXIED = Symbol.for("cellb.proxiedBodies");
 
 const realm = globalThis as {
   [REGISTRY]?: WeakMap<ReadableStream, Noted>;
   [CLOSING]?: WeakSet<Response>;
+  [PROXIED]?: WeakSet<ReadableStream>;
 };
 if (!realm[REGISTRY]) realm[REGISTRY] = new WeakMap();
 if (!realm[CLOSING]) realm[CLOSING] = new WeakSet();
+if (!realm[PROXIED]) realm[PROXIED] = new WeakSet();
 const lengths = realm[REGISTRY];
 const closing = realm[CLOSING];
+const proxied = realm[PROXIED];
 
 /**
  * The length of a body in memory that is known once it is read whole (a FormData's multipart
@@ -37,9 +42,14 @@ export function noteBodyLength(stream: ReadableStream | null | undefined, length
     lengths.set(stream, length);
 }
 
-/** Notes the length of `body`, the stream of a body made from `init` (a Response's, a Request's). */
+/**
+ * Notes the length of `body`, the stream of a body made from `init` (a Response's, a Request's),
+ * and that a body made of bytes, text or a Blob is one workerd's server writes once the handler
+ * is done (`proxiedBody`).
+ */
 export function noteInitLength(body: ReadableStream | null, init: unknown): void {
   if (!body || init === null || init === undefined) return;
+  if (!(init instanceof ReadableStream)) proxied.add(body);
   if (typeof init === "string") lengths.set(body, init);
   // a number or a boolean: its text, as the constructor takes it
   else if (typeof init !== "object" && typeof init !== "function") lengths.set(body, String(init));
@@ -53,7 +63,7 @@ export function noteInitLength(body: ReadableStream | null, init: unknown): void
   // a ReadableStream: its own, if noted (`new Response(other.body, other)`)
 }
 
-/** `from`'s length, noted for `to` too (a stream that hands `from`'s bytes on). */
+/** `from`'s length, noted for `to` too (a stream that hands `from`'s bytes on), and its kind. */
 export function carryBodyLength(
   from: ReadableStream | null | undefined,
   to: ReadableStream | null | undefined,
@@ -61,7 +71,26 @@ export function carryBodyLength(
   if (!from || !to) return;
   const noted = lengths.get(from);
   if (noted !== undefined) lengths.set(to, noted);
+  if (proxied.has(from)) proxied.add(to);
 }
+
+/**
+ * Notes that `stream` came from elsewhere (a subrequest's answer, a Durable Object's or a
+ * service's): workerd's server writes such a body once the handler is done (`proxiedBody`).
+ */
+export function noteProxiedBody(stream: ReadableStream | null | undefined): void {
+  if (stream) proxied.add(stream);
+}
+
+/**
+ * Whether workerd's server writes `body` once the request's handler is done (kj's deferred
+ * proxying): none, bytes or text Worker code gave, or a body that came from elsewhere. One that
+ * Worker code streams itself (a ReadableStream, a TransformStream's or FixedLengthStream's
+ * readable it writes) is written while the request runs, so the request is still running while
+ * it goes (its `signal` aborts if the client goes away then).
+ */
+export const proxiedBody = (body: ReadableStream | null): boolean =>
+  body === null || proxied.has(body);
 
 /**
  * The length of `body` in bytes, if known without reading it: 0 for no body, WHOLE for one known

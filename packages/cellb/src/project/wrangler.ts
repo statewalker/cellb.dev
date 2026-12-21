@@ -708,6 +708,7 @@ export function createProjectRuntime(
     telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm: !deleteAllDeletesAlarm(config),
+    requestSignal: requestSignalFlagsOf(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
@@ -1149,6 +1150,22 @@ export function bundlesNodePolyfills(config: WranglerConfig): boolean {
  */
 export function deleteAllDeletesAlarm(config: WranglerConfig): boolean {
   return compatibilityFlagOn(config, "delete_all_deletes_alarm");
+}
+
+/**
+ * workerd's request signal (ws/request-signal.ts): `enable_request_signal` (on from
+ * compatibility date 2026-11-17, off with `disable_request_signal`) aborts an incoming request's
+ * `signal` when its client goes away; `request_signal_passthrough` (by flag, off with
+ * `no_request_signal_passthrough`) lets subrequests made with the request take it.
+ */
+export function requestSignalFlagsOf(config: WranglerConfig): {
+  enabled: boolean;
+  passthrough: boolean;
+} {
+  return {
+    enabled: compatibilityFlagOn(config, "enable_request_signal"),
+    passthrough: compatibilityFlagOn(config, "request_signal_passthrough"),
+  };
 }
 
 /**

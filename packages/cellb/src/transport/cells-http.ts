@@ -6,6 +6,7 @@ import type { CellRuntime } from "../core/runtime.js";
 import type { ValueCodec } from "../ports.js";
 import { isServiceCall, serveServiceCall } from "../project/service-bindings.js";
 import { v8Codec } from "../v8/codec.js";
+import { disconnectsWith } from "../ws/request-signal.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withHeaders, withUpgrade } from "../ws/upgrade.js";
 import { hostResponse, lineCarries, reasonPhrase } from "../ws/workers-fetch.js";
@@ -230,7 +231,12 @@ export async function servePageRequest(
   if (mode) extra["sec-fetch-mode"] = mode;
   if (dest) extra["sec-fetch-dest"] = dest;
   const stripped = stripControl(req);
-  const inner = Object.keys(extra).length ? withHeaders(stripped, extra) : stripped;
+  // Its signal aborts as workerd's does when the client goes away (`enable_request_signal`): the
+  // transport's aborts when the page's fetch is abandoned.
+  const inner = disconnectsWith(
+    Object.keys(extra).length ? withHeaders(stripped, extra) : stripped,
+    req.signal,
+  );
   if (cookie === null) return fetch(inner);
   return tunnelSetCookies(await fetch(inner));
 }

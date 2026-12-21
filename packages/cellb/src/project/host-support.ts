@@ -96,6 +96,12 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_global_navigator",
   "enable_navigator_language",
   "disable_navigator_language",
+  // An incoming request's signal aborts when its client goes away (on from 2026-11-17), and
+  // subrequests made with the request take it (by flag; requestSignalFlagsOf).
+  "enable_request_signal",
+  "disable_request_signal",
+  "request_signal_passthrough",
+  "no_request_signal_passthrough",
   // A Durable Object's cross-request promises wait for its blockConcurrencyWhile() sections.
   "handle_cross_request_promise_resolution",
   "no_handle_cross_request_promise_resolution",

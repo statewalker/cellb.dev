@@ -9,7 +9,7 @@ import {
   crossedResponse,
   hostRequest,
   receivedRequest,
-  WorkersRequest,
+  subrequestOf,
 } from "../ws/workers-fetch.js";
 import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
@@ -282,9 +282,10 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
         if (protocol !== "http:" && protocol !== "https:")
           return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
       }
-      // workerd's Request: headers of any text (statewalker/cellb.dev#530), and the WebSocket
-      // upgrade that browsers strip from new Request() (forbidden headers) carried over.
-      const sent = new WorkersRequest(input as any, init);
+      // workerd's Request: headers of any text (statewalker/cellb.dev#530), the WebSocket
+      // upgrade that browsers strip from new Request() (forbidden headers) carried over, and no
+      // signal a subrequest does not take (ws/request-signal.ts).
+      const sent = subrequestOf(input as any, init);
       // Cloudflare's `cf` request property (RequestInit.cf or Request#cf) is not part of
       // the Fetch standard: re-attach it so objects can read `request.cf`.
       const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;

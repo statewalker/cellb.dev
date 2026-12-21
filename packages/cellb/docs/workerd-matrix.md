@@ -163,14 +163,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 13 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 15 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 136 | a Worker can tell CellB from workerd |
+| differs | 134 | a Worker can tell CellB from workerd |
 
-Of the 136 that differ, **34** differ for a new project (no flags, the
-release's date 2026-12-17); the other 102 only for an older date or a flag named in
+Of the 134 that differ, **33** differ for a new project (no flags, the
+release's date 2026-12-17); the other 101 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -259,12 +259,12 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `streaming_tail_worker` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `urlpattern_standard` | `urlpattern_original` | 2025-05-01 |  |  | on | **differs** (new projects too) | `URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`). |
 | `enable_weak_ref` | `disable_weak_ref` | 2025-05-05 |  |  | on | differs (old dates, flags) | CellB: `WeakRef` and `FinalizationRegistry` are always there (the host's, Node's and Chromium's). workerd without the flag: they are removed. |
-| `request_signal_passthrough` | `no_request_signal_passthrough` |  |  |  | off | differs (old dates, flags) | CellB does not read it: a subrequest made with an incoming `Request` keeps that request's `signal` as the host's `fetch()` does (it aborts when CellB's runtime closes). |
+| `request_signal_passthrough` | `no_request_signal_passthrough` |  |  |  | off | honoured | By flag (`no_request_signal_passthrough` turns it off): a subrequest made with an incoming request takes its `signal` (`fetch(new Request(url, request))`, `fetch(url, { signal: request.signal })`, the signal of a copy or a clone), so it is aborted when the client goes away; without it, none does (nor a stub's `fetch()`), and only a signal of the Worker's own (`AbortSignal.any([request.signal])`) reaches a subrequest. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/ws/request-signal.ts#signalFor`, `src/ws/workers-fetch.ts#subrequestOf`. |
 | `enable_navigator_language` | `disable_navigator_language` | 2025-05-19 |  |  | on | honoured | By date and flags: `navigator.language` is `en` and `navigator.languages` `["en"]`, or neither. Code: `src/project/wrangler.ts#navigatorFlagsOf`, `src/project/workers-navigator.ts#workersNavigator`. |
 | `enable_web_file_system` |  |  |  | yes | off | not-applicable | The Web File System API (`navigator.storage`) is not in CellB. |
 | `enable_abortsignal_rpc` | `disable_abortsignal_rpc` | 2027-01-12 |  |  | off | differs (old dates, flags) | CellB's RPC cannot send an `AbortSignal` (structured cloning refuses it), as without the flag. |
 | `allow_eval_during_startup` | `disallow_eval_during_startup` | 2025-06-01 |  |  | on | differs (old dates, flags) | CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01). |
-| `enable_request_signal` | `disable_request_signal` | 2026-11-17 |  |  | on | **differs** (new projects too) | An incoming request's `signal` aborts when CellB's runtime closes, not when the client goes away; workerd with the flag aborts it then, and without it never. |
+| `enable_request_signal` | `disable_request_signal` | 2026-11-17 |  |  | on | honoured | By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the ServiceWorker's transport gives up on the page's request. As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/core/object-host.ts#closingWith`, `src/peer/workerd-http.ts#withClientSignal`, `src/ws/request-signal.ts#disconnectsWith`. |
 | `connect_pass_through` |  |  |  | yes | off | not-applicable | Outbound Workers (`globalOutbound`) are not in CellB. |
 | `bind_asynclocalstorage_snapshot_to_request` | `do_not_bind_asynclocalstorage_snapshot_to-request` | 2025-06-16 |  |  | on | **differs** (new projects too) | Functions from `AsyncLocalStorage.snapshot()` and `bind()` run anywhere (Node's own, or CellB's polyfill in Chromium); workerd with the flag throws when one runs outside the request that made it. |
 | `throw_on_unrecognized_import_assertion` | `ignore_unrecognized_import_assertion` | 2025-06-16 |  |  | on | differs (old dates, flags) | Import attributes are esbuild's to check when CellB bundles: it refuses a `type` it does not know; workerd without the flag ignores unknown attributes. |

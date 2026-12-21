@@ -1,5 +1,5 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
-import { crossedResponse, receivedRequest, rpcCopy, WorkersRequest } from "../ws/workers-fetch.js";
+import { crossedResponse, receivedRequest, rpcCopy, subrequestOf } from "../ws/workers-fetch.js";
 import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
@@ -309,8 +309,9 @@ export function asyncStub(
           // `Upgrade`, `Sec-WebSocket-*` and `Cookie` a browser drops from the copy carried over,
           // so a WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
           // The answer is the caller's, as workerd's Fetcher gives it (statewalker/cellb.dev#274).
+          // A signal a subrequest does not take stays behind (ws/request-signal.ts).
           return (input: RequestInfo | URL, init?: RequestInit) => {
-            const req = new WorkersRequest(input as RequestInfo, init);
+            const req = subrequestOf(input as RequestInfo, init);
             const url = req.url;
             return fetch(req).then((res) => crossedResponse(res, url, req.method));
           };

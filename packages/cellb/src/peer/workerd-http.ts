@@ -1,7 +1,8 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { bodyLength, closesConnection, WHOLE } from "../ws/body-length.js";
+import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
+import { clientDisconnected } from "../ws/request-signal.js";
 import { wireReason } from "../ws/workers-fetch.js";
 
 /**
@@ -109,6 +110,10 @@ export async function sendAnswer(
   )
     return sendInternalError(req, res);
   const status = answer.status;
+  // The handler is done once a body workerd writes after it goes, or none: the request's signal
+  // aborts only while the Worker still streams its body itself (as `worker-entrypoint.c++` does).
+  if (head || status === 204 || status === 205 || status === 304 || proxiedBody(answer.body))
+    settled.add(res);
   const fields = byteEntries(answer.headers);
   // The Worker's own framing, which a HEAD answer keeps (kj's HeadResponse protocol).
   let ownLength: string | undefined;
@@ -120,7 +125,7 @@ export async function sendAnswer(
   if (described && ownLength !== undefined && ownChunked) {
     // Framed both ways: workerd's server (hyper) refuses to write it, and drops the connection.
     discard(answer.body, req.socket);
-    res.destroy();
+    drop(res);
     return;
   }
   let length = status === 204 || status === 205 || status === 304 ? 0 : bodyLength(answer.body);
@@ -183,10 +188,12 @@ export async function sendAnswer(
  * closes the connection. After the head went, the answer is dropped instead.
  */
 export function sendInternalError(req: IncomingMessage, res: ServerResponse): void {
-  if (res.headersSent || res.destroyed) {
-    res.destroy();
+  if (res.destroyed) return;
+  if (res.headersSent) {
+    drop(res);
     return;
   }
+  settled.add(res);
   res.sendDate = false;
   res.writeHead(500, INTERNAL_ERROR, [
     "Connection",
@@ -261,9 +268,46 @@ const NOTHING = new Uint8Array(0);
 
 /** Drops the connection of `res`, once what was written of it went (Node holds a write a tick). */
 function drop(res: ServerResponse): void {
+  settled.add(res);
   const socket = res.socket;
   if (socket?.writableCorked) socket.uncork();
   res.destroy();
+}
+
+/**
+ * Requests whose handler is done as workerd's server sees it, before their answer is written in
+ * full: the answer failed (an exception, a failing body), or its body is one workerd writes once
+ * the handler is done (`proxiedBody`). Their signal no longer aborts when the client goes away.
+ */
+const settled = new WeakSet<ServerResponse>();
+
+/**
+ * `request` with the signal workerd's `enable_request_signal` gives an incoming request
+ * (ws/request-signal.ts): it aborts when the client of `res` goes away before its answer is
+ * complete (the connection closed, not half-closed), with workerd's `AbortError: The client has
+ * disconnected`. It is made the first time it is read: most handlers never read it, and a host
+ * Request given a signal costs microseconds more a request.
+ */
+export function withClientSignal<R extends Request>(request: R, res: ServerResponse): R {
+  let controller: AbortController | undefined;
+  let gone = false;
+  res.once("close", () => {
+    if (res.writableFinished || settled.has(res)) return;
+    gone = true;
+    controller?.abort(clientDisconnected());
+  });
+  Object.defineProperty(request, "signal", {
+    configurable: true,
+    enumerable: false,
+    get: () => {
+      if (!controller) {
+        controller = new AbortController();
+        if (gone) controller.abort(clientDisconnected());
+      }
+      return controller.signal;
+    },
+  });
+  return request;
 }
 
 /** Settles once `res` takes more, or is closed. */

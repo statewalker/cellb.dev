@@ -208,6 +208,14 @@ export interface CellRuntimeOptions {
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
+   * An incoming request's `signal`, as workerd's compatibility flags make it (ws/request-signal.ts):
+   * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
+   * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
+   * default false) lets subrequests made with the request take it. Either way it also aborts
+   * when the runtime closes.
+   */
+  requestSignal?: { enabled?: boolean; passthrough?: boolean };
+  /**
    * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
    * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
    * keeps it; a wrangler project follows its flags).
@@ -927,10 +935,18 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
         return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
-      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then. Worker
-      // code reads its headers as workerd decodes their bytes (statewalker/cellb.dev#530), and
-      // cannot change them, as an incoming request's on workerd (statewalker/cellb.dev#274).
-      req = receivedRequest(closingWith(req, closing.signal));
+      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
+      // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
+      // when the client goes away). Without `request_signal_passthrough`, subrequests made with
+      // it do not take it. Worker code reads its headers as workerd decodes their bytes
+      // (statewalker/cellb.dev#530), and cannot change them, as an incoming request's on workerd
+      // (statewalker/cellb.dev#274).
+      req = receivedRequest(
+        closingWith(req, closing.signal, {
+          own: opts.requestSignal?.enabled ?? true,
+          ignoreForSubrequests: !(opts.requestSignal?.passthrough ?? false),
+        }),
+      );
       let passThrough = false;
       const ctx = asExecutionContext({
         waitUntil,

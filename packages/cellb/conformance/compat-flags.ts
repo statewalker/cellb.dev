@@ -488,9 +488,13 @@ export const STATUS: Record<string, FlagStatus> = {
     "`WeakRef` and `FinalizationRegistry` are always there",
     "they are removed",
   ),
-  request_signal_passthrough: differs(
-    false,
-    "CellB does not read it: a subrequest made with an incoming `Request` keeps that request's `signal` as the host's `fetch()` does (it aborts when CellB's runtime closes).",
+  request_signal_passthrough: honoured(
+    [
+      "src/project/wrangler.ts#requestSignalFlagsOf",
+      "src/ws/request-signal.ts#signalFor",
+      "src/ws/workers-fetch.ts#subrequestOf",
+    ],
+    "By flag (`no_request_signal_passthrough` turns it off): a subrequest made with an incoming request takes its `signal` (`fetch(new Request(url, request))`, `fetch(url, { signal: request.signal })`, the signal of a copy or a clone), so it is aborted when the client goes away; without it, none does (nor a stub's `fetch()`), and only a signal of the Worker's own (`AbortSignal.any([request.signal])`) reaches a subrequest.",
   ),
   enable_navigator_language: honoured(
     [
@@ -507,9 +511,14 @@ export const STATUS: Record<string, FlagStatus> = {
     "CellB's RPC cannot send an `AbortSignal` (structured cloning refuses it), as without the flag.",
   ),
   allow_eval_during_startup: EVAL,
-  enable_request_signal: differs(
-    true,
-    "An incoming request's `signal` aborts when CellB's runtime closes, not when the client goes away; workerd with the flag aborts it then, and without it never.",
+  enable_request_signal: honoured(
+    [
+      "src/project/wrangler.ts#requestSignalFlagsOf",
+      "src/core/object-host.ts#closingWith",
+      "src/peer/workerd-http.ts#withClientSignal",
+      "src/ws/request-signal.ts#disconnectsWith",
+    ],
+    "By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the ServiceWorker's transport gives up on the page's request. As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of.",
   ),
   connect_pass_through: notApplicable("Outbound Workers (`globalOutbound`) are not in CellB."),
   nonclass_entrypoint_reuses_ctx_across_invocations: differsAs(
