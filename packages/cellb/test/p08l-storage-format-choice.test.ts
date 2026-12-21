@@ -28,7 +28,7 @@ import {
   type ObjectStore,
   runInDurableObject,
 } from "../src/index.js";
-import { loadProject, nodeSqliteOpener, startFleetNode } from "../src/node.js";
+import { loadProject, nodeSqliteOpener, startFleetNode, startProjectShards } from "../src/node.js";
 
 // New data directories, pools and buckets are kept in workerd's storage format; data already
 // kept in celld's (CellB 0.29's default) stays in celld's, with a deprecation warning, until it can
@@ -427,5 +427,49 @@ describe("P08l a fleet node's bucket", () => {
     }
     expect((await store.list("v1/")).length).toBeGreaterThan(0);
     expect((await store.list("cells/")).length).toBe(0);
+  }, 60_000);
+});
+
+describe("P08l the threads of startProjectShards", () => {
+  // An object's id routes it to its thread, and is computed in the format: the threads agree.
+  const writes = async (data: string, log: (m: string) => void) => {
+    const app = await startProjectShards({ shards: 2, dir: PROJECT, data, log });
+    try {
+      for (let i = 0; i < 4; i++)
+        expect((await app.fetch(new Request("http://x/write"))).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  };
+  const workerdEntries = (dir: string) => entries(dir).filter((e) => /^(cache|fmt-)/.test(e));
+
+  it("celld's data in one thread's directory: celld's in every thread, warned once", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const data = temp();
+    dataOf029("celld", join(data, "s0"));
+    const log = vi.fn();
+    await writes(data, log);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toContain(data);
+    expect(workerdEntries(join(data, "s0"))).toEqual([]);
+    expect(workerdEntries(join(data, "s1"))).toEqual([]);
+    expect(entries(join(data, "s1")).some((e) => /^SqlOnly_[0-9a-f]{64}\.sqlite$/.test(e))).toBe(
+      true,
+    );
+  }, 60_000);
+
+  it("empty directories: workerd's in every thread, no warning", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const data = temp();
+    const log = vi.fn();
+    await writes(data, log);
+    expect(log).not.toHaveBeenCalled();
+    for (const s of ["s0", "s1"])
+      expect(
+        entries(join(data, s)).filter((e) => /^[A-Za-z]+_[0-9a-f]{64}\.sqlite$/.test(e)),
+      ).toEqual([]);
+    expect([...workerdEntries(join(data, "s0")), ...workerdEntries(join(data, "s1"))]).toContain(
+      "fmt-SqlOnly/",
+    );
   }, 60_000);
 });

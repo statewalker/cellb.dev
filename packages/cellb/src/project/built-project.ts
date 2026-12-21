@@ -96,8 +96,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
   /** A fleet bucket: a `BrowserBucket` in browsers, a `CellStorage` on Node. */
   bucket?: Bucket;
   /**
-   * The objects' storage format: celld's (default) or workerd's (its ids and tables; with a
-   * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own.
+   * The objects' storage format: workerd's or celld's, deprecated (its ids and tables; with a
+   * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own. Default: the
+   * one the data (`data`, a browser's bucket) is in already: data CellB kept in celld's format
+   * (CellB 0.29's default) stays in it, with a deprecation warning through `log`, until it can
+   * be converted (statewalker/cellb.dev#326); `format: "celld"` keeps it without the warning.
+   * Else `CELLB_STORAGE_FORMAT` (Node), else workerd's.
    */
   format?: "celld" | "workerd";
   /** The OpenAI-compatible endpoint behind the project's `ai` binding (Workers AI). */
@@ -136,8 +140,8 @@ export interface LoadProjectOptions<Bucket = unknown> {
   network?: NetworkOptions;
   /**
    * The host's own log: what `workerd serve` prints about the config (the assets service's
-   * warnings about `_redirects` and `_headers`), never the Worker's console. Default: stderr on
-   * Node, `console.warn` in a browser.
+   * warnings about `_redirects` and `_headers`), and CellB's (data kept in celld's deprecated
+   * format), never the Worker's console. Default: stderr on Node, `console.warn` in a browser.
    */
   log?: (message: string) => void;
 }

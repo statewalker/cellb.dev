@@ -121,6 +121,17 @@ export function storedFormatOf(
   return legacy ? "legacy" : undefined;
 }
 
+/** What several stores of one runtime's objects hold together (a project's shards). */
+export function combinedFormat(
+  formats: readonly (StoredFormat | undefined)[],
+): StoredFormat | undefined {
+  const found = new Set(formats);
+  if (found.has("mixed") || (found.has("celld") && found.has("workerd"))) return "mixed";
+  for (const format of ["celld", "workerd", "legacy"] as const)
+    if (found.has(format)) return format;
+  return undefined;
+}
+
 /** Keys only each format's bucket layer writes (celld-cells.ts, workerd-cells.ts). */
 const BUCKET_PREFIXES: Record<StorageFormat, readonly string[]> = {
   celld: ["cells/", "nodes/", "wake/"],

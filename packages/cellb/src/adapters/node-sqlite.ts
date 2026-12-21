@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
-import { storedFormatOf } from "../core/storage-format.js";
+import { type StoredFormat, storedFormatOf } from "../core/storage-format.js";
 import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
@@ -394,16 +394,6 @@ function removeAtExit(dir: string): void {
 }
 
 /**
- * One file per cell in `dir`; without `dir`, each cell in memory.
- *
- * `pageCapture`: WAL mode, and each commit's changed pages read from the WAL (takeDirtyPages),
- * so LTX logs (a celld bucket) cost O(changed pages) on Node as with SQLite WASM, instead of an
- * image of the whole database (VACUUM INTO) and a page-by-page diff per commit. A WAL needs a
- * file: without `dir`, each cell opened gets a temporary file (in a `cellb-cells-…` directory
- * under the OS temp directory), removed when the cell closes, so it still starts empty each
- * time as in memory (a bucket restores it).
- */
-/**
  * A data directory's entries, for telling its storage format (core/storage-format.ts): its files,
  * its directories (ending in `/`) and what each of them holds, by name.
  */
@@ -422,6 +412,21 @@ function dataDirEntries(dir: string): string[] {
   return out;
 }
 
+/** What data directory `dir` holds, for Worker `scriptName`'s objects (core/storage-format.ts). */
+export function dataDirFormatOf(dir: string, scriptName: string): StoredFormat | undefined {
+  return storedFormatOf(dataDirEntries(dir), scriptName);
+}
+
+/**
+ * One file per cell in `dir`; without `dir`, each cell in memory.
+ *
+ * `pageCapture`: WAL mode, and each commit's changed pages read from the WAL (takeDirtyPages),
+ * so LTX logs (a celld bucket) cost O(changed pages) on Node as with SQLite WASM, instead of an
+ * image of the whole database (VACUUM INTO) and a page-by-page diff per commit. A WAL needs a
+ * file: without `dir`, each cell opened gets a temporary file (in a `cellb-cells-…` directory
+ * under the OS temp directory), removed when the cell closes, so it still starts empty each
+ * time as in memory (a bucket restores it).
+ */
 export function nodeSqliteOpener(
   dir?: string,
   opts: {
@@ -475,7 +480,7 @@ export function nodeSqliteOpener(
       ? {
           storedData: (scriptName: string) => ({
             name: `data directory ${dir}`,
-            format: storedFormatOf(dataDirEntries(dir), scriptName),
+            format: dataDirFormatOf(dir, scriptName),
           }),
         }
       : {}),

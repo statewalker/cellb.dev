@@ -19,10 +19,13 @@ import { pathToFileURL } from "node:url";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { build } from "esbuild";
+import { dataDirFormatOf } from "../adapters/node-sqlite.js";
 import type { NetworkOptions } from "../core/network.js";
+import { chooseStorageFormat, combinedFormat, type StorageFormat } from "../core/storage-format.js";
 import { serveFilesApi } from "../ltx/files-rpc.js";
 import type { RemoteRuntime } from "../transport/cells-http.js";
 import { connectRuntime } from "../transport/port.js";
+import { readWranglerConfig } from "./node-project.js";
 import { ownModule } from "./own-module.js";
 
 export interface NodeProjectShardsOptions {
@@ -44,6 +47,36 @@ export interface NodeProjectShardsOptions {
   files?: FilesApi;
   /** The addresses the Worker's fetch(), connect() and WebSocket may reach (public by default). */
   network?: NetworkOptions;
+  /**
+   * The objects' storage format, every thread's. Default: the one the threads' directories hold
+   * (celld's, deprecated, kept with one warning through `log`), else `CELLB_STORAGE_FORMAT`,
+   * else workerd's; with `files`, celld's (its LTX log is celld's).
+   */
+  format?: StorageFormat;
+  /** CellB's messages (data kept in celld's deprecated format); default `console.warn`. */
+  log?: (message: string) => void;
+}
+
+/**
+ * The format every thread keeps its objects in: the threads must agree (an object's id, which
+ * routes it to its thread, is computed in its format), so it is chosen here, from all their
+ * directories.
+ */
+function shardsFormatOf(opts: NodeProjectShardsOptions): StorageFormat | undefined {
+  if (opts.files) return opts.format; // the LTX log's own (celld's) unless named
+  const data = opts.data;
+  return chooseStorageFormat(
+    opts.format,
+    () => {
+      if (!data) return undefined;
+      const script = readWranglerConfig(opts.dir).name ?? "worker";
+      const found = Array.from({ length: opts.shards }, (_, i) =>
+        dataDirFormatOf(join(data, `s${i}`), script),
+      );
+      return { format: combinedFormat(found), name: `data directory ${data}` };
+    },
+    opts.log,
+  );
 }
 
 export interface NodeProjectShards {
@@ -112,6 +145,7 @@ export async function startProjectShards(
   if (!Number.isInteger(opts.shards) || opts.shards < 1)
     throw new Error(`startProjectShards: shards must be a positive integer, got ${opts.shards}`);
   if (opts.data && !opts.files) checkThreadCount(opts.data, opts.shards);
+  const format = shardsFormatOf(opts);
   const script = await shardEntry();
   const workers = Array.from(
     { length: opts.shards },
@@ -123,6 +157,7 @@ export async function startProjectShards(
           dir: opts.dir,
           data: opts.data && join(opts.data, `s${i}`),
           network: opts.network,
+          format,
         },
       }),
   );

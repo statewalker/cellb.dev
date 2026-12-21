@@ -32,12 +32,14 @@ if (import.meta.filename.endsWith(".ts"))
       }`)}`,
   );
 
-const { shard, shards, dir, data, network } = workerData as {
+const { shard, shards, dir, data, network, format } = workerData as {
   shard: number;
   shards: number;
   dir: string;
   data?: string;
   network?: NetworkOptions;
+  /** Every thread's, chosen by the main thread (node-shards.ts). */
+  format?: "celld" | "workerd";
 };
 
 interface Wiring {
@@ -64,6 +66,7 @@ parent.once("message", async (m: Wiring) => {
     }
     const { runtime } = await loadNodeProject(dir, {
       network,
+      format,
       // With the main thread's FilesApi, its log is the cells' truth: they are restored into
       // temporary files at each run. A cell file kept in `data` from an earlier run (another
       // thread count) could be older than the log, and without a lease the object host would
