@@ -22,7 +22,7 @@ async function alpha() {
   };
 }
 
-async function join2(page: Page) {
+async function join2(page: Page, format?: "workerd") {
   await page.goto("/tabs/index.html");
   await page.waitForFunction(
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
@@ -31,6 +31,7 @@ async function join2(page: Page) {
   await page.evaluate((job) => (window as any).__joinFragments(job), {
     shards: 2,
     router: await routerCode(),
+    ...(format ? { format } : {}),
   });
 }
 
@@ -204,3 +205,55 @@ test("an import with overwrite replaces every shard's cells, not only those it w
   // No alarm index came with the subset: shard 1's old one went with its cells.
   expect(after.find(([n]) => n === "__cellb_alarms.sqlite")).toBeUndefined();
 });
+
+// statewalker/cellb.dev#274: in workerd's format each shard's pool is laid out as `workerd serve
+// --data-dir`, the alarms of the objects it owns in the namespace's metadata.sqlite. The export
+// carries the layout's paths and one metadata.sqlite with every shard's alarms; the import gives
+// each shard its objects and their alarms back.
+test("workerd's layout: the export carries every shard's alarms in one metadata.sqlite", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const id = `alpha-${Date.now().toString(36)}`;
+  const f = await alpha();
+  await join2(page, "workerd");
+  await expect.poll(() => owned(page)).toBe("0,1");
+  expect((await hook(page, "__addFragment", { id, ...f })).error).toBeUndefined();
+  const ids: string[] = [];
+  for (let i = 0; i < 16 && new Set(ids.map((x) => shardOf(x, 2))).size < 2; i++)
+    ids.push(JSON.parse((await get(page, `fragments/${id}/arm?name=o${i}`)).body).id);
+  expect(new Set(ids.map((x) => shardOf(x, 2))).size).toBe(2);
+  await hook(page, "__disableFragment", id);
+  const files = (await hook(page, "__exportFragment", id)).value as [string, Uint8Array][];
+  const names = files.map(([n]) => n);
+  for (const x of ids) expect(names).toContain(`fragment-Fragment/${x}.sqlite`);
+  expect(names).not.toContain("__cellb_alarms.sqlite");
+  const meta = files.find(([n]) => n === "fragment-Fragment/metadata.sqlite");
+  expect(meta, names.join(", ")).toBeDefined();
+  expect(metadataIds(meta![1])).toEqual([...ids].sort());
+
+  await hook(page, "__removeFragment", id, true);
+  expect((await hook(page, "__importFragment", id, files)).error).toBeUndefined();
+  const again = (await hook(page, "__exportFragment", id)).value as [string, Uint8Array][];
+  expect(again.map(([n]) => n).sort()).toEqual([...names].sort());
+  expect(metadataIds(again.find(([n]) => n === "fragment-Fragment/metadata.sqlite")![1])).toEqual(
+    [...ids].sort(),
+  );
+  // Back in, each object runs where its files are.
+  expect((await hook(page, "__addFragment", { id, ...f })).error).toBeUndefined();
+  expect(JSON.parse((await get(page, `fragments/${id}/x`)).body)).toMatchObject({ n: 1 });
+});
+
+/** The alarm ids of an exported namespace metadata.sqlite (workerd's `_cf_ALARM`). */
+function metadataIds(bytes: Record<string, number> | Uint8Array): string[] {
+  const file = join(mkdtempSync(join(tmpdir(), "metadata-")), "m.sqlite");
+  writeFileSync(file, Uint8Array.from(Object.values(bytes)));
+  const db = new DatabaseSync(file);
+  try {
+    return (db.prepare("SELECT actor_id FROM _cf_ALARM").all() as { actor_id: string }[])
+      .map((r) => r.actor_id)
+      .sort();
+  } finally {
+    db.close();
+  }
+}

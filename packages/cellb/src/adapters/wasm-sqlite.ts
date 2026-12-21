@@ -321,6 +321,8 @@ export async function sahpoolOpener(
   OpenCellSql & {
     reserve(n: number): Promise<number>;
     release(): void;
+    /** A database of the pool by its path (`exportFiles()`' names), not a cell's. */
+    openPath(path: string): SyncSqlDriver;
     exportFiles?(): [string, Uint8Array][];
     importFiles?(
       files: readonly [string, Uint8Array][],
@@ -556,6 +558,7 @@ export async function sahpoolOpener(
   };
   return Object.assign(open, {
     room,
+    openPath: openFile,
     has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey, false)),
     removeOwn: (cellKey: string) => {
       if (!cellKey.startsWith("__cellb/") || !pool.unlink) return;

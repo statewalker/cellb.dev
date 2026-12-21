@@ -208,6 +208,7 @@ Object.assign(window, {
     ingress?: string | null;
     router?: string;
     routes?: Record<string, { host: `url:${string}` }>;
+    format?: "celld" | "workerd";
   }) => {
     if (job.ingress === undefined && !job.router) throw new Error("the router's code is missing");
     routed = job.ingress === undefined ? new Set() : undefined;
@@ -218,6 +219,7 @@ Object.assign(window, {
       name: job.name ?? "fragments",
       ...(ingress !== null ? { ingress } : {}),
       ...(job.routes ? { routes: job.routes } : {}),
+      ...(job.format ? { format: job.format } : {}),
       spawn: () =>
         new Worker(new URL("./fragment-shard-worker.ts", import.meta.url), { type: "module" }),
       serviceWorker,
