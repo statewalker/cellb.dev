@@ -56,6 +56,26 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   does not), and `env` an object or a function (`constructor parameter 2 is not of type
   'Object'.`). The `entrypoint-construct` project checks them against `workerd serve`.
 
+## The compatibility date and flags
+
+CellB compiles a project's `compatibility_date` and `compatibility_flags` as workerd does (each
+flag on by its date unless its disable name is given, or by its name, plus the flags others imply
+from a date), and gives these flags both ways:
+
+- `nodejs_compat` (on from 2026-08-04, or `nodejs_compat_v2`): `node:*` modules, their bare names
+  and `process.env`; `nodejs_als` alone: `node:async_hooks`.
+- `global_navigator` (from 2022-03-21): workerd's `navigator` (`userAgent` `Cloudflare-Workers`,
+  `hardwareConcurrency` 1, `sendBeacon()` through the Worker's `fetch`) and `Navigator`, or
+  neither; `enable_navigator_language` (from 2025-05-19): its `language` and `languages`.
+- `websocket_standard_binary_type` (from 2026-03-17): a WebSocketPair's ends and `new
+  WebSocket()` clients start with `binaryType` `blob`, else `arraybuffer`.
+- `delete_all_deletes_alarm` (from 2026-02-24): `storage.deleteAll()` also deletes the alarm.
+
+`createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
+and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The
+[compatibility matrix](../workerd-matrix.md#compatibility-flags) lists every flag of
+the pinned workerd with what CellB does with it.
+
 ## Worker code reaches public addresses only
 
 As on `workerd serve` with a wrangler configuration, the Worker's global `fetch()`,
@@ -84,10 +104,11 @@ CIDRs such as `10.1.0.0/16`); `cellb serve --allow-private-network` sets
   host's, and code that writes to `globalThis` affects the whole runtime instance
   ([Security & isolation](../security.md)). Under `nodejs_compat`, the project's text `vars` are
   added to `process.env` wherever the host has not already set them.
-- **In a browser, `process.env` holds the project's text `vars`** under `nodejs_compat` (from
-  compatibility date 2025-04-01, as on workerd; `nodejs_compat_populate_process_env` and
-  `nodejs_compat_do_not_populate_process_env` override the date, on both hosts, and do nothing
-  without `nodejs_compat` or `nodejs_compat_v2`). `node:fs` and `node:os` load with no host
+- **In a browser, `process.env` holds the project's text `vars`** under `nodejs_compat` (named,
+  or on by date from 2026-08-04) from compatibility date 2025-04-01, as on workerd.
+  `nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
+  the date on both hosts, and do nothing without `nodejs_compat` or `nodejs_compat_v2`;
+  `nodejs_compat_v2` alone does not fill it. `node:fs` and `node:os` load with no host
   behind them (`existsSync` is false, `os.cpus()` is empty), except workerd's read-only `/bundle`
   of the bundle's non-JS modules, which `node:fs` also reads on Node ([Gaps](../gaps.md)). Other Node.js modules without a browser
   polyfill load as stubs that throw when called.

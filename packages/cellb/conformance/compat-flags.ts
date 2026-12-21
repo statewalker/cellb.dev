@@ -1,0 +1,846 @@
+/**
+ * workerd's compatibility flags, and what CellB does with each.
+ *
+ * The flags come from workerd-compat-flags.capnp: the pinned workerd's
+ * src/workerd/io/compatibility-date.capnp, copied verbatim under a two-line header that names the
+ * release and the file's git blob id (`git show v<release>:src/workerd/io/compatibility-date.capnp`
+ * in workerd's repository gives the body). `STATUS` is kept by hand, one entry per flag, keyed by
+ * its enable flag. test/workerd-matrix.test.ts fails when a flag of the copy has no entry or an
+ * entry names no flag, and when the copy is not the pinned workerd's (the `workerd`
+ * devDependency); workerd-matrix.ts writes the inventory into docs/workerd-matrix.md.
+ */
+
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+export const capnpFile = resolve(import.meta.dirname, "workerd-compat-flags.capnp");
+
+export interface CompatFlag {
+  /** The `CompatibilityFlags` field, as workerd's code reads it (`getFormDataParserSupportsFiles`). */
+  field: string;
+  ordinal: number;
+  /** `$compatEnableFlag`. */
+  enable: string;
+  /** `$compatDisableFlag`. */
+  disable?: string;
+  /** `$compatEnableDate`: the first compatibility date with the flag on. */
+  date?: string;
+  /** `$compatEnableAllDates`: on whatever the date; only the disable flag turns it off. */
+  allDates: boolean;
+  /** `$experimental`: workerd takes the flag only when run with `--experimental`. */
+  experimental: boolean;
+  /** `$neededByFl`: read by Cloudflare's front line (FL); most such flags do nothing in workerd. */
+  neededByFl: boolean;
+  /** `$pythonSnapshotRelease`: changes Python Workers' snapshots. */
+  pythonSnapshot: boolean;
+  /** `$impliedByAfterDate`: on when one of `flags` (enable names) is on and the date is `date` or later. */
+  impliedBy: { flags: string[]; date: string }[];
+}
+
+/** The copy's header and body; the body is the file workerd's repository holds, byte for byte. */
+export function readCapnpCopy(text = readFileSync(capnpFile, "utf8")) {
+  const header =
+    /^# cellb: workerd (\S+) \(tag v\S+\), (\S+), git blob ([0-9a-f]{40}),\n# cellb: [^\n]*\n/.exec(
+      text,
+    );
+  if (!header) throw new Error(`${capnpFile}: no "# cellb: workerd <release> ..." header`);
+  const body = text.slice(header[0].length);
+  const bytes = Buffer.from(body, "utf8");
+  const blob = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+  return { release: header[1], path: header[2], blob: header[3], actualBlob: blob, body };
+}
+
+/** Comments out (from `#` to the end of the line, outside string literals). */
+function withoutComments(text: string): string {
+  return text.replace(/"(?:[^"\\\n]|\\.)*"|#[^\n]*/g, (m) => (m.startsWith("#") ? "" : m));
+}
+
+/**
+ * The flags of `struct CompatibilityFlags`, in workerd's code order (the order of declaration,
+ * which compile.rs applies implications in); fields without a flag name are skipped.
+ */
+export function parseCompatFlags(capnp = readCapnpCopy().body): CompatFlag[] {
+  const text = withoutComments(capnp);
+  const start = text.indexOf("struct CompatibilityFlags");
+  if (start < 0) throw new Error("no struct CompatibilityFlags");
+  let depth = 0;
+  let end = text.indexOf("{", start);
+  for (let i = end; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  const struct = text.slice(text.indexOf("{", start) + 1, end);
+  const annotation = /\$(\w+)(?:\s*\(((?:[^()"]|"[^"]*")*)\))?/g;
+  const strings = (args: string) => [...args.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const flags: (CompatFlag & { impliedByFields: { fields: string[]; date: string }[] })[] = [];
+  for (const m of struct.matchAll(/(\w+)\s*@(\d+)\s*:\s*Bool\b([^;]*);/g)) {
+    const flag = {
+      field: m[1],
+      ordinal: Number(m[2]),
+      enable: "",
+      allDates: false,
+      experimental: false,
+      neededByFl: false,
+      pythonSnapshot: false,
+      impliedBy: [],
+      impliedByFields: [] as { fields: string[]; date: string }[],
+    } as CompatFlag & { impliedByFields: { fields: string[]; date: string }[]; date?: string };
+    for (const [, name, args = ""] of m[3].matchAll(annotation)) {
+      if (name === "compatEnableFlag") flag.enable = strings(args)[0];
+      else if (name === "compatDisableFlag") flag.disable = strings(args)[0];
+      else if (name === "compatEnableDate") flag.date = strings(args)[0];
+      else if (name === "compatEnableAllDates") flag.allDates = true;
+      else if (name === "experimental") flag.experimental = true;
+      else if (name === "neededByFl") flag.neededByFl = true;
+      else if (name === "pythonSnapshotRelease") flag.pythonSnapshot = true;
+      else if (name === "impliedByAfterDate") {
+        const date = /date\s*=\s*"([^"]*)"/.exec(args)?.[1];
+        const fields = strings(args.replace(/date\s*=\s*"[^"]*"/, ""));
+        if (!date || !fields.length)
+          throw new Error(`${flag.field}: bad $impliedByAfterDate(${args})`);
+        flag.impliedByFields.push({ fields, date });
+      } else throw new Error(`${flag.field}: unknown annotation $${name}`);
+    }
+    if (flag.allDates && flag.date)
+      throw new Error(`${flag.field}: both an enable date and all dates`);
+    if (!flag.enable) {
+      if (flag.disable || flag.date) throw new Error(`${flag.field}: no enable flag`);
+      continue; // obsolete fields keep their ordinal and nothing else
+    }
+    flags.push(flag);
+  }
+  const byField = new Map(flags.map((f) => [f.field, f]));
+  for (const flag of flags) {
+    flag.impliedBy = flag.impliedByFields.map(({ fields, date }) => ({
+      date,
+      flags: fields.map((field) => {
+        const by = byField.get(field);
+        if (!by) throw new Error(`${flag.field}: implied by unknown field ${field}`);
+        return by.enable;
+      }),
+    }));
+  }
+  return flags.map(({ impliedByFields: _, ...flag }) => flag);
+}
+
+/** The module src/project/compatibility-flags.ts reads the flags from. */
+export const flagTableFile = resolve(
+  import.meta.dirname,
+  "../src/project/compatibility-flag-table.ts",
+);
+
+/** compatibility-flag-table.ts as `flags` give it. */
+export function renderFlagTableModule(
+  flags = parseCompatFlags(),
+  release = readCapnpCopy().release,
+): string {
+  const lines = flags.map((f) =>
+    [
+      f.enable,
+      f.disable ?? "-",
+      f.allDates ? "*" : (f.date ?? "-"),
+      ...f.impliedBy.map((rule) => `${rule.flags.join(",")}@${rule.date}`),
+    ].join(" "),
+  );
+  return [
+    `// Generated from conformance/workerd-compat-flags.capnp (workerd ${release}) by`,
+    "// `npx tsx conformance/workerd-matrix.ts`: do not edit. test/workerd-matrix.test.ts checks it.",
+    "",
+    "/**",
+    " * workerd's compatibility flags, one a line in workerd's code order: the enable name, the",
+    " * disable name (`-`: none), the enable date (`*`: every date; `-`: none), then each",
+    " * `$impliedByAfterDate` as `<enable name>[,<enable name>]@<date>`.",
+    " */",
+    `export const COMPATIBILITY_FLAG_TABLE = \`\n${lines.join("\n")}\n\`;`,
+    "",
+  ].join("\n");
+}
+
+/** What CellB does with a flag. */
+export type CompatStatus = "honoured" | "as-enabled" | "as-disabled" | "not-applicable" | "differs";
+
+export interface FlagStatus {
+  status: CompatStatus;
+  /**
+   * Markdown. `honoured`: how; `as-enabled`/`as-disabled`: why no Worker can tell;
+   * `not-applicable`: the feature CellB lacks; `differs`: the difference, precisely.
+   */
+  note: string;
+  /** `honoured`: the code, as `<file under the package>#<identifier>` (the test checks they exist). */
+  code?: string[];
+  /** `differs`: the mode CellB always behaves as, when it is one (the page derives who sees it). */
+  as?: "enabled" | "disabled";
+  /** `differs` without `as`: whether a new project (no flags, the pinned release's date) sees it. */
+  newProjects?: boolean;
+  /** A statewalker/cellb.dev issue about it. */
+  issue?: number;
+}
+
+const honoured = (code: string[], note: string): FlagStatus => ({ status: "honoured", code, note });
+const asEnabled = (note: string): FlagStatus => ({ status: "as-enabled", note });
+const notApplicable = (note: string): FlagStatus => ({ status: "not-applicable", note });
+/** CellB always behaves as with the flag on (`as: "enabled"`) or off, observably. */
+const differsAs = (as: "enabled" | "disabled", note: string): FlagStatus => ({
+  status: "differs",
+  as,
+  note,
+});
+/** CellB behaves as neither mode, or as each on one host. */
+const differs = (newProjects: boolean, note: string): FlagStatus => ({
+  status: "differs",
+  newProjects,
+  note,
+});
+
+const UNREAD = notApplicable(
+  "workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may",
+);
+const OBSOLETE = notApplicable("Obsolete: it changes nothing in workerd either.");
+const PYTHON = notApplicable(
+  "Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module).",
+);
+const FL = notApplicable(
+  "Read by Cloudflare's front line (`$neededByFl`), not by workerd: no effect outside Cloudflare.",
+);
+/** A Node.js module workerd gates behind its own flag (implied by `nodejs_compat` from a date). */
+const NODE_MODULE = differsAs(
+  "enabled",
+  "Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills).",
+);
+/** Behaviour Node and Chromium both give the standard way, which workerd gives only with the flag. */
+const standard = (cellb: string, workerdOff: string) =>
+  differsAs(
+    "enabled",
+    `CellB: ${cellb} (the host's, Node's and Chromium's). workerd without the flag: ${workerdOff}.`,
+  );
+const CACHE_MODES = differs(
+  true,
+  "A `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`); before 2024-11-11 it refuses the field (`The 'cache' field on 'RequestInitializerDict' is not implemented.`).",
+);
+const EVAL = differsAs(
+  "enabled",
+  "CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01).",
+);
+const NODE_EOL = differs(
+  false,
+  "CellB removes nothing: Node.js modules are the host Node.js's own on Node and CellB's polyfills in Chromium, whatever these flags (none of them is on by date before 2027-04-30).",
+);
+
+/**
+ * CellB's status for every flag of the pinned workerd, keyed by its enable flag. Decided from
+ * workerd's source (what reads the flag) and CellB's code, and probed with `workerd serve` where
+ * that was unclear.
+ */
+export const STATUS: Record<string, FlagStatus> = {
+  formdata_parser_supports_files: standard(
+    "`request.formData()` gives a file field as a `File`",
+    "it gives the file's text",
+  ),
+  fetch_refuses_unknown_protocols: standard(
+    "`fetch()` of a URL that is not http(s) rejects with the host's TypeError (`fetch failed` on Node), not workerd's `TypeError: Fetch API cannot load: <url>`",
+    "it sends the request as http",
+  ),
+  html_rewriter_treats_esi_include_as_void_tag: differsAs(
+    "disabled",
+    "CellB's HTMLRewriter (lol-html as html-rewriter-wasm, bindings/html-rewriter.ts) is built with `enableEsiTags: false`: `<esi:include>` needs an end tag, as without the flag.",
+  ),
+  durable_object_fetch_requires_full_url: standard(
+    "a Durable Object stub's `fetch()` takes an absolute URL only (the host's `Request` refuses a relative one)",
+    "a relative URL is read against `https://fake-host/`",
+  ),
+  streams_byob_reader_detaches_buffer: standard(
+    "a BYOB read detaches the buffer of the view it is given",
+    "the buffer stays attached",
+  ),
+  streams_enable_constructors: standard(
+    "`new ReadableStream()`/`new WritableStream()` take JavaScript sources and sinks",
+    "the constructors refuse them",
+  ),
+  workers_api_getters_setters_on_prototype: standard(
+    "API properties are accessors on prototypes (for CellB's own `Request`, `Response` and `Headers` on the host class's prototype, one level up: `Request.prototype` has no own `url`)",
+    "they are own properties of each instance",
+  ),
+  minimal_subrequests: FL,
+  no_cots_on_external_fetch: FL,
+  url_standard: standard("`URL` is the WHATWG one", "the original, kj::Url-based `URL`"),
+  global_navigator: honoured(
+    [
+      "src/project/wrangler.ts#navigatorFlagsOf",
+      "src/project/workers-navigator.ts#workersNavigator",
+      "src/project/workers-global-names.ts#writableGlobalDefines",
+    ],
+    "By date and flag: Worker code's `navigator` and `Navigator` are workerd's (`userAgent` `Cloudflare-Workers`, `hardwareConcurrency` 1, `platform` \"\", `sendBeacon()` through the Worker's `fetch`, `new Navigator()` refused), or neither. They are substituted into the bundle as the other Workers globals, `globalThis.navigator` included, and stay assignable as workerd's global properties; `\"navigator\" in globalThis` still reads the host's, and so does `globalThis.navigator` on an in-browser site (`createProjectSite`), whose modules get the bare names alone. Code a Worker Loader loads gets workerd's navigator whatever its own date (its flags: statewalker/cellb.dev#350).",
+  ),
+  capture_async_api_throws: standard(
+    "the asynchronous APIs reject rather than throw",
+    "some throw synchronously",
+  ),
+  r2_public_beta_bindings: UNREAD,
+  durable_object_alarms: OBSOLETE,
+  dont_substitute_null_on_type_error: standard(
+    "an argument of the wrong type is a TypeError",
+    "some APIs take it as null",
+  ),
+  transformstream_enable_standard_constructor: standard(
+    "`new TransformStream(transformer)` is the standard one",
+    "it ignores the transformer and gives an identity stream of bytes",
+  ),
+  r2_list_honor_include: differsAs(
+    "enabled",
+    "`bucket.list()` returns an object's metadata only for its `include` fields (bindings/r2.ts); workerd without the flag returns both always.",
+  ),
+  export_commonjs_default: differsAs(
+    "enabled",
+    "A CommonJS module's default export is its `module.exports` (bindings/cjs-module.ts); workerd without the flag gives `{ default: module.exports }`.",
+  ),
+  durable_object_rename: OBSOLETE,
+  web_socket_compression: differs(
+    false,
+    "CellB does not negotiate by this flag: a client `WebSocket` offers what the host's offers (Chromium's permessage-deflate), and a WebSocketPair end never compresses.",
+  ),
+  nodejs_compat: honoured(
+    ["src/project/wrangler.ts#hasNodeCompat"],
+    "By date (on from 2026-08-04) and flags (`no_nodejs_compat`, and `nodejs_compat_v2`'s): `node:*` modules, `require()` of them, `process.env`, and the browser's polyfills. On Node, Worker code runs in the host's realm, so it sees Node's `process` and `Buffer` globals even without it (see `nodejs_compat_v2`).",
+  ),
+  tcp_sockets_support: OBSOLETE,
+  response_redirect_url_standard: standard(
+    "`Response.redirect()` serializes its URL with the WHATWG parser (`/a%20b`)",
+    "the URL is kept as given",
+  ),
+  experimental: differs(
+    false,
+    "CellB reads it for `ctx.storage.sql.ingest()` only (`sqlExperimental`, core/object-host.ts); each experimental API it unlocks in workerd CellB gives or lacks whatever the flag (see the experimental flags).",
+  ),
+  durable_object_get_existing: notApplicable(
+    "Not available in workerd either (work in progress); CellB has no such stub.",
+  ),
+  http_headers_getsetcookie: standard(
+    "`Headers.getSetCookie()` exists and iteration gives each `set-cookie` apart",
+    "no `getSetCookie()`, and the values joined",
+  ),
+  dynamic_dispatch_tunnel_exceptions: notApplicable(
+    "Dynamic dispatch (dispatch namespaces) is not in CellB; workerd 1.20261217.1 does not read it either.",
+  ),
+  service_binding_extra_handlers: notApplicable(
+    "CellB's service bindings have no `queue()` or `scheduled()` method.",
+  ),
+  no_cf_botmanagement_default: differsAs(
+    "enabled",
+    "An incoming `request.cf` carries no `botManagement` (workerd serve's peer blob); workerd without the flag adds default bot-management data.",
+  ),
+  urlsearchparams_delete_has_value_arg: standard(
+    "`URLSearchParams` `delete()` and `has()` take the value argument",
+    "they ignore it",
+  ),
+  strict_compression_checks: standard(
+    "a `DecompressionStream` errors on trailing data or a truncated input, with the host's message (an empty one on Node) where workerd says `Trailing bytes after end of compressed data`",
+    "trailing data is accepted",
+  ),
+  brotli_content_encoding: standard(
+    "`fetch()` decodes a `br` response",
+    "a `br` body is left encoded",
+  ),
+  strict_crypto_checks: standard(
+    "Web Crypto checks keys and parameters as the host's implementation does",
+    "workerd skips its additional checks",
+  ),
+  rtti_api: notApplicable("`workerd:rtti` is not in CellB."),
+  webgpu: OBSOLETE,
+  crypto_preserve_public_exponent: standard(
+    "an RSA key's `publicExponent` is a Uint8Array",
+    "an ArrayBuffer",
+  ),
+  vectorize_query_metadata_optional: notApplicable(
+    "Vectorize: CellB provides no `vectorize` binding.",
+  ),
+  unsafe_module: notApplicable("`workerd:unsafe` is not in CellB."),
+  js_rpc: differs(
+    false,
+    "CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's.",
+  ),
+  no_global_importscripts: differs(
+    false,
+    "On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws.",
+  ),
+  nodejs_als: honoured(
+    ["src/project/wrangler.ts#hasNodeAls"],
+    "By flag (`no_nodejs_als` turns it off): `node:async_hooks` resolves without nodejs_compat (Node's own on Node; CellB's polyfill and continuation tracking in Chromium, which bring the other nodejs_compat polyfills with them).",
+  ),
+  queues_json_messages: honoured(
+    ["src/bindings/queue-workerd.ts#queueCompat"],
+    "By date and flags: messages sent as JSON, or as V8 serialization.",
+  ),
+  python_workers: PYTHON,
+  fetcher_no_get_put_delete: differsAs(
+    "enabled",
+    "Service bindings and Durable Object stubs have no `get()`/`put()`/`delete()` shortcuts (a property of that name is an RPC method); workerd without the flag makes them `fetch()` shortcuts.",
+  ),
+  unwrap_custom_thenables: differsAs(
+    "enabled",
+    "A thenable is awaited as the language awaits it wherever CellB awaits a Worker's value; workerd without the flag does not unwrap custom thenables its APIs receive.",
+  ),
+  rpc: differsAs(
+    "enabled",
+    "Service bindings and Durable Object stubs always take RPC calls; workerd without the flag gives them `fetch()` alone.",
+  ),
+  internal_stream_byob_return_view: standard(
+    "a BYOB read at the end gives `done` with an empty view (`Uint8Array(0)`)",
+    "`value` is `undefined`",
+  ),
+  blob_standard_mime_type: differs(
+    true,
+    "A `Blob`'s `type` is the host's, lower-cased whole (`text/plain;charset=utf-8`): neither workerd's parsed MIME type (`text/plain;charset=UTF-8`, with the flag) nor the type as given (without it).",
+  ),
+  fetch_standard_url: standard(
+    "`fetch()` parses its URL with the WHATWG parser",
+    "its original parser",
+  ),
+  nodejs_compat_v2: differs(
+    false,
+    "Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag.",
+  ),
+  global_fetch_strictly_public: notApplicable(
+    "No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's.",
+  ),
+  new_module_registry: differs(
+    true,
+    "CellB bundles a Worker with esbuild: `import.meta.url` is the bundle's file (`file:///tmp/…/worker.mjs` on Node) and `import.meta.main` false. workerd with the flag gives `file:///bundle/<module>` and `main` true, without it no `import.meta.url`.",
+  ),
+  cache_option_enabled: CACHE_MODES,
+  kv_direct_binding: UNREAD,
+  allow_custom_ports: FL,
+  increase_websocket_message_size: differsAs(
+    "enabled",
+    "CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag).",
+  ),
+  internal_writable_stream_abort_clears_queue: standard(
+    "`abort()` clears a writable stream's queue at once",
+    "workerd's internal streams clear it lazily, and can hang",
+  ),
+  python_workers_development: PYTHON,
+  nodejs_zlib: NODE_MODULE,
+  replica_routing: notApplicable("Durable Object replicas are not in CellB."),
+  enable_d1_with_sessions_api: notApplicable(
+    "Obsolete: workerd gives D1's `withSession()` to every Worker. (CellB's D1 binding has no `withSession()`, whatever the flag.)",
+  ),
+  handle_cross_request_promise_resolution: honoured(
+    ["src/project/wrangler.ts#handlesCrossRequestPromises"],
+    "By date and flags: a Durable Object's promise settled from another request runs its continuations once the object's open `blockConcurrencyWhile()` sections end.",
+  ),
+  set_tostring_tag: standard(
+    "API objects have their `Symbol.toStringTag` (`[object Headers]`)",
+    "`[object Object]`",
+  ),
+  upper_case_all_http_methods: differs(
+    true,
+    "A `Request`'s method is the host's: only `get`, `post`, `put`, `delete`, `head` and `options` are upper-cased (`patch` stays `patch`), and any token is taken. workerd with the flag upper-cases every method it knows (`PATCH`); with or without it, it refuses a method it does not know (`TypeError: Invalid HTTP method string: <method>`), and without it a lower-case `patch` too.",
+  ),
+  python_external_packages: OBSOLETE,
+  disable_top_level_await_in_require: differsAs(
+    "enabled",
+    "CellB's bundler (esbuild) refuses top-level await in a module that is `require()`d; workerd without the flag runs it.",
+  ),
+  "fixup-transform-stream-backpressure": standard(
+    "`TransformStream` applies backpressure as the standard says",
+    "the original backpressure bug",
+  ),
+  tail_worker_user_spans: OBSOLETE,
+  cache_no_cache_enabled: CACHE_MODES,
+  python_workers_20250116: PYTHON,
+  request_cf_overrides_cache_rules: FL,
+  memory_cache_delete: notApplicable(
+    "workerd's memory cache binding is not in CellB (Wrangler cannot configure one).",
+  ),
+  unique_ctx_per_invocation: asEnabled(
+    "Each event gets a `ctx` of its own (core/runtime.ts), as workerd gives every Worker whatever its date: the flag is obsolete.",
+  ),
+  queue_consumer_no_wait_for_wait_until: differs(
+    false,
+    "CellB does not read it: a queue consumer's batch is acknowledged as CellB's queue service does (bindings/queue-workerd.ts), not by this flag.",
+  ),
+  nodejs_compat_populate_process_env: honoured(
+    ["src/project/wrangler.ts#populatesProcessEnv"],
+    "By date (from 2025-04-01 under nodejs_compat) and flags: `process.env` holds the project's text `vars`.",
+  ),
+  cache_api_request_cf_overrides_cache_rules: FL,
+  disallow_importable_env: differsAs(
+    "disabled",
+    "`env` and `exports` of `cloudflare:workers` are always given; workerd with the flag gives neither.",
+  ),
+  assets_navigation_prefers_asset_serving: honoured(
+    ["src/project/wrangler.ts#navigationPrefersAssetServing"],
+    "By date and flags: with a Worker and no static routing, `not_found_handling` answers a navigation request.",
+  ),
+  cache_api_compat_flags: notApplicable(
+    "It only changes what workerd tells Cloudflare's cache service (api/cache.c++); CellB's Cache API runs in process.",
+  ),
+  python_workers_durable_objects: OBSOLETE,
+  streaming_tail_worker: OBSOLETE,
+  urlpattern_standard: differs(
+    true,
+    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
+  ),
+  enable_weak_ref: standard(
+    "`WeakRef` and `FinalizationRegistry` are always there",
+    "they are removed",
+  ),
+  request_signal_passthrough: differs(
+    false,
+    "CellB does not read it: a subrequest made with an incoming `Request` keeps that request's `signal` as the host's `fetch()` does (it aborts when CellB's runtime closes).",
+  ),
+  enable_navigator_language: honoured(
+    [
+      "src/project/wrangler.ts#navigatorFlagsOf",
+      "src/project/workers-navigator.ts#workersNavigator",
+    ],
+    'By date and flags: `navigator.language` is `en` and `navigator.languages` `["en"]`, or neither.',
+  ),
+  enable_web_file_system: notApplicable(
+    "The Web File System API (`navigator.storage`) is not in CellB.",
+  ),
+  enable_abortsignal_rpc: differsAs(
+    "disabled",
+    "CellB's RPC cannot send an `AbortSignal` (structured cloning refuses it), as without the flag.",
+  ),
+  allow_eval_during_startup: EVAL,
+  enable_request_signal: differs(
+    true,
+    "An incoming request's `signal` aborts when CellB's runtime closes, not when the client goes away; workerd with the flag aborts it then, and without it never.",
+  ),
+  connect_pass_through: notApplicable("Outbound Workers (`globalOutbound`) are not in CellB."),
+  nonclass_entrypoint_reuses_ctx_across_invocations: differsAs(
+    "disabled",
+    "Each event gets a new `ctx`; workerd with the flag reuses one across a non-class entrypoint's events.",
+  ),
+  bind_asynclocalstorage_snapshot_to_request: differsAs(
+    "disabled",
+    "Functions from `AsyncLocalStorage.snapshot()` and `bind()` run anywhere (Node's own, or CellB's polyfill in Chromium); workerd with the flag throws when one runs outside the request that made it.",
+  ),
+  throw_on_unrecognized_import_assertion: differsAs(
+    "enabled",
+    "Import attributes are esbuild's to check when CellB bundles: it refuses a `type` it does not know; workerd without the flag ignores unknown attributes.",
+  ),
+  python_workflows: PYTHON,
+  unsupported_process_actual_platform: differs(
+    false,
+    "On Node `process.platform` is the host's own (`linux` only on Linux); CellB's browser `process` says `browser`. workerd says `linux` unless the flag.",
+  ),
+  enable_nodejs_process_v2: differs(
+    true,
+    "On Node `process` is Node's own, whole, whatever the flag; in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …).",
+  ),
+  set_event_target_this: standard(
+    "a listener object's `handleEvent` runs with `this` the listener, and a listener function with `this` the target",
+    "`this` is not set as the standard says",
+  ),
+  set_forwardable_email_full_headers: notApplicable("Email events are not in CellB."),
+  enable_nodejs_http_modules: NODE_MODULE,
+  pedantic_wpt: differs(
+    false,
+    "Read by flag (`webSocketFlagsOf`) for WebSocket (`send()` while CONNECTING throws InvalidStateError; `close()` codes) and for `Response` status texts; its other changes in workerd (events, Web Crypto, and the flags it implies from their dates: `strip_bom_in_read_all_text`, `text_decoder_replace_surrogates`) CellB gives always, as Node and Chromium do.",
+  ),
+  expose_global_message_channel: differsAs(
+    "enabled",
+    "`MessageChannel` (CellB's own) and `MessagePort` are always globals; workerd without the flag has neither.",
+  ),
+  enable_nodejs_http_server_modules: NODE_MODULE,
+  python_no_global_handlers: PYTHON,
+  enable_nodejs_fs_module: NODE_MODULE,
+  enable_nodejs_os_module: NODE_MODULE,
+  python_workers_force_new_vendor_path: PYTHON,
+  remove_nodejs_compat_eol: NODE_EOL,
+  enable_validate_workflow_entrypoint: notApplicable(
+    "Checks in Cloudflare's control plane; workerd 1.20261217.1 does not read it.",
+  ),
+  python_dedicated_snapshot: PYTHON,
+  typescript_strip_types: OBSOLETE,
+  enable_nodejs_http2_module: NODE_MODULE,
+  allow_insecure_inefficient_logged_eval: EVAL,
+  strip_authorization_on_cross_origin_redirect: standard(
+    "a followed cross-origin redirect drops the `Authorization` header",
+    "it is kept",
+  ),
+  enhanced_error_serialization: {
+    status: "differs",
+    newProjects: true,
+    issue: 350,
+    note: "Being worked on separately (statewalker/cellb.dev#350): errors cross `structuredClone()`, storage and RPC as the host's serializer copies them (an error's own properties are dropped).",
+  },
+  enable_email_sending_queuing: notApplicable("`send_email` bindings are not in CellB."),
+  remove_nodejs_compat_eol_v22: NODE_EOL,
+  remove_nodejs_compat_eol_v23: NODE_EOL,
+  remove_nodejs_compat_eol_v24: NODE_EOL,
+  enable_nodejs_console_module: NODE_MODULE,
+  enable_nodejs_vm_module: NODE_MODULE,
+  enable_nodejs_perf_hooks_module: NODE_MODULE,
+  enable_global_performance_classes: differsAs(
+    "enabled",
+    "`PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver`… are always globals (the host's); workerd has them only with the flag (implied by nodejs_compat from 2026-03-17) or `enable_nodejs_perf_hooks_module`.",
+  ),
+  enable_nodejs_domain_module: NODE_MODULE,
+  enable_nodejs_v8_module: NODE_MODULE,
+  enable_nodejs_tty_module: NODE_MODULE,
+  enable_nodejs_punycode_module: NODE_MODULE,
+  enable_nodejs_cluster_module: NODE_MODULE,
+  enable_nodejs_child_process_module: NODE_MODULE,
+  enable_nodejs_worker_threads_module: NODE_MODULE,
+  enable_nodejs_stream_wrap_module: NODE_MODULE,
+  enable_nodejs_wasi_module: NODE_MODULE,
+  enable_nodejs_dgram_module: NODE_MODULE,
+  enable_nodejs_inspector_module: NODE_MODULE,
+  enable_nodejs_trace_events_module: NODE_MODULE,
+  enable_nodejs_readline_module: NODE_MODULE,
+  enable_nodejs_repl_module: NODE_MODULE,
+  enable_nodejs_sqlite_module: NODE_MODULE,
+  enable_ctx_exports: differsAs(
+    "enabled",
+    "`ctx.exports` (and a Durable Object's `ctx.exports`) is always there (core/runtime.ts); workerd without the flag has none.",
+  ),
+  enable_python_external_sdk: PYTHON,
+  enable_fast_jsg_struct: differs(
+    false,
+    "CellB's API results are its own objects: whether an absent optional field is omitted or `undefined` follows each implementation, not this flag.",
+  ),
+  cache_reload_enabled: CACHE_MODES,
+  enable_streams_nodejs_v24_compat: differs(
+    true,
+    "On Node `node:stream` is the host's own whatever the flag: Node.js 22's, without the v24 changes (as without the flag), or Node.js 24's, with them (as with it, which no date turns on in workerd); in Chromium it is what CellB's browser bundler resolves.",
+  ),
+  python_check_rng_state: PYTHON,
+  immutable_api_prototypes: differsAs(
+    "disabled",
+    "The API classes' prototypes stay mutable; workerd with the flag makes them immutable.",
+  ),
+  fetch_iterable_type_support: differs(
+    true,
+    'A body is the host\'s: on Node an async iterable is read (as with the flag), in Chromium it is taken as text (`[object AsyncGenerator]`, as without it); both take a sync iterable, an Array included, as text (`new Response(["a", "b"])` is `a,b`), as without the flag. workerd with the flag reads a sync iterable too (and refuses a string chunk: `TypeError: This ReadableStream did not return bytes.`), without it takes an async iterable as text.',
+  ),
+  env_module_nullable_support: differs(
+    false,
+    "CellB does not read it: `env` and `exports` of `cloudflare:workers` are CellB's own (core/runtime.ts), which hold no per-context null or undefined override.",
+  ),
+  precise_timers: differsAs(
+    "enabled",
+    "`Date.now()` and `performance.now()` advance while code runs (the host's clocks); workerd's advance only between events and I/O (with the flag at a 3 ms granularity).",
+  ),
+  fetch_iterable_type_support_override_adjustment: differs(
+    false,
+    "As `fetch_iterable_type_support`: an Array body is stringified whatever its `toString`.",
+  ),
+  strip_bom_in_read_all_text: standard("`text()` drops a leading UTF-8 BOM", "it is kept"),
+  allow_irrevocable_stub_storage: differsAs(
+    "enabled",
+    "Stubs (`ctx.exports` ones, service bindings) are stored in Durable Object storage, and `ctx.restore()` gives persistent stubs, with or without the flag (core/persistent-stub.ts); workerd without it refuses to store them.",
+  ),
+  rpc_params_dup_stubs: differs(
+    false,
+    "Within one realm a stub passed in a call's parameters is not moved (as with the flag), to a loaded Worker's isolate it is (as without it) (core/rpc-stub.ts).",
+  ),
+  enable_nodejs_global_timers: differs(
+    true,
+    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag.",
+  ),
+  streams_no_default_auto_allocate_chunk_size: differsAs(
+    "enabled",
+    "A byte stream has `autoAllocateChunkSize` only when given (the host's streams); workerd without the flag defaults it to 4096, so every read of a byte stream gets a `byobRequest`.",
+  ),
+  python_workflows_implicit_dependencies: PYTHON,
+  require_returns_default_export: differsAs(
+    "disabled",
+    "`require()` of an ES module gives its namespace (bindings/cjs-module.ts for CommonJS modules, esbuild's interop in bundles); workerd's `require()` with the flag gives its default export.",
+  ),
+  python_request_headers_preserve_commas: PYTHON,
+  queue_expose_error_codes: honoured(
+    ["src/bindings/queue-workerd.ts#queueCompat"],
+    "By date and flags: a queue operation's error carries its code and cause.",
+  ),
+  text_decoder_replace_surrogates: standard(
+    "the UTF-16 `TextDecoder` replaces a lone surrogate with U+FFFD",
+    "it is kept",
+  ),
+  containers_pid_namespace: differs(
+    false,
+    "CellB does not set a container's PID namespace: the host's container engine decides (`@statewalker/cellb-containers`).",
+  ),
+  delete_all_deletes_alarm: honoured(
+    ["src/project/wrangler.ts#deleteAllDeletesAlarm"],
+    "By date and flags: `storage.deleteAll()` also deletes the object's alarm, or keeps it.",
+  ),
+  unhandled_rejection_after_microtask_checkpoint: standard(
+    "`unhandledrejection` is dispatched once the microtask checkpoint is over",
+    "it can fire for a promise handled a few ticks later",
+  ),
+  text_decoder_cjk_decoder: differs(
+    true,
+    "`TextDecoder` is the host's: Node.js 22's (ICU) gives `\"\"` for Big5-HKSCS bytes such as `87 40` where workerd gives `䏰` (both modes alike for those bytes); Chromium's follows the Encoding standard.",
+  ),
+  websocket_close_reason_byte_limit: honoured(
+    ["src/project/wrangler.ts#webSocketFlagsOf"],
+    "By date and flags: `close()` refuses a reason of more than 123 UTF-8 bytes.",
+  ),
+  enable_version_api: notApplicable("`ctx.version` is not in CellB."),
+  websocket_standard_binary_type: honoured(
+    ["src/project/wrangler.ts#webSocketFlagsOf", "src/ws/server.ts#workersWebSocketWithin"],
+    "By date (on from 2026-03-17) and flags: a WebSocketPair's ends and `new WebSocket()` clients start with `binaryType` `blob`, or `arraybuffer`. (A hibernated object's `webSocketMessage()` gets an ArrayBuffer either way, as on workerd.)",
+  ),
+  writable_stream_spec_compliant_writer: standard(
+    "a `WritableStream` writer locks and releases as the standard says",
+    "its original lock and release behaviour",
+  ),
+  encoder_stream_spec_compliant_backpressure: standard(
+    "`TextEncoderStream`/`TextDecoderStream` start with backpressure (readable high water mark 0)",
+    "a high water mark of 1",
+  ),
+  spec_compliant_property_attributes: differsAs(
+    "enabled",
+    "The host's classes follow Web IDL (constructor and method `length`, accessor names, constants); workerd without the flag gives `length` 0 and nameless accessors.",
+  ),
+  workflows_preserve_non_retryable_error_message: honoured(
+    ["src/bindings/workflows.ts#engineFlags"],
+    "By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message.",
+  ),
+  web_socket_auto_reply_to_close: differsAs(
+    "enabled",
+    "A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING.",
+  ),
+  enable_ctx_version_metadata: notApplicable("`ctx.version` is not in CellB."),
+  no_resizable_array_buffer_in_blob: differs(
+    false,
+    "A `Blob` of a resizable ArrayBuffer is the host's: Node takes it (as without the flag), Chromium refuses it (as with it).",
+  ),
+  diagnostics_channel_has_subscribers_getter: standard(
+    "`Channel.hasSubscribers` is a getter (Node's own module; CellB's polyfill in Chromium)",
+    "a method",
+  ),
+  workflows_step_rollback: UNREAD,
+  python_process_pth_files: PYTHON,
+  throw_on_not_implemented_tls_options: differs(
+    false,
+    "On Node `node:tls` is Node's own, which implements those options (nothing throws); in Chromium it is what CellB's browser bundler resolves.",
+  ),
+  auto_grpc_convert: FL,
+  python_workers_20260610: PYTHON,
+  enable_nodejs_inspector_local_dev: differs(
+    false,
+    "On Node `node:inspector` is Node's own, whose `Session` works whatever the flag; in Chromium it is what CellB's browser bundler resolves.",
+  ),
+  d1_binding_jsrpc: notApplicable(
+    "It changes how workerd reaches the D1 service; CellB's D1 runs in process.",
+  ),
+  workflows_bindings_rpc: OBSOLETE,
+  typescript_implemented_streams: differs(
+    false,
+    "CellB's streams are the host's (Node's, Chromium's), neither of workerd's implementations.",
+  ),
+  expose_draining_reader: notApplicable("`ReadableStreamDrainingReader` is not in CellB."),
+  workflows_enable_fast_engine_creation: UNREAD,
+  wasm_memory_discard: OBSOLETE,
+  python_workers_314: PYTHON,
+  spec_compliant_dispatch_exceptions: differs(
+    true,
+    "A listener's exception is the host's to report: Chromium reports it and goes on, as with the flag; Node goes on but rethrows it as an uncaught exception of the host process, which ends it unless the host handles `uncaughtException`. workerd without the flag stops the dispatch and throws from `dispatchEvent()`.",
+  ),
+  auto_inject_python_workers: PYTHON,
+  durable_object_io_tasks_prevent_eviction: UNREAD,
+  webcrypto_modern_algorithms: differs(
+    true,
+    "Web Crypto is the host's whatever the flag, which no date turns on in workerd: Node.js 22's has none of ML-KEM, ML-DSA, ChaCha20-Poly1305, the SHA-3 digests or `SubtleCrypto.supports()` (as without the flag), but Chromium's (158) has ML-KEM, ML-DSA, ChaCha20-Poly1305 and `SubtleCrypto.supports()` (no SHA-3 digest), and Node.js 24.7 and later add them (its changelog; not probed).",
+  ),
+  wasm_esm_integration_builtins: differsAs(
+    "disabled",
+    "A Wasm module is compiled without the js-string builtins.",
+  ),
+  pipe_to_backward_propagation: standard(
+    "`pipeTo()`/`pipeThrough()` propagate the destination's errors and closure backward",
+    "a pipe can resolve, or never settle, when the destination errors",
+  ),
+  cache_option_preserves_cache_control: standard(
+    "`cache` never sets `cf.cacheControl`",
+    "`no-cache`/`no-store` also set it",
+  ),
+  durable_object_snapshots: notApplicable(
+    "`storage.snapshot()` and `onNextSessionRestore()` are not in CellB.",
+  ),
+  connect_handler_starttls: notApplicable(
+    "`connect()` handlers (inbound sockets) are not in CellB.",
+  ),
+  offpeak_location_hint: differsAs(
+    "enabled",
+    "A Durable Object's `locationHint` is taken whatever it is (CellB places objects nowhere); workerd without the flag refuses `offpeak`.",
+  ),
+  python_shared_standard_library: PYTHON,
+  wasm_source_url_support: differsAs(
+    "disabled",
+    "A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default).",
+  ),
+  temporal: differs(
+    true,
+    "Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date.",
+  ),
+  python_zstd_snapshot: PYTHON,
+  nodejs_process_version_24: differs(
+    true,
+    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without.",
+  ),
+  r2_binding_jsrpc: notApplicable(
+    "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
+  ),
+  rpc_dispose_cancels_call: differsAs(
+    "disabled",
+    "Disposing a pending RPC promise does not cancel the call (core/rpc-stub.ts).",
+  ),
+  expose_serialization_test_class: notApplicable("`CloneableTestBox` is not in CellB."),
+  python_dedicated_snapshot_keep_import_caches: PYTHON,
+  websocket_standard_url_and_extensions: differs(
+    false,
+    "CellB does not read it: a client `WebSocket`'s `url`, `protocol` and `extensions` are the host's (WHATWG URL parsing, `\"\"` for none), as with the flag; a WebSocketPair end's `url` and `protocol` are null.",
+  ),
+  fetch_invalid_response_type_error: differsAs(
+    "enabled",
+    "`fetch()` rejects an unparsable response, or a connection that fails, with the host's TypeError (`fetch failed` on Node); workerd rejects with an Error (a TypeError with the flag) whose message names the cause.",
+  ),
+  connect_handler_immediate_tls: notApplicable(
+    "`connect()` handlers (inbound sockets) are not in CellB.",
+  ),
+  udp_ingress: differs(
+    true,
+    "CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`).",
+  ),
+  fetch_redirect_error: differsAs(
+    "enabled",
+    'A `Request` takes `redirect: "error"` (the host\'s); workerd without the flag refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`).',
+  ),
+  webcrypto_ed25519_spec_verify: differsAs(
+    "enabled",
+    "Ed25519 `verify()` of a signature that is not 64 bytes gives false (the host's); workerd without the flag rejects (`DOMException: Invalid Ed25519 signature length`).",
+  ),
+  internal_new_http_client: notApplicable(
+    "`internalNewHttpClient()` of `cloudflare:sockets` is not in CellB.",
+  ),
+  import_defer: notApplicable(
+    "Deferred module evaluation is not in CellB (its bundler refuses `import defer`).",
+  ),
+  blob_string_parts_usvstring: standard(
+    "a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD)",
+    "a lone surrogate is kept as WTF-8 (`ED A0 80`)",
+  ),
+  node_events_args_standard: differs(
+    false,
+    "On Node `node:events` is Node's own (it checks, as with the flag); in Chromium it is npm `events`, which does not check (as without it).",
+  ),
+  node_assert_loose_equality: standard(
+    "`node:assert`'s `equal()` and `deepEqual()` are loose (Node's own; npm `assert` in Chromium)",
+    "they are strict",
+  ),
+  zlib_string_utf8_standard: differs(
+    false,
+    "On Node `node:zlib` is Node's own (UTF-8, as with the flag); in Chromium it is what CellB's browser bundler resolves.",
+  ),
+  udp_egress: notApplicable(
+    'UDP sockets (`connect(address, { protocol: "udp" })`) are not in CellB.',
+  ),
+};

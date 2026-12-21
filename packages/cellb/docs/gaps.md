@@ -93,15 +93,37 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   Workers AI binding (`ai`) when the host adapter names no OpenAI-compatible endpoint for it, the
   Browser Run binding (`browser`) when it names no CDP browser endpoint
   ([Browser Run](services/browser-run.md)), queue
-  consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, and
-  compatibility flags it does not know, and the bindings of Cloudflare's services CellB does not
+  consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, the
+  compatibility flags it does not honour (workerd's names; the
+  [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each)
+  and a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
+  refuses to start with), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
+- **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
+  a project's `compatibility_date` and `compatibility_flags` as workerd does, and honours both
+  ways the flags listed as `honoured` in the
+  [compatibility matrix](workerd-matrix.md#compatibility-flags): `nodejs_compat` (on from
+  2026-08-04, so a new project gets `node:*` without naming it) and what it implies, `nodejs_als`,
+  workerd's `navigator` (`global_navigator`, `enable_navigator_language`), WebSockets'
+  `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
+  behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
+  flag's disable name, sees the new behaviour where workerd would give it the old one; the
+  matrix says, for each, what a Worker can tell and whether a new project can. Code loaded by a
+  Worker Loader gets the project-wide behaviour whatever its own `compatibilityFlags`
+  ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+- **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
+  (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
+  but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
+  substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
+- **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
+  project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
+  polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
 - **On Node, the project's text `vars` do not overwrite `process.env`.** Under nodejs_compat from
   compatibility date 2025-04-01, both hosts fill `process.env` with them, as workerd does
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
-  the date). A Node host shares its real `process` with the Worker, so a variable the host process
-  already set keeps its value there.
+  the date; `nodejs_compat_v2` alone does not imply it). A Node host shares its real `process`
+  with the Worker, so a variable the host process already set keeps its value there.
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.

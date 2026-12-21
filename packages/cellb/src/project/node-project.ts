@@ -52,14 +52,17 @@ import {
 } from "./prepared-cache.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
+import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
   handlesCrossRequestPromises,
+  hasNodeAls,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
+  navigatorFlagsOf,
   type ProjectHost,
   type ProjectRuntime,
   populatesProcessEnv,
@@ -226,6 +229,13 @@ export async function bundleWorker(
     processEnv?: Record<string, string>;
     /** The addresses the bundle's `fetch` and `WebSocket` may reach (core/network.ts; default: public ones). */
     network?: NetworkOptions;
+    /**
+     * workerd's `navigator` (navigatorFlagsOf; default: with `language`, as for a recent
+     * compatibility date).
+     */
+    navigator?: { global: boolean; language: boolean };
+    /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
+    nodeAls?: boolean;
   } = {},
 ): Promise<WorkerModule> {
   // A process of the bundle's own: the real one, but for `env`.
@@ -257,6 +267,15 @@ export async function bundleWorker(
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
+    // …its `navigator`, whose beacons go through that `fetch`.
+    g.__cellsNavigators ??= {};
+    (g.__cellsNavigators as Record<string, unknown>)[outboundKey] = navigatorGlobals(
+      opts.navigator ?? { global: true, language: true },
+      beaconSender(
+        (g.__cellsOutbound as Record<string, typeof fetch>)[outboundKey],
+        opts.scope?.waitUntil,
+      ),
+    );
   }
   // …and a bundle-local `console` that also feeds its Tail Workers.
   const consoleKey = logs ? `c${Math.random().toString(36).slice(2)}` : "";
@@ -382,13 +401,18 @@ export async function bundleWorker(
               path: `node:${a.path}`,
               external: true,
             }));
-          }
+          } else if (opts.nodeAls)
+            // nodejs_als: workerd's node:async_hooks alone (not its bare name), here Node's.
+            b.onResolve({ filter: /^node:async_hooks$/ }, (a) => ({
+              path: a.path,
+              external: true,
+            }));
           b.onResolve({ filter: /^cellb:compat$/ }, () => ({
             path: "compat",
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -516,6 +540,7 @@ export async function loadNodeProject(
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
   const nodeCompat = hasNodeCompat(config);
+  const nodeAls = hasNodeAls(config);
   const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
@@ -533,10 +558,12 @@ export async function loadNodeProject(
   const module = config.main
     ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
         nodeCompat,
+        nodeAls,
         standardBinaryType,
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
+        navigator: navigatorFlagsOf(config),
         scope,
         rules: config.rules,
         network: host.network,

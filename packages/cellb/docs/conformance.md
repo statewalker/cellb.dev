@@ -47,6 +47,24 @@ what `workerd serve` records, where CellB answers as it does, and who judges eac
 `conformance/workerd-matrix.ts` generates it, and `test/workerd-matrix.test.ts` fails when it is
 out of date.
 
+### Compatibility flags
+
+A Worker's behaviour on workerd depends on its compatibility date and flags, so the matrix also
+accounts for every flag of the pinned workerd ([Compatibility flags](workerd-matrix.md#compatibility-flags)).
+Its inventory is parsed from `conformance/workerd-compat-flags.capnp`, workerd's own
+`src/workerd/io/compatibility-date.capnp` copied verbatim under a header naming the release and the
+file's git blob; CellB's status for each flag (`honoured`, `as-enabled`, `as-disabled`,
+`not-applicable` or `differs`, with the difference) is kept by hand in
+`conformance/compat-flags.ts`. `test/workerd-matrix.test.ts` fails when the copy is not the
+`workerd` devDependency's (or not verbatim), when a flag has no status, when a status names a
+flag workerd does not have or code that does not exist, and when
+`src/project/compatibility-flag-table.ts`, the table CellB compiles flags with, is not the
+copy's. `conformance/record-compat-flags.ts` records which flags `workerd serve` turns on for a
+set of dates and flags (`conformance/workerd-compat-flags-compiled.json`), and
+`test/p274-compat-flags.test.ts` compiles each the same way. The `compat-*` scenarios run the
+flags CellB honours both ways (a project of the pinned release's date, the same with each flag
+off, an older date, and that date with the flags named) under `workerd serve`'s judgement.
+
 ### Storage formats
 
 P09 and Chromium run a scenario workerd judges in the run's default storage format: workerd's, or
@@ -200,6 +218,11 @@ setup. `MUTANTS=0,3` runs a subset.
 - **`record-workerd.ts` skips a project.** It maps only what Miniflare can give workerd: a service
   binding to another Worker, or a flag only celld knows (`sqlite_vec`), is not mapped. Such a
   scenario stays judged by celld, with its reason in `celldOnly`.
+- **`test/workerd-matrix.test.ts` fails after a `workerd` bump.** Copy the new release's
+  `src/workerd/io/compatibility-date.capnp` into `conformance/workerd-compat-flags.capnp` under a
+  header naming it (`git rev-parse v<release>:src/workerd/io/compatibility-date.capnp` gives the
+  blob), give each new flag a status in `conformance/compat-flags.ts`, then run
+  `npx tsx conformance/workerd-matrix.ts`, which writes the flag table and the page.
 - **Goldens recorded on another celld version disagree.** Bump `CELLD_VERSION` in
   `scripts/interop-env.sh` and re-record `conformance/golden/` together.
 - **`cron` takes a real minute.** It waits for a minute boundary, because `workerd serve`'s

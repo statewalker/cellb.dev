@@ -1,0 +1,11 @@
+{
+  // A new project: no flags, the pinned workerd's date. nodejs_compat (2026-08-04) and what it
+  // implies, workerd's navigator with its language, WebSocketPair ends as "blob", deleteAll()
+  // deleting the alarm: all by date (statewalker/cellb.dev#274).
+  "name": "compat-dated",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "vars": { "GREETING": "hello" },
+  "durable_objects": { "bindings": [{ "name": "ALARMED", "class_name": "Alarmed" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alarmed"] }]
+}

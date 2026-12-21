@@ -50,19 +50,31 @@ const NEVER = new Set<BindingKind>([
   "secrets_store_secrets",
 ]);
 
-/** The compatibility flags `createProjectRuntime` acts on (or that need nothing); others are reported. */
+/**
+ * The compatibility flags CellB acts on, both names of each (or that need nothing); others are
+ * reported. Date and flags compile as workerd compiles them (compatibility-flags.ts), so each
+ * flag is on from its compatibility date unless its disable flag says otherwise.
+ */
 export const KNOWN_COMPATIBILITY_FLAGS = [
+  // storage.deleteAll() deletes the alarm too (on from 2026-02-24; deleteAllDeletesAlarm).
   "delete_all_preserves_alarm",
   "delete_all_deletes_alarm",
+  // CellB's own: vec0 virtual tables in a Durable Object's SQLite.
   "sqlite_vec",
+  // Node.js compatibility (on from 2026-08-04; hasNodeCompat): the bundlers map node:*.
   "nodejs_compat",
+  "no_nodejs_compat",
   "nodejs_compat_v2",
-  "websocket_standard_binary_type",
+  "no_nodejs_compat_v2",
+  // node:async_hooks alone (hasNodeAls).
+  "nodejs_als",
+  "no_nodejs_als",
+  // process.env holds the text vars (populatesProcessEnv).
   "nodejs_compat_populate_process_env",
   "nodejs_compat_do_not_populate_process_env",
   // Stubs of ctx.exports and persistent stubs (ctx.restore()) are stored with or without it.
   "allow_irrevocable_stub_storage",
-  // Accepted, not enforced: fetch reaches private addresses, as in local development (#388).
+  // What CellB does anyway: Worker code's fetch() reaches public addresses only (core/network.ts).
   "global_fetch_strictly_public",
   "assets_navigation_prefers_asset_serving",
   "assets_navigation_has_no_effect",
@@ -73,8 +85,27 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   // close() refuses a reason of more than 123 UTF-8 bytes (on from compatibility date 2026-03-03).
   "websocket_close_reason_byte_limit",
   "no_websocket_close_reason_byte_limit",
+  // A WebSocketPair's ends and new WebSocket() clients start with binaryType "blob" (on from
+  // 2026-03-17), else "arraybuffer".
+  "websocket_standard_binary_type",
+  "no_websocket_standard_binary_type",
   // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
   "web_socket_auto_reply_to_close",
+  // workerd's navigator (on from 2022-03-21), with language and languages (from 2025-05-19).
+  "global_navigator",
+  "no_global_navigator",
+  "enable_navigator_language",
+  "disable_navigator_language",
+  // A Durable Object's cross-request promises wait for its blockConcurrencyWhile() sections.
+  "handle_cross_request_promise_resolution",
+  "no_handle_cross_request_promise_resolution",
+  // Queues and Workflows, read by their services (queue-workerd.ts, workflows.ts).
+  "queues_json_messages",
+  "no_queues_json_messages",
+  "queue_expose_error_codes",
+  "no_queue_expose_error_codes",
+  "workflows_preserve_non_retryable_error_message",
+  "workflows_replace_non_retryable_error_message",
 ] as const;
 
 export type BindingSupport =
