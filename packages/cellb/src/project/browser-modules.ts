@@ -108,6 +108,9 @@ export function browserModuleLoader(
     const imports = g.__cellsImports as Record<string, unknown>;
     imports[importsKey] = (spec: unknown, importer: string) => {
       const name = resolveModuleName(String(spec), importer, names);
+      // a computed `import("cloudflare:workers")`: the load's own shim, as a literal one links
+      if (name === undefined && spec === "cloudflare:workers" && shimUrl)
+        return import(/* @vite-ignore */ shimUrl);
       return import(/* @vite-ignore */ name === undefined ? String(spec) : urlOf(name));
     };
     // Code built with `Function` has no module of its own: it resolves from the main module.
