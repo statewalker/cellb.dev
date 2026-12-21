@@ -326,11 +326,25 @@ const mutants = [
     "test/p09-celld-conformance.test.ts -t do-ids",
   ],
   [
+    "queues: retries never exhausted (celld policy port)",
+    "src/bindings/celld-queues.ts",
+    "const exhausted = (attempt: number, maxRetries: number) => attempt > maxRetries;",
+    "const exhausted = (_attempt: number, _maxRetries: number) => false;",
+    "test/p09-celld-conformance.test.ts -t queues-api",
+  ],
+  [
     "queues: a throwing queue() handler acks its batch",
     "src/bindings/workerd-services.ts",
     'return settle("exception");',
     'return settle("ok");',
-    "test/p09-celld-conformance.test.ts -t queues-api",
+    "test/p08g-workerd-kv-queue-bindings.test.ts -t throws",
+  ],
+  [
+    "queues: a throwing queue() handler acks its batch (celld's format)",
+    "src/bindings/celld-queues.ts",
+    'result = settle("exception");',
+    'result = settle("ok");',
+    "test/p08g-workerd-kv-queue-bindings.test.ts -t throws",
   ],
   [
     "cron: no catch-up",
