@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { featureOf, matrixFile, renderMatrix } from "../conformance/workerd-matrix.js";
 import { scenarios } from "../conformance/scenarios.js";
+import { featureOf, matrixFile, renderMatrix } from "../conformance/workerd-matrix.js";
 
 // docs/workerd-matrix.md is generated from the scenarios, the workerd serve recordings and the
 // pinned differences, so a change to any of them must regenerate it

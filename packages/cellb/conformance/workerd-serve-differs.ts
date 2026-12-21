@@ -2,16 +2,8 @@
 // test/p73-workerd-serve-conformance.test.ts), and why. Kept apart from the test so the site
 // (site/scripts/build-examples.ts) can show them without loading vitest.
 
-/**
- * Scenarios where CellB answers otherwise than workerd serve, and why. The CELLD ones are
- * scenarios where celld and workerd disagree (record-workerd-serve.ts lists them) and CellB
- * follows celld, whatever the storage format (statewalker/cellb.dev#269).
- */
-const CELLD = (what: string) => `cellb follows ${what}`;
+/** Scenarios where CellB answers otherwise than workerd serve, and why. */
 export const differs: Record<string, string> = {
-  d1: CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "d1-details": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "sql-ingest": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
   // statewalker/cellb.dev#274: what keeps sql-test.js's `default` from passing as on workerd serve.
   "wd-sql-default":
     "workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries",

@@ -26,7 +26,7 @@ const NAMES = [
   "rpc",
   "body",
   "storage-details",
-  // "d1-details" returns once its known gap (ctx.storage's bookmark calls) closes.
+  "d1-details",
   "kv-values",
   "queues-api",
   "sql-ingest",

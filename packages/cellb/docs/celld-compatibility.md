@@ -14,7 +14,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
 | KV | supported | yes: celld's storage, workerd serve's binding | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
 | Queues | supported | yes: celld's queue cell, workerd serve's binding | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
+| D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
@@ -73,8 +73,11 @@ those transcripts, and that CellB matches:
   `sql.exec()` with several statements returns the last statement's cursor, as workerd.
   `sql.ingest()` keeps celld's `not authorized`. SQLite's own errors carry workerd's code
   suffix (`no such table: t: SQLITE_ERROR`, `database table is locked: SQLITE_LOCKED`).
-- D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
-  celld. Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
+- D1 answers as workerd serve's, not celld's: `exec()` runs one statement per line (celld split by
+  SQL syntax, so celld's `d1` example fails), results carry workerd's `meta`, sessions get
+  workerd's bookmarks (celld: `celld:primary`), and refusals use workerd's wording
+  ([D1](services/d1.md)).
+- Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
   `getBookmarkForTime()` and `onNextSessionRestoreBookmark()` refuse (no point-in-time recovery).
 - KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:
   400 …`, `Queue send failed: Payload Too Large`, `<op>: <message> (<code>)` for R2 (celld says
@@ -114,7 +117,7 @@ bugs would hide in the converter.
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | Miniflare's D1 simulator and workerd's D1 client, vendored |
+| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 Worker and D1 client (both vendored); the same layout as celld's and Miniflare's simulator, in celld's namespace (in workerd's storage format: workerd serve's, `D1Database`) |
 | KV | a cell `__KvNamespace:<id>`; values above 1 MiB in a FilesApi through celld's blob protocol | celld's `services/kv.js`, vendored unchanged apart from an added export |
 | Queues | a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
@@ -131,8 +134,9 @@ Without a fleet bucket, R2 keeps its objects in the project's FilesApi. Queues d
 
 The vendored code is not rewritten, so that a queue or a KV namespace that
 celld wrote continues on CellB, and back. Miniflare's simulators differ from celld in error
-messages, limits and listing, and store nothing in celld's layout. Its D1 simulator is the
-exception: celld's D1 cell has the same layout, so CellB uses it.
+messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1
+cell, Miniflare's simulator and workerd's D1 object share one layout (the application's tables in
+the object's SQLite), so CellB runs workerd's.
 
 ## A mixed fleet: CellB as a celld peer (Node)
 

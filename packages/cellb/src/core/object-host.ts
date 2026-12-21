@@ -187,6 +187,8 @@ export class ObjectHost {
     sqlExtensions?: string[];
     /** storage.deleteAll() keeps the alarm (`delete_all_preserves_alarm`). */
     deleteAllPreservesAlarm?: boolean;
+    /** false: `sql.ingest()` is absent, as workerd's without the `experimental` flag. */
+    sqlExperimental?: boolean;
     /** Whose layout the object's internal tables follow (default celld's). */
     format?: StorageFormat;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
@@ -273,6 +275,9 @@ export class ObjectHost {
     storage.hasAlarmHandler = () =>
       typeof (this.#instance ?? opts.cls.prototype)?.alarm === "function";
     storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
+    // workerd declares `ingest` only under the `experimental` flag (api/sql.h).
+    if (opts.sqlExperimental === false)
+      Object.defineProperty(this.#sql, "ingest", { value: undefined, configurable: true });
     const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
       this.#breakOn(e, true),
     );

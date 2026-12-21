@@ -6,7 +6,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "bookmark": "01a29627d540-00000002",
+        "bookmark": "<time>-00000002",
         "writeMeta": {
           "changes": 1,
           "primary": true
