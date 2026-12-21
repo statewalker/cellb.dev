@@ -457,9 +457,15 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "worker-details": {
-    steps: ["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
-      (path) => ({ path }),
-    ),
+    steps: [
+      ...["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
+        (path) => ({ path }),
+      ),
+      {
+        path: "/cf-ip",
+        headers: { "x-forwarded-for": "203.0.113.7", "cf-connecting-ip": "203.0.113.8" },
+      },
+    ],
     headers: ["location", "set-cookie", "x-multi"],
     // stack frames point into each engine's own bundle
     textMask: [[" \\[at [^\\]]*\\]", ""]],

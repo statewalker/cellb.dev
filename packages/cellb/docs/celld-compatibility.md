@@ -42,8 +42,9 @@ those transcripts, and that CellB matches:
   500 has no body. A handler returning something other than a `Response` fails with workerd's
   `TypeError: Incorrect type for Promise: the Promise did not resolve to 'Response'.` (celld sends
   it as text with status 200).
-- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }`, as workerd serve gives a
-  local client (celld: `{}`).
+- An inbound request has `request.cf` set to `{ clientIp }`, the peer's socket address with its
+  port (`127.0.0.1:52144`), as workerd serve gives it (celld: `{}`); without a peer (in-process,
+  in a browser) `127.0.0.1:0`.
 - Non-JS imports follow wrangler's module rules: `import mod from "./add.wasm"` (or
   `./add.wasm?module`) is a compiled `WebAssembly.Module`, as workerd's `CompiledWasm`; `.bin` is an
   `ArrayBuffer` (`Data`); `.txt`, `.html` and `.sql` are strings (`Text`, a BOM kept). The project's
