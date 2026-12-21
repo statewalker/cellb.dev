@@ -15,6 +15,9 @@ export const WORKERS_GLOBAL_NAMES = [
   "CloseEvent",
   // The internet service's fetch (core/network.ts): by default public addresses only.
   "fetch",
+  // workerd's `Cloudflare`, whose `compatibilityFlags` are the Worker's own
+  // (core/workerd-extensions.ts).
+  "Cloudflare",
 ] as const;
 
 /**

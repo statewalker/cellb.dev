@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+**95 of 97** scenarios `workerd serve` records get the same answers from CellB.
 18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -34,7 +34,7 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
-| Compatibility flags | 6 | 6 | 6 | 0 | 0 |
+| Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
 | Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
@@ -126,6 +126,11 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | `compat-early-on` | alike | workerd serve |
 | Compatibility flags | `compat-dated-global` | alike | workerd serve |
 | Compatibility flags | `compat-early-global` | alike | workerd serve |
+| Compatibility flags | `compat-cloudflare-flags` | alike | workerd serve |
+| Compatibility flags | `compat-cloudflare-flags-early` | alike | workerd serve |
+| Compatibility flags | `compat-import-meta` | alike | workerd serve |
+| Compatibility flags | `compat-import-meta-legacy` | alike | workerd serve |
+| Compatibility flags | `compat-import-meta-early` | alike | workerd serve |
 | Vectorize-style search | `vectordb` | not recorded: workerd serve has no `sqlite_vec` | celld 0.6.3, as workerd cannot run it: its Durable Object's SQL uses sqlite-vec's `vec0` tables, which celld loads under its `sqlite_vec` flag; workerd has neither the extension nor the flag |
 | Durable Objects / cells | `counter` | alike | workerd serve |
 | Durable Objects / cells | `async` | alike | workerd serve |

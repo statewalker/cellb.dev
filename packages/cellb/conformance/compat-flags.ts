@@ -157,6 +157,13 @@ export function renderFlagTableModule(
     " */",
     `export const COMPATIBILITY_FLAG_TABLE = \`\n${lines.join("\n")}\n\`;`,
     "",
+    "/**",
+    " * The schema field number (`@<n>`) of each line of the table, in the table's order: workerd's",
+    " * `Cloudflare.compatibilityFlags` lists the flags by it, which is not quite the code order.",
+    " */",
+    "export const COMPATIBILITY_FLAG_ORDINALS =",
+    `  "${flags.map((f) => f.ordinal).join(" ")}";`,
+    "",
   ].join("\n");
 }
 

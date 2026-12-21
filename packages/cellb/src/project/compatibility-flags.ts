@@ -12,7 +12,10 @@
  * Names workerd does not know are left out (workerd refuses them; CellB reports them, wrangler.ts).
  * A project without a date compiles as one with the oldest date.
  */
-import { COMPATIBILITY_FLAG_TABLE } from "./compatibility-flag-table.js";
+import {
+  COMPATIBILITY_FLAG_ORDINALS,
+  COMPATIBILITY_FLAG_TABLE,
+} from "./compatibility-flag-table.js";
 
 /** One flag of the table. */
 export interface CompatibilityFlagInfo {
@@ -24,15 +27,19 @@ export interface CompatibilityFlagInfo {
   date?: string;
   /** `$impliedByAfterDate`: on when one of `flags` is and the date is `date` or later. */
   impliedBy: { flags: string[]; date: string }[];
+  /** Its field number in the schema (`@<n>`): `Cloudflare.compatibilityFlags`' order. */
+  ordinal: number;
 }
 
 let table: CompatibilityFlagInfo[] | undefined;
 
 /** The pinned workerd's flags, in workerd's code order. */
 export function compatibilityFlagTable(): readonly CompatibilityFlagInfo[] {
-  table ??= COMPATIBILITY_FLAG_TABLE.trim()
+  if (table) return table;
+  const ordinals = COMPATIBILITY_FLAG_ORDINALS.split(" ").map(Number);
+  table = COMPATIBILITY_FLAG_TABLE.trim()
     .split("\n")
-    .map((line) => {
+    .map((line, i) => {
       const [enable, disable, date, ...implied] = line.trim().split(" ");
       return {
         enable,
@@ -42,6 +49,7 @@ export function compatibilityFlagTable(): readonly CompatibilityFlagInfo[] {
           const at = rule.lastIndexOf("@");
           return { flags: rule.slice(0, at).split(","), date: rule.slice(at + 1) };
         }),
+        ordinal: ordinals[i],
       };
     });
   return table;
@@ -97,3 +105,24 @@ export function contradictoryCompatibilityFlags(
     .filter((f) => f.disable !== undefined && named.has(f.enable) && named.has(f.disable))
     .map((f) => [f.enable, f.disable as string]);
 }
+
+let schemaOrder: readonly string[] | undefined;
+
+/**
+ * workerd's `Cloudflare.compatibilityFlags` for the flags `on` (compileCompatibilityFlags): an
+ * object with no prototype holding every enable flag of the schema, experimental ones too, in the
+ * schema's field order (global-scope.c++'s `getCompatibilityFlags`), each `true` if on, else
+ * `false`; frozen, so a flag cannot change. Disable names are not in it. A new object each call:
+ * each Worker has its own.
+ */
+export function compatibilityFlagsObject(
+  on: ReadonlySet<string>,
+): Readonly<Record<string, boolean>> {
+  schemaOrder ??= [...compatibilityFlagTable()]
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map((f) => f.enable);
+  const flags: Record<string, boolean> = Object.create(null);
+  for (const name of schemaOrder) flags[name] = on.has(name);
+  return Object.freeze(flags);
+}
+

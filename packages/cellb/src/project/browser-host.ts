@@ -32,6 +32,7 @@ import {
   combinedFormat,
   storedFormatOf,
 } from "../core/storage-format.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
@@ -44,6 +45,7 @@ import { workersFetch } from "../ws/workers-fetch.js";
 import { browserModuleLoader } from "./browser-modules.js";
 import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
@@ -51,6 +53,8 @@ import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bundlesNodePolyfills,
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   createProjectRuntime,
   handlesCrossRequestPromises,
   loadProjectBindings,
@@ -448,7 +452,12 @@ async function importWorkerCode(
       : undefined,
     // workerd's navigator (workers-navigator.ts), whose beacons go through the internet service.
     ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(internet.fetch, scope.waitUntil)),
+    // The project's own `Cloudflare`, and its modules' `import.meta`, for its compiled flags.
+    Cloudflare: cloudflareGlobalOf(compatibilityFlagsOf(config)),
+    importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
+  // Code outside the project's that reads the realm's `Cloudflare` sees the project's.
+  setRealmCloudflare(globals.Cloudflare);
   // cloudflare:sockets' connect() of this realm's Worker code.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
   // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its

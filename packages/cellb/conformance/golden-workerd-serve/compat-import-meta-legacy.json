@@ -1,0 +1,54 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /meta",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "index": {
+          "prototype": null,
+          "extensible": true,
+          "keys": [],
+          "attrs": [],
+          "values": {}
+        },
+        "other": {
+          "prototype": null,
+          "extensible": true,
+          "keys": [],
+          "attrs": [],
+          "values": {}
+        }
+      }
+    },
+    {
+      "request": "GET /resolve",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "relative": "TypeError: meta.resolve is not a function",
+        "parent": "TypeError: meta.resolve is not a function",
+        "absolute": "TypeError: meta.resolve is not a function",
+        "bare": "TypeError: meta.resolve is not a function",
+        "nodePrefixed": "TypeError: meta.resolve is not a function",
+        "nodeBare": "TypeError: meta.resolve is not a function",
+        "nodeSubpath": "TypeError: meta.resolve is not a function",
+        "sys": "TypeError: meta.resolve is not a function",
+        "nodeSys": "TypeError: meta.resolve is not a function",
+        "unknownNode": "TypeError: meta.resolve is not a function",
+        "url": "TypeError: meta.resolve is not a function",
+        "empty": "TypeError: meta.resolve is not a function",
+        "query": "TypeError: meta.resolve is not a function",
+        "encodedDots": "TypeError: meta.resolve is not a function",
+        "encoded": "TypeError: meta.resolve is not a function",
+        "number": "TypeError: meta.resolve is not a function",
+        "object": "TypeError: meta.resolve is not a function",
+        "symbol": "TypeError: meta.resolve is not a function",
+        "invalid": "TypeError: meta.resolve is not a function",
+        "none": "TypeError: meta.resolve is not a function",
+        "extra": "TypeError: meta.resolve is not a function"
+      }
+    }
+  ]
+}

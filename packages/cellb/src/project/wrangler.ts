@@ -24,7 +24,7 @@ import {
   type WorkerModule,
 } from "../core/runtime.js";
 import { chooseStorageFormat } from "../core/storage-format.js";
-import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
@@ -36,6 +36,7 @@ import {
 } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
+  compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
 } from "./compatibility-flags.js";
@@ -689,8 +690,6 @@ export function createProjectRuntime(
   for (const s of config.services ?? [])
     if (s.service !== config.name && !support.services.supported)
       unsupported.push(`services[${s.binding}] → "${s.service}" (${reasonOf("services")})`);
-  // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
-  enableCompatibilityFlags(config.compatibility_flags ?? []);
   // How the project's Fetchers follow redirects (statewalker/cellb.dev#532).
   const redirects = redirectsOf(config);
   const sqlExtensions: string[] = [];
@@ -1129,6 +1128,19 @@ export function compatibilityFlagsOf(config: WranglerConfig): ReadonlySet<string
 /** Whether the flag `enable` (its enable name) is on for `config`. */
 export function compatibilityFlagOn(config: WranglerConfig, enable: string): boolean {
   return compatibilityFlagsOf(config).has(enable);
+}
+
+/**
+ * The `Cloudflare` global workerd gives a Worker whose compiled flags are `flags`
+ * (compatibilityFlagsOf, or a loaded Worker's own): its `compatibilityFlags` are every flag of the
+ * schema, `true` or `false` (compatibilityFlagsObject), and with `set_tostring_tag` it is an
+ * `[object Cloudflare]` (core/workerd-extensions.ts). One per Worker: the hosts substitute it for
+ * the global in the Worker's code, as `navigator`.
+ */
+export function cloudflareGlobalOf(flags: ReadonlySet<string>): object {
+  return cloudflareGlobal(compatibilityFlagsObject(flags), {
+    toStringTag: flags.has("set_tostring_tag"),
+  });
 }
 
 /**

@@ -7,6 +7,7 @@
  */
 import {
   closeReasonByteLimit,
+  Cloudflare as compatCloudflare,
   crossRequestPromises,
   Navigator,
   navigator,
@@ -82,6 +83,12 @@ export const WebSocketPair = webSocketPairClass({
  * `enable_navigator_language` flags ("cellb:compat", one per bundle).
  */
 export const __cellbWritableGlobals = { navigator, Navigator };
+
+/**
+ * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its
+ * date and flags ("cellb:compat", one per bundle; core/workerd-extensions.ts).
+ */
+export const Cloudflare = compatCloudflare;
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";
