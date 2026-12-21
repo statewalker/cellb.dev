@@ -117,10 +117,10 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
   scenario is judged against workerd.
 - **The input lock holds timers and other requests' settlements, as on workerd**: sibling
   `blockConcurrencyWhile()` sections run in turn, a timer set outside the open sections fires once
-  they end, and a `Promise.withResolvers()` promise settled from another request
-  (`handle_cross_request_promise_resolution`) settles once they end. Not a native promise's own
-  resolvers (`new Promise(executor)`), and in Chromium not the settlement, which needs async
-  context there ([gaps](../gaps.md)).
+  they end, and a promise the object made (`new Promise(executor)`, `Promise.withResolvers()`, a
+  subclass) settled from another request (`handle_cross_request_promise_resolution`) settles once
+  they end, in Node and in Chromium. Not an object's `await` of another request's promise, and
+  `p.constructor === Promise` is false in Worker code ([gaps](../gaps.md)).
 
 ## How it is checked
 

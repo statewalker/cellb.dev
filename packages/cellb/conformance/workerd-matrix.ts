@@ -58,6 +58,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
     "Durable Objects / cells",
     (n) =>
       ["counter", "async", "do-ids", "storage-details", "runtime-api"].includes(n) ||
+      n === "do-cross-request-promises" ||
       n.startsWith("wd-actor") ||
       n.startsWith("wd-durable-object") ||
       n.startsWith("miniflare2"),

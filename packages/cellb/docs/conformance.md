@@ -73,8 +73,9 @@ Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): Cell
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
-`miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub` and
-`wd-actor-fetch-rejection`. P09 and Chromium run a `judge: "workerd-serve"` scenario over the
+`miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub`,
+`wd-actor-fetch-rejection` and `do-cross-request-promises` (promises an object makes and another
+request settles, beyond workerd's own `Promise.withResolvers()` test). P09 and Chromium run a `judge: "workerd-serve"` scenario over the
 workerd storage format, as P73 does, so its ids and stored layout are workerd's.
 
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with

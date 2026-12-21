@@ -50,6 +50,7 @@ import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import {
   createProjectRuntime,
+  handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
   type ProjectHost,
@@ -229,6 +230,9 @@ async function runBuilt(
     WebSocket: flags.includes("pedantic_wpt")
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
+    // Worker code's `Promise` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own without
+    // handle_cross_request_promise_resolution.
+    gatedPromise: handlesCrossRequestPromises(config) ? workersGlobals.GatedPromise : undefined,
   };
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);

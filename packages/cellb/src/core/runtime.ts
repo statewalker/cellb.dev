@@ -24,6 +24,7 @@ import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
 import { LOCAL_CLIENT_IP } from "./client-address.js";
+import { inStatelessEvent } from "./critical-sections.js";
 import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
@@ -909,7 +910,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         });
       try {
         const call = async () => {
-          const r = await rejections(() => handler(req, env, ctx));
+          // A browser marks the event so that a promise of an object it settles waits for the
+          // object's input lock, as from any request (statewalker/cellb.dev#339).
+          const r = await rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
           // A non-Response fails the request, as on workerd (its log says why).
           if (!(r instanceof Response))
             throw new TypeError(
@@ -936,9 +939,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     runTracedEvent: (event, fn) =>
       opts.telemetry
         ? opts.telemetry.invocation({ service: opts.scriptName ?? "worker", event }, () =>
-            rejections(fn),
+            rejections(() => inStatelessEvent(fn)),
           )
-        : rejections(fn),
+        : rejections(() => inStatelessEvent(fn)),
     evictAll() {
       for (const key of [...hosts.keys()]) retire(key);
     },

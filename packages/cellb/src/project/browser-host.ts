@@ -32,6 +32,7 @@ import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import {
   createProjectRuntime,
+  handlesCrossRequestPromises,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
@@ -335,7 +336,13 @@ async function importWorkerCode(
     WebSocket: flags.includes("pedantic_wpt")
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
+    // Worker code's `Promise` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own without
+    // handle_cross_request_promise_resolution.
+    gatedPromise: handlesCrossRequestPromises(config) ? workersGlobals.GatedPromise : undefined,
   };
+  const g = globalThis as Record<string, unknown>;
+  // The gated timers and Promise both kinds of code read (scheduler.ts's TIMER_GLOBALS).
+  g.__cellsGlobals = globals;
   if ("site" in code) {
     workersHostRegistry({
       workersModule,
@@ -360,10 +367,8 @@ async function importWorkerCode(
       ? await import(/* @vite-ignore */ `${code.site}modules/~/${config.main}`)
       : { default: {} };
   }
-  const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersModule;
   g.__cellsProjectScope = scope; // `env` and `exports` of the bundle's cloudflare:workers
-  g.__cellsGlobals = globals;
   return code.bundle
     ? await import(
         /* @vite-ignore */ URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }))

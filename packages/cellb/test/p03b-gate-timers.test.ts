@@ -114,4 +114,74 @@ describe("P03b timers and blockConcurrencyWhile() in a project", () => {
         delete g.resolved;
       }
     }, 30_000);
+  // The same for `new Promise(executor)`'s own resolvers, and for a subclass of Promise; a
+  // promise is still the realm's Promise (statewalker/cellb.dev#339).
+  for (const [flag, expected] of [
+    ["handle_cross_request_promise_resolution", ["critical section done", "settled", "sub"]],
+    ["no_handle_cross_request_promise_resolution", ["settled", "sub", "critical section done"]],
+  ] as const)
+    it(`new Promise(executor) settled from another request, with ${flag}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "gate-executor-"));
+      writeFileSync(
+        join(dir, "wrangler.jsonc"),
+        JSON.stringify({
+          name: "e",
+          main: "index.js",
+          compatibility_date: "2026-01-01",
+          compatibility_flags: [flag],
+          durable_objects: { bindings: [{ name: "NS", class_name: "E" }] },
+          migrations: [{ tag: "v1", new_sqlite_classes: ["E"] }],
+        }),
+      );
+      writeFileSync(
+        join(dir, "index.js"),
+        `import { DurableObject } from "cloudflare:workers";
+        class Sub extends Promise {}
+        export class E extends DurableObject {
+          async run() {
+            const order = [];
+            let resolve, resolveSub;
+            const promise = new Promise((r) => { resolve = r; });
+            const sub = new Sub((r) => { resolveSub = r; });
+            const settled = Promise.all([
+              promise.then(() => order.push("settled")),
+              sub.then(() => order.push("sub")),
+            ]);
+            await this.ctx.blockConcurrencyWhile(async () => {
+              globalThis.resolveExecutor = () => { resolve(); resolveSub(); };
+              while (!globalThis.resolvedExecutor) await scheduler.wait(1);
+              await scheduler.wait(10);
+              order.push("critical section done");
+            });
+            await settled;
+            return { order, identity: [
+              promise instanceof Promise, sub instanceof Sub, Promise.resolve(promise) === promise,
+              (async () => {})() instanceof Promise, Object.getPrototypeOf(promise) === Promise.prototype,
+            ] };
+          }
+        }
+        export default { async fetch(req, env) {
+          const pending = env.NS.getByName("x").run();
+          while (!globalThis.resolveExecutor) await scheduler.wait(1);
+          globalThis.resolveExecutor();
+          globalThis.resolvedExecutor = true;
+          return Response.json(await pending);
+        } };`,
+      );
+      const { runtime } = await loadNodeProject(dir, {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+      });
+      try {
+        expect(await (await runtime.fetch(new Request("http://e/"))).json()).toEqual({
+          order: expected,
+          identity: [true, true, true, true, true],
+        });
+      } finally {
+        await runtime.close();
+        const g = globalThis as { resolveExecutor?: unknown; resolvedExecutor?: unknown };
+        delete g.resolveExecutor;
+        delete g.resolvedExecutor;
+      }
+    }, 30_000);
 });

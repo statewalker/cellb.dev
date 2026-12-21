@@ -5,7 +5,7 @@ import { SiteBuilder, type SiteHandler } from "@statewalker/webrun-site-builder"
 import { nativeAsyncContext } from "../core/async-context.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
 import { lowerAwait } from "./lower-await.js";
-import { SCHEDULER_EXPRESSION } from "./scheduler.js";
+import { TIMER_GLOBALS } from "./scheduler.js";
 import { ESM_HEADER, LOADED_CONSOLES, WORKERS_MODULE_NAMES } from "./site-loader.js";
 import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
 
@@ -73,7 +73,8 @@ export function createProjectSite(opts: {
       provided[name] = (opts.nodeModules?.[name] as object) ?? {};
   const globals = {
     ...Object.fromEntries(WORKERS_GLOBAL_NAMES.map((n) => [n, `${host}(${JSON.stringify(n)})`])),
-    scheduler: SCHEDULER_EXPRESSION,
+    // The host's gated timers and Promise (the browser host's `__cellsGlobals`).
+    ...TIMER_GLOBALS,
     ...(opts.nodeCompat ? { Buffer: `${host}("Buffer")`, process: `${host}("process")` } : {}),
   };
   // nodejs_compat without AsyncContext: awaits lowered to generators, so that AsyncLocalStorage

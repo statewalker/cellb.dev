@@ -1,0 +1,5 @@
+---
+"@statewalker/cellb": minor
+---
+
+Durable Objects: with `handle_cross_request_promise_resolution` (on from 2024-10-14), every promise an object makes and another request settles now waits for the object's open `blockConcurrencyWhile()` sections, as on workerd: `new Promise(executor)`'s own resolvers, subclasses of `Promise` and `Promise.withResolvers()`, so also an `async` function awaiting such a promise (statewalker/cellb.dev#339). Worker code's `Promise` is CellB's `GatedPromise`, whose promises are the realm's own (`instanceof Promise`, `Promise.resolve(p) === p` and `async` functions unchanged; `p.constructor === Promise` is false in Worker code). This now works in Chromium too, where stateless Worker events are marked as object events are, and on in-browser sites, whose timers are now gated as bundles' are (statewalker/cellb.dev#518). The new `do-cross-request-promises` scenario and `wd-actor-cross-context-promise` answer as workerd serve in Node and in Chromium. Nothing stored changes.

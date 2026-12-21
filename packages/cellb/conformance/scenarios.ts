@@ -456,6 +456,8 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
+  // Promises a Durable Object makes and another request settles (statewalker/cellb.dev#339).
+  "do-cross-request-promises": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
@@ -620,11 +622,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
       "AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md)",
   },
   "wd-websocket-buffered-amount": { judge: "workerd-serve" },
-  "wd-actor-cross-context-promise": {
-    judge: "workerd-serve",
-    browserGap:
-      "settlementWaitsForACriticalSectionToEnd: telling a settlement from another request needs async context, which a browser lacks (statewalker/cellb.dev#339)",
-  },
+  "wd-actor-cross-context-promise": { judge: "workerd-serve" },
   "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },

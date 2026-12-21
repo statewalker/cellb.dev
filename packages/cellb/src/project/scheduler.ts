@@ -1,21 +1,28 @@
-/** workerd's `scheduler` global as a JS expression, for browser bundles (see workers-globals.ts). */
-export const SCHEDULER_EXPRESSION =
-  "({ wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) })";
+/** The host's gated globals (workers-globals-module.ts), read in the realm that runs the code. */
+const HOST = "(globalThis.__cellsGlobals ?? {})";
 
 /**
- * The timer globals of a browser bundle (part of its injected globals module): workerd's timers
- * wait for the input lock (statewalker/cellb.dev#518), so these are the host's gated ones
- * (workers-globals-module.ts), else the realm's own, called when used (a polyfill may wrap them
- * after the bundle loads). `scheduler.wait()` goes through them.
+ * The timer globals of browser Worker code, and its `Promise`, as JS expressions over the realm
+ * that runs it: workerd's timers wait for the input lock (statewalker/cellb.dev#518), so these
+ * are the host's gated ones, else the realm's own, called when used (a polyfill may wrap them
+ * after the code loads). `scheduler.wait()` goes through them. `Promise` is the host's
+ * GatedPromise when the project handles cross-request promises (statewalker/cellb.dev#339).
+ * Each expression is evaluated once, when the code's globals are; the realm's own globals are
+ * read through `globalThis`, which workersGlobalDefines' `Promise` leaves.
  */
-export const TIMERS_MODULE_SOURCE = [
-  "const timersRealm = globalThis, timersHost = timersRealm.__cellsGlobals ?? {};",
-  "export const setTimeout = timersHost.gatedSetTimeout ?? ((...a) => timersRealm.setTimeout(...a));",
-  "export const setInterval = timersHost.gatedSetInterval ?? ((...a) => timersRealm.setInterval(...a));",
-  "export const clearTimeout = timersHost.gatedClearTimer ?? ((h) => timersRealm.clearTimeout(h));",
-  "export const clearInterval = timersHost.gatedClearInterval ?? ((h) => timersRealm.clearInterval(h));",
-  "export const scheduler = { wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };",
-  // `Promise.withResolvers` (workersGlobalDefines): through an alias, which the define leaves.
-  "const timersPromise = Promise;",
-  "export const __cellbPromiseWithResolvers = timersHost.gatedWithResolvers ?? (() => timersPromise.withResolvers());",
-].join(" ");
+export const TIMER_GLOBALS: Readonly<Record<string, string>> = {
+  setTimeout: `(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
+  setInterval: `(${HOST}.gatedSetInterval ?? ((...a) => globalThis.setInterval(...a)))`,
+  clearTimeout: `(${HOST}.gatedClearTimer ?? ((h) => globalThis.clearTimeout(h)))`,
+  clearInterval: `(${HOST}.gatedClearInterval ?? ((h) => globalThis.clearInterval(h)))`,
+  scheduler: `((set) => ({ wait: (ms) => new globalThis.Promise((resolve) => set(resolve, ms)) }))(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
+  Promise: `(${HOST}.gatedPromise ?? globalThis.Promise)`,
+};
+
+/**
+ * TIMER_GLOBALS as part of a browser bundle's injected globals module, `Promise` under the name
+ * workersGlobalDefines gives it.
+ */
+export const TIMERS_MODULE_SOURCE = Object.entries(TIMER_GLOBALS)
+  .map(([name, expr]) => `export const ${name === "Promise" ? "__cellbPromise" : name} = ${expr};`)
+  .join(" ");

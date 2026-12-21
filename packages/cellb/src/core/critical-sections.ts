@@ -44,6 +44,10 @@ function polyfillRun<R>(key: object, value: unknown, fn: () => R): R {
 
 const SECTION_FRAME = "__cellbSection";
 const EVENT_FRAME = "__cellbEvent";
+/** A stateless Worker event's frame: code known to run for a request, but no object's. */
+const WORKER_FRAME = "__cellbWorkerEvent";
+/** OBJECT_KEY's value in a stateless Worker event (polyfill frames). */
+const WORKER_EVENT = { name: "cellb.worker-event" };
 const PROBE_FRAME = "__cellbProbe";
 /** Calls `fn` inside an async function named `<prefix><id>__`, which its awaits keep in the stack. */
 function framed<R>(prefix: string, id: number, fn: () => R): Promise<Awaited<R>> {
@@ -88,28 +92,73 @@ let nextToken = 0;
 /** Objects by number, for the event frames of stacks. */
 const byNumber = new Map<number, WeakRef<CriticalSections>>();
 
-/** Where code running now comes from: its object's sections and the sections it is inside. */
+/**
+ * Where code running now comes from: its object's sections, the sections it is inside, and
+ * whether it is known to run for a request (a Worker's event or an object's).
+ */
 interface Origin {
   sections?: CriticalSections;
   tokens: readonly unknown[];
+  inEvent: boolean;
 }
 function origin(): Origin {
   if (sectionSlot) {
     const storage = currentStorage();
-    return { sections: storage && byStorage.get(storage), tokens: [sectionSlot.get()] };
+    return {
+      sections: storage && byStorage.get(storage),
+      tokens: [sectionSlot.get()],
+      inEvent: inWorkerEvent(),
+    };
   }
   const tokens: unknown[] = [polyfillGet(SECTION_KEY)];
-  let sections = polyfillGet(OBJECT_KEY) as CriticalSections | undefined;
-  if (asyncStacks) {
-    tokens.push(...stackFrames(SECTION_FRAME));
-    if (!sections)
-      for (const n of stackFrames(EVENT_FRAME)) {
-        sections = byNumber.get(n)?.deref();
-        if (sections) break;
-        byNumber.delete(n);
-      }
+  const known = eventOf();
+  return {
+    sections: known === WORKER_EVENT ? undefined : (known as CriticalSections | undefined),
+    tokens: asyncStacks ? [...tokens, ...stackFrames(SECTION_FRAME)] : tokens,
+    inEvent: known !== undefined,
+  };
+}
+
+/**
+ * The event code runs for, in a browser: an object's sections, WORKER_EVENT, or undefined when
+ * unknown. The innermost event wins: an object's event called from a Worker's runs for the object.
+ */
+function eventOf(): CriticalSections | typeof WORKER_EVENT | undefined {
+  const known = polyfillGet(OBJECT_KEY) as CriticalSections | typeof WORKER_EVENT | undefined;
+  if (known || !asyncStacks) return known;
+  for (const [, frame, n] of eventFrames()) {
+    if (frame === WORKER_FRAME) return WORKER_EVENT;
+    const sections = byNumber.get(Number(n))?.deref();
+    if (sections) return sections;
+    byNumber.delete(Number(n));
   }
-  return { sections, tokens };
+  return undefined;
+}
+function eventFrames(): RegExpMatchArray[] {
+  const E = Error as { stackTraceLimit?: number };
+  const limit = E.stackTraceLimit;
+  try {
+    E.stackTraceLimit = Number.POSITIVE_INFINITY;
+    const stack = new Error().stack ?? "";
+    return [...stack.matchAll(new RegExp(`(${EVENT_FRAME}|${WORKER_FRAME})(\\d+)__`, "g"))];
+  } catch {
+    return [];
+  } finally {
+    E.stackTraceLimit = limit;
+  }
+}
+
+let nextWorkerEvent = 0;
+/**
+ * Runs a stateless Worker event's handler so that code can tell it runs for a request (in a
+ * browser: a promise of an object it settles waits for the object's input lock). On Node the
+ * Worker's rejection scope tells it, and `fn` runs as called.
+ */
+export function inStatelessEvent<R>(fn: () => R): R | Promise<Awaited<R>> {
+  if (sectionSlot) return fn();
+  return polyfillRun(OBJECT_KEY, WORKER_EVENT, () =>
+    asyncStacks ? framed(WORKER_FRAME, ++nextWorkerEvent, fn) : fn(),
+  );
 }
 
 /**
@@ -308,30 +357,108 @@ function inWorkerEvent(): boolean {
   return scope?.getStore() !== undefined;
 }
 
+/** The object whose event makes a promise now, if any (cheap when no object exists). */
+function creatorOf(): CriticalSections | undefined {
+  if (sectionSlot) {
+    const storage = currentStorage();
+    return storage && byStorage.get(storage);
+  }
+  if (byNumber.size === 0) return undefined;
+  const known = eventOf();
+  return known === WORKER_EVENT ? undefined : (known as CriticalSections | undefined);
+}
+
+type Settle = (value?: unknown) => void;
 /**
- * `Promise.withResolvers()` with workerd's `handle_cross_request_promise_resolution`: a promise a
- * Durable Object's event made, settled from another request (a Worker's event, another object's),
- * settles in the object's context, behind its input lock: while the object has open
- * blockConcurrencyWhile() sections, the settlement waits for them to end
- * (statewalker/cellb.dev#339). Settled from the object's own code, it settles at once.
+ * The resolvers of a promise `creator`'s event made: settled from another request (a Worker's
+ * event, another object's) while the creator has open blockConcurrencyWhile() sections, the
+ * settlement waits for them to end. The first call wins, as with the native resolvers.
+ */
+function gateResolvers(
+  creator: CriticalSections,
+  resolve: Settle,
+  reject: Settle,
+): [Settle, Settle] {
+  let called = false;
+  const gate =
+    (settle: Settle): Settle =>
+    (value) => {
+      if (called) return;
+      called = true;
+      const by = origin();
+      if (by.sections !== creator && by.inEvent) creator.deliver(by, () => settle(value));
+      else settle(value);
+    };
+  return [gate(resolve), gate(reject)];
+}
+
+const NativePromise = Promise;
+type Executor = (resolve: Settle, reject: Settle) => unknown;
+
+/**
+ * workerd's `Promise` with `handle_cross_request_promise_resolution` (statewalker/cellb.dev#339):
+ * a promise a Durable Object's event made, settled from another request, settles in the object's
+ * context, behind its input lock: while the object has open blockConcurrencyWhile() sections, the
+ * settlement waits for them to end. Settled from the object's own code, it settles at once.
  *
- * Only the resolvers of `Promise.withResolvers()` are held: a native promise's own (`new
- * Promise(executor)`, `async` functions) settle where they are called, since only workerd's
- * isolate can queue a reaction in another context. Telling the other request needs async context:
- * on Node; in a browser the settlement is never held.
+ * Worker bundles get it as their `Promise` (workersGlobalDefines): `new Promise(executor)`, its
+ * subclasses and `Promise.withResolvers()` hold their resolvers so. A promise it makes is the
+ * realm's own Promise (its prototype is the realm's), so `instanceof Promise`, `Promise.resolve(p)
+ * === p` and `async` functions' promises are as before; the static methods run the realm's own.
+ * A promise the engine makes itself (an `async` function's, `then()`'s) settles as its code runs:
+ * one awaiting a promise held here resumes when that one settles. It is named "Promise", as the
+ * realm's (a property's function takes its key as its name).
+ */
+export const GatedPromise = {
+  Promise: function (this: unknown, executor: Executor) {
+    if (!new.target) return (NativePromise as unknown as (e: unknown) => unknown)(executor);
+    const creator = typeof executor === "function" ? creatorOf() : undefined;
+    const gated: unknown = creator
+      ? (resolve: Settle, reject: Settle) => executor(...gateResolvers(creator, resolve, reject))
+      : executor;
+    return Reflect.construct(NativePromise, [gated], new.target);
+  },
+}.Promise as unknown as PromiseConstructor;
+Object.defineProperty(GatedPromise, "prototype", {
+  value: NativePromise.prototype,
+  writable: false,
+});
+Object.defineProperty(GatedPromise, Symbol.species, {
+  get() {
+    return this;
+  },
+  configurable: true,
+});
+const statics = NativePromise as unknown as Record<string, (...a: unknown[]) => unknown>;
+for (const name of ["all", "allSettled", "any", "race", "reject", "resolve", "try"])
+  if (typeof statics[name] === "function")
+    Object.defineProperty(GatedPromise, name, {
+      value: {
+        [name](this: unknown, ...args: unknown[]) {
+          return statics[name].apply(this === GatedPromise ? NativePromise : this, args);
+        },
+      }[name],
+      writable: true,
+      configurable: true,
+    });
+Object.defineProperty(GatedPromise, "withResolvers", {
+  value: function withResolvers<T>(this: PromiseConstructor): Resolvers<T> {
+    let resolve!: Resolvers<T>["resolve"];
+    let reject!: Resolvers<T>["reject"];
+    const promise = new this<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  },
+  writable: true,
+  configurable: true,
+});
+
+/**
+ * `Promise.withResolvers()` of GatedPromise: bundles built before Worker code's `Promise` was
+ * GatedPromise call it as `__cellbPromiseWithResolvers`.
  */
 export function gatedWithResolvers<T>(): Resolvers<T> {
-  const P = Promise as unknown as { withResolvers<V>(): Resolvers<V> };
-  const made = P.withResolvers<T>();
-  if (!sectionSlot) return made;
-  const sections = origin().sections;
-  if (!sections) return made;
-  const gate =
-    <A extends unknown[]>(settle: (...a: A) => void) =>
-    (...a: A): void => {
-      const by = origin();
-      if (by.sections !== sections && inWorkerEvent()) sections.deliver(by, () => settle(...a));
-      else settle(...a);
-    };
-  return { promise: made.promise, resolve: gate(made.resolve), reject: gate(made.reject) };
+  return (GatedPromise as unknown as { withResolvers<V>(): Resolvers<V> }).withResolvers<T>();
 }

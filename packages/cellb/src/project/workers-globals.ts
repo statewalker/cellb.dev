@@ -7,11 +7,11 @@
  */
 import { crossRequestPromises, pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
+  GatedPromise,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
   gatedSetTimeout,
-  gatedWithResolvers,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
@@ -27,6 +27,9 @@ export {
   WebSocketRequestResponsePair,
 } from "cellb:ws";
 
+// The realm's own: this module is bundled with the define that makes `Promise` Worker code's.
+const NativePromise = globalThis.Promise;
+
 /** The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. */
 export const WebSocket = pedanticWpt ? PedanticWebSocket : WorkersWebSocket;
 
@@ -41,7 +44,7 @@ export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-chann
  * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
  */
 export const scheduler = {
-  wait: (ms: number) => new Promise<void>((resolve) => gatedSetTimeout(resolve, ms)),
+  wait: (ms: number) => new NativePromise<void>((resolve) => gatedSetTimeout(resolve, ms)),
 };
 
 /**
@@ -55,14 +58,11 @@ export const clearTimeout = gatedClearTimer;
 export const clearInterval = gatedClearInterval;
 
 /**
- * `Promise.withResolvers` (workersGlobalDefines points it here): with
+ * Worker code's `Promise` (workersGlobalDefines points it here): with
  * `handle_cross_request_promise_resolution`, a Durable Object's promise settled from another
  * request waits for the object's open blockConcurrencyWhile() sections (statewalker/cellb.dev#339).
  */
-const NativePromise = Promise as unknown as { withResolvers(): unknown };
-export const __cellbPromiseWithResolvers = crossRequestPromises
-  ? gatedWithResolvers
-  : () => NativePromise.withResolvers();
+export const __cellbPromise = crossRequestPromises ? GatedPromise : NativePromise;
 
 /**
  * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's

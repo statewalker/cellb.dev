@@ -11,6 +11,7 @@ import "./suppressed-error.js";
 export { cellsCaches as caches } from "../bindings/cache.js";
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
+  GatedPromise,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
