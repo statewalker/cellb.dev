@@ -11,6 +11,7 @@ import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.
 import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
 import type { DurableObjectState } from "./state.js";
+import { runAsObject } from "./storage.js";
 
 /** What a stub talks to: a local ObjectHost or a remote cell host behind a port. */
 export interface ObjectEndpoint {
@@ -105,7 +106,8 @@ async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Pr
       });
     }),
   );
-  return cross(r);
+  // What the result sends by reference belongs to the callee, as workerd serializes it there.
+  return runAsObject(h.state.storage, () => cross(r));
 }
 
 /**

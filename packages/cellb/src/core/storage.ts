@@ -539,6 +539,14 @@ export function currentStorage(): DurableObjectStorage | undefined {
   return currentObject.get() as DurableObjectStorage | undefined;
 }
 
+/**
+ * Runs `fn` as an event of the object `storage` belongs to (none: outside any object), as workerd
+ * re-enters the I/O context an RpcTarget was sent from to call it.
+ */
+export function runAsObject<R>(storage: DurableObjectStorage | undefined, fn: () => R): R {
+  return currentObject.run(storage, fn);
+}
+
 const NO_PITR = "This Durable Object's storage back-end does not implement point-in-time recovery.";
 
 /** Runs `fn` now; its result or error as a promise. */
