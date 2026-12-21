@@ -42,5 +42,7 @@ chromium`) or another one named by `PW_CHROMIUM`:
 node make-browser-ltx.mjs browser-ltx-kv-queue.json kv-queue
 ```
 
+Then format the files as the repository's lint expects them: `npx biome format --write *.json`.
+
 The project's `/read` route came after (0.29.0 never ran it): it reads every binding, and
 answers a binding's error in its place.
