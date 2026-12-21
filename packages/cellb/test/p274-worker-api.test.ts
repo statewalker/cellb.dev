@@ -252,11 +252,10 @@ let outside = "";
 beforeAll(async () => {
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://server");
-    // `connection: close`: a node hands the answer on with its headers, and ends it so.
     res.writeHead(
       Number(url.searchParams.get("status") ?? 200),
       url.searchParams.get("reason") ?? "Fine",
-      { "x-a": "1", connection: "close" },
+      { "x-a": "1" },
     );
     res.end("from the server");
   });

@@ -24,9 +24,9 @@ import {
   recordHead,
 } from "../src/bindings/cache-directory.js";
 import { buildProject, loadProject, startProjectShards } from "../src/node.js";
+import { bodyLength } from "../src/ws/body-length.js";
 import {
   encodesBodyManually,
-  knownBodyLength,
   requestCf,
   WorkersRequest,
   WorkersResponse,
@@ -512,13 +512,13 @@ describe("what the Cache API reads of its keys, Requests and Responses", () => {
     expect(
       () => new WorkersResponse("x", { encodeBody: "gzip" } as unknown as ResponseInit),
     ).toThrow(new TypeError("encodeBody: unexpected value: gzip"));
-    expect(knownBodyLength(new WorkersResponse("héllo \u{1f600} \ud800"))).toBe(15);
-    expect(knownBodyLength(new WorkersResponse(new Uint8Array(5)))).toBe(5);
-    expect(knownBodyLength(new WorkersResponse(new Blob(["abc"])))).toBe(3);
-    expect(knownBodyLength(new WorkersResponse(new URLSearchParams("a=b c")))).toBe(5);
-    expect(knownBodyLength(new WorkersResponse("abc").clone())).toBe(3);
-    expect(knownBodyLength(new WorkersResponse(new Response("abc").body))).toBeUndefined();
-    expect(knownBodyLength(new WorkersResponse(null))).toBeUndefined();
+    expect(bodyLength(new WorkersResponse("héllo \u{1f600} \ud800").body)).toBe(15);
+    expect(bodyLength(new WorkersResponse(new Uint8Array(5)).body)).toBe(5);
+    expect(bodyLength(new WorkersResponse(new Blob(["abc"])).body)).toBe(3);
+    expect(bodyLength(new WorkersResponse(new URLSearchParams("a=b c")).body)).toBe(5);
+    expect(bodyLength(new WorkersResponse("abc").clone().body)).toBe(3);
+    expect(bodyLength(new WorkersResponse(new Response("abc").body).body)).toBeUndefined();
+    expect(bodyLength(new WorkersResponse(null).body)).toBe(0);
   });
 });
 

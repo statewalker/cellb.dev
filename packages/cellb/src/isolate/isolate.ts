@@ -3,7 +3,7 @@
  * `importCode` is realm specific (data: URL of a bundle on Node, a site URL in browsers).
  */
 import { registerWasmModules } from "../bindings/worker-loader.js";
-import { ctxExports, entrypointStub } from "../core/handles.js";
+import { ctxExports, entrypointStub, type HostedFacets } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
 import { runInDurableObject } from "../core/namespace.js";
 import type { StorageFormat } from "../core/object-tables.js";
@@ -53,6 +53,37 @@ export function serveIsolate(
     const at = internal.indexOf("/facets/");
     const root = at < 0 ? undefined : facetKeys.get(internal.slice(0, at));
     return root && { ...root, key: root.key + internal.slice(at) };
+  };
+  // What the host attached each facet with, by its isolate-local cell key: its `ctx.props` (its
+  // class handle's), and where the facets it starts from the host's classes run (the host).
+  const facetProps = new Map<string, unknown>();
+  const facetHosted = new Map<string, HostedFacets>();
+  /** The host's runner for the facets an object here starts from the host's classes. */
+  const hostedOf = (internal: string) => {
+    const at = internal.indexOf("/facets/");
+    const hosted = facetHosted.get(at < 0 ? internal : internal.slice(0, at));
+    const key = hostLogged(internal)?.key;
+    if (!hosted || key === undefined)
+      throw new Error("a facet of a class of the host's needs a parent the host attached");
+    return { hosted, key };
+  };
+  const facetsElsewhere: HostedFacets = {
+    call(parentKey, name, cls, method, args) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.call(key, name, cls, method, args);
+    },
+    fetch(parentKey, name, cls, req) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.fetch(key, name, cls, req);
+    },
+    abort(parentKey, name, reason) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.abort(key, name, reason);
+    },
+    delete(parentKey, name) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.delete(key, name);
+    },
   };
   // The format of the root the facets were first attached under: their tables and the segments
   // of their own facets follow it.
@@ -106,6 +137,9 @@ export function serveIsolate(
     },
   };
   let loadMsg: any;
+  // The loaded code's `enhanced_error_serialization` (the load names it): how errors cross its
+  // JS RPC and its facets' storage, here as in the host.
+  let enhancedErrors = false;
   let sql: Promise<OpenCellSql> | undefined;
   const objectRuntime = async (className: string) => {
     let rt = runtimes.get(className);
@@ -129,6 +163,9 @@ export function serveIsolate(
         vars: env, // the loaded Worker's env: plain values and host stubs
         storage: { durability, backup, ownership },
         facets: true, // rows move to this run's scope on open, as celld does for facets
+        ctxPropsOf: (key) => facetProps.get(key),
+        facetsElsewhere,
+        enhancedErrors,
         ctxIdOf: (key) => {
           const name = idNames.get(key);
           return name === undefined
@@ -160,7 +197,7 @@ export function serveIsolate(
   const exported = (name: string, props?: unknown) => {
     const target = module[name];
     if (target === undefined) throw new Error(`Loaded worker does not export "${name}"`);
-    return entrypointStub(target, env, props, exports);
+    return entrypointStub(target, env, props, exports, undefined, enhancedErrors);
   };
   const fetchTarget = async (t: FetchTarget, req: Request): Promise<Response> =>
     "className" in t
@@ -170,6 +207,7 @@ export function serveIsolate(
     if (m.type === "load") {
       loadMsg = m;
       env = m.env; // host bindings arrive as stubs: every call goes back to the host
+      enhancedErrors = !!m.enhancedErrors;
       // Logs go to the host (Tail Workers, and the host prints them): through the global
       // console, or — where the realm has other code that logs — a console scoped to the
       // loaded modules (importCode receives the sink).
@@ -191,7 +229,7 @@ export function serveIsolate(
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
       scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
-      exports = ctxExports(module, env);
+      exports = ctxExports(module, env, {}, undefined, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));
     }
@@ -211,6 +249,9 @@ export function serveIsolate(
       if (m.op === "attach") {
         facetKeys.set(key, { key: m.cellKey, epoch: m.epoch, removesFacets: m.removesFacets });
         if (typeof m.idName === "string") idNames.set(key, m.idName);
+        if (m.props === undefined) facetProps.delete(key);
+        else facetProps.set(key, m.props);
+        if (m.hosted) facetHosted.set(key, m.hosted);
         return;
       }
       if (m.op === "call") return stub[m.method](...m.args);
@@ -221,6 +262,8 @@ export function serveIsolate(
         await rt.closeObject(key);
         facetKeys.delete(key);
         idNames.delete(key);
+        facetProps.delete(key);
+        facetHosted.delete(key);
         return;
       }
       if (m.op === "delete") {

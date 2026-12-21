@@ -1,0 +1,114 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /create?id=s&kind=steps",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "s"
+      }
+    },
+    {
+      "request": "GET /create?id=c&kind=custom",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "c"
+      }
+    },
+    {
+      "request": "GET /create?id=t&kind=type",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "id": "t"
+      }
+    },
+    {
+      "request": "GET /status?id=s",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "complete",
+        "output": {
+          "result-custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "custom",
+            "own": ["message"],
+            "code": null,
+            "stack": {
+              "first": "MyError: custom",
+              "origin": true
+            }
+          },
+          "thrown-custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "MyError: custom",
+            "own": ["durableObjectId", "message", "remote"],
+            "code": null,
+            "stack": {
+              "first": "Error: MyError: custom",
+              "origin": false
+            }
+          },
+          "result-type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["message"],
+            "code": null,
+            "stack": {
+              "first": "TypeError: type",
+              "origin": true
+            }
+          },
+          "thrown-type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["durableObjectId", "message", "remote"],
+            "code": null,
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false
+            }
+          }
+        },
+        "error": null
+      }
+    },
+    {
+      "request": "GET /status?id=c",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "Error",
+          "message": "MyError: custom"
+        }
+      }
+    },
+    {
+      "request": "GET /status?id=t",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": "errored",
+        "output": null,
+        "error": {
+          "name": "TypeError",
+          "message": "type"
+        }
+      }
+    }
+  ]
+}

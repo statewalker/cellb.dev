@@ -99,9 +99,14 @@ does not protect.
 - `globalOutbound: null` makes its global `fetch()` throw; a Fetcher as `globalOutbound` receives
   its fetches instead.
 - Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`);
-  `getEntrypoint(name, { props })` passes `props` to `ctx.props`. A response it answers without a
-  status text reaches the caller with workerd's reason phrase (`404 Not Found`), and headers the
-  caller cannot change, as across any Worker boundary.
+  `getEntrypoint(name, { props })` passes `props` to `ctx.props`, and
+  `getDurableObjectClass(name, { props })` gives them to each facet made of the class. A response
+  it answers without a status text reaches the caller with workerd's reason phrase
+  (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
+- Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
+  `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
+  `clearImmediate`), `cache_option_enabled` (a `RequestInit`'s `cache` is refused without it)
+  and `enhanced_error_serialization` (how the errors it returns and throws cross to its caller).
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.
@@ -144,10 +149,12 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
   use up the isolate's multiplexed ports (4,096 at most by default, which
   `globalThis.__cellbMaxPorts` overrides). When the runtime instance closes, the isolate's sockets are closed with
   code 1001 before the isolate ends. [Benchmarks](../../bench/README.md) has the numbers.
-- **Some of workerd's Worker Loader features are missing**: `WorkerCode.compatibilityFlags`, the
-  props of `getDurableObjectClass(name, { props })`, and `inheritGlobalOutbound`
-  ([Gaps](../gaps.md)). `WorkerCode.limits` (CPU time, subrequests) is ignored: limits per object
-  are out of scope.
+- **`inheritGlobalOutbound` is missing** ([Gaps](../gaps.md)). `WorkerCode.limits` (CPU time,
+  subrequests) is ignored: limits per object are out of scope.
+- **A site's loader (`siteModuleLoader`) runs loaded code with the project's compatibility
+  settings**, not its `WorkerCode.compatibilityFlags`; so do its `structuredClone()` and
+  `WebSocketPair` attachments in every loader, which serialize errors legacy
+  ([Gaps](../gaps.md#other-gaps)).
 - **Stubs do not cross to another node.** Arguments to an object owned by another tab, worker or
   peer are V8-serialized, and a function, `RpcTarget` or stub among them is refused with
   `DataCloneError: Functions, RpcTargets and stubs cannot be sent to another node: …`.

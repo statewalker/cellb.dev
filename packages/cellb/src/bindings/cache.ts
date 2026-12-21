@@ -20,6 +20,8 @@
  * scope, a match, put or delete is refused as workerd refuses I/O there. Code without a cache
  * service (a Worker Loader's) gets workerd's `No Cache was configured`.
  */
+
+import { bodyLength, noteBodyLength, noteProxiedBody, WHOLE } from "../ws/body-length.js";
 import {
   byteEntries,
   hostGet,
@@ -30,12 +32,10 @@ import {
 import { CellsResponse } from "../ws/server.js";
 import {
   encodesBodyManually,
-  knownBodyLength,
   presentResponse,
   reasonPhrase,
   requestCf,
   WorkersResponse,
-  withKnownBodyLength,
   withStatusText,
 } from "../ws/workers-fetch.js";
 import {
@@ -382,10 +382,12 @@ function matched(answer: CacheAnswer, Self: unknown): Response {
     headers,
   });
   withStatusText(out, answer.text);
-  // A body read as it was stored has the length the service gave it.
+  // The service's body, which workerd's server writes once the handler is done (deferred
+  // proxying), as a subrequest's; read as it was stored, it has the length the service gave it.
+  noteProxiedBody(out.body);
   const length = answer.headers.get("content-length");
   if (body && !decodes && length !== undefined && /^\d+$/.test(length))
-    withKnownBodyLength(out, Number(length));
+    noteBodyLength(out.body, Number(length));
   presentResponse(out, Self);
   immutableHeaders(out.headers);
   return out;
@@ -499,7 +501,8 @@ function put(
   const encoding = encodesBodyManually(res) ? null : hostGet(res.headers, "content-encoding");
   const encodes = encoding === "gzip" || encoding === "br";
   // workerd knows the length of a body it sends as it is, unless it is a stream.
-  const head = payloadHead(res, !body ? 0 : encodes ? undefined : knownBodyLength(res));
+  const known = encodes ? undefined : bodyLength(res.body);
+  const head = payloadHead(res, !body ? 0 : known === WHOLE ? undefined : known);
   const authorization = request.headers
     ? hostGet(request.headers, "authorization") !== null
     : false;

@@ -85,6 +85,7 @@ export function restoreVia(
   exports: Record<string, unknown>,
   ref: PersistentRef,
   classOf: (storage: string) => string = (s) => s,
+  enhancedErrors = false,
 ): Promise<unknown> {
   const name = classOf(ref.name);
   const ns = exports[name] as
@@ -99,7 +100,7 @@ export function restoreVia(
   const stub = ns.get(ns.idFromString(ref.id));
   return Promise.resolve()
     .then(() => runInObject(stub, (obj) => runRestore(obj, ref.params)))
-    .then((t) => cross(t));
+    .then((t) => cross(t, undefined, undefined, enhancedErrors));
 }
 
 /** The storable reference of a persistent stub, if `v` is one. */

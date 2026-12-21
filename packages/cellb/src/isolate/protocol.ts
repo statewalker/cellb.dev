@@ -11,8 +11,16 @@ import {
   serveDuplexOverPort,
   structuredCodec,
 } from "@statewalker/webrun-rpc";
-import { cross, pipeTo, rpcPromise, STUB } from "../core/handles.js";
+import {
+  type ClassHandle,
+  cross,
+  isClassHandle,
+  pipeTo,
+  rpcPromise,
+  STUB,
+} from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
+import { bodyLength, noteBodyLength } from "../ws/body-length.js";
 import {
   byteEntries,
   immutableHeaders,
@@ -433,7 +441,8 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       entries: byteEntries(v),
       ...(isImmutableHeaders(v) ? { immutable: true } : {}),
     };
-  if (v instanceof NativeReadableStream) return { [WIRE]: "stream", body: bodies.add(v) };
+  if (v instanceof NativeReadableStream)
+    return { [WIRE]: "stream", body: bodies.add(v), ...knownLength(v) };
   if (v instanceof NativeResponse) {
     if ((v as { webSocket?: unknown }).webSocket)
       throw new DOMException(
@@ -449,6 +458,7 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       ...(res.statusText === "" && hasStatusText(v) ? { emptyStatusText: true } : {}),
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
+      ...(res.body ? knownLength(res.body) : {}),
     };
   }
   if (v instanceof NativeRequest) {
@@ -465,6 +475,12 @@ function toWire(v: unknown, bodies: Bodies): unknown {
     };
   }
   return v;
+}
+
+/** A body's length where it is known (body-length.ts): the other side's server frames with it. */
+function knownLength(body: ReadableStream): { length?: number } {
+  const length = bodyLength(body);
+  return length !== undefined && length >= 0 ? { length } : {};
 }
 
 /** Releases a body that was never read, once its stream is collected. */
@@ -512,8 +528,11 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
       const headers = presentHeaders(new Headers(v.entries));
       return v.immutable ? immutableHeaders(headers) : headers;
     }
-    case "stream":
-      return body(v.body);
+    case "stream": {
+      const stream = body(v.body);
+      if (v.length !== undefined) noteBodyLength(stream, v.length);
+      return stream;
+    }
     case "response": {
       // `Response.error()` (status 0) is rebuilt as one.
       if (v.status === 0) {
@@ -533,7 +552,7 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
       if (!constructible) {
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
-      }
+      } else if (!noBody && v.length !== undefined) noteBodyLength(res.body, v.length);
       presentResponse(res);
       return v.emptyStatusText ? withStatusText(res, "") : res;
     }
@@ -556,6 +575,14 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
 
 /** Marks a value passed by reference in a message: `{ [REF]: id }`. */
 const REF = "\u0000cellb.ref";
+/** Beside REF: the value is a class handle (`ctx.exports.X(...)`, a loader's class). */
+const CLASS_REF = "\u0000cellb.class";
+/** A class handle the other side passed in, going back: `{ [BACK]: id }`, its own value again. */
+const BACK = "\u0000cellb.back";
+/** On a class handle of the other side's: its port's token and id there. */
+const HOME = Symbol.for("cellb.class-home");
+/** On a class handle of the other side's: the stub that holds its id until it is collected. */
+const HELD = Symbol.for("cellb.class-held");
 
 /**
  * The calls of one port, with values passed by reference: each side keeps the values it
@@ -570,6 +597,8 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
   let lastAnswer = 0;
   const holders = new Map<unknown, number>();
   let lastId = 0;
+  // This port's own: a class handle that came from the other side goes back as its own value.
+  const token = {};
   const encode = (v: unknown) => {
     const mark = bodies.mark();
     try {
@@ -577,9 +606,12 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
         cross(
           v,
           (x) => {
+            const home = (x as Record<symbol, { token: object; id: number } | undefined>)[HOME];
+            if (home?.token === token) return { [BACK]: home.id };
             values.set(++lastId, x);
             holders.set(x, (holders.get(x) ?? 0) + 1);
-            return { [REF]: lastId };
+            // A class handle stays one on the other side (a facet's class): its facets run here.
+            return isClassHandle(x) ? { [REF]: lastId, [CLASS_REF]: 1 } : { [REF]: lastId };
           },
           (x) => toWire(x, bodies), // Requests, Responses, Headers, streams; the port copies the rest
         ),
@@ -647,13 +679,31 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
     collected.register(stub, id, stub);
     return stub;
   };
+  /**
+   * A class handle of the other side's: a facet started from it runs there (`{ remote }`); passed
+   * back, it is that side's own handle again.
+   */
+  const classHandleOf = (id: number): ClassHandle => {
+    const handle: ClassHandle & Record<symbol, unknown> = {
+      __cellsClassHandle: true,
+      resolve: async () => ({ remote: handle }),
+      [HOME]: { token, id },
+      [HELD]: stubOf(id),
+    };
+    return handle;
+  };
   // Messages arrive as fresh copies: stubs replace the markers in place.
   const decode = (v: any): any => {
     if (Array.isArray(v)) for (let i = 0; i < v.length; i++) v[i] = decode(v[i]);
     else if (v && Object.getPrototypeOf(v) === Object.prototype) {
       if (typeof v[WIRE] === "string")
         return fromWire(v, mux, (body) => send({ type: "release", body }));
-      if (typeof v[REF] === "number") return stubOf(v[REF]);
+      if (typeof v[BACK] === "number") {
+        const own = values.get(v[BACK]);
+        if (own === undefined) throw new Error("A stub was used after it was disposed.");
+        return own;
+      }
+      if (typeof v[REF] === "number") return v[CLASS_REF] ? classHandleOf(v[REF]) : stubOf(v[REF]);
       for (const k of Object.keys(v)) v[k] = decode(v[k]);
     }
     return v;

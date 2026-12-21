@@ -1,0 +1,7 @@
+{
+  // The same date with the flag: `cache` is taken.
+  "name": "cache-option-on",
+  "main": "index.js",
+  "compatibility_date": "2024-01-01",
+  "compatibility_flags": ["cache_option_enabled"]
+}

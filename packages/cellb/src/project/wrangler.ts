@@ -31,12 +31,14 @@ import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import {
+  cachelessFetch,
   type RedirectPolicy,
   redirectPolicyOf,
   sentResponse,
   workersFetch,
 } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
+import { cacheOptionEnabled, enhancedErrorSerialization } from "./compat-flags.js";
 import {
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
@@ -53,6 +55,15 @@ import {
   type ServiceResolver,
   serviceBinding,
 } from "./service-bindings.js";
+
+// Read here as for loaded code (compat-flags.ts).
+export {
+  cacheOptionEnabled,
+  enhancedErrorSerialization,
+  NODE_COMPAT_GLOBALS,
+  nodeCompatGlobals,
+  nodeCompatModules,
+} from "./compat-flags.js";
 
 /** The subset of wrangler.json(c) that celld deploys (and cellb reads). */
 export interface WranglerConfig {
@@ -684,9 +695,23 @@ export function createProjectRuntime(
       const props = workflows.props(w, undefined);
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
-      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+      // The engine is a bundled Worker dated 2026-01-01: its objects serialize errors legacy.
+      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = {
+        className,
+        env: workflows.env,
+        props,
+        enhancedErrors: false,
+      };
+      // ctx.exports' binding of the Workflow: the Worker's calls in its mode, the engine's legacy.
       workflowExports[w.class_name] ??= workflows.binding(
-        entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+        entrypointStub(
+          workflows.WorkflowBinding,
+          workflows.env,
+          { workflow: w.name },
+          undefined,
+          undefined,
+          { args: enhancedErrorSerialization(config), results: false },
+        ) as never,
       );
     }
   }
@@ -761,7 +786,9 @@ export function createProjectRuntime(
     telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm: !deleteAllDeletesAlarm(config),
+    requestSignal: requestSignalFlagsOf(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
+    enhancedErrors: enhancedErrorSerialization(config),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
     // queues' only to move an older CellB's data out of them).
@@ -871,9 +898,10 @@ export function createProjectRuntime(
       continue;
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
+    const enhancedErrors = enhancedErrorSerialization(config);
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet), { redirects }) // facets of loaded code run in the isolate as well
-      : workerLoader(withInternet(host.loadModules, internet), { redirects });
+      ? workerLoader(withInternet(host.isolatedModules, internet), { enhancedErrors, redirects }) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet), { enhancedErrors, redirects });
   }
   const runScheduled = (c: unknown, x: unknown) =>
     runtime.runTracedEvent(
@@ -954,15 +982,34 @@ export function createProjectRuntime(
     if (!workflows || !props) continue;
     // The engine reaches the instances as `workflow:<name>`; the Worker does not.
     const key = `${WORKFLOW_OBJECTS}${w.name}`;
+    const instances = env[key] as { idFromName(name: string): { toString(): string } };
     workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
-      env[key] as never,
+      instances as never,
     );
     delete env[key];
+    // Each side of the engine's RPCs writes in its own Worker's mode: the engine legacy, the
+    // Workflow's `run()`, its callbacks and the Worker's binding calls the project's.
+    const workflowErrors = enhancedErrorSerialization(config);
     props.workflowClass = workflows.workflowClassAcross(
-      entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
+      entrypointStub(module[w.class_name], env, undefined, runtime.exports, undefined, {
+        args: false,
+        results: workflowErrors,
+      }) as never,
+      {
+        enhancedErrors: workflowErrors,
+        // An instance is its Workflow's object named by the instance id (the engine's binding).
+        objectId: (id) => instances.idFromName(id).toString(),
+      },
     );
     env[w.binding] = workflows.binding(
-      entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+      entrypointStub(
+        workflows.WorkflowBinding,
+        workflows.env,
+        { workflow: w.name },
+        undefined,
+        undefined,
+        { args: workflowErrors, results: false },
+      ) as never,
     );
   }
   // Service bindings to this script's own entrypoints (a celld fleet runs one application):
@@ -976,7 +1023,15 @@ export function createProjectRuntime(
     const target = s.entrypoint ? module[s.entrypoint] : module.default;
     if (!target)
       unsupported.push(`services[${s.binding}].entrypoint "${s.entrypoint}" is not exported`);
-    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports, redirects);
+    else
+      env[s.binding] = entrypointStub(
+        target,
+        env,
+        s.props,
+        runtime.exports,
+        redirects,
+        enhancedErrorSerialization(config),
+      );
   }
   // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a
   // node of workerd's cluster keeps it (cli/project.rs `r2_services` when joining); on a celld
@@ -1235,6 +1290,22 @@ export function deleteAllDeletesAlarm(config: WranglerConfig): boolean {
 }
 
 /**
+ * workerd's request signal (ws/request-signal.ts): `enable_request_signal` (on from
+ * compatibility date 2026-11-17, off with `disable_request_signal`) aborts an incoming request's
+ * `signal` when its client goes away; `request_signal_passthrough` (by flag, off with
+ * `no_request_signal_passthrough`) lets subrequests made with the request take it.
+ */
+export function requestSignalFlagsOf(config: WranglerConfig): {
+  enabled: boolean;
+  passthrough: boolean;
+} {
+  return {
+    enabled: compatibilityFlagOn(config, "enable_request_signal"),
+    passthrough: compatibilityFlagOn(config, "request_signal_passthrough"),
+  };
+}
+
+/**
  * workerd's `navigator` global: `global_navigator` (on from compatibility date 2022-03-21, off
  * with `no_global_navigator`) gives it, and `enable_navigator_language` (on from 2025-05-19, off
  * with `disable_navigator_language`) its `language` and `languages` (workers-navigator.ts).
@@ -1265,6 +1336,37 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
   redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
 
+/** The four `Request` classes a project's global `Request` is chosen from (workers-globals.ts). */
+export interface WorkersRequestClasses<T> {
+  WorkersRequest: T;
+  RedirectErrorWorkersRequest: T;
+  CachelessWorkersRequest: T;
+  CachelessRedirectErrorWorkersRequest: T;
+}
+
+/**
+ * workerd's `Request` for a project: it takes `redirect: "error"` under `fetch_redirect_error`
+ * (redirectsOf), and refuses a `RequestInit`'s `cache` without `cache_option_enabled`.
+ */
+export function requestGlobalOf<T>(classes: WorkersRequestClasses<T>, config: WranglerConfig): T {
+  const cache = cacheOptionEnabled(config);
+  return redirectsOf(config).redirectError
+    ? cache
+      ? classes.RedirectErrorWorkersRequest
+      : classes.CachelessRedirectErrorWorkersRequest
+    : cache
+      ? classes.WorkersRequest
+      : classes.CachelessWorkersRequest;
+}
+
+/**
+ * A project's global `fetch()` as workerd's: without `cache_option_enabled` a RequestInit's
+ * `cache` is refused, as its `Request` refuses it (requestGlobalOf).
+ */
+export function fetchGlobalOf(fetch: typeof globalThis.fetch, config: WranglerConfig) {
+  return cacheOptionEnabled(config) ? fetch : cachelessFetch(fetch);
+}
+
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`
  * (on from compatibility date 2026-03-17, `no_websocket_standard_binary_type` turns it off),
@@ -1275,11 +1377,13 @@ export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
+  enhancedErrors: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
     pedanticWpt: compatibilityFlagOn(config, "pedantic_wpt"),
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
+    enhancedErrors: enhancedErrorSerialization(config),
   };
 }
 

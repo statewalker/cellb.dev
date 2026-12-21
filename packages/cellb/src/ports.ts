@@ -254,6 +254,8 @@ export interface CommitChanges {
 export interface ValueCodec {
   encode(value: unknown): Uint8Array;
   decode(bytes: Uint8Array): unknown;
+  /** Errors are written with workerd's `enhanced_error_serialization` (core/error-serialization.ts). */
+  enhancedErrors?: boolean;
 }
 
 export interface BackupInfo {
