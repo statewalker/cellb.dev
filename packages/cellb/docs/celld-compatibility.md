@@ -72,10 +72,12 @@ those transcripts, and that CellB matches:
   process's `unhandledRejection` listeners. As in workerd, the Worker's global
   `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
   browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
-- Errors crossing a Durable Object stub (`fetch()` and RPC) cross as workerd's V8 serialization
-  carries them: the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any
-  other becomes an `Error`, with the message and `cause` kept and own properties such as `code`
-  dropped (celld wraps a fetch handler's error as `rejected: <name>: <message>`). A missing RPC
+- Errors crossing a Durable Object stub (`fetch()` and RPC) or a call into a `WorkerEntrypoint`
+  (`ctx.exports`, a loaded Worker's entrypoint) cross as workerd's V8 serialization carries them:
+  the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any other becomes
+  an `Error`, with the message and `cause` kept and own properties such as `code` dropped (celld
+  wraps a fetch handler's error as `rejected: <name>: <message>`, and keeps a loaded Worker's
+  error's own properties). A missing RPC
   method is workerd's `The RPC receiver does not implement the method "<name>".`
 - SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
   `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);

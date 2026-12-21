@@ -258,6 +258,31 @@ function inRealm(v: object): unknown {
   return typeof v === "function" || isRpcTarget(v) ? targetStub(v) : v;
 }
 
+const SERIALIZED_ERRORS: Record<string, ErrorConstructor> = {
+  EvalError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  TypeError,
+  URIError,
+};
+
+/**
+ * An error thrown by a Durable Object's or a WorkerEntrypoint's code as its caller gets it on
+ * workerd, which serializes it (V8's ValueSerializer): the standard error type by its name (any
+ * other is an Error), its message, stack and cause; its other own properties (a `code`) stay
+ * behind. Any other thrown value, and a DOMException (workerd serializes its name and message),
+ * pass as they are.
+ */
+export function crossedError(e: unknown): unknown {
+  if (!(e instanceof Error) || (typeof DOMException !== "undefined" && e instanceof DOMException))
+    return e;
+  const Ctor = SERIALIZED_ERRORS[e.name] ?? Error;
+  const copy = new Ctor(e.message, e.cause === undefined ? undefined : { cause: e.cause });
+  if (e.stack !== undefined) copy.stack = e.stack;
+  return copy;
+}
+
 /**
  * A stub over an asynchronously obtained target: `fetch` and JS-RPC methods, arguments
  * and results crossing as between isolates. A method's result is an RpcPromise over what
@@ -339,11 +364,24 @@ export function entrypointStub(
       const fn = instance?.[method];
       if (typeof fn !== "function")
         throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
-      return Reflect.apply(
-        fn,
-        instance,
-        typeof target === "function" ? args : [...args, env, objectCtx()],
-      );
+      // What its code throws crosses as workerd serializes it (crossedError). An RpcPromise it
+      // returns stays one: calls on it are still pipelined.
+      const crossing = (e: unknown): never => {
+        throw crossedError(e);
+      };
+      let r: unknown;
+      try {
+        r = Reflect.apply(
+          fn,
+          instance,
+          typeof target === "function" ? args : [...args, env, objectCtx()],
+        );
+      } catch (e) {
+        crossing(e);
+      }
+      if ((r as Record<symbol, unknown> | null)?.[RPC_PROMISE])
+        return rpcPromise(Promise.resolve(r).catch(crossing), (path, a) => pipeTo(r, path, a));
+      return r instanceof Promise ? r.catch(crossing) : r;
     },
     async (req) => {
       const instance = make();
