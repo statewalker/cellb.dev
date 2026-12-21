@@ -9,13 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { loadProject } from "../src/project/node-load.js";
 
-// KV and Queues store what `workerd serve --data-dir` stores, where it stores it: the same
-// requests (test/fixtures/workerd-storage) run on workerd serve and on CellB, each on a data
-// directory of its own, and what each left under `kv/` and `queues/` is compared. SQLite files
-// are compared by their schema (sqlite_master, in order), pragmas and rows, since their bytes
-// vary with page layout; blob files byte for byte. Values that are random or the clock's
-// (message ids, blob names, times) are normalized, their relations kept (a message's delay, the
-// blob a row names).
+// In workerd's storage format, KV and Queues store what `workerd serve --data-dir` stores, where
+// it stores it (celld's format keeps celld's cells: P08f, P08i, P11f): the same requests
+// (test/fixtures/workerd-storage) run on workerd serve and on CellB, each on a data directory of
+// its own, and what each left under `kv/` and `queues/` is compared. SQLite files are compared by
+// their schema (sqlite_master, in order), pragmas and rows, since their bytes vary with page
+// layout; blob files byte for byte. Values that are random or the clock's (message ids, blob
+// names, times) are normalized, their relations kept (a message's delay, the blob a row names).
 
 const fixture = join(__dirname, "fixtures/workerd-storage");
 const bin =
@@ -80,7 +80,7 @@ async function onWorkerd(data: string): Promise<string[]> {
 
 /** Runs STEPS on CellB with `data` as its data directory; their answers. */
 async function onCellb(data: string): Promise<string[]> {
-  const project = await loadProject(fixture, { data });
+  const project = await loadProject(fixture, { data, format: "workerd" });
   try {
     const answers = [];
     for (const step of STEPS)

@@ -83,6 +83,8 @@ export async function runProject(job: {
   assets: [string, string, string?][];
   wsServer?: string;
   logs: string[];
+  /** The storage format: by default workerd's for a scenario judged by workerd serve's recordings. */
+  format?: "celld" | "workerd";
   /**
    * A celld fleet bucket (browser-host.ts): on S3 shared with celld nodes (`endpoint` …), or in
    * this origin's OPFS (`opfs`: a directory name).
@@ -137,7 +139,8 @@ export async function runProject(job: {
       filesDir: `files-${run}`,
       assetFiles,
       // Judged by workerd serve's recordings: workerd's ids and tables, as P73 runs them.
-      format: scenarios[job.scenario]?.judge === "workerd-serve" ? "workerd" : undefined,
+      format:
+        job.format ?? (scenarios[job.scenario]?.judge === "workerd-serve" ? "workerd" : undefined),
       bucket: !b
         ? undefined
         : "idb" in b

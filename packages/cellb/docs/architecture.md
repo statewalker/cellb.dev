@@ -121,8 +121,11 @@ does not support in `unsupported` instead of ignoring it. The host adapters diff
   project's realm otherwise. See [Running in a browser](browser-host.md).
 
 KV and Queues run workerd's own services (`kv.js`, `queues.js`), vendored in
-`vendor/workerd-services/` unchanged apart from a wrapping function, and keep their data where and
-as `workerd serve` keeps it ([KV](services/kv.md), [Queues](services/queues.md)). Workflows run
+`vendor/workerd-services/` unchanged apart from a wrapping function. In workerd's storage format
+they keep their data where and as `workerd serve` keeps it; in celld's, celld's own namespace and
+queue cells keep it behind them (celld's JavaScript, vendored in `vendor/celld/` unchanged apart
+from an added export (KV) and a wrapping function (Queues)), so it crosses between celld and CellB
+([KV](services/kv.md), [Queues](services/queues.md)). Workflows run
 workerd's own engine, vendored in `vendor/workerd-workflows/` unchanged apart from a wrapping
 function ([Workflows](services/workflows.md)). D1 runs Miniflare's D1 simulator with workerd's D1 client,
 vendored in `vendor/miniflare/`. See [celld compatibility](celld-compatibility.md).

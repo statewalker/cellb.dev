@@ -2,8 +2,10 @@
  * The KV namespace binding as workerd's (src/workerd/api/kv.c++): the HTTP requests it makes to
  * its service (`GET`/`PUT`/`DELETE /<key>?urlencoded=true`, `GET /?prefix=…` for a page of keys,
  * `POST /bulk/get`), with only the checks the binding itself makes; the service, workerd serve's
- * own (`vendor/workerd-services/kv.js`), does the rest and stores the values. A refusal of the
- * service reaches the Worker as `KV <METHOD> failed: <status> <statusText>`.
+ * own (`vendor/workerd-services/kv.js`), does the rest and stores the values: in its own
+ * namespace objects in workerd's storage format, in celld's namespace cells in celld's
+ * (celld-kv.ts). A refusal of the service reaches the Worker as
+ * `KV <METHOD> failed: <status> <statusText>`.
  */
 
 /** A service the binding sends its requests to (workerd's subrequest channel). */

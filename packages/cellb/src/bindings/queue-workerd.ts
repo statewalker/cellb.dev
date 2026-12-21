@@ -1,13 +1,15 @@
-import { serialize } from "../v8/serialize.js";
+import { deserialize, serialize } from "../v8/serialize.js";
 import { jsgInt, statusTextOf } from "./kv-workerd.js";
 
 /**
  * The Queue producer binding as workerd's (src/workerd/api/queue.c++): the requests it makes to
  * its service (`POST /message` with `X-Msg-Fmt` and `X-Msg-Delay-Secs`, `POST /batch` with the
- * bodies in base64, `GET /metrics`), with only the checks the binding itself makes; the service,
- * workerd serve's own (`vendor/workerd-services/queues.js`), refuses what is too large and stores
- * the messages. A refusal reaches the Worker as `Queue send failed: <statusText>`, or
- * `<cause> (<code>)` under `queue_expose_error_codes`.
+ * bodies in base64, `GET /metrics`), with only the checks the binding itself makes; the service
+ * refuses what is too large and stores the messages: workerd serve's own
+ * (`vendor/workerd-services/queues.js`) in workerd's storage format, its protocol over celld's
+ * queue cell in celld's (celld-queues.ts). A refusal reaches the Worker as
+ * `Queue send failed: <statusText>`, or `<cause> (<code>)` under `queue_expose_error_codes`.
+ * Below it, the consumer's side: the batch a `queue()` handler receives, in both formats.
  */
 
 /** A service the binding sends its requests to (workerd's subrequest channel). */
@@ -234,4 +236,121 @@ export class WorkerdQueue {
     const r = await this.#service().fetch(new Request("https://fake-host/metrics"));
     return metricsView((await this.#answer("metrics", r)) as QueueMetrics);
   }
+}
+
+// ---- The consumer's side ---------------------------------------------------------------
+
+/** A message as the queue service hands it to the consumer's `queue()` (queues.js's `#deliver`). */
+export interface IncomingMessage {
+  id: string;
+  timestamp: Date;
+  attempts: number;
+  body?: unknown;
+  serializedBody?: Uint8Array;
+}
+
+/** What `queue()` answers, as workerd's Fetcher.queue() returns it (queue.c++'s QueueEventResult). */
+export interface QueueResult {
+  outcome: string;
+  ackAll: boolean;
+  retryBatch: { retry: boolean; delaySeconds?: number };
+  explicitAcks: string[];
+  retryMessages: { msgId: string; delaySeconds?: number }[];
+}
+
+const retryDelay = (options: unknown) => {
+  const d = (options as { delaySeconds?: unknown } | undefined)?.delaySeconds;
+  return d === undefined ? undefined : jsgInt(d);
+};
+
+/** queue.c++'s QueueEvent and QueueMessage: the batch a `queue()` handler receives. */
+export function messageBatch(
+  queue: string,
+  incoming: IncomingMessage[],
+  metadata: { metrics?: Record<string, number> } | undefined,
+) {
+  const result = {
+    ackAll: false,
+    retryBatch: { retry: false } as { retry: boolean; delaySeconds?: number },
+    explicitAcks: new Set<string>(),
+    retries: new Map<string, number | undefined>(),
+  };
+  class Message {
+    readonly id: string;
+    readonly timestamp: Date;
+    readonly body: unknown;
+    readonly attempts: number;
+    constructor(m: IncomingMessage) {
+      this.id = m.id;
+      this.timestamp = m.timestamp;
+      this.attempts = m.attempts;
+      this.body = m.serializedBody !== undefined ? deserialize(m.serializedBody) : m.body;
+    }
+    retry(options?: unknown) {
+      if (result.ackAll)
+        return console.warn(
+          `Received a call to retry() on message ${this.id} after ackAll() was already called. Calling retry() on a message after calling ackAll() has no effect.`,
+        );
+      if (result.explicitAcks.has(this.id))
+        return console.warn(
+          `Received a call to retry() on message ${this.id} after ack() was already called. Calling retry() on a message after calling ack() has no effect.`,
+        );
+      const delay = retryDelay(options);
+      result.retries.set(this.id, delay ?? result.retries.get(this.id));
+    }
+    ack() {
+      if (result.ackAll) return;
+      if (result.retryBatch.retry)
+        return console.warn(
+          `Received a call to ack() on message ${this.id} after retryAll() was already called. Calling ack() on a message after calling retryAll() has no effect.`,
+        );
+      if (result.retries.has(this.id))
+        return console.warn(
+          `Received a call to ack() on message ${this.id} after retry() was already called. Calling ack() on a message after calling retry() has no effect.`,
+        );
+      result.explicitAcks.add(this.id);
+    }
+  }
+  const m = metadata?.metrics ?? {};
+  const batch = {
+    queue,
+    messages: incoming.map((x) => new Message(x)),
+    metadata: {
+      metrics: {
+        backlogCount: m.backlogCount ?? 0,
+        backlogBytes: m.backlogBytes ?? 0,
+        // The epoch (an empty queue) is left out, as clearEpochSentinel does.
+        oldestMessageTimestamp: m.oldestMessageTimestamp
+          ? new Date(m.oldestMessageTimestamp)
+          : undefined,
+      },
+    },
+    retryAll(options?: unknown) {
+      if (result.ackAll)
+        return console.warn(
+          "Received a call to retryAll() after ackAll() was already called. Calling retryAll() after calling ackAll() has no effect.",
+        );
+      result.retryBatch.retry = true;
+      const delay = retryDelay(options);
+      if (delay !== undefined) result.retryBatch.delaySeconds = delay;
+    },
+    ackAll() {
+      if (result.retryBatch.retry)
+        return console.warn(
+          "Received a call to ackAll() after retryAll() was already called. Calling ackAll() after calling retryAll() has no effect.",
+        );
+      result.ackAll = true;
+    },
+  };
+  /** The result the service settles the batch by: the handler's outcome and what it called. */
+  const settle = (outcome: string): QueueResult => ({
+    outcome,
+    ackAll: result.ackAll,
+    retryBatch: { ...result.retryBatch },
+    explicitAcks: [...result.explicitAcks],
+    retryMessages: [...result.retries].map(([msgId, delaySeconds]) =>
+      delaySeconds === undefined ? { msgId } : { msgId, delaySeconds },
+    ),
+  });
+  return { batch, settle };
 }

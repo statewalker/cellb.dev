@@ -329,10 +329,7 @@ describe.skipIf(!CELLD)(
         120_000,
       );
 
-      // KV and queues keep workerd serve's layout since statewalker/cellb.dev#274 (workerd's own
-      // services): CellB moves a celld-layout namespace or queue into it once, and writes none
-      // back, so these no longer round-trip with celld.
-      it.skip(
+      it(
         `KV: values continue across runtimes (${driver})`,
         () =>
           roundTrip(join(examples, "kv"), driver, {
@@ -350,10 +347,7 @@ describe.skipIf(!CELLD)(
     // Delayed messages are pending in the queue cell when it changes hands: the other side
     // delivers them (celld's queue schema and code on both sides).
     for (const driver of ["node", "wasm"] as const) {
-      // KV and queues keep workerd serve's layout since statewalker/cellb.dev#274 (workerd's own
-      // services): CellB moves a celld-layout namespace or queue into it once, and writes none
-      // back, so these no longer round-trip with celld.
-      it.skip(`Queues: messages sent on celld are delivered by cellb, and back (${driver})`, async () => {
+      it(`Queues: messages sent on celld are delivered by cellb, and back (${driver})`, async () => {
         const dir = join(mkdtempSync(join(tmpdir(), "queue-handoff-")), "queue-handoff");
         cpSync(join(ours, "queue-handoff"), dir, { recursive: true });
         let celld = await celldDev(dir);
@@ -498,14 +492,12 @@ describe.skipIf(!CELLD)(
         }
       }
     };
-    // Skipped since statewalker/cellb.dev#274: KV and queues keep workerd serve's layout.
-    it.skip(
+    it(
       "Queues: a delayed message sent on celld is delivered by cellb",
       () => handoff("celld→cellb"),
       120_000,
     );
-    // Skipped since statewalker/cellb.dev#274: KV and queues keep workerd serve's layout.
-    it.skip(
+    it(
       "Queues: a delayed message sent on cellb is delivered by celld",
       () => handoff("cellb→celld"),
       150_000, // celld may take up to a minute to wake the queue (above)
