@@ -11,11 +11,9 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 | Scenario | What differs |
 |---|---|
 | `wd-sql-default` | CellB and celld stop at the same assertion, `sql.ingest()`'s syntax error, which CellB words as celld does (`sql-ingest` agrees), but celld's report of it carries celld's own stack frames. |
-| `wd-actor-fetch-rejection` | No global `addEventListener('unhandledrejection')` in Node; celld's own `assert` rethrows its `rejected: … [at …]` error. |
 | `wd-websocket-hibernation` | The other way round: celld fails this workerd test with an error that reads "got" followed by an empty value; CellB passes it, as workerd does. |
 | `wd-websocket-constructor-gaps` | The host's own classes: Node's `WebSocket` takes `'BLOB'` as `'blob'`, and Chromium's `CloseEvent` keeps lone surrogates in a close reason. |
 | `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`, the props of `getDurableObjectClass(name, { props })`, and `facetUafRegression` (it needs `gc()`). celld fails most of them too (it refuses `allowExperimental` and stubs in `env`). |
-| `miniflare2-details-relative-url` | A stub's `fetch()` of a relative URL: celld passes it to the object, which fails on `new URL()`; CellB rejects at the stub, as workerd does. |
 
 ## Stubs pass by reference, as on workerd, except between nodes
 

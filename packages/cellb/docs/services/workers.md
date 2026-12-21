@@ -26,13 +26,17 @@ answers with celld's recording ([Conformance](../conformance.md)).
 
 ## A Worker gets the answers celld gives
 
-- An uncaught error produces a `500` response with `content-type: application/json` and the body
-  `Worker failed: rejected: <name>: <message>`. A handler that returns something other than a
-  `Response` is sent as its text with status 200.
-- An inbound request has `request.cf` set to `{}`.
+- An uncaught error produces workerd serve's `500` with no `content-type` and the body
+  `Internal Server Error`, and `Uncaught <stack>` on stderr (celld answers JSON,
+  `Worker failed: rejected: <name>: <message>`). A handler that returns something other than a
+  `Response` fails with workerd's `TypeError: Incorrect type for Promise: the Promise did not
+  resolve to 'Response'.`
+- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }` (celld: `{}`).
 - A promise the Worker leaves rejected stays the Worker's problem. On Node, where the Worker shares
   the host's process, CellB passes it to `onUnhandledRejection` (which by default prints one line on
-  stderr) instead of the process's `unhandledRejection` listeners.
+  stderr) instead of the process's `unhandledRejection` listeners. The Worker's global
+  `addEventListener("unhandledrejection")` and `addEventListener("rejectionhandled")` see them
+  first, as in workerd, in Node and in browsers.
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches`) always misses, as on celld, which has no shared edge cache. `put()`

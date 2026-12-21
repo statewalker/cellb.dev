@@ -53,6 +53,10 @@ answers as workerd serve does: the ADR above is the reason. For scenarios that o
 Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): CellB runs workerd's own
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
+So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
+`miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub` and
+`wd-actor-fetch-rejection`. P09 and Chromium run a `judge: "workerd-serve"` scenario over the
+workerd storage format, as P73 does, so its ids and stored layout are workerd's.
 
 A scenario may restart its runtime (a `{ restart: true }` step): `record-workerd-serve.ts` stops
 `workerd serve` and starts it again on the same data directory, and CellB's runners close the

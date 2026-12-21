@@ -588,7 +588,7 @@ Firefox 157 runs module ServiceWorkers, module Dedicated Workers, OPFS synchrono
   scheme restored on a node's link, a URL given back on an isolate's port), it reads the whole
   body there (browser test: `e2e-browser/peer-routing.spec.ts`).
 - **Storage errors use V8's wording.** When `storage.put` gets a value that structured clone
-  refuses, it throws CellB's own `TypeError` with the message from CellB's V8 serializer
+  refuses, it throws a `DataCloneError` (`DOMException`), as workerd does, with the message from CellB's V8 serializer
   (`() => 1 could not be cloned.`) instead of SpiderMonkey's (`Function object could not be
   cloned.`). The error then reads as it does on workerd and celld (conformance project:
   `storage-details`).
