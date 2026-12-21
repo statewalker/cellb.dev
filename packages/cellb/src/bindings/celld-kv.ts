@@ -2,6 +2,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 // @ts-expect-error — vendored JS (scripts/vendor-celld.mjs)
 import { kvService } from "../../vendor/celld/kv.js";
 import { DurableObject } from "../core/durable-object.js";
+import { type CelldKvClient, WorkerdKvNamespace } from "./kv-workerd.js";
 
 /**
  * KV exactly as celld implements it: celld's own `services/kv.js` (namespace cell + binding
@@ -47,6 +48,17 @@ async function readAll(files: FilesApi, path: string): Promise<Uint8Array | unde
 }
 
 export function celldKv(files: FilesApi, root = "/kv-blobs") {
+  const service = celldKvService(files, root);
+  // The binding answers as workerd serve's (kv-workerd.ts); celld's client stores.
+  class KvNamespace extends WorkerdKvNamespace {
+    constructor(ns: () => unknown, cellName: string) {
+      super(new service.KvNamespace(ns, cellName) as CelldKvClient);
+    }
+  }
+  return { KvNamespaceCell: service.KvNamespaceCell, KvNamespace };
+}
+
+function celldKvService(files: FilesApi, root: string) {
   const dirOf = (cell: { ctx: { id: { toString(): string } } }) =>
     `${root}/${cell.ctx.id.toString()}`;
   return kvService({
