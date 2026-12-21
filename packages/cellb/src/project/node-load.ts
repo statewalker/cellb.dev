@@ -55,6 +55,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage> & {
@@ -214,7 +215,6 @@ async function runBuilt(
 ): Promise<LoadedProject> {
   const { dataDir, ...host } = hostOptions;
   const { config } = built;
-  const flags = config.compatibility_flags ?? [];
   const scope = workerScope(loadTimeEnv(config, host.ai));
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersClasses;
@@ -223,10 +223,8 @@ async function runBuilt(
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
     Response: workersGlobals.CellsResponse,
-    WebSocketPair: flags.includes("websocket_standard_binary_type")
-      ? workersGlobals.StandardWebSocketPair
-      : workersGlobals.WebSocketPair,
-    WebSocket: flags.includes("pedantic_wpt")
+    WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    WebSocket: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
   };

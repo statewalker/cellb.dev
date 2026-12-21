@@ -1,0 +1,6 @@
+{
+  // Before 2026-03-03, no flags: workerd's legacy codes, reasons of any length.
+  "name": "ws-close-rules",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01"
+}

@@ -73,6 +73,12 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise. `webSocketMessage()` of a
   hibernatable socket always receives an `ArrayBuffer`.
+- A `WebSocketPair` end's `close()` checks codes and reasons as workerd does by the project's
+  flags: with `pedantic_wpt` only 1000 and 3000–4999 pass, without it 1000–4999 but 1004–1006
+  and 1015; a reason over 123 UTF-8 bytes is refused under `websocket_close_reason_byte_limit`
+  (on from compatibility date 2026-03-03), and sent whole before it; a reason without a code is
+  refused. (`new WebSocket(url)`'s `close()` is the host's, which takes only 1000 and
+  3000–4999.) The `ws-close-rules*` projects check three configurations against `workerd serve`.
 - workerd's `wd-websocket-hibernation` test passes on CellB; celld fails it.
 
 ## How it is checked
@@ -90,7 +96,3 @@ tests (`wd-websocket-*`), on Node and in Chromium.
 - **A client socket to a loopback or private address opens** (`new WebSocket("ws://127.0.0.1/")`).
   `workerd serve` with a wrangler configuration connects only to public addresses
   ([Gaps](../gaps.md)).
-- **`close()` checks codes and reasons as workerd does under `pedantic_wpt` and
-  `websocket_close_reason_byte_limit`, whatever the project's flags.** Only 1000 and 3000–4999
-  pass, and a reason over 123 UTF-8 bytes is refused; without those flags workerd also takes the
-  other codes from 1000 to 4999 but 1004–1006 and 1015, and reasons of any length.

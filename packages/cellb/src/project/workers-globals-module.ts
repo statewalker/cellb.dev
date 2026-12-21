@@ -26,5 +26,6 @@ export {
   WebSocketRequestResponsePair,
   WorkersCloseEvent as CloseEvent,
   WorkersWebSocket as WebSocket,
+  webSocketPairClass,
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";

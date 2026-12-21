@@ -48,6 +48,13 @@ answers with celld's recording ([Conformance](../conformance.md)).
 - The Cache API (`caches`) always misses, as on celld, which has no shared edge cache. `put()`
   consumes the response and stores nothing, and `match()` resolves to `undefined`.
 - `HTMLRewriter` is lol-html compiled to WASM (Miniflare's `html-rewriter-wasm`), loaded on first use.
+- The constructors of `WorkerEntrypoint`, `DurableObject` and `WorkflowEntrypoint` check as
+  workerd's: called without `new` they throw JSG's TypeError (`Failed to construct
+  'DurableObjectBase': Please use the 'new' operator, …`, naming `DurableObject` by its C++ name);
+  `ctx` must be an object for `WorkerEntrypoint`, a DurableObjectState for `DurableObject` and an
+  ExecutionContext for `WorkflowEntrypoint` (an object inheriting from one passes, a spread copy
+  does not), and `env` an object or a function (`constructor parameter 2 is not of type
+  'Object'.`). The `entrypoint-construct` project checks them against `workerd serve`.
 
 ## Node and browsers give a Worker different globals
 
