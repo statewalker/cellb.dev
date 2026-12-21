@@ -9,44 +9,13 @@
         "index": {
           "prototype": null,
           "extensible": true,
-          "keys": [
-            "main",
-            "url",
-            "filename",
-            "dirname",
-            "resolve"
-          ],
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
           "attrs": [
-            [
-              "main",
-              true,
-              true,
-              true
-            ],
-            [
-              "url",
-              true,
-              true,
-              true
-            ],
-            [
-              "filename",
-              true,
-              true,
-              true
-            ],
-            [
-              "dirname",
-              true,
-              true,
-              true
-            ],
-            [
-              "resolve",
-              true,
-              true,
-              true
-            ]
+            ["main", true, true, true],
+            ["url", true, true, true],
+            ["filename", true, true, true],
+            ["dirname", true, true, true],
+            ["resolve", true, true, true]
           ],
           "values": {
             "main": true,
@@ -59,44 +28,13 @@
         "other": {
           "prototype": null,
           "extensible": true,
-          "keys": [
-            "main",
-            "url",
-            "filename",
-            "dirname",
-            "resolve"
-          ],
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
           "attrs": [
-            [
-              "main",
-              true,
-              true,
-              true
-            ],
-            [
-              "url",
-              true,
-              true,
-              true
-            ],
-            [
-              "filename",
-              true,
-              true,
-              true
-            ],
-            [
-              "dirname",
-              true,
-              true,
-              true
-            ],
-            [
-              "resolve",
-              true,
-              true,
-              true
-            ]
+            ["main", true, true, true],
+            ["url", true, true, true],
+            ["filename", true, true, true],
+            ["dirname", true, true, true],
+            ["resolve", true, true, true]
           ],
           "values": {
             "main": true,

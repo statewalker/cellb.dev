@@ -364,16 +364,10 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "types": [
-          "boolean"
-        ],
+        "types": ["boolean"],
         "prototype": null,
         "frozen": true,
-        "flagAttrs": [
-          false,
-          true,
-          false
-        ],
+        "flagAttrs": [false, true, false],
         "unknown": "undefined",
         "disableName": "undefined",
         "same": true,
@@ -382,28 +376,12 @@
         "anotherModule": true,
         "assign": "TypeError: Cannot assign to read only property 'nodejs_compat' of object '[object Object]'",
         "add": "TypeError: Cannot add property mine, object is not extensible",
-        "own": [
-          "compatibilityFlags"
-        ],
-        "cloudflareAttrs": [
-          false,
-          true,
-          true
-        ],
-        "globalAttrs": [
-          true,
-          true,
-          true
-        ],
+        "own": ["compatibilityFlags"],
+        "cloudflareAttrs": [false, true, true],
+        "globalAttrs": [true, true, true],
         "tag": "[object Cloudflare]",
-        "protoNames": [
-          "constructor"
-        ],
-        "constructor": [
-          "Cloudflare",
-          0,
-          true
-        ],
+        "protoNames": ["constructor"],
+        "constructor": ["Cloudflare", 0, true],
         "call": "TypeError: Illegal constructor",
         "construct": "TypeError: Illegal constructor",
         "instance": true,
