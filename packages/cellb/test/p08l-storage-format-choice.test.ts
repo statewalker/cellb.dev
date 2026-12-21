@@ -656,6 +656,109 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
     }, 60_000);
 });
 
+describe("P08l KV entries and queued messages CellB 0.29 left in the threads' LTX log", () => {
+  // `startProjectShards({ files })` keeps the cells' LTX log in a FilesApi: the cells CellB 0.29
+  // kept the namespace and the queue in are found from its listing and moved by the thread that
+  // runs them, as on a bucket (values over 64 KiB stay: workerd's KV keeps them in one thread's
+  // files).
+  const project = () => {
+    const dir = temp();
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "fmt",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        kv_namespaces: [
+          { binding: "KV", id: "kv-2" },
+          { binding: "GOT", id: "got" },
+        ],
+        queues: {
+          producers: [{ binding: "Q", queue: "jobs" }],
+          consumers: [{ queue: "jobs", max_batch_timeout: 0 }],
+        },
+      }),
+    );
+    // The consumer counts each body it gets in GOT: the threads share KV, not their memory.
+    writeFileSync(
+      join(dir, "index.js"),
+      `const shown = (b) =>
+        b instanceof Map ? { map: [...b] }
+        : b instanceof ArrayBuffer ? { bytes: [...new Uint8Array(b)] }
+        : ArrayBuffer.isView(b) ? { bytes: [...new Uint8Array(b.buffer, b.byteOffset, b.byteLength)] }
+        : b;
+      export default {
+        async fetch(request, env) {
+          if (new URL(request.url).pathname === "/got") {
+            const got = {};
+            for (const k of (await env.GOT.list()).keys) got[k.name] = Number(await env.GOT.get(k.name));
+            return Response.json(got);
+          }
+          const entries = {};
+          for (const k of (await env.KV.list()).keys) {
+            const { value, metadata } = await env.KV.getWithMetadata(k.name);
+            entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
+          }
+          return Response.json(entries);
+        },
+        async queue(batch, env) {
+          for (const m of batch.messages) {
+            const k = JSON.stringify(shown(m.body));
+            await env.GOT.put(k, String(Number((await env.GOT.get(k)) ?? 0) + 1));
+            m.ack();
+          }
+        },
+      };`,
+    );
+    return dir;
+  };
+
+  it("the namespace and the queue move once; what the threads read is all of it", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const f = JSON.parse(readFileSync(join(FIXTURES, "files-kv-queue-shards.json"), "utf8")) as {
+      files: Record<string, string>;
+    };
+    const files = new MemFilesApi();
+    for (const [path, gz] of Object.entries(f.files))
+      await files.write(path, [gunzipSync(Buffer.from(gz, "base64"))]);
+    const dir = project();
+    const read = async (app: { fetch(r: Request): Promise<Response> }, path = "/") =>
+      (await app.fetch(new Request(`http://x${path}`))).json() as Promise<Record<string, unknown>>;
+    const got = async (app: { fetch(r: Request): Promise<Response> }, n: number) => {
+      let g: Record<string, unknown> = {};
+      for (let i = 0; i < 200 && Object.keys(g).length < n; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 50));
+        g = await read(app, "/got");
+      }
+      return g;
+    };
+    const expected = {
+      both: { value: "b", metadata: { n: 2 }, expiration: 4102444800 },
+      expiring: { value: "until 2100", metadata: null, expiration: 4102444800 },
+      meta: { value: "with metadata", metadata: { m: 1, city: "東京" }, expiration: null },
+      plain: { value: "v", metadata: null, expiration: null },
+    };
+    const bodies = Object.fromEntries(
+      ["hello", { a: 1 }, "as text", { map: [["k", 1]] }, { bytes: [1, 2, 3] }, [1, 2]].map((b) => [
+        JSON.stringify(b),
+        1,
+      ]),
+    );
+    for (const run of [1, 2]) {
+      const app = await startProjectShards({ shards: 2, dir, files });
+      try {
+        // Every thread: the first calls wait for the move.
+        for (let i = 0; i < 4; i++) expect(await read(app), `run ${run}`).toEqual(expected);
+        expect(await got(app, 6)).toEqual(bodies);
+        await new Promise((r) => setTimeout(r, 300));
+        expect(await read(app, "/got")).toEqual(bodies); // each once, on the second run too
+      } finally {
+        await app.close();
+      }
+    }
+  }, 60_000);
+});
+
 describe("P08l the threads of startProjectShards", () => {
   // An object's id routes it to its thread, and is computed in the format: the threads agree.
   // Each write makes an object of `newUniqueId()`, on a thread its random id picks: `until` keeps

@@ -53,6 +53,9 @@ export const celldKvCell = (namespace: string) =>
 export const celldQueueCell = (queue: string) =>
   `__Queue/${idFromName(QUEUE_NS, queue).toString()}`;
 
+/** Where CellB kept a KV cell's values over celld's inline limit, in the project's files. */
+const kvBlobDir = (cellId: string) => `/kv-blobs/${cellId}`;
+
 /** workerd's KV service keeps values up to this many bytes in its object; larger ones as blobs. */
 export const WORKERD_KV_INLINE = 64 * 1024;
 
@@ -306,6 +309,14 @@ async function moveKvRows(
   }
   markMoved(db, "KVNamespace");
   await o.durable?.();
+  // Once no entry left in the cell has a file, the files left are no entry's.
+  if (
+    blobs &&
+    (blobColumn === "NULL" ||
+      !db.all("SELECT 1 FROM __kv WHERE blob_id IS NOT NULL LIMIT 1").length) &&
+    (await blobs.files.exists(blobs.dir))
+  )
+    await blobs.files.remove(blobs.dir);
   return { moved, kept };
 }
 
@@ -361,21 +372,11 @@ export async function migrateCelldKv(
   if (!openSql.has?.(cellKey)) return 0;
   const db = openSql(cellKey);
   try {
-    const blobDir = `/kv-blobs/${cellKey.slice(cellKey.indexOf("/") + 1)}`;
-    const rows = driverRows(db);
-    const { moved, kept } = await moveKvRows(rows, target, {
-      blobs: { files, dir: blobDir },
+    const { moved, kept } = await moveKvRows(driverRows(db), target, {
+      blobs: { files, dir: kvBlobDir(cellKey.slice(cellKey.indexOf("/") + 1)) },
       now: o.now,
     });
     for (const warning of keptWarnings(namespace, kept)) (o.log ?? console.warn)(warning);
-    // Once no entry left in the cell has a file, the files left are no entry's.
-    if (
-      !kept.earlier.length &&
-      (!/\bblob_id\b/.test(tableSql(rows, "__kv") ?? "") ||
-        !rows.all("SELECT 1 FROM __kv WHERE blob_id IS NOT NULL LIMIT 1").length) &&
-      (await files.exists(blobDir))
-    )
-      await files.remove(blobDir);
     return moved;
   } finally {
     db.close();
@@ -528,6 +529,14 @@ export async function migrateCelldQueue(
 export interface CelldCellsEnv {
   /** workerd's KV binding of a namespace, not waiting for the move (what it writes through). */
   kv?: (namespace: string) => KvPut;
+  /** The project's files, where CellB kept values over celld's inline limit (`kv-blobs/`). */
+  files?: FilesApi;
+  /**
+   * Only the values workerd's KV keeps in its object (up to 64 KiB) move: on a store several
+   * nodes or threads share, workerd's KV keeps larger ones in the files of the one that wrote
+   * them, which the others do not read; they stay in the old cell, with a warning.
+   */
+  inlineOnly?: boolean;
   /** A producer of a queue, not waiting for the move (what it sends through). */
   queue?: (queue: string) => QueueSend;
   log?: (message: string) => void;
@@ -550,9 +559,8 @@ function once<T>(moving: Map<string, Promise<T>>, key: string, move: () => Promi
  * The cell an older CellB kept a KV namespace in, as the runtime opens it in a bucket (storage
  * `__KvNamespace`, namespace key `cells:v1:kv:__KvNamespace`, name `<id>/0`): `moveKv` moves its
  * entries into workerd's KV service, inside the cell, under the bucket's ownership, each set of
- * moved rows deleted durably before the next is written. Values over workerd KV's inline limit
- * stay (with a warning): workerd's service would keep them on the node's own disk, which a fleet
- * node keeps in memory.
+ * moved rows deleted durably before the next is written. With `inlineOnly`, values over workerd
+ * KV's inline limit stay (with a warning).
  */
 export class CelldKvCell extends DurableObject<CelldCellsEnv> {
   readonly #moving = new Map<string, Promise<number>>();
@@ -560,10 +568,15 @@ export class CelldKvCell extends DurableObject<CelldCellsEnv> {
     return once(this.#moving, namespace, async () => {
       const target = this.env.kv?.(namespace);
       if (!target) throw new Error("no KV service to move the namespace into");
+      const files = this.env.files;
       const { moved, kept } = await moveKvRows(
         sqlRows(this.ctx.storage.sql as unknown as Sql),
         target,
-        { maxBytes: WORKERD_KV_INLINE, durable: () => this.ctx.storage.sync() },
+        {
+          ...(this.env.inlineOnly && { maxBytes: WORKERD_KV_INLINE }),
+          ...(files && { blobs: { files, dir: kvBlobDir(this.ctx.id.toString()) } }),
+          durable: () => this.ctx.storage.sync(),
+        },
       );
       for (const warning of keptWarnings(namespace, kept)) (this.env.log ?? console.warn)(warning);
       return moved;

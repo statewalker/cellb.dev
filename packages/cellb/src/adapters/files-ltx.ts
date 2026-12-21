@@ -1,6 +1,7 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import { ltxLog } from "../bucket/ltx-log.js";
 import { filesApiObjectStore } from "../bucket/object-store.js";
+import { scopeOf } from "../core/celld-schema.js";
 
 /**
  * The LTX log on a webrun-files FilesApi (OPFS in browsers, a directory on Node), without
@@ -26,5 +27,17 @@ export function filesApiLtxLog(files: FilesApi, opts: FilesApiLtxLogOptions = {}
     { intervalMs: opts.intervalMs, onError: opts.onError },
   );
   // celld's LTX layout: a runtime on it keeps celld's ids and tables (docs/workerd-format.md).
-  return { format: "celld" as const, durability: log, backup: log };
+  return {
+    format: "celld" as const,
+    durability: log,
+    backup: log,
+    /** Whether the files hold the cell (any LTX file of it), from a listing of its directory. */
+    async holds(cellKey: string) {
+      const cell = `${root}/cells/${scopeOf(cellKey)}`;
+      if (!(await files.exists(cell))) return false;
+      for await (const f of files.list(cell, { recursive: true }))
+        if (f.kind === "file") return true;
+      return false;
+    },
+  };
 }

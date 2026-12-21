@@ -367,7 +367,7 @@ export async function ltxOpener(
     post = (m) => store.postMessage(m);
     release = () => store.terminate();
   }
-  const { name } = installLtxVfs(sqlite3, { sab, post });
+  const { name, holds } = installLtxVfs(sqlite3, { sab, post });
   const s3 = sqlite3 as { oo1: { DB: new (o: Record<string, unknown>) => any } };
   const open = (cellKey: string) => {
     const db = new s3.oo1.DB({ filename: cellKey, vfs: name, flags: "c" });
@@ -379,6 +379,8 @@ export async function ltxOpener(
   return Object.assign(open, {
     release,
     reserve: async (n: number) => n,
+    /** Whether the directory holds the cell, from the store's listing (the cell not opened). */
+    holds: async (cellKey: string) => holds(cellKey),
   });
 }
 

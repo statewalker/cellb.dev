@@ -37,12 +37,26 @@ async function reader() {
       : b;
     export default {
       async fetch(request, env) {
+        // Values of more than 1000 bytes by their size and content (0.29's were i % 251).
         const entries = {};
+        const big = {};
         for (const k of (await env.KV.list()).keys) {
-          const { value, metadata } = await env.KV.getWithMetadata(k.name);
-          entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
+          const { value, metadata } = await env.KV.getWithMetadata(k.name, "arrayBuffer");
+          const bytes = new Uint8Array(value);
+          const expiration = k.expiration ?? null;
+          if (bytes.length > 1000)
+            big[k.name] = {
+              bytes: bytes.length,
+              patterned: bytes.every((b, i) => b === i % 251),
+              metadata,
+              expiration,
+            };
+          else entries[k.name] = { value: new TextDecoder().decode(bytes), metadata, expiration };
         }
-        return Response.json({ entries, large: await env.KV.get("large"), got, n: got.length });
+        const sizes = {};
+        for (const name of ["large", "blob"])
+          sizes[name] = (await env.KV.get(name, "arrayBuffer"))?.byteLength ?? null;
+        return Response.json({ entries, big, sizes, got, n: got.length });
       },
       async queue(batch) {
         for (const m of batch.messages) {
@@ -104,7 +118,8 @@ for (const format of ["celld", "workerd"] as const)
     const { objects } = bucketOf029(`bucket-kv-queue-${format}.json`);
     const first = await run({ objects, node: "chromium-a", until: '"n":6' });
     expect(first.answer.entries).toEqual(ENTRIES);
-    expect(first.answer.large).toBe(null);
+    expect(first.answer.big).toEqual({});
+    expect(first.answer.sizes).toEqual({ large: null, blob: null });
     expect(new Set(first.answer.got.map((m: unknown) => JSON.stringify(m)))).toEqual(
       new Set(MESSAGES.map((m) => JSON.stringify(m))),
     );
@@ -116,6 +131,69 @@ for (const format of ["celld", "workerd"] as const)
     expect(second.answer.entries).toEqual(ENTRIES);
     expect(second.answer.n).toBe(0);
   });
+
+test("CellB 0.29's KV entries and queued messages in a browser's LTX directory (`ltx`)", async ({
+  page,
+}) => {
+  // Cells kept as LTX files in an OPFS directory (`bucket: { ltx }`, celld's layout): the store
+  // worker's listing finds the cells 0.29 kept the namespace and the queue in, and the runtime
+  // moves them inside those cells. The directories are what 0.29.0's browser runtime left in
+  // Chromium's OPFS (browser-ltx-kv-queue.json): the cells' LTX files, and in the project's files
+  // the KV value over 1 MiB. One runtime reads them, so every value moves, the large ones too.
+  test.setTimeout(120_000);
+  // Under /labs/: the page is cross-origin isolated, as the `ltx` VFS needs.
+  await page.goto("/labs/bucket-029.html");
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  const { config, code } = await reader();
+  const id = Date.now().toString(36);
+  const run = async (job: Record<string, unknown>) => {
+    // biome-ignore lint/suspicious/noExplicitAny: the page's job runner
+    const r = (await page.evaluate((j) => (window as any).__run029(j), {
+      config,
+      code,
+      bucket: "",
+      ltx: `ltx-029-${id}`,
+      filesDir: `files-029-${id}`,
+      path: "/",
+      ...job,
+    })) as Result;
+    expect(r.ok, `${r.error}\n${r.log?.join("\n")}`).toBe(true);
+    expect(r.text.startsWith("{"), `${r.text}\n${r.log.join("\n")}`).toBe(true);
+    return { ...r, answer: JSON.parse(r.text) };
+  };
+  const f = JSON.parse(readFileSync(join(FIXTURES, "browser-ltx-kv-queue.json"), "utf8")) as {
+    ltx: Record<string, string>;
+    files: Record<string, string>;
+  };
+  const unzipped = (o: Record<string, string>) =>
+    Object.entries(o).map(([path, b64]) => [
+      path,
+      gunzipSync(Buffer.from(b64, "base64")).toString("base64"),
+    ]);
+  const BIG = {
+    large: { bytes: 100_000, patterned: true, metadata: null, expiration: null },
+    blob: { bytes: 1_500_000, patterned: true, metadata: null, expiration: null },
+  };
+  const first = await run({
+    ltxFiles: unzipped(f.ltx),
+    projectFiles: unzipped(f.files),
+    node: "chromium-a",
+    until: '"n":6',
+  });
+  expect(first.answer.entries).toEqual(ENTRIES);
+  expect(first.answer.big).toEqual(BIG);
+  expect(first.answer.sizes).toEqual({ large: 100_000, blob: 1_500_000 });
+  expect(new Set(first.answer.got.map((m: unknown) => JSON.stringify(m)))).toEqual(
+    new Set(MESSAGES.map((m) => JSON.stringify(m))),
+  );
+  expect(first.answer.n).toBe(MESSAGES.length);
+  expect(first.log.join("\n")).not.toMatch(/stay in the cell/);
+  // Later: the same entries, and no message again (the move ran once).
+  const second = await run({ node: "chromium-b", until: '"n":1', tries: 10 });
+  expect(second.answer.entries).toEqual(ENTRIES);
+  expect(second.answer.big).toEqual(BIG);
+  expect(second.answer.n).toBe(0);
+});
 
 for (const format of ["celld", "workerd"] as const)
   test(`CellB 0.29's objects, D1 table, KV pair and R2 object in a browser bucket (${format}'s format)`, async ({
