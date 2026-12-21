@@ -68,8 +68,9 @@ test("two fragments with the same names, side by side in one shard pool, each it
 
   const first = await json(page, `${a}/notes/1?q=2`);
   expect(first).toMatchObject({ label: "alpha", n: 1, path: "/notes/1" });
-  // Its fragment DO: the object at idFromName(<id>) of its FRAGMENT binding.
-  const ns = namespaceKey("fragment", "Fragment");
+  // Its fragment DO: the object at idFromName(<id>) of its FRAGMENT binding, in the new pool's
+  // storage format (workerd's).
+  const ns = namespaceKey("fragment", "Fragment", "workerd");
   expect(first.id).toBe(idFromName(ns, a).toString());
   expect(await json(page, `${a}/x`)).toMatchObject({ n: 2 });
   expect(await json(page, `${b}/x`)).toMatchObject({ label: "beta", n: 1 });

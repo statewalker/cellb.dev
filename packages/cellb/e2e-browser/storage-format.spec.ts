@@ -110,7 +110,8 @@ test("an OPFS pool keeps the storage format of the data it holds; a new pool is 
     expect(deprecated(kept)).toHaveLength(2);
     expect(deprecated(kept)[0]).toContain(`OPFS pool "${pool}"`);
     expect(deprecated(kept)[0]).toContain('format: "celld"');
-    expect(names(kept).filter((n) => n.includes("/"))).toEqual([]);
+    // No namespace directory: only KV's and the queues' (workerd's services, in both formats).
+    expect(names(kept).filter((n) => n.includes("/") && !/^(?:kv|queues)\//.test(n))).toEqual([]);
     // Named, it is kept so without the warning.
     const named = await run({
       data: pool,

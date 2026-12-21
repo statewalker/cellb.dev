@@ -1,6 +1,8 @@
 // The browser host app: load a Workers project (a folder with wrangler.json[c] and its code),
 // run it in a worker — on a celld fleet bucket in this origin's OPFS, or on an S3 bucket shared
-// with celld nodes — and serve it to the page through the ServiceWorker at its own base URL.
+// with celld nodes — and serve it to the page through the ServiceWorker at its own base URL. Its
+// buckets are celld fleets' (celld's deprecated storage format, named: a new bucket is workerd's
+// otherwise), whose ownership records `ownedCells` lists.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { HostedSiteBuilder } from "@statewalker/webrun-site-host";
 import { createProjectSite } from "../../../src/site.js";
@@ -27,7 +29,10 @@ const call = <T>(msg: unknown, transfer: Transferable[] = []) =>
 export interface HostOptions {
   /** project files: relative path → bytes (must contain wrangler.json or wrangler.jsonc) */
   files: Map<string, Uint8Array>;
-  bucket?: { opfs: string; node: string } | { s3: Record<string, string>; node: string };
+  bucket?: ({ opfs: string; node: string } | { s3: Record<string, string>; node: string }) & {
+    /** Default: celld's, a celld fleet's. */
+    format?: "celld" | "workerd";
+  };
   pool?: string;
 }
 
@@ -71,7 +76,7 @@ export async function startHost(
     baseUrl: modules.baseUrl,
     config,
     assets,
-    bucket: o.bucket,
+    bucket: o.bucket && { format: "celld", ...o.bucket },
     pool: o.pool ?? `host-${config.name ?? "app"}`,
   });
   if (!started.ok) throw new Error(started.error);

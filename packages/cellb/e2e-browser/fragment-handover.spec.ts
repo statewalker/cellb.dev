@@ -22,7 +22,7 @@ async function alpha() {
   };
 }
 
-async function join2(page: Page, format?: "workerd") {
+async function join2(page: Page, format?: "celld" | "workerd") {
   await page.goto("/tabs/index.html");
   await page.waitForFunction(
     () => document.body.dataset.ready === "true" || document.body.dataset.error,
@@ -78,7 +78,8 @@ test("a fragment moved out of a browser pool runs in no tab; reactivated, it run
   const exported = await hook(page, "__exportFragment", id, true);
   expect(exported.error).toBeUndefined();
   const names = (exported.value as [string, unknown][]).map(([name]) => name);
-  expect(names.some((n) => /^Fragment_[0-9a-f]{64}\.sqlite$/.test(n))).toBe(true);
+  // A new pool's layout, workerd's: `<uniqueKey>/<id>.sqlite`.
+  expect(names.some((n) => /^fragment-Fragment\/[0-9a-f]{64}\.sqlite$/.test(n))).toBe(true);
   expect((await hook(page, "__handedOver", id)).value).toEqual({ at: "now", to: "elsewhere" });
 
   // Not here, and not in a second tab, nor after a reload: the marker is in OPFS.
@@ -140,13 +141,14 @@ function alarmIds(bytes: Record<string, number> | Uint8Array): string[] {
   }
 }
 
+// In celld's (deprecated) format each shard keeps CellB's own alarm index, `__cellb_alarms.sqlite`.
 test("the shards' alarm indexes are exported as one, and imported to the shard of each object", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   const id = `alpha-${Date.now().toString(36)}`;
   const f = await alpha();
-  await join2(page);
+  await join2(page, "celld");
   await expect.poll(() => owned(page)).toBe("0,1");
   await hook(page, "__addFragment", { id, ...f });
   // Objects until both shards own some, each with an alarm.
@@ -184,7 +186,8 @@ test("an import with overwrite replaces every shard's cells, not only those it w
   test.setTimeout(120_000);
   const id = `alpha-${Date.now().toString(36)}`;
   const f = await alpha();
-  await join2(page);
+  // celld's (deprecated) format: the subset leaves CellB's alarm index behind (checked below).
+  await join2(page, "celld");
   await expect.poll(() => owned(page)).toBe("0,1");
   await hook(page, "__addFragment", { id, ...f });
   const ids: string[] = [];
