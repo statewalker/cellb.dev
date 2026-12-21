@@ -220,6 +220,7 @@ export const scenarios: Record<string, Scenario> = {
   facets: { steps: [{ path: "/" }, { path: "/" }] },
   // conformance/projects (ours): API coverage beyond celld's examples.
   "queues-api": {
+    judge: "workerd-serve",
     steps: [{ path: "/errors" }, { path: "/send" }, { waitMs: 8000 }, { path: "/log" }],
   },
   "static-assets": {
@@ -425,13 +426,14 @@ export const scenarios: Record<string, Scenario> = {
   },
   "d1-details": { steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }] },
   "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"] },
-  "kv-details": { steps: [{ path: "/" }] },
+  "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
   },
   "sql-ingest": { steps: [{ path: "/" }] },
   "miniflare2-details": { steps: ["/storage", "/stub"].map((path) => ({ path })) },
   "queues-details": {
+    judge: "workerd-serve",
     steps: [{ path: "/validate" }, { path: "/send" }, { waitMs: 3500 }, { path: "/log" }],
     mask: ["oldestMessageTimestamp"],
   },

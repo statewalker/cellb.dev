@@ -12,9 +12,6 @@ export const differs: Record<string, string> = {
   d1: CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
   "d1-details": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
   "sql-ingest": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "kv-details": CELLD("celld's KV code where workerd serve has its own KV"),
-  "queues-api": CELLD("celld's queue code where workerd serve has its own queues"),
-  "queues-details": CELLD("celld's queue code where workerd serve has its own queues"),
   "do-ids": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),

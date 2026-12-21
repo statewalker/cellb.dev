@@ -12,8 +12,8 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
 | Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes (celld's code) | yes | `kv`, `kv-values` |
-| Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
+| KV | supported | yes: celld's storage, workerd serve's binding | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
+| Queues | supported | yes: celld's queue cell, workerd serve's binding | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
 | D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
@@ -63,9 +63,11 @@ those transcripts, and that CellB matches:
   prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
   celld. There is no Durable Object bookmark API, as on celld.
-- KV and Queues errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`). R2's
-  carry workerd serve's (`<op>: <message> (<code>)`), where celld's say
-  `R2 <op> (binding <NAME>): …`.
+- KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:
+  400 …`, `Queue send failed: Payload Too Large`, `<op>: <message> (<code>)` for R2 (celld says
+  `R2 <op> (binding <NAME>): …`), with workerd's checks (a Queue takes any delay, KV refuses `"."`),
+  message ids of 32 hex digits and `bytes` bodies as an `ArrayBuffer` in `queue()`
+  ([KV](services/kv.md), [Queues](services/queues.md), [R2](services/r2.md)).
 - Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
   refuses).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
