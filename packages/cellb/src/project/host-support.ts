@@ -89,8 +89,10 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   // 2026-03-17), else "arraybuffer".
   "websocket_standard_binary_type",
   "no_websocket_standard_binary_type",
-  // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
+  // A WebSocketPair end replies to a close frame by itself (on from 2026-04-07), else it is
+  // half-open; accept({ allowHalfOpen }) decides either way.
   "web_socket_auto_reply_to_close",
+  "web_socket_manual_reply_to_close",
   // workerd's navigator (on from 2022-03-21), with language and languages (from 2025-05-19).
   "global_navigator",
   "no_global_navigator",

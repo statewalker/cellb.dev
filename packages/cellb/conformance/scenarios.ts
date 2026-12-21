@@ -661,6 +661,37 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/codes" }, { path: "/reasons" }],
     judge: "workerd-serve",
   },
+  // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
+  // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
+  // never does (statewalker/cellb.dev#274).
+  "ws-auto-reply": {
+    steps: [
+      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+      ...["/options", "/hibernatable", "/hibernatable-reply"],
+    ].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "ws-auto-reply-manual": {
+    steps: [
+      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+      ...["/options", "/hibernatable", "/hibernatable-reply"],
+    ].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "ws-auto-reply-early": {
+    steps: [
+      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+      ...["/options", "/hibernatable", "/hibernatable-reply"],
+    ].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "ws-auto-reply-early-on": {
+    steps: [
+      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+      ...["/options", "/hibernatable", "/hibernatable-reply"],
+    ].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
   "kv-values": { steps: [{ path: "/write" }, { path: "/read" }], judge: "workerd-serve" },
   "alarm-retry": {
     steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }],

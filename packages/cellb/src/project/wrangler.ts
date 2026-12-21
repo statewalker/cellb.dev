@@ -1273,18 +1273,22 @@ export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`
  * (on from compatibility date 2026-03-17, `no_websocket_standard_binary_type` turns it off),
- * `pedantic_wpt` (`non_pedantic_wpt` turns it off) and `websocket_close_reason_byte_limit` (on
- * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off).
+ * `pedantic_wpt` (`non_pedantic_wpt` turns it off), `websocket_close_reason_byte_limit` (on
+ * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off) and
+ * `web_socket_auto_reply_to_close` (on from 2026-04-07, `web_socket_manual_reply_to_close` turns
+ * it off).
  */
 export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
+  autoReplyToClose: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
     pedanticWpt: compatibilityFlagOn(config, "pedantic_wpt"),
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
+    autoReplyToClose: compatibilityFlagOn(config, "web_socket_auto_reply_to_close"),
   };
 }
 

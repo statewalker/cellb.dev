@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+**94 of 96** scenarios `workerd serve` records get the same answers from CellB.
 18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -28,7 +28,7 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Cron triggers | 1 | 1 | 1 | 0 | 0 |
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
-| WebSockets, hibernation | 15 | 15 | 15 | 0 | 0 |
+| WebSockets, hibernation | 19 | 19 | 19 | 0 | 0 |
 | Durable Object facets | 2 | 0 | 0 | 0 | 2 |
 | Dynamic Workers (Worker Loader) | 7 | 0 | 0 | 0 | 7 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
@@ -87,6 +87,10 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | WebSockets, hibernation | `ws-close-rules` | alike | workerd serve |
 | WebSockets, hibernation | `ws-close-rules-dated` | alike | workerd serve |
 | WebSockets, hibernation | `ws-close-rules-pedantic` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-manual` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-early` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-early-on` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-constructor-gaps` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-allow-half-open` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-buffered-amount` | alike | workerd serve |
@@ -167,14 +171,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 16 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 17 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 133 | a Worker can tell CellB from workerd |
+| differs | 132 | a Worker can tell CellB from workerd |
 
-Of the 133 that differ, **32** differ for a new project (no flags, the
-release's date 2026-12-17); the other 101 only for an older date or a flag named in
+Of the 132 that differ, **32** differ for a new project (no flags, the
+release's date 2026-12-17); the other 100 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -348,7 +352,7 @@ release's date 2026-12-17); the other 101 only for an older date or a flag named
 | `encoder_stream_spec_compliant_backpressure` | `no_encoder_stream_spec_compliant_backpressure` | 2026-03-24 |  |  | on | differs (old dates, flags) | CellB: `TextEncoderStream`/`TextDecoderStream` start with backpressure (readable high water mark 0) (the host's, Node's and Chromium's). workerd without the flag: a high water mark of 1. |
 | `spec_compliant_property_attributes` | `no_spec_compliant_property_attributes` |  |  | yes | off | **differs** (new projects too) | The host's classes follow Web IDL (constructor and method `length`, accessor names, constants); workerd without the flag gives `length` 0 and nameless accessors. |
 | `workflows_preserve_non_retryable_error_message` | `workflows_replace_non_retryable_error_message` | 2026-05-14 |  |  | on | honoured | By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message. Code: `src/bindings/workflows.ts#engineFlags`. |
-| `web_socket_auto_reply_to_close` | `web_socket_manual_reply_to_close` | 2026-04-07 |  |  | on | differs (old dates, flags) | A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING. |
+| `web_socket_auto_reply_to_close` | `web_socket_manual_reply_to_close` | 2026-04-07 |  |  | on | honoured | By date and flag: a WebSocketPair end that `accept()` gives no `allowHalfOpen` replies to a close frame by itself and is CLOSED in its `close` event, or, without the flag, is half-open as workerd's: CLOSING in its `close` event, still able to send, its own `close()` the reply. `accept({ allowHalfOpen })` decides either way (any value but `undefined`, by its truthiness, as JSG's). A hibernatable end (`ctx.acceptWebSocket()`) never replies by itself, whatever the date, as workerd's. `new WebSocket()` clients are the host's, which reply by themselves (as with the flag). Code: `src/project/wrangler.ts#webSocketFlagsOf`, `src/ws/server.ts#webSocketPairClass`, `src/ws/server.ts#CfWebSocket`, `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`. |
 | `enable_ctx_version_metadata` |  |  |  | yes | off | not-applicable | `ctx.version` is not in CellB. |
 | `no_resizable_array_buffer_in_blob` | `resizable_array_buffer_in_blob` |  |  |  | off | differs (old dates, flags) | A `Blob` of a resizable ArrayBuffer is the host's: Node takes it (as without the flag), Chromium refuses it (as with it). |
 | `diagnostics_channel_has_subscribers_getter` | `no_diagnostics_channel_has_subscribers_getter` | 2026-05-19 |  |  | on | differs (old dates, flags) | CellB: `Channel.hasSubscribers` is a getter (Node's own module; CellB's polyfill in Chromium) (the host's, Node's and Chromium's). workerd without the flag: a method. |

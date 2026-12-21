@@ -61,9 +61,13 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
     and sent in order with the sends around it;
   - `onopen`, `onmessage`, `onclose` and `onerror` are event handlers: `null` by default, `null`
     when given a non-object, and the handler runs where it was first set among the listeners;
-  - `accept({ allowHalfOpen: true })` does not reply to the peer's close: the end stays CLOSING
-    after its `close` event until its own `close()` (otherwise the reply is automatic, as with
-    `web_socket_auto_reply_to_close`).
+  - an end replies to the peer's close by itself, and is CLOSED in its `close` event, under
+    `web_socket_auto_reply_to_close` (on from compatibility date 2026-04-07); without it the end
+    is half-open: CLOSING in its `close` event, still able to send, and its own `close()` is the
+    reply. `accept({ allowHalfOpen })` picks either mode whatever the date. A hibernatable socket
+    (`ctx.acceptWebSocket()`) never replies by itself, whatever the date: `webSocketClose()`
+    sees it CLOSING, and its `close()` is the reply. The `ws-auto-reply*` projects check four
+    configurations against `workerd serve`.
 - A stub's `fetch()` answered with a WebSocket to a request without `Upgrade: websocket` rejects
   with workerd's TypeError.
 - `new WebSocket(url)` is the host's client socket answering as workerd's: `binaryType` takes

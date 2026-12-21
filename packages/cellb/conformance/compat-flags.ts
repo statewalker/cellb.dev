@@ -712,9 +712,14 @@ export const STATUS: Record<string, FlagStatus> = {
     ["src/bindings/workflows.ts#engineFlags"],
     "By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message.",
   ),
-  web_socket_auto_reply_to_close: differsAs(
-    "enabled",
-    "A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING.",
+  web_socket_auto_reply_to_close: honoured(
+    [
+      "src/project/wrangler.ts#webSocketFlagsOf",
+      "src/ws/server.ts#webSocketPairClass",
+      "src/ws/server.ts#CfWebSocket",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: a WebSocketPair end that `accept()` gives no `allowHalfOpen` replies to a close frame by itself and is CLOSED in its `close` event, or, without the flag, is half-open as workerd's: CLOSING in its `close` event, still able to send, its own `close()` the reply. `accept({ allowHalfOpen })` decides either way (any value but `undefined`, by its truthiness, as JSG's). A hibernatable end (`ctx.acceptWebSocket()`) never replies by itself, whatever the date, as workerd's. `new WebSocket()` clients are the host's, which reply by themselves (as with the flag).",
   ),
   enable_ctx_version_metadata: notApplicable("`ctx.version` is not in CellB."),
   no_resizable_array_buffer_in_blob: differs(

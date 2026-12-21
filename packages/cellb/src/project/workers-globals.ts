@@ -15,6 +15,7 @@ import {
   redirectError,
   standardBinaryType,
 } from "cellb:compat";
+import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
   gatedClearInterval,
   gatedClearTimer,
@@ -30,6 +31,11 @@ import {
   webSocketPairClass,
   workersWebSocketWithin,
 } from "cellb:ws";
+
+import type { WorkerGlobalsFlags } from "./worker-globals-flags.js";
+
+/** The bundle's flags for the globals below ("cellb:globals-flags", worker-globals-flags.ts). */
+const globalsFlags = globalsFlagsAny as WorkerGlobalsFlags;
 
 export {
   CloseEvent,
@@ -68,12 +74,14 @@ export const WebSocket = network
 
 /**
  * The project's `websocket_standard_binary_type`, `pedantic_wpt` and
- * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle).
+ * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle), and its
+ * `web_socket_auto_reply_to_close` ("cellb:globals-flags").
  */
 export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
+  autoReplyToClose: globalsFlags.autoReplyToClose,
 });
 
 /**

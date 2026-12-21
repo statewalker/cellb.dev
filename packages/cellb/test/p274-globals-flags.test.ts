@@ -1,0 +1,68 @@
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import { createProjectRuntime } from "../src/index.js";
+import { nodeSqliteOpener } from "../src/node.js";
+import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
+import { workerGlobalsFlagsOf } from "../src/project/worker-globals-flags.js";
+import { type WranglerConfig, webSocketFlagsOf } from "../src/project/wrangler.js";
+import { webSocketPairClass } from "../src/ws/server.js";
+
+// The compatibility flags that shape the globals Worker code sees (worker-globals-flags.ts), by
+// date and by flag as workerd compiles them (statewalker/cellb.dev#274). The conformance
+// scenarios (ws-auto-reply*, …) compare the behaviour with `workerd serve`.
+const config = (date: string, ...flags: string[]): WranglerConfig => ({
+  compatibility_date: date,
+  compatibility_flags: flags,
+});
+
+/** The project's unsupported flags: those CellB reports. */
+async function reported(...flags: string[]): Promise<string[]> {
+  const p = createProjectRuntime(
+    { compatibility_date: "2026-12-17", compatibility_flags: flags },
+    { default: {} },
+    { openSql: nodeSqliteOpener(), files: new MemFilesApi() },
+  );
+  try {
+    return p.unsupported;
+  } finally {
+    await p.runtime.close();
+  }
+}
+
+describe("P274 the globals' compatibility flags", () => {
+  it("replies to a close frame by itself from 2026-04-07 (web_socket_auto_reply_to_close)", () => {
+    expect(webSocketFlagsOf(config("2026-04-06")).autoReplyToClose).toBe(false);
+    expect(webSocketFlagsOf(config("2026-04-07")).autoReplyToClose).toBe(true);
+    expect(
+      webSocketFlagsOf(config("2026-04-06", "web_socket_auto_reply_to_close")).autoReplyToClose,
+    ).toBe(true);
+    expect(
+      webSocketFlagsOf(config("2026-12-17", "web_socket_manual_reply_to_close")).autoReplyToClose,
+    ).toBe(false);
+    expect(workerGlobalsFlagsOf(config("2026-04-06")).autoReplyToClose).toBe(false);
+  });
+
+  it("makes a pair's ends half-open without web_socket_auto_reply_to_close", async () => {
+    const flags = { standardBinaryType: true, pedanticWpt: false, reasonByteLimit: true };
+    const states = async (autoReplyToClose: boolean) => {
+      const Pair = webSocketPairClass({ ...flags, autoReplyToClose });
+      const [client, server] = new Pair();
+      client.accept();
+      server.accept();
+      const seen = new Promise((resolve) =>
+        client.addEventListener("close", () => resolve(client.readyState)),
+      );
+      server.close(1000);
+      return seen;
+    };
+    expect(await states(true)).toBe(3);
+    expect(await states(false)).toBe(2);
+  });
+
+  it("does not report the disable flags it honours", async () => {
+    for (const flag of ["web_socket_manual_reply_to_close"]) {
+      expect(KNOWN_COMPATIBILITY_FLAGS).toContain(flag);
+      expect(await reported(flag)).toEqual([]);
+    }
+  });
+});

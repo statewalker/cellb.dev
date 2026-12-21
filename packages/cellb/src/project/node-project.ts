@@ -50,6 +50,11 @@ import {
   preparedCacheDir,
   preparedCacheKey,
 } from "./prepared-cache.js";
+import {
+  globalsFlagsModuleSource,
+  type WorkerGlobalsFlags,
+  workerGlobalsFlagsOf,
+} from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -237,6 +242,8 @@ export async function bundleWorker(
      * compatibility date).
      */
     navigator?: { global: boolean; language: boolean };
+    /** The globals' compatibility flags (worker-globals-flags.ts; default: a new project's). */
+    globalsFlags?: WorkerGlobalsFlags;
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
   } = {},
@@ -419,6 +426,14 @@ export async function bundleWorker(
             contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
+          b.onResolve({ filter: /^cellb:globals-flags$/ }, () => ({
+            path: "globals-flags",
+            namespace: "cells-globals-flags",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "cells-globals-flags" }, () => ({
+            contents: globalsFlagsModuleSource(opts.globalsFlags),
+            loader: "js",
+          }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
             path: "fetch",
             namespace: "cells-fetch",
@@ -568,6 +583,7 @@ export async function loadNodeProject(
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
         navigator: navigatorFlagsOf(config),
+        globalsFlags: workerGlobalsFlagsOf(config),
         redirectError: redirectsOf(config).redirectError,
         scope,
         rules: config.rules,
