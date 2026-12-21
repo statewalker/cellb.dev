@@ -31,6 +31,11 @@ import { installOutbound } from "../src/outbound.ts";
 import { serveNode } from "../src/serve-node.ts";
 import { runSmoke } from "../src/smoke.ts";
 
+// Worker code here reaches a server on 127.0.0.1: CellB, as workerd serve, refuses loopback and
+// private addresses unless the host opens them (`network`, @statewalker/cellb 0.25+; typed loosely
+// while the examples use the released 0.24).
+const PRIVATE_NETWORK = { network: { allow: ["public", "private"] } } as object;
+
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
 const port = Number(args[args.indexOf("--port") + 1] || 0) || (flag("smoke") ? 0 : 8787);
@@ -110,6 +115,7 @@ if (flag("fresh") || flag("smoke") || flag("export"))
   rmSync(data, { recursive: true, force: true });
 mkdirSync(data, { recursive: true });
 const loaded = await loadProject(project, {
+  ...PRIVATE_NETWORK,
   data,
   ai: { baseUrl: model.url, models: { "*": "scripted" } },
   // Without an engine, CellB reports the binding and Cloudflare OS turns gadget exports off.

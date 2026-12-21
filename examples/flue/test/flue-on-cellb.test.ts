@@ -8,6 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeLlm } from "./fake-llm.js";
 import { whoamiScript, wrongIdentities } from "./whoami.js";
 
+// Worker code here reaches a server on 127.0.0.1: CellB, as workerd serve, refuses loopback and
+// private addresses unless the host opens them (`network`, @statewalker/cellb 0.25+; typed loosely
+// while the examples use the released 0.24).
+const PRIVATE_NETWORK = { network: { allow: ["public", "private"] } } as object;
+
 // The app as Flue's own Cloudflare build emits it (`vite build`: flue() + @cloudflare/vite-plugin).
 const built = join(import.meta.dirname, "../dist/flue_example");
 
@@ -41,6 +46,7 @@ describe("a Flue agent app on cellb", () => {
 
   it("loads with nothing unsupported and answers a prompt through a tool call", async () => {
     const { runtime, unsupported } = await loadProject(deployment(llm.baseUrl), {
+      ...PRIVATE_NETWORK,
       ai: { baseUrl: llm.baseUrl, models: { "*": "tiny" } }, // env.AI, for the `cloud` agent
     });
     try {
@@ -79,6 +85,7 @@ describe("a Flue agent app on cellb", () => {
   it("answers through Workers AI: Flue's cloudflare provider on cellb's env.AI", async () => {
     const before = llm.requests.length;
     const { runtime, unsupported } = await loadProject(deployment(llm.baseUrl), {
+      ...PRIVATE_NETWORK,
       ai: {
         baseUrl: llm.baseUrl,
         models: { "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "tiny-cf" },
@@ -105,7 +112,7 @@ describe("a Flue agent app on cellb", () => {
   }, 60_000);
 
   it("streams a reply live over SSE and runs two conversations at once", async () => {
-    const { runtime } = await loadProject(deployment(llm.baseUrl));
+    const { runtime } = await loadProject(deployment(llm.baseUrl), PRIVATE_NETWORK);
     try {
       const clientFor = (id: string) =>
         createFlueClient({
@@ -151,7 +158,7 @@ describe("a Flue agent app on cellb", () => {
 describe("concurrent conversations on cellb (Node)", () => {
   it("each conversation's tool sees its own agent context", async () => {
     const llm = await startFakeLlm(whoamiScript, { delayMs: 30 });
-    const { runtime } = await loadProject(deployment(llm.baseUrl));
+    const { runtime } = await loadProject(deployment(llm.baseUrl), PRIVATE_NETWORK);
     try {
       const ids = Array.from({ length: 8 }, (_, i) => `who-${i}`);
       const results = await Promise.all(
@@ -184,7 +191,10 @@ describe("a Flue conversation moving between cellb nodes", () => {
 
   const node = async (dir: string, store: ObjectStore, name: string) =>
     // No `data`: cells in memory, so node B has nothing local, only the bucket.
-    loadProject(dir, { bucket: celldBucket(store, { node: name, leaseTtlMs: 3_000 }) });
+    loadProject(dir, {
+      ...PRIVATE_NETWORK,
+      bucket: celldBucket(store, { node: name, leaseTtlMs: 3_000 }),
+    });
 
   it("finishes on node B a submission node A was running when it stopped", async () => {
     const dir = deployment(llm.baseUrl);
