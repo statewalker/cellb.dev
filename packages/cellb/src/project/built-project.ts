@@ -4,7 +4,8 @@
  *   wrangler.json   the project's configuration (`main` → "worker.js", `assets.directory` → "assets")
  *   worker.js       `main` bundled for a browser realm (bundleWorkerForBrowser), if there is a `main`
  *   assets/…        the files of `assets.directory`, as they are
- *   cellb.json      this manifest: the format, and the asset paths (a static host cannot list a folder)
+ *   cellb.json      this manifest: the format, the asset paths (a static host cannot list a folder)
+ *                   and each asset's modification time in the sources (a copy's is another)
  *
  * Platform-neutral: it reads through a `ProjectReader` (Node's fs, `fetch` of a URL, a FilesApi).
  */
@@ -34,6 +35,14 @@ export interface BuildManifest {
   main: string | null;
   /** The asset files, as paths under `assets/` ("/index.html", "/css/site.css"). */
   assets: string[];
+  /**
+   * Each asset's modification time in the project's sources, in ns since the epoch, as a decimal
+   * string (`{ "/index.html": "1767225600000000000" }`): the time `workerd serve` hashes into the
+   * asset's ETag. A loaded folder's assets take it whatever reads them, not the copy's own time
+   * (a static host's, or none over HTTP). Builds made before it have none: their assets take the
+   * reader's time, or, where it has none, the SHA-256 of their bytes as their ETag.
+   */
+  modified?: Record<string, string>;
 }
 
 /** A built project in memory: what `browserProjectRuntime` takes. */
@@ -53,14 +62,18 @@ export interface ProjectReader {
   modified?(path: string): Promise<bigint | undefined>;
 }
 
-/** An asset as `reader` gives it: its bytes, with its mtime when the reader has one. */
+/**
+ * An asset as `reader` gives it: its bytes, with its mtime: `modified` where it is known
+ * otherwise (a build's, from the sources), else the reader's when it has one.
+ */
 export async function readAsset(
   reader: ProjectReader,
   path: string,
+  modified?: bigint,
 ): Promise<AssetFile | undefined> {
   const bytes = await reader.bytes(path);
   if (!bytes) return undefined;
-  const modified = await reader.modified?.(path);
+  modified ??= await reader.modified?.(path);
   return modified === undefined ? bytes : { bytes, modified };
 }
 
@@ -161,6 +174,16 @@ export async function readBuildManifest(reader: ProjectReader): Promise<BuildMan
   if (!manifest) return undefined;
   if (manifest.format !== BUILD_FORMAT)
     throw new Error(`${BUILD_MANIFEST}: unknown format ${JSON.stringify(manifest.format)}`);
+  const { modified } = manifest;
+  if (modified !== undefined) {
+    if (typeof modified !== "object" || modified === null || Array.isArray(modified))
+      throw new Error(`${BUILD_MANIFEST}: modified is not an object of times`);
+    for (const [path, time] of Object.entries(modified))
+      if (typeof time !== "string" || !/^-?\d+$/.test(time))
+        throw new Error(
+          `${BUILD_MANIFEST}: modified[${JSON.stringify(path)}] is not a time in ns: ${JSON.stringify(time)}`,
+        );
+  }
   return manifest;
 }
 
@@ -182,8 +205,11 @@ export async function readBuiltProject(
   const assets: AssetFiles = new Map();
   await Promise.all(
     manifest.assets.map(async (p) => {
-      const file = await readAsset(reader, `${BUILT_ASSETS}${p}`);
-      if (!file) throw new Error(`${BUILT_ASSETS}${p} is missing from the built folder`);
+      const path = `${BUILT_ASSETS}${p}`;
+      // Its time in the sources (workerd serve's ETag hashes it) before the copy's own.
+      const time = manifest.modified?.[p];
+      const file = await readAsset(reader, path, time === undefined ? undefined : BigInt(time));
+      if (!file) throw new Error(`${path} is missing from the built folder`);
       assets.set(p, file);
     }),
   );

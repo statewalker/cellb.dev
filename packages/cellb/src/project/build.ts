@@ -27,7 +27,8 @@ export interface BuildProjectOptions {
 /**
  * `cellb build`: writes the project in `dir` as a folder any static host serves and
  * `loadProject` (browser or Node) loads: `wrangler.json`, `worker.js` (`main` bundled for a
- * browser realm, with nodejs_compat when the flags ask for it), `assets/` and `cellb.json`.
+ * browser realm, with nodejs_compat when the flags ask for it), `assets/` and `cellb.json` (the
+ * asset paths, and each asset's mtime here, which its ETag hashes as workerd serve's does).
  */
 export async function buildProject(
   dir: string,
@@ -60,11 +61,18 @@ export async function buildProject(
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, bytes);
   }
+  const paths = [...assets.keys()].sort();
   const manifest: BuildManifest = {
     format: BUILD_FORMAT,
     main: code !== null ? BUILT_WORKER : null,
-    assets: [...assets.keys()].sort(),
+    assets: paths,
   };
+  // Each asset's time here, in the sources, to the ns: what workerd serve's ETag of it hashes,
+  // and what the copies' times (a static host's, none over HTTP) are not.
+  if (paths.length)
+    manifest.modified = Object.fromEntries(
+      paths.map((p) => [p, String((assets.get(p) as { modified: bigint }).modified)]),
+    );
   // Written last: a folder with a manifest is a complete build.
   writeFileSync(join(outDir, BUILD_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
