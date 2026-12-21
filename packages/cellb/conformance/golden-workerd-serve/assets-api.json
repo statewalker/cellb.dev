@@ -92,6 +92,21 @@
       "body": ""
     },
     {
+      "request": "GET /docs/",
+      "headers": {
+        "x-served-by": "assets-api",
+        "x-docs": "yes",
+        "location": null,
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-length": "11",
+        "content-range": null,
+        "etag": "\"d54c49194241adff-b-18867251edfa0000\""
+      },
+      "status": 200,
+      "contentType": "text/html; charset=utf-8",
+      "body": "docs index\n"
+    },
+    {
       "request": "GET /style.css",
       "headers": {
         "x-served-by": "assets-api",

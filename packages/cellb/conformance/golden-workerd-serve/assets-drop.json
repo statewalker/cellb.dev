@@ -29,6 +29,15 @@
       "body": "about\n"
     },
     {
+      "request": "GET /about/",
+      "headers": {
+        "location": "/about"
+      },
+      "status": 307,
+      "contentType": null,
+      "body": ""
+    },
+    {
       "request": "GET /about.html",
       "headers": {
         "location": "/about"
@@ -45,6 +54,15 @@
       "status": 200,
       "contentType": "text/html; charset=utf-8",
       "body": "docs\n"
+    },
+    {
+      "request": "GET /docs/",
+      "headers": {
+        "location": "/docs"
+      },
+      "status": 307,
+      "contentType": null,
+      "body": ""
     },
     {
       "request": "GET /docs/index.html",
