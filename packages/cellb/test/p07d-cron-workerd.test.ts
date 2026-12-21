@@ -93,7 +93,11 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     const data = mkdtempSync(join(tmpdir(), "cellb-cron-data-"));
     const clock = new FakeClock(Date.parse("2026-01-01T00:00:30Z"));
     const rt = await start(data, clock);
-    await until(clock, () => schedule(data).alarm?.length === 1, "the schedule's alarm");
+    const isArmed = () => {
+      const s = schedule(data);
+      return s.alarm?.length === 1 && s.kv?.at !== undefined;
+    };
+    await until(clock, isArmed, "the schedule's alarm and entries");
     const armed = schedule(data);
     expect(armed.kv).toEqual({ name: "w", at: Date.parse("2026-01-01T00:01:00Z"), owed: null });
     expect(armed.alarm).toEqual([
@@ -151,7 +155,9 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     old.close();
     const clock = new FakeClock(Date.parse("2026-01-01T00:10:30Z"));
     const rt = await start(data, clock);
-    await until(clock, () => schedule(data).kv?.fired !== undefined, "the missed occurrence's end");
+    // The move writes the old state's last occurrence (00:00) as `fired` before 00:01 runs.
+    const missed = Date.parse("2026-01-01T00:01:00Z");
+    await until(clock, () => schedule(data).kv?.fired === missed, "the missed occurrence's end");
     // The alarm workerd's schedule would have armed after 00:00 ran: due, so it runs now.
     expect(await runs(rt)).toEqual([{ cron: "* * * * *", at: "2026-01-01T00:01:00.000Z" }]);
     expect(readdirSync(data).filter((f) => f.startsWith("__cellb"))).toEqual([]);
