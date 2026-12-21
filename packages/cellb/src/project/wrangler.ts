@@ -430,10 +430,16 @@ export function createProjectRuntime(
   module: WorkerModule,
   host: ProjectHost,
 ): ProjectRuntime {
+  // The storage format the runtime keeps its objects in (core/runtime.ts decides it the same way):
+  // the host's, else its storage's, else the default (`CELLB_STORAGE_FORMAT`). Every binding
+  // follows it, so a format named by the storage or the environment alone lays data out as one
+  // named by the host.
+  const format = host.format ?? host.storage?.format ?? defaultStorageFormat();
+  const workerdFormat = format === "workerd";
   // workerd serve's names of D1 databases without an id (statewalker/cellb.dev#516), and the
   // names CellB gave them before, to find what it kept under them.
-  const d1Former = host.format === "workerd" ? formerD1Names(config) : {};
-  config = withResourceIds(config, host.format);
+  const d1Former = workerdFormat ? formerD1Names(config) : {};
+  config = withResourceIds(config, format);
   const unsupported: string[] = [];
   // What this host supports (host-support.ts): the same table hostDescription() publishes.
   const support = bindingSupport(host);
@@ -458,8 +464,6 @@ export function createProjectRuntime(
   // Class migrations, applied once per tag and recorded with the project's data (#182).
   // `new_classes` are KV-backed on Cloudflare; SQLite here (a superset).
   // In workerd's format, as workerd serve derives them from the config, with nothing recorded.
-  const workerdFormat =
-    (host.format ?? host.storage?.format ?? defaultStorageFormat()) === "workerd";
   const classes = workerdFormat
     ? workerdClassMigrations(
         config.migrations ?? [],
@@ -558,7 +562,7 @@ export function createProjectRuntime(
   if (config.d1_databases?.length) {
     const d1 = binding(host, "d1", "d1_databases");
     worker.__D1Database = d1.D1DatabaseObject;
-    if (host.format === "workerd") {
+    if (workerdFormat) {
       worker.__D1Legacy = d1.LegacyD1Object;
       durableObjects[D1_OBJECTS] = {
         className: "__D1Database",
@@ -969,7 +973,7 @@ export function createProjectRuntime(
     if (former.length) d1Env[D1_FORMER_NAMES] = Object.fromEntries(former);
     if (env[D1_LEGACY_OBJECTS]) {
       const names = (config.d1_databases ?? [])
-        .map((d) => (host.format === "workerd" && d.preview_database_id) || d.database_id)
+        .map((d) => (workerdFormat && d.preview_database_id) || d.database_id)
         .flatMap((n) => (n && d1Former[n] ? [d1Former[n], n] : n ? [n] : []))
         .filter((n) => kept("__D1Database", "cells:v1:d1:__D1Database", n));
       if (!has || names.length) {
@@ -982,7 +986,7 @@ export function createProjectRuntime(
   for (const d1 of config.d1_databases ?? []) {
     const { makeD1Binding, d1Fetcher } = binding(host, "d1", "d1_databases");
     // workerd serve names a database by its `preview_database_id`, else its `database_id`.
-    const database = (host.format === "workerd" && d1.preview_database_id) || d1.database_id;
+    const database = (workerdFormat && d1.preview_database_id) || d1.database_id;
     env[d1.binding] = makeD1Binding({
       fetcher: d1Fetcher(d1Env.DATABASE, database as string) as never,
     });

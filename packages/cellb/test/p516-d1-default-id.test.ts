@@ -108,3 +108,24 @@ describe("P516 a D1 database without database_id, in workerd's format", () => {
     expect(readdirSync(data).some((f) => f.startsWith("__D1Database_workerd"))).toBe(false);
   });
 });
+
+describe("P516 D1 in workerd's format when no load option names the format", () => {
+  it("is kept where workerd serve keeps it, as the runtime's other objects are", async () => {
+    const data = temp("p516-env-");
+    const before = process.env.CELLB_STORAGE_FORMAT;
+    process.env.CELLB_STORAGE_FORMAT = "workerd";
+    try {
+      const p = await loadProject(project({ database_name: "named" }), { data });
+      try {
+        for (const b of [CREATE, INSERT])
+          await p.fetch(new Request("http://x/", { method: "POST", body: JSON.stringify(b) }));
+      } finally {
+        await p.close();
+      }
+    } finally {
+      if (before === undefined) delete process.env.CELLB_STORAGE_FORMAT;
+      else process.env.CELLB_STORAGE_FORMAT = before;
+    }
+    expect(d1Files(data)).toEqual([`${idOf("DB")}.sqlite`, "metadata.sqlite"]);
+  });
+});
