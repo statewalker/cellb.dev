@@ -1,9 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   cpSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -15,7 +18,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
-import { loadProject } from "../src/node.js";
+import { DurableObject } from "../src/core/durable-object.js";
+import { createCellRuntime, runInDurableObject } from "../src/index.js";
+import { loadProject, nodeSqliteOpener } from "../src/node.js";
 
 // CellB's data directory, in workerd's storage format, as `workerd serve --data-dir` keeps it
 // (statewalker/cellb.dev#274): each Durable Object namespace in `<data>/<uniqueKey>/`
@@ -241,6 +246,75 @@ export default {
 };
 `;
 
+// Every kind of storage at once: a user Durable Object, a D1 database without an id (named by its
+// binding, statewalker/cellb.dev#516), KV, an R2 bucket and a queue (no consumer: the message
+// stays in its shard).
+const ALL_CONFIG = {
+  name: "all",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  durable_objects: { bindings: [{ name: "C", class_name: "Counter" }] },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["Counter"] }],
+  d1_databases: [{ binding: "DB", database_name: "named" }],
+  kv_namespaces: [{ binding: "KV", id: "kv-1" }],
+  r2_buckets: [{ binding: "B", bucket_name: "bucket" }],
+  queues: { producers: [{ binding: "Q", queue: "work" }] },
+};
+const ALL_WORKER = `import { DurableObject } from "cloudflare:workers";
+export class Counter extends DurableObject {
+  async bump() {
+    const n = ((await this.ctx.storage.get("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    return n;
+  }
+}
+export default {
+  async fetch(request, env) {
+    const step = new URL(request.url).pathname.slice(1);
+    switch (step) {
+      case "do": return Response.json(await env.C.getByName("c").bump());
+      case "d1":
+        await env.DB.exec("CREATE TABLE IF NOT EXISTS t (v TEXT)");
+        await env.DB.prepare("INSERT INTO t VALUES (?)").bind("x").run();
+        return Response.json((await env.DB.prepare("SELECT count(*) AS n FROM t").first()).n);
+      case "kv":
+        await env.KV.put("small", "v");
+        await env.KV.put("big", "y".repeat(5000));
+        return Response.json(await env.KV.get("small"));
+      case "r2":
+        await env.B.put("k", "hello");
+        return Response.json(await (await env.B.get("k")).text());
+      case "q":
+        await env.Q.send({ n: 1 });
+        return Response.json("sent");
+      case "read":
+        return Response.json({
+          do: await env.C.getByName("c").bump(),
+          d1: (await env.DB.prepare("SELECT count(*) AS n FROM t").first()).n,
+          kv: [await env.KV.get("small"), (await env.KV.get("big"))?.length],
+          r2: await (await env.B.get("k"))?.text(),
+        });
+    }
+    return new Response("?", { status: 404 });
+  },
+};
+`;
+const allProject = () => writeProject(ALL_CONFIG, ALL_WORKER);
+const ALL_STEPS = ["/do", "/d1", "/kv", "/r2", "/q"];
+
+/** Ids and names drawn at random (R2's blob names), as what they stand for. */
+const R2_BLOB = /^r2\/blobs\/[0-9a-f]{32}$/;
+const listed = (dir: string) => entries(dir).map((f) => (R2_BLOB.test(f) ? "r2/blobs/<blob>" : f));
+/** A SQLite database's settings and schema, and how many rows each table holds. */
+function shape(path: string) {
+  const { settings, schema, tables } = canonical(path);
+  return {
+    settings,
+    schema,
+    counts: Object.fromEntries(Object.entries(tables).map(([t, rows]) => [t, rows.length])),
+  };
+}
+
 describe.skipIf(!esbuild)("P08j CellB's data directory as workerd serve's", () => {
   it("an object on the SQL API: the same files, byte for byte", async () => {
     await compare(() => copyProject("sql-counter"), ["/", "/"]);
@@ -274,7 +348,38 @@ describe.skipIf(!esbuild)("P08j CellB's data directory as workerd serve's", () =
   }, 60_000);
 });
 
+describe.skipIf(!esbuild)("P08j CellB's data directory with every kind of storage", () => {
+  it("the same files where workerd serve keeps them; byte for byte but what is random", async () => {
+    const wd = temp("p08j-workerd-");
+    const cb = temp("p08j-cellb-");
+    const answers = await onWorkerd(allProject(), wd, ALL_STEPS);
+    expect(await onCellb(allProject(), cb, ALL_STEPS)).toEqual(answers);
+    expect(listed(cb)).toEqual(listed(wd));
+    for (const f of entries(wd).filter((f) => f.endsWith(".sqlite")))
+      if (f.startsWith("queues/")) {
+        // Message ids and times are drawn and read from the clock (p08h compares them).
+        expect(shape(join(cb, f)), f).toEqual(shape(join(wd, f)));
+      } else {
+        expect(canonical(join(cb, f)), f).toEqual(canonical(join(wd, f)));
+        expect(readFileSync(join(cb, f)).equals(readFileSync(join(wd, f))), `${f} bytes`).toBe(
+          true,
+        );
+      }
+    // R2's object record names its blob and its time (p274 compares them); its blob, the bytes.
+    const blob = (d: string) => entries(d).find((f) => R2_BLOB.test(f)) as string;
+    expect(readFileSync(join(cb, blob(cb))).equals(readFileSync(join(wd, blob(wd))))).toBe(true);
+  }, 60_000);
+});
+
 describe.skipIf(!esbuild)("P08j each reads the directory the other wrote", () => {
+  it("every kind of storage, both ways", async () => {
+    const data = temp("p08j-all-");
+    await onCellb(allProject(), data, ALL_STEPS);
+    const read = (n: number) => JSON.stringify({ do: n, d1: 1, kv: ["v", 5000], r2: "hello" });
+    expect(await onWorkerd(allProject(), data, ["/read"])).toEqual([read(2)]);
+    expect(await onCellb(allProject(), data, ["/read"])).toEqual([read(3)]);
+  }, 60_000);
+
   it("workerd serve continues CellB's objects, and CellB workerd serve's", async () => {
     const data = temp("p08j-shared-");
     const project = () => copyProject("facet-store");
@@ -298,5 +403,73 @@ describe.skipIf(!esbuild)("P08j each reads the directory the other wrote", () =>
       '{"alarm":4102444800000}',
       '{"alarm":null}',
     ]);
+  }, 60_000);
+});
+
+// What CellB kept before (statewalker/cellb.dev#274): each object as `<storage>_<id>.sqlite` in the
+// data directory, every alarm in `__cellb_alarms.sqlite`, the object's name in its
+// `_cf_METADATA` (key 0x63656c6c), the class keys in `__cellb_migrations.sqlite`, R2 in
+// `files/r2/`. On its first open the directory becomes workerd serve's.
+class Clock extends DurableObject {
+  alarm() {}
+}
+async function storeTheOldWay(data: string) {
+  const open = nodeSqliteOpener(data);
+  // The opener as it was: no namespace placed, flat names, CellB's own alarm index.
+  const flat = Object.assign((k: string) => open(k), { has: open.has });
+  const rt = createCellRuntime({
+    worker: { Clock, default: {} },
+    durableObjects: { CLOCK: { className: "Clock" } },
+    scriptName: "layout",
+    openSql: flat,
+    format: "workerd",
+  });
+  // biome-ignore lint/suspicious/noExplicitAny: a namespace of the runtime
+  const stub = (rt.env.CLOCK as any).getByName("a");
+  const id = await runInDurableObject(stub, async (_o, ctx) => {
+    await ctx.storage.put("armed", true);
+    await ctx.storage.setAlarm(4102444800000);
+    return ctx.id.toString();
+  });
+  await rt.close();
+  const db = new DatabaseSync(join(data, `Clock_${id}.sqlite`));
+  db.prepare("INSERT INTO _cf_METADATA VALUES (?, ?)").run(0x63656c6c, Buffer.from("a"));
+  db.close();
+  writeFileSync(join(data, "__cellb_migrations.sqlite"), "");
+  return id;
+}
+
+describe.skipIf(!esbuild)("P08j CellB's earlier data directory moves in", () => {
+  it("objects, alarms and names to where workerd serve keeps them, once", async () => {
+    const data = temp("p08j-old-");
+    const id = await storeTheOldWay(data);
+    expect(entries(data)).toContain(`Clock_${id}.sqlite`);
+    expect(entries(data)).toContain("__cellb_alarms.sqlite");
+    expect(await onCellb(writeProject(LAYOUT_CONFIG, LAYOUT_WORKER), data, ["/CLOCK/a/"])).toEqual([
+      '{"alarm":4102444800000}',
+    ]);
+    expect(entries(data).filter((f) => !f.startsWith("layout-") && f !== "cache/")).toEqual([]);
+    const meta = new DatabaseSync(join(data, "layout-Clock", "metadata.sqlite"));
+    const alarm = meta.prepare("SELECT actor_id, actor_name FROM _cf_ALARM").all();
+    meta.close();
+    expect(alarm).toEqual([{ actor_id: id, actor_name: "a" }]);
+    const db = new DatabaseSync(join(data, "layout-Clock", `${id}.sqlite`));
+    const keys = db.prepare("SELECT key FROM _cf_METADATA").all();
+    db.close();
+    expect(keys).toEqual([{ key: 1 }]);
+    // workerd serve sees the object and its alarm.
+    expect(
+      await onWorkerd(writeProject(LAYOUT_CONFIG, LAYOUT_WORKER), data, ["/CLOCK/a/"]),
+    ).toEqual(['{"alarm":4102444800000}']);
+  }, 60_000);
+
+  it("R2's store from `files/r2/` to `r2/`", async () => {
+    const data = temp("p08j-r2-");
+    await onCellb(allProject(), data, ALL_STEPS);
+    mkdirSync(join(data, "files"));
+    renameSync(join(data, "r2"), join(data, "files", "r2"));
+    expect((await onCellb(allProject(), data, ["/read"]))[0]).toContain('"r2":"hello"');
+    expect(existsSync(join(data, "files"))).toBe(false);
+    expect((await onWorkerd(allProject(), data, ["/read"]))[0]).toContain('"r2":"hello"');
   }, 60_000);
 });

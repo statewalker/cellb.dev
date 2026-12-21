@@ -27,6 +27,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { percentDecode } from "../bucket/workerd-format.js";
+import { legacyCellKey } from "../core/workerd-state.js";
 import type { SyncSqlDriver } from "../ports.js";
 
 /**
@@ -239,25 +240,26 @@ export class WorkerdDataLayout {
   }
 }
 
+/**
+ * The directory (relative to `root`) of a namespace placed in workerd's layout that holds the
+ * object `id` (its `<id>.sqlite` or `<id>.facets`), by looking: how a loaded Worker's isolate,
+ * which keeps its facets' files in its host's data directory, finds where its host placed them.
+ */
+export function findObjectDir(root: string, id: string): string | undefined {
+  if (!/^[0-9a-f]{64}$/.test(id) || !existsSync(root)) return undefined;
+  for (const e of readdirSync(root, { withFileTypes: true }))
+    if (
+      e.isDirectory() &&
+      (existsSync(join(root, e.name, `${id}.sqlite`)) ||
+        existsSync(join(root, e.name, `${id}.facets`)))
+    )
+      return e.name;
+  return undefined;
+}
+
 // ---------------------------------------------------------------- CellB's earlier names
 
-/**
- * The flat name CellB gave a cell's database before (`<cell key with [^\w.-] as _>.sqlite`) back
- * to the cell key, for the files of storage `storage`: `<storage>_<id>(_facets_<segment>)*`, a
- * segment's `%XX` written `_XX`. Undefined for a name of another storage or another shape.
- */
-export function legacyCellKey(file: string, storage: string): string | undefined {
-  const prefix = `${storage.replace(/[^\w.-]/g, "_")}_`;
-  if (!file.startsWith(prefix) || !file.endsWith(".sqlite")) return undefined;
-  const rest = file.slice(prefix.length, -".sqlite".length);
-  const m = /^([0-9a-f]{64})((?:_facets_(?:[A-Za-z0-9]|_[0-9A-F]{2})+)*)$/.exec(rest);
-  if (!m) return undefined;
-  const segments = m[2]
-    .split("_facets_")
-    .slice(1)
-    .map((s) => s.replace(/_([0-9A-F]{2})/g, "%$1"));
-  return [storage, m[1], ...segments.flatMap((s) => ["facets", s])].join("/");
-}
+export { legacyCellKey };
 
 const DB_SUFFIXES = ["", "-wal", "-shm", "-journal"];
 

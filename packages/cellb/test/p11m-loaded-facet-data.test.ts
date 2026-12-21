@@ -13,7 +13,9 @@ import { createFragmentHost, loadProject, nodeSqliteOpener } from "../src/node.j
 const project = join(__dirname, "../conformance/projects/isolation-api");
 // The facet's segment: celld's 32 hex digits, or in workerd's format (CELLB_STORAGE_FORMAT) its
 // escaped name.
-const facetFile = /^Holder_[0-9a-f]{64}_facets_\w+\.sqlite$/;
+// In workerd's format it is where workerd serve keeps a facet: `<uniqueKey>/<id>.<n>.sqlite`.
+const facetFile = /^(Holder_[0-9a-f]{64}_facets_\w+|[\w-]+-Holder\/[0-9a-f]{64}\.\d+)\.sqlite$/;
+const listed = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" });
 const probe = async (fetch: (r: Request) => Promise<Response>) => {
   const { a, b } = await (await fetch(new Request("http://x/facet"))).json();
   return [a.n, b.n];
@@ -26,7 +28,7 @@ describe("P11m facets of loaded code keep their data in the data directory (#438
     const first = await loadProject(project, { data });
     expect(await probe(first.fetch)).toEqual([1, 2]);
     await first.close();
-    expect(readdirSync(data).filter((f) => facetFile.test(f))).toHaveLength(1);
+    expect(listed(data).filter((f) => facetFile.test(f))).toHaveLength(1);
     const second = await loadProject(project, { data });
     expect(await probe(second.fetch)).toEqual([3, 4]);
     await second.close();
@@ -38,7 +40,7 @@ describe("P11m facets of loaded code keep their data in the data directory (#438
     const a = createFragmentHost({ data });
     expect(await probe((await a.add("loaded", project)).runtime.fetch)).toEqual([1, 2]);
     await a.close();
-    expect(readdirSync(folder).filter((f) => facetFile.test(f))).toHaveLength(1);
+    expect(listed(folder).filter((f) => facetFile.test(f))).toHaveLength(1);
     const b = createFragmentHost({ data });
     expect(await probe((await b.add("loaded", project)).runtime.fetch)).toEqual([3, 4]);
     await b.remove("loaded", { withData: true });
@@ -51,9 +53,11 @@ describe("P11m facets of loaded code keep their data in the data directory (#438
     const loaded = await loadProject(join(__dirname, "fixtures/loaded-facet-alarm"), { data });
     expect(await (await loaded.fetch(new Request("http://x/"))).json()).toBe(true);
     await loaded.close();
-    const db = new DatabaseSync(join(data, "__cellb_alarms.sqlite"), { readOnly: true });
-    const rows = db.prepare("SELECT class_name FROM alarms").all();
-    db.close();
+    // The index is made with its first row (statewalker/cellb.dev#274): none, no file.
+    const index = join(data, "__cellb_alarms.sqlite");
+    const db = existsSync(index) ? new DatabaseSync(index, { readOnly: true }) : undefined;
+    const rows = db?.prepare("SELECT class_name FROM alarms").all() ?? [];
+    db?.close();
     expect(rows.map((r) => r.class_name)).not.toContain("Ticker");
     expect(readdirSync(data).filter((f) => f.startsWith("Ticker_"))).toEqual([]);
   }, 60_000);
@@ -81,7 +85,7 @@ describe("P11m facets of loaded code keep their data in the data directory (#438
       };
       expect(run()).toEqual([1, 2]);
       expect(run()).toEqual([3, 4]);
-      expect(readdirSync(data).filter((f) => facetFile.test(f))).toHaveLength(1);
+      expect(listed(data).filter((f) => facetFile.test(f))).toHaveLength(1);
     },
     120_000,
   );

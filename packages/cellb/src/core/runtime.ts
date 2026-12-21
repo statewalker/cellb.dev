@@ -364,8 +364,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // workerd's layout (a store that places namespaces): each namespace keeps its alarms in its
   // own metadata.sqlite, as workerd serve does, and CellB keeps no index of its own.
   const placed = new Set<string>();
-  const placing =
-    opts.openSql.namespace && opts.openSql.openNamespaceMetadata ? opts.openSql : undefined;
+  const placing = opts.openSql.namespace ? opts.openSql : undefined;
   const alarms = new AlarmScheduler({
     clock,
     openIndex: () => opts.openSql("__cellb/alarms"),
@@ -565,11 +564,12 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     // workerd's layout: the namespace's directory, before any of its cells opens (objects in
     // workerd's format only: celld's keep celld's names).
     if (placing && objectFormat === "workerd" && !placed.has(storage)) {
-      placing.namespace?.(storage, nsKey, {
+      const own = placing.namespace?.(storage, nsKey, {
         dir: workerdState?.dir,
         formerStorages: workerdState?.formerStorages,
       });
-      placed.add(storage);
+      // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
+      if (own) placed.add(storage);
     }
     const namespace = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);

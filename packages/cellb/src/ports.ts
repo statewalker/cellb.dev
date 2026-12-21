@@ -111,14 +111,21 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * directory (adapters/workerd-data-dir.ts): `dir` when given (a bundled service's, as
    * `kv/KVNamespace`), else the one workerd serve gives `uniqueKey`. The cells CellB kept under
    * `formerStorages` (earlier storage names of that namespace) move in. The runtime places every
-   * namespace of objects in workerd's format, before any of its cells opens. A store without it
-   * keeps its own names.
+   * namespace of objects in workerd's format, before any of its cells opens. True when the store
+   * keeps the namespace so, its alarm index (`openNamespaceMetadata`) included; false when it
+   * keeps its own names (after moving the former storages' cells in, if it can). A store without
+   * it keeps its own names.
    */
   namespace?(
     storage: string,
     uniqueKey: string,
-    opts?: { dir?: string; formerStorages?: readonly string[] },
-  ): void;
+    opts?: {
+      dir?: string;
+      formerStorages?: readonly string[];
+      /** Placed already by another opener of the same store: nothing moved in. */
+      adopt?: boolean;
+    },
+  ): boolean;
   /**
    * The `metadata.sqlite` of a namespace `namespace` placed (workerd's alarm index of it,
    * `_cf_ALARM`), created if missing; undefined when this store keeps none for it.

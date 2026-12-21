@@ -6,7 +6,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -129,6 +132,28 @@ function formatOf(options: NodeLoadProjectOptions): "celld" | "workerd" {
   return options.format ?? options.bucket?.format ?? defaultStorageFormat();
 }
 
+/**
+ * R2's store, which CellB kept in the project's files (`<data>/files/r2/`), moves to where
+ * `workerd serve` keeps it, `<data>/r2/` (statewalker/cellb.dev#274): at once while there is no
+ * store there yet (a store holding no file counts as none), `files/` removed once empty. A data
+ * directory holding both is left as it is, and `<data>/r2/` is the store.
+ */
+function moveR2Store(data: string): void {
+  const from = join(data, "files", "r2");
+  const to = join(data, "r2");
+  if (!existsSync(from)) return;
+  const holdsFiles = (dir: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).some(
+      (e) => !e.isDirectory() || holdsFiles(join(dir, e.name)),
+    );
+  if (existsSync(to)) {
+    if (holdsFiles(to)) return;
+    rmSync(to, { recursive: true, force: true });
+  }
+  renameSync(from, to);
+  if (!readdirSync(join(data, "files")).length) rmdirSync(join(data, "files"));
+}
+
 /** What `options` become on Node: SQLite files and a FilesApi under `data`, or memory. */
 function nodeHost(
   options: NodeLoadProjectOptions,
@@ -141,6 +166,7 @@ function nodeHost(
     const data = resolve(options.data);
     // Handed over to another host (#199): its objects are written there now.
     assertNotHandedOver(data);
+    moveR2Store(data);
     if (formatOf(options) === "workerd") {
       // As workerd serve's state directory (statewalker/cellb.dev#274): `cache/` is there from
       // the start (the Cache API's), and CellB's `files/` only once something is kept in it.

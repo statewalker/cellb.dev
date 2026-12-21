@@ -461,16 +461,19 @@ export function nodeSqliteOpener(
           namespace(
             storage: string,
             uniqueKey: string,
-            o: { dir?: string; formerStorages?: readonly string[] } = {},
+            o: { dir?: string; formerStorages?: readonly string[]; adopt?: boolean } = {},
           ) {
-            if (!o.dir && !isPathComponent(uniqueKey)) return;
-            if (!layout.place(storage, uniqueKey, o.dir)) return;
+            if (!o.dir && !isPathComponent(uniqueKey)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir)) return false;
+            // Placed where another opener of the directory placed it, which moved what it held.
+            if (o.adopt) return true;
             // CellB's earlier names (statewalker/cellb.dev#274): its databases move in, its
             // alarms into the namespace's metadata.sqlite, its class record goes.
             const former = [storage, ...(o.formerStorages ?? [])];
             const moved = moveLegacyDatabases(layout, storage, former);
             moveLegacyAlarms(layout, storage, moved, former);
             removeLegacyRecord(dir as string);
+            return true;
           },
           openNamespaceMetadata(storage: string) {
             const path = layout.metadataPath(storage);
