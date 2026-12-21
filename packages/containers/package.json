@@ -48,7 +48,7 @@
     "@statewalker/vcs-images": "^0.1.0",
     "@statewalker/webrun-files-composite": "^0.13.0",
     "@statewalker/vcs-core": "^0.19.0",
-    "@statewalker/vcs-commands": "^0.22.0",
+    "@statewalker/vcs-commands": "^0.23.1",
     "@statewalker/vcs-utils": "^0.15.0"
   },
   "devDependencies": {
@@ -59,7 +59,7 @@
     "@playwright/test": "^1.65.0",
     "playwright": "^1.65.0",
     "@lifo-sh/core": "0.10.37",
-    "@statewalker/vcs-utils-node": "^0.15.2",
+    "@statewalker/vcs-utils-node": "^0.16.0",
     "@statewalker/vcs-store-files": "^0.20.0"
   },
   "peerDependencies": {
