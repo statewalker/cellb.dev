@@ -1,0 +1,7 @@
+{
+  // The day before spec_compliant_dispatch_exceptions (2026-09-15): a listener's exception ends
+  // the dispatch and propagates, out of dispatchEvent() or abort() (statewalker/cellb.dev#274).
+  "name": "dispatch-exceptions-early",
+  "main": "index.js",
+  "compatibility_date": "2026-09-14"
+}

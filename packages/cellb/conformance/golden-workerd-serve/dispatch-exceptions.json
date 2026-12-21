@@ -1,0 +1,238 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /target",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "a",
+          "b",
+          "handleEvent",
+          "d"
+        ],
+        "x": {
+          "result": true
+        },
+        "y": false,
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: boom a",
+            "error": "Error: boom a",
+            "cancelable": false
+          },
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught TypeError: boom c",
+            "error": "TypeError: boom c",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /global",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "g",
+          "h",
+          "h"
+        ],
+        "x": {
+          "result": true
+        },
+        "again": {
+          "result": true
+        },
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: global listener",
+            "error": "Error: global listener",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /abort",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "a",
+          "b",
+          "onabort",
+          "any"
+        ],
+        "x": {},
+        "aborted": [
+          true,
+          true
+        ],
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: abort a",
+            "error": "Error: abort a",
+            "cancelable": false
+          },
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: onabort",
+            "error": "Error: onabort",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /timeout",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "t1",
+          "t2"
+        ],
+        "aborted": true,
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: timeout listener",
+            "error": "Error: timeout listener",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /pair-message",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "server": [
+          "message one",
+          "second one",
+          "error ErrorEvent: Uncaught Error: message listener (Error: message listener)"
+        ],
+        "client": [
+          "close 1006 WebSocket disconnected without sending Close frame. false"
+        ],
+        "readyState": [
+          3,
+          3
+        ],
+        "sends": [
+          {},
+          {}
+        ],
+        "buffered": [
+          5,
+          5
+        ],
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: message listener",
+            "error": "Error: message listener",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /pair-close",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "server": [
+          "close 1000 bye",
+          "second close 1000"
+        ],
+        "client": [
+          "close 1000 bye true"
+        ],
+        "readyState": [
+          3,
+          3
+        ],
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: close listener",
+            "error": "Error: close listener",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /port",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "message hi",
+          "second hi",
+          "messageerror Error: port listener"
+        ],
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: port listener",
+            "error": "Error: port listener",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /async",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": [
+          "async",
+          "after"
+        ],
+        "x": {
+          "result": true
+        },
+        "reported": [],
+        "rejected": [
+          "Error: async listener"
+        ]
+      }
+    },
+    {
+      "request": "GET /report",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "type": "function",
+        "x": {},
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught RangeError: reported",
+            "error": "RangeError: reported",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    }
+  ]
+}

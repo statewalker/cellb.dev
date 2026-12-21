@@ -133,6 +133,19 @@ const SITE_WITH_RESOLVERS =
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
+// The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
+const DISPATCH_EXCEPTION_ROUTES = [
+  "/target",
+  "/global",
+  "/abort",
+  "/timeout",
+  "/pair-message",
+  "/pair-close",
+  "/port",
+  "/async",
+  "/report",
+];
+
 export const scenarios: Record<string, Scenario> = {
   hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }], judge: "workerd-serve" },
   webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }], judge: "workerd-serve" },
@@ -482,6 +495,16 @@ export const scenarios: Record<string, Scenario> = {
   },
   "compat-early-on": {
     steps: ["/navigator", "/pair", "/alarm", "/als"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  // spec_compliant_dispatch_exceptions either side of its date (statewalker/cellb.dev#274): a
+  // listener's exception reported and the dispatch going on, or ending it and propagating.
+  "dispatch-exceptions": {
+    steps: DISPATCH_EXCEPTION_ROUTES.map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "dispatch-exceptions-early": {
+    steps: DISPATCH_EXCEPTION_ROUTES.map((path) => ({ path })),
     judge: "workerd-serve",
   },
   // The navigator through the global object (`globalThis.navigator`), with the flag and without.
