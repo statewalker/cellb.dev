@@ -223,7 +223,13 @@ export class DurableObjectStorage extends AsyncKvApi {
    * memoized load). Events are told apart by the token `runEvent()` gives each one, which needs
    * async context; without it nothing waits.
    */
+  protected override op<T>(fn: () => T): Promise<T> {
+    return this.sql.inTransactionSync ? now(fn) : super.op(fn);
+  }
   protected override writeOp<T>(fn: () => T): Promise<T> {
+    // Inside transactionSync() the op runs at once, in its savepoint, as workerd's SQLite-backed
+    // storage runs every op: a throw in the closure rolls it back with the SQL.
+    if (this.sql.inTransactionSync) return now(fn);
     return this.gate.runClosed(async () => {
       await Promise.resolve();
       if (this.#waitFor()) {
@@ -354,6 +360,31 @@ export class DurableObjectStorage extends AsyncKvApi {
   sync(): Promise<void> {
     return this.#sync();
   }
+  /**
+   * A bookmark of the database's state now, as `workerd serve` makes them for local development
+   * (ActorSqlite::getCurrentBookmark()): a counter that advances with every call and is stored
+   * with the object, so later bookmarks sort after earlier ones, also across restarts.
+   */
+  getCurrentBookmark(): Promise<string> {
+    return this.writeOp(() => {
+      const n = this.kv.tables.nextBookmark(this.kv.exec);
+      // workerd divides by UINT32_MAX (not 2^32), and pads each part to 8 hex digits.
+      const max = 0xffffffffn;
+      const hex = (v: bigint) => (v % 0x100000000n).toString(16).padStart(8, "0");
+      return `${hex(n / max)}-${hex(n % max)}-${hex(0n)}-${"0".repeat(32)}`;
+    });
+  }
+  /** workerd's local storage has no point-in-time recovery. */
+  getBookmarkForTime(_timestamp: number | Date): Promise<string> {
+    return Promise.reject(new Error(NO_PITR));
+  }
+  onNextSessionRestoreBookmark(_bookmark: string): Promise<string> {
+    return Promise.reject(new Error(NO_PITR));
+  }
+  /** A primary database is always at its latest bookmark: resolves at once, as on workerd. */
+  waitForBookmark(_bookmark: string): Promise<void> {
+    return this.op(() => {});
+  }
   /** `delete_all_preserves_alarm`: deleteAll() leaves the alarm in place. */
   deleteAllPreservesAlarm = false;
   /** celld's harness hands its storage "scope" to engine ops; here it is the storage itself. */
@@ -440,6 +471,18 @@ export class DurableObjectStorage extends AsyncKvApi {
     this.#meta();
     this.kv.tables.deleteAlarm(this.kv.exec);
     this.onAlarmChange(null);
+  }
+}
+
+const NO_PITR =
+  "This Durable Object's storage back-end does not implement point-in-time recovery.";
+
+/** Runs `fn` now; its result or error as a promise. */
+function now<T>(fn: () => T): Promise<T> {
+  try {
+    return Promise.resolve(fn());
+  } catch (e) {
+    return Promise.reject(e);
   }
 }
 

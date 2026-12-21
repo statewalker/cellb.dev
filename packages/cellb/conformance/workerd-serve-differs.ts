@@ -36,15 +36,6 @@ export const differs: Record<string, string> = {
   "miniflare2-details-relative-url": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
-  "wd-sql": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "wd-sql-default": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "wd-actor-block-concurrency-timer": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
   "wd-actor-fetch-rejection": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
@@ -55,11 +46,6 @@ export const differs: Record<string, string> = {
   wsclient: CELLD("celld's WebSocket behaviour, where workerd's differs"),
   "wd-websocket-constructor-gaps": "the host's own WebSocket classes (as in docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
-  "wd-sql-cursor-close": CELLD(
-    "celld's message for a DROP while a stepped cursor is open, which workerd's assertion does not match (statewalker/cellb.dev#338)",
-  ),
-  "wd-actor-cross-context-promise":
-    "a settlement from another request runs during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
   "wd-websocket-allow-half-open":
     "readyState after a half-open close: CLOSED, as celld, not CLOSING (statewalker/cellb.dev#337)",
   "wd-websocket-handlers": "the onX handler attributes (statewalker/cellb.dev#337)",

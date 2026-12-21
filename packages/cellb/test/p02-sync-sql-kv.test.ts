@@ -114,6 +114,51 @@ describe.each(drivers)("P02 [%s]", (_name, opener) => {
       expect(rows).toEqual([1, 3]);
     });
 
+    it("async KV and alarm writes inside transactionSync() roll back with it, as workerd's", async () => {
+      const { inObject } = probeRuntime();
+      const r = await inObject("tx-async", async (ctx) => {
+        expect(() =>
+          ctx.storage.transactionSync(() => {
+            ctx.storage.put("foo", 123);
+            ctx.storage.setAlarm(Date.now() + 86_400_000);
+            throw new Error("bar");
+          }),
+        ).toThrow("bar");
+        const kept = ctx.storage.transactionSync(() => {
+          ctx.storage.put("kept", 1);
+          return 7;
+        });
+        return {
+          kept,
+          foo: await ctx.storage.get("foo"),
+          k: await ctx.storage.get("kept"),
+          alarm: await ctx.storage.getAlarm(),
+        };
+      });
+      expect(r).toEqual({ kept: 7, foo: undefined, k: 1, alarm: null });
+    });
+
+    it("bookmarks advance, as workerd's local ones; point-in-time recovery is refused", async () => {
+      const { inObject } = probeRuntime();
+      const r = await inObject("bookmarks", async (ctx) => {
+        const s = ctx.storage as any;
+        const a: string = await s.getCurrentBookmark();
+        await s.waitForBookmark(a);
+        const b: string = await s.getCurrentBookmark();
+        const refused = await Promise.allSettled([
+          s.getBookmarkForTime(Date.now()),
+          s.onNextSessionRestoreBookmark(a),
+        ]);
+        return { a, b, refused: refused.map((x: any) => `${x.reason?.name}: ${x.reason?.message}`) };
+      });
+      expect(r.a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{8}-00000000-0{32}$/);
+      expect(r.a < r.b).toBe(true);
+      expect(r.refused).toEqual([
+        "Error: This Durable Object's storage back-end does not implement point-in-time recovery.",
+        "Error: This Durable Object's storage back-end does not implement point-in-time recovery.",
+      ]);
+    });
+
     it("reports databaseSize", async () => {
       const { inObject } = probeRuntime();
       const size = await inObject("z", (ctx) => {

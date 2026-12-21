@@ -536,6 +536,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // reports the alarm time it finds (Date.now() + a year).
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
+    judge: "workerd-serve",
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },
@@ -568,10 +569,8 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     knownGap:
       "celld's WebSocket has no bufferedAmount (undefined); cellb counts it, as workerd serve does (P73)",
   },
-  "wd-actor-cross-context-promise": {
-    knownGap:
-      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
-  },
+  "wd-actor-cross-context-promise": { judge: "workerd-serve" },
+  "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": {
     knownGap:
       "onX attributes: neither defaults to null; celld times out on close and non-callable handlers, cellb drops a handler's position among listeners (statewalker/cellb.dev#337)",
@@ -618,15 +617,14 @@ scenarios["wd-worker-loader-gaps"] = {
 // sql-test.js at workerd d37a9a3: cursor.close(), and SQLITE_LOCKED while a stepped cursor is open.
 scenarios["wd-sql-cursor-close"] = {
   project: "wd-sql",
+  judge: "workerd-serve",
   steps: [
     {
       path: "/?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
-  // Both refuse the DROP as locked, without SQLITE_LOCKED in the message, so the test's
-  // assert.throws(…, /SQLITE_LOCKED/) fails on both: celld's assert rethrows the error, Node's
-  // wraps it ("AssertionError: <error> throws /re/"). The SQL outcome is the same.
-  textMask: [['AssertionError: (Error: [^"]*?) throws /[^/]*/', "$1"]],
+  // celld refuses the DROP as locked without SQLITE_LOCKED in the message; cellb words it as
+  // workerd (statewalker/cellb.dev#338).
 };
 scenarios["miniflare2-details-relative-url"] = {
   project: "miniflare2-details",
@@ -641,8 +639,7 @@ scenarios["wd-sql-default"] = {
       path: "/?skip=testCursorClose,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
-  knownGap:
-    "both stop at the same assertion (an ingest syntax error); celld reports it with its own stack frames",
+  judge: "workerd-serve",
 };
 
 // celld's deviations from workerd (conformance/record-workerd.ts); cellb follows celld.

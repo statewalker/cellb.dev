@@ -70,6 +70,8 @@ export interface ObjectTables {
   storedName(exec: Exec): string | undefined;
   /** Moves rows written under another scope to this one (celld's facet databases). */
   rescope(exec: Exec): void;
+  /** The next local bookmark number (`getCurrentBookmark()`); each call advances it. */
+  nextBookmark(exec: Exec): bigint;
 }
 
 export function objectTables(format: StorageFormat, scope: string): ObjectTables {
@@ -175,6 +177,17 @@ class CelldTables implements ObjectTables {
     );
     return n == null ? undefined : String(n);
   }
+  /**
+   * celld keeps no bookmarks and its tables have no place for one: the counter lives in memory,
+   * starting from the clock in microseconds, so a later session's bookmarks still sort after an
+   * earlier one's (workerd's guarantee, which it keeps in a table).
+   */
+  #bookmark: bigint | undefined;
+  nextBookmark(_exec: Exec): bigint {
+    this.#bookmark =
+      this.#bookmark === undefined ? BigInt(Date.now()) * 1000n : this.#bookmark + 1n;
+    return this.#bookmark;
+  }
   rescope(exec: Exec) {
     for (const table of ["_cf_KV", "_cf_ALARM", "_cf_METADATA"])
       tryRead(() =>
@@ -190,6 +203,8 @@ const ALARM_KEY = 1;
  * `ctx.id.name` back when an alarm wakes an object by id, and workerd reads only keys 1 and 2.
  */
 const NAME_KEY = 0x63656c6c; // "cell"
+/** workerd's `_cf_METADATA` key of its local development bookmark (an integer). */
+const BOOKMARK_KEY = 2;
 
 const KV_TABLE =
   "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID";
@@ -318,5 +333,19 @@ class WorkerdTables implements ObjectTables {
   }
   rescope(_exec: Exec) {
     // workerd's tables have no scope: a facet's database is its own lane
+  }
+  /** workerd's ActorSqlite::getCurrentBookmark(): one more than the stored one, else 0. */
+  nextBookmark(exec: Exec): bigint {
+    const v = orEmpty(
+      () =>
+        exec("SELECT CAST(value AS TEXT) FROM _cf_METADATA WHERE key = ?", [BOOKMARK_KEY])
+          .rows[0]?.[0],
+      undefined,
+    );
+    const next = v == null ? 0n : BigInt(String(v)) + 1n;
+    this.#write(exec, METADATA_TABLE, () =>
+      exec("INSERT OR REPLACE INTO _cf_METADATA (key, value) VALUES (?, ?)", [BOOKMARK_KEY, next]),
+    );
+    return next;
   }
 }

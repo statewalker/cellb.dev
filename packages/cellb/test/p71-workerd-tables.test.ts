@@ -162,4 +162,33 @@ describe("P71 objects in workerd's format", () => {
     });
     await rt.close();
   });
+
+  it("keep getCurrentBookmark()'s counter in _cf_METADATA key 2, as workerd's local bookmarks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p71-"));
+    let { rt, stub } = setup(dir);
+    const marks: string[] = [];
+    const take = () =>
+      runInDurableObject(stub("alice"), async (_o, ctx) => {
+        marks.push(await (ctx.storage as any).getCurrentBookmark());
+      });
+    await take();
+    await take();
+    await rt.close();
+    ({ rt, stub } = setup(dir));
+    await take();
+    await rt.close();
+    // workerd's ActorSqlite::getCurrentBookmark(): <hi>-<lo>-00000000-<32 zeros>
+    const zeros = "0".repeat(32);
+    expect(marks).toEqual([
+      `00000000-00000000-00000000-${zeros}`,
+      `00000000-00000001-00000000-${zeros}`,
+      `00000000-00000002-00000000-${zeros}`,
+    ]);
+    const file = readdirSync(dir).find((f) => f.includes("dca20044"));
+    const { db } = tables(join(dir, file as string));
+    expect(db.prepare("SELECT key, value FROM _cf_METADATA").all()).toEqual([
+      { key: 2, value: 2 },
+    ]);
+    db.close();
+  });
 });

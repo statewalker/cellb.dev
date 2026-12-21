@@ -250,19 +250,29 @@ interface CursorOwner {
  */
 export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T> {
   readonly columnNames: string[];
-  readonly rowsRead: number;
   readonly rowsWritten: number;
   #rows: unknown[][];
   #pos = 0;
+  /** The rows read when the cursor was closed (its rows are dropped then). */
+  #readAtClose: number | undefined;
   #owner?: CursorOwner;
   /** Set while the cursor holds its statement open. */
   #open?: WeakRef<object>;
-  constructor(r: SqlResult, owner?: CursorOwner) {
+  /** The error of the row after the last one (a SELECT that fails part way, as workerd's). */
+  #failure: { error: unknown } | undefined;
+  constructor(r: SqlResult, owner?: CursorOwner, failure?: { error: unknown }) {
+    this.#failure = failure;
     this.columnNames = r.columnNames;
     this.#rows = r.rows;
-    this.rowsRead = r.rows.length;
     this.rowsWritten = r.rowsWritten;
     this.#owner = owner;
+  }
+  /**
+   * Rows read so far, as workerd counts them: its query steps to the first row at exec() and
+   * one row ahead of each one returned, so the count runs one ahead of the rows taken.
+   */
+  get rowsRead(): number {
+    return this.#readAtClose ?? Math.min(this.#rows.length, this.#pos + 1);
   }
   /** The next row; reading one opens the statement, reading past the last releases it. */
   #step(): unknown[] | undefined {
@@ -271,6 +281,17 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
       return undefined;
     }
     const row = this.#rows[this.#pos++];
+    if (this.#pos >= this.#rows.length && this.#failure) {
+      // workerd steps one row ahead of the row it returns: the failing row's error comes with
+      // the last good one, which is lost. The statement stays held until close().
+      const { error } = this.#failure;
+      this.#failure = undefined;
+      if (!this.#open && this.#owner) this.#open = this.#owner.opened(this);
+      this.#readAtClose = this.#pos;
+      this.#rows = [];
+      this.#pos = 0;
+      throw error;
+    }
     if (this.#pos >= this.#rows.length) this.close();
     else if (!this.#open && this.#owner) this.#open = this.#owner.opened(this);
     return row;
@@ -298,8 +319,15 @@ export class SqlStorageCursor<T = Record<string, unknown>> implements Iterable<T
   *raw(): IterableIterator<unknown[]> {
     for (let row = this.#step(); row; row = this.#step()) yield row;
   }
+  /** Whether exec() reused the query's cached statement (workerd's test-only property). */
+  reusedCachedQueryForTest = false;
+  /** The cursor still holds its statement: neither read to the end nor closed. */
+  get holdsStatement(): boolean {
+    return this.#readAtClose === undefined;
+  }
   /** Releases the statement; the rows not read are dropped. Calling it again does nothing. */
   close(): void {
+    this.#readAtClose ??= this.rowsRead;
     this.#rows = []; // as workerd: a closed cursor reads as done
     this.#pos = 0;
     if (!this.#open) return;
@@ -412,8 +440,90 @@ export class SqlStorage {
     if (lacksStatement(query)) throw new Error("SQL code did not contain a statement.");
     if (SURE_WRITES.test(query)) this.checkWrite();
     if (this.#cursorOpen() && dropsObject(query, (name) => this.#exists(name)))
-      throw new Error("SQL error: step SQL cursor: database table is locked");
-    return new SqlStorageCursor<T>(this.internalExec(query, bindings), this.#cursors);
+      // As workerd (util/sqlite.c++ dbErrorMessage()), statewalker/cellb.dev#338.
+      throw new Error("database table is locked: SQLITE_LOCKED");
+    let result: SqlResult;
+    let failure: { error: unknown } | undefined;
+    try {
+      result = this.internalExec(query, bindings);
+    } catch (e) {
+      const before = this.#rowsBeforeFailure(query, bindings, e);
+      if (!before) throw e;
+      result = before;
+      failure = { error: e };
+    }
+    const cursor = new SqlStorageCursor<T>(result, this.#cursors, failure);
+    cursor.reusedCachedQueryForTest = this.#cache(query, cursor);
+    return cursor;
+  }
+
+  /**
+   * The rows a SELECT gives before the row whose evaluation fails (`json('not json')` in its
+   * third row): workerd steps its statement row by row, so such a query fails only at the
+   * `next()` that steps into that row, after giving the rows before it. This driver runs a
+   * statement whole, so they are found again with `LIMIT` over the query, for SELECTs only (no
+   * side effects). None when the first row fails (exec() throws then, as workerd's) or when the
+   * failure is not one of a row (the query fails to prepare, or fails another way under `LIMIT`).
+   */
+  #rowsBeforeFailure(query: string, bindings: unknown[], e: unknown): SqlResult | undefined {
+    const body = query.trim().replace(/;\s*$/, "");
+    if (!/^SELECT\b/i.test(body) || body.includes(";")) return undefined;
+    if (ROLLS_BACK.test(String((e as Error)?.message ?? e)) || !this.#inTxnIntact()) return undefined;
+    const wrapped = `SELECT * FROM (${body}\n) LIMIT ?`;
+    const run = (n: number): SqlResult | undefined => {
+      try {
+        return this.#driver.exec(wrapped, [...bindings, n]);
+      } catch {
+        return undefined;
+      }
+    };
+    const none = run(0);
+    if (!none) return undefined; // not a failure of a row
+    let good = none;
+    let ok = 0;
+    let bad = 1;
+    for (let r = run(bad); r; r = run(bad)) {
+      if (r.rows.length < bad) return undefined; // every row reads under LIMIT
+      [good, ok, bad] = [r, bad, bad * 2];
+    }
+    while (bad - ok > 1) {
+      const mid = (ok + bad) >> 1;
+      const r = run(mid);
+      if (r) [good, ok] = [r, mid];
+      else bad = mid;
+    }
+    return ok === 0 ? undefined : { ...good, columnNames: none.columnNames };
+  }
+
+  /** The implicit transaction survived the failed statement (SQLite did not roll it back). */
+  #inTxnIntact(): boolean {
+    return !this.#inTxn || this.#driver.inTransaction?.() !== false;
+  }
+
+  /**
+   * workerd's statement cache (api/sql.c++), as far as it shows: a query's second exec() reuses
+   * its statement (`reusedCachedQueryForTest`) unless a cursor of it still holds it (not read to
+   * the end, not closed), when it runs as a one-off. Bounded as workerd's (1 MiB of queries).
+   */
+  readonly #statementCache = new Map<string, { holder?: WeakRef<SqlStorageCursor<any>> }>();
+  #statementBytes = 0;
+  #cache(query: string, cursor: SqlStorageCursor<any>): boolean {
+    const slot = this.#statementCache.get(query);
+    if (slot) {
+      this.#statementCache.delete(query); // the most recently used goes last
+      this.#statementCache.set(query, slot);
+      if (slot.holder?.deref()?.holdsStatement) return false;
+      slot.holder = new WeakRef(cursor);
+      return true;
+    }
+    this.#statementCache.set(query, { holder: new WeakRef(cursor) });
+    this.#statementBytes += query.length;
+    for (const [q] of this.#statementCache) {
+      if (this.#statementBytes <= 1024 * 1024) break;
+      this.#statementCache.delete(q);
+      this.#statementBytes -= q.length;
+    }
+    return false;
   }
 
   /**
@@ -552,6 +662,11 @@ export class SqlStorage {
       this.#statements = [];
     }
     if (wrote) this.#lost = e;
+  }
+
+  /** True inside a `transactionSync()` closure. */
+  get inTransactionSync(): boolean {
+    return this.#depth > 0;
   }
 
   transactionSync<T>(fn: () => T): T {
