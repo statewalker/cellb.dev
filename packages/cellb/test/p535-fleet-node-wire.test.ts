@@ -955,3 +955,92 @@ describe("P536 a leaving node", () => {
     }
   }, 60_000);
 });
+
+describe("P536 a Worker without a fetch handler", () => {
+  // workerd serve: "Handler does not export a fetch() function." is an exception, answered with
+  // the bare 500 that closes the connection.
+  const empty = () => {
+    const dir = mkdtempSync(join(tmpdir(), "p536-empty-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "index.js"), "export default {};\n");
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({ name: "empty", main: "index.js", compatibility_date: "2026-01-01" }),
+    );
+    return dir;
+  };
+  const judge = async () => {
+    const dir = empty();
+    const port = await freePort();
+    writeFileSync(
+      join(dir, "config.capnp"),
+      `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [ (name = "main", worker = .w) ],
+  sockets = [ ( name = "http", address = "127.0.0.1:${port}", http = (), service = "main" ) ],
+);
+const w :Workerd.Worker = (
+  modules = [ (name = "index.js", esModule = embed "index.js") ],
+  compatibilityDate = "2026-01-01",
+);
+`,
+    );
+    const proc = spawn(bin, ["serve", "config.capnp"], { cwd: dir, stdio: "ignore" });
+    for (let i = 0; i < 300; i++) {
+      const up = await new Promise<boolean>((res) => {
+        const s = connect(port, "127.0.0.1", () => (s.destroy(), res(true)));
+        s.on("error", () => res(false));
+      });
+      if (up) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return {
+      port,
+      close: async () => {
+        const exited = new Promise((r) => proc.once("exit", r));
+        proc.kill("SIGKILL");
+        await exited;
+      },
+    };
+  };
+  const cellb = (format: "workerd" | "celld") => async () => {
+    const node = await startFleetNode({
+      dir: empty(),
+      store: memoryObjectStore(),
+      node: "a".repeat(32),
+      listen: "127.0.0.1:0",
+      clusterKey: "k".repeat(64),
+      format,
+    });
+    return { port: Number(new URL(node.url).port), close: () => node.close() };
+  };
+  it.each([
+    ["workerd serve (the judge)", judge],
+    ["cellb serve, workerd format", cellb("workerd")],
+    ["cellb serve, celld format", cellb("celld")],
+  ] as const)(
+    "%s: the closing 500",
+    async (_, start) => {
+      const target = await start();
+      try {
+        const got = await exchange(target.port, [["GET", "/", []]]);
+        expect(got).toEqual({
+          answers: [
+            {
+              status: "500 Internal Server Error",
+              version: "HTTP/1.1",
+              headers: ["connection: close", "content-length: 21"],
+              body: "Internal Server Error",
+              framing: "length",
+              complete: true,
+            },
+          ],
+          connection: "ended",
+        });
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});

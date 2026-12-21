@@ -930,8 +930,18 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
-      if (!handler)
-        return sentResponse(new CellsResponse("Worker has no fetch handler", { status: 500 }));
+      if (!handler) {
+        // workerd serve: an exception (global-scope.c++), logged, and answered with the bare 500
+        // that closes the connection.
+        const missing = new Error("Handler does not export a fetch() function.");
+        missing.stack = `Error: ${missing.message}`;
+        reportUncaught(opts.scriptName ?? "worker", missing);
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
+        );
+      }
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
         return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
