@@ -585,15 +585,10 @@ export function createProjectRuntime(
   }
   // On a bucket (or an LTX store of this node's), the cells an older CellB kept KV and queues in
   // are the runtime's (one node owns each at a time): their data moves inside them, through the
-  // runtime (migrateCelldData).
-  // The values CellB kept as files (over 1 MiB) are in the project's files; values over workerd
-  // KV's inline limit stay where several nodes or threads share the store (`storage`): workerd's
-  // KV would keep them in the files of the one that moved them.
-  const celldCells: CelldCellsEnv & Record<string, unknown> = {
-    log: host.log,
-    files: host.files,
-    inlineOnly: host.storage !== undefined,
-  };
+  // runtime (migrateCelldData). The values CellB kept as files (over 1 MiB) are in the project's
+  // files; those over workerd KV's inline limit move into the store's blobs, which every node of
+  // a shared store reads.
+  const celldCells: CelldCellsEnv & Record<string, unknown> = { log: host.log, files: host.files };
   const celldHeld = holdsOf(host) !== undefined;
   if (celldHeld && kv) {
     const k = kv;

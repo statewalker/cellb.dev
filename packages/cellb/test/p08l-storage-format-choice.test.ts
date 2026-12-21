@@ -484,7 +484,13 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
             const { value, metadata } = await env.KV.getWithMetadata(k.name);
             entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
           }
-          return Response.json({ entries, large: await env.KV.get("large"), got });
+          // 0.29's value over 64 KiB, by its size and content (0.29's were i % 251).
+          const b = await env.KV.get("large", "arrayBuffer");
+          const large = b && {
+            bytes: b.byteLength,
+            patterned: new Uint8Array(b).every((x, i) => x === i % 251),
+          };
+          return Response.json({ entries, large, got });
         },
         async queue(batch) {
           for (const m of batch.messages) {
@@ -530,8 +536,13 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
       log,
       ...(format === "workerd" ? { clusterKey: KEY } : {}),
     });
-  /** What stays in CellB 0.29's cell: the values a fleet node does not keep durably. */
-  const keptLarge = /"kv-2"[\s\S]*"blob", "large"/;
+  /** 0.29's value over 64 KiB (over workerd KV's inline limit, under celld's). */
+  const LARGE = { bytes: 100_000, patterned: true };
+  /**
+   * What stays in CellB 0.29's cell: the value over 1 MiB, whose bytes a 0.29 fleet node kept in
+   * its memory, so they are gone.
+   */
+  const keptBlob = /"kv-2": the key\(s\) "blob" stay[\s\S]*its value's file \S+ is gone/;
 
   for (const format of ["celld", "workerd"] as const)
     it(`in a ${format === "celld" ? "celld fleet" : "workerd cluster"}: moved once, nothing lost`, async () => {
@@ -542,15 +553,17 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
       try {
         // The first read sees every entry, with its metadata and expiration: the binding's
         // calls wait for the move.
-        expect(await readOf(node.url)).toMatchObject({ entries: ENTRIES, large: null });
+        expect(await readOf(node.url)).toMatchObject({ entries: ENTRIES, large: LARGE });
         expect(await consumed([node.url], MESSAGES.length)).toEqual(MESSAGES);
         await fetch(`${node.url}/put`);
       } finally {
         await node.close();
       }
-      // Values over workerd's inline limit stay in the old cell (a fleet node keeps workerd KV's
-      // blobs in its memory), with a warning.
-      expect(log.mock.calls.flat().join("\n")).toMatch(keptLarge);
+      // The value over 64 KiB moved into the bucket (workerd KV's blobs, as its cluster keeps
+      // them); the one whose bytes are gone stays in the old cell, with a warning.
+      const said = log.mock.calls.flat().join("\n");
+      expect(said).toMatch(keptBlob);
+      expect(said).not.toMatch(/"large"/);
       // Opened again: what moved is not moved again over what was written since.
       const again = await start(store, format, vi.fn());
       try {
@@ -589,7 +602,7 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
         r = await fetch(node.url);
       }
       expect(r?.status).toBe(200);
-      expect(await r?.json()).toMatchObject({ entries: ENTRIES, large: null });
+      expect(await r?.json()).toMatchObject({ entries: ENTRIES, large: LARGE });
     } finally {
       await node.close();
     }
@@ -640,7 +653,7 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
       ]);
       try {
         const reads = await Promise.all(nodes.map((n) => readOf(n.url)));
-        for (const r of reads) expect(r).toMatchObject({ entries: ENTRIES, large: null });
+        for (const r of reads) expect(r).toMatchObject({ entries: ENTRIES, large: LARGE });
         // Each message once: had both nodes moved them, the queue would hold each twice.
         const urls = nodes.map((n) => n.url);
         expect(await consumed(urls, MESSAGES.length)).toHaveLength(MESSAGES.length);
@@ -659,8 +672,7 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
 describe("P08l KV entries and queued messages CellB 0.29 left in the threads' LTX log", () => {
   // `startProjectShards({ files })` keeps the cells' LTX log in a FilesApi: the cells CellB 0.29
   // kept the namespace and the queue in are found from its listing and moved by the thread that
-  // runs them, as on a bucket (values over 64 KiB stay: workerd's KV keeps them in one thread's
-  // files).
+  // runs them, as on a bucket (values over 64 KiB into the files, which every thread reads).
   const project = () => {
     const dir = temp();
     writeFileSync(
@@ -694,10 +706,18 @@ describe("P08l KV entries and queued messages CellB 0.29 left in the threads' LT
             for (const k of (await env.GOT.list()).keys) got[k.name] = Number(await env.GOT.get(k.name));
             return Response.json(got);
           }
+          // Values of more than 1000 bytes by their size and content (0.29's were i % 251).
           const entries = {};
           for (const k of (await env.KV.list()).keys) {
-            const { value, metadata } = await env.KV.getWithMetadata(k.name);
-            entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
+            const { value, metadata } = await env.KV.getWithMetadata(k.name, "arrayBuffer");
+            const b = new Uint8Array(value);
+            entries[k.name] = {
+              value: b.length > 1000
+                ? { bytes: b.length, patterned: b.every((x, i) => x === i % 251) }
+                : new TextDecoder().decode(b),
+              metadata,
+              expiration: k.expiration ?? null,
+            };
           }
           return Response.json(entries);
         },
@@ -737,6 +757,7 @@ describe("P08l KV entries and queued messages CellB 0.29 left in the threads' LT
       expiring: { value: "until 2100", metadata: null, expiration: 4102444800 },
       meta: { value: "with metadata", metadata: { m: 1, city: "東京" }, expiration: null },
       plain: { value: "v", metadata: null, expiration: null },
+      large: { value: { bytes: 100_000, patterned: true }, metadata: null, expiration: null },
     };
     const bodies = Object.fromEntries(
       ["hello", { a: 1 }, "as text", { map: [["k", 1]] }, { bytes: [1, 2, 3] }, [1, 2]].map((b) => [
