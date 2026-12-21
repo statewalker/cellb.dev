@@ -40,7 +40,12 @@ import {
 } from "./built-project.js";
 import { assertNotHandedOver } from "./cell-files.js";
 import * as workersClasses from "./cloudflare-workers.js";
-import { loadNodeProject, nodeIsolatedLoader, nodeModuleLoader } from "./node-project.js";
+import {
+  loadNodeProject,
+  nodeIsolatedLoader,
+  nodeModuleLoader,
+  writeStderr,
+} from "./node-project.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import {
@@ -191,6 +196,7 @@ function nodeHost(
     services: options.services,
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
+    ...(options.log ? { log: options.log } : {}),
     closeGraceMs: options.closeGraceMs,
     // Facets of loaded code (in their isolates) keep their files here too (#438).
     ...(options.data ? { dataDir: resolve(options.data) } : {}),
@@ -245,6 +251,9 @@ async function runBuilt(
     loadModules: nodeModuleLoader,
     isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles: built.assets,
+    // The host's diagnostics go to stderr, as workerd serve prints them (not the console a
+    // Worker's logs go through).
+    log: writeStderr,
     ...host,
   });
   scope.bind(project.runtime);

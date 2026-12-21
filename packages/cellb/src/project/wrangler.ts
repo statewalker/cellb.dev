@@ -210,6 +210,12 @@ export interface ProjectHost
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
+  /**
+   * The host's own log, where `workerd serve` prints its diagnostics about the config (its
+   * stderr: the assets service's warnings about `_redirects` and `_headers`), never the
+   * Worker's console or its Tail Workers. Default: `console.warn`.
+   */
+  log?: (message: string) => void;
   /** Runs each loaded Worker in its own realm (celld isolates); classes still use `loadModules`. */
   isolatedModules?: ModuleLoader;
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
@@ -732,7 +738,12 @@ export function createProjectRuntime(
       host.assetFiles ?? new Map(),
       config.assets,
       hasWorker,
-      { navigationPrefersAssetServing: navigationPrefersAssetServing(config), warn: console.warn },
+      {
+        navigationPrefersAssetServing: navigationPrefersAssetServing(config),
+        // As workerd serve's `service_warning`: its assets service is `<name>-assets`.
+        warn: (message) =>
+          (host.log ?? console.warn)(`service ${config.name ?? "worker"}-assets: ${message}`),
+      },
     );
     if (config.assets.binding) env[config.assets.binding] = assets.binding;
     const workerFetch = runtime.fetch.bind(runtime);
