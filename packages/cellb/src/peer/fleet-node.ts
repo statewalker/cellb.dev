@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import type { ObjectStore } from "../bucket/object-store.js";
@@ -32,11 +33,16 @@ import {
 } from "../telemetry/index.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { withUpgrade } from "../ws/upgrade.js";
-import { wireReason } from "../ws/workers-fetch.js";
 import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";
 import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
+import {
+  sendAnswer,
+  sendInternalError,
+  servesAsWorkerd,
+  withClientSignal,
+} from "./workerd-http.js";
 
 /**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
@@ -65,9 +71,11 @@ export interface FleetNodeOptions {
   /** The node lease (default 10 s, celld's). */
   leaseTtlMs?: number;
   /**
-   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy) and
-   * the log-tier segments this node holds for celld leaders (default: a directory of its own under
-   * the OS temp dir). Give one on a disk that survives a restart.
+   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy), the
+   * log-tier segments this node holds for celld leaders (default: a directory of its own under
+   * the OS temp dir), and the cache of the KV values over 64 KiB it read or wrote (`kv/blob-cache/`,
+   * as a workerd cluster node's state directory holds it; default: memory, at most 1 GiB, workerd's
+   * `kv.js` limit). Give one on a disk that survives a restart.
    */
   data?: string;
   /** On close, how long requests in flight may take to finish (default 5 s). */
@@ -156,6 +164,14 @@ function nodeTelemetry(o: FleetNodeOptions, node: string, store: ObjectStore) {
   });
 }
 
+/**
+ * A node's state directory, as a workerd cluster node's `<state>`: what workerd's services keep
+ * on the node's own disk (KV's blob cache, `kv/blob-cache/`). Without a data directory, the
+ * node's memory (its `files`).
+ */
+const stateFilesOf = (data: string | undefined) =>
+  data ? { stateFiles: new NodeFilesApi({ rootDir: resolve(data) }) } : {};
+
 const hostPort = (s: string, what: string): [string, number] => {
   const i = s.lastIndexOf(":");
   const port = Number(s.slice(i + 1));
@@ -237,6 +253,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers: celldPeers({ store, node }),
     containers: o.containers,
@@ -289,33 +306,30 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   let leaving = false;
   const server: Server = createServer(async (req, res) => {
     inFlight++;
-    // Leaving: answered, and the client told not to send more on this connection.
-    if (leaving) res.setHeader("connection", "close");
     res.once("close", () => {
       if (--inFlight === 0) drained?.();
     });
+    let answer: Response;
     try {
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       const chunks: Buffer[] = [];
       // Read whole: a stream the handler cancels unread can crash Node's adapter.
       if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      const r = await ingress(
-        await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
+      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
+      answer = await ingress(
+        withClientSignal(
+          await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
+          res,
+        ),
       );
-      const out: Record<string, string | string[]> = {};
-      r.headers.forEach((v, k) => {
-        if (k !== "content-length" && k !== "transfer-encoding" && k !== "set-cookie") out[k] = v;
-      });
-      const cookies = r.headers.getSetCookie?.() ?? [];
-      if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, wireReason(r), out);
-      if (r.body) for await (const chunk of r.body) res.write(chunk);
-      res.end();
     } catch (e) {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
-      res.end(String((e as Error)?.message ?? e));
+      return failed(req, res, e, o);
     }
+    // Leaving: answered, and the client told not to send more on this connection (workerd's
+    // draining server), whatever the Worker's answer says.
+    await sendAnswer(req, res, answer, leaving);
   });
+  servesAsWorkerd(server);
   server.keepAliveTimeout = 65_000;
   const sockets = new Set<Socket>();
   server.on("connection", (s: Socket) => {
@@ -433,6 +447,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers,
     containers: o.containers,
@@ -484,6 +499,15 @@ const peerOf = (req: IncomingMessage) => ({
   family: req.socket.remoteFamily,
 });
 
+/**
+ * A request the node could not hand to its Worker (its URL, the migration's wake route): logged,
+ * and answered as workerd answers an exception, with a bare 500 that closes the connection.
+ */
+function failed(req: IncomingMessage, res: ServerResponse, e: unknown, o: FleetNodeOptions) {
+  (o.log ?? console.error)(`cellb serve: ${req.method} ${req.url}: ${(e as Error)?.stack ?? e}`);
+  sendInternalError(req, res);
+}
+
 /** The node's requests: the migration's wake route when migrating, then the Worker. */
 function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
   const token = o.migrateFrom?.token;
@@ -498,6 +522,7 @@ async function serveRuntime(
   o: FleetNodeOptions,
 ) {
   const server = createServer(async (req, res) => {
+    let answer: Response;
     try {
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       const chunks: Buffer[] = [];
@@ -506,30 +531,26 @@ async function serveRuntime(
       for (const [k, v] of Object.entries(req.headers))
         if (typeof v === "string") headers.set(k, v);
         else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-      const r = await ingress(
-        withClientAddress(
-          new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-            method: req.method,
-            headers,
-            body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-          }),
-          peerOf(req),
+      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
+      answer = await ingress(
+        withClientSignal(
+          withClientAddress(
+            new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
+              method: req.method,
+              headers,
+              body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
+            }),
+            peerOf(req),
+          ),
+          res,
         ),
       );
-      const out: Record<string, string | string[]> = {};
-      r.headers.forEach((v, k) => {
-        if (k !== "content-length" && k !== "transfer-encoding" && k !== "set-cookie") out[k] = v;
-      });
-      const cookies = r.headers.getSetCookie?.() ?? [];
-      if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, wireReason(r), out);
-      if (r.body) for await (const chunk of r.body) res.write(chunk);
-      res.end();
     } catch (e) {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
-      res.end(String((e as Error)?.message ?? e));
+      return failed(req, res, e, o);
     }
+    await sendAnswer(req, res, answer);
   });
+  servesAsWorkerd(server);
   const { WebSocketServer } = await import("ws");
   const wss = new WebSocketServer({ noServer: true });
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {

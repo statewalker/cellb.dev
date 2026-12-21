@@ -1,0 +1,6 @@
+{
+  // Before cache_option_enabled (2024-11-11): a RequestInit's `cache` is refused.
+  "name": "cache-option",
+  "main": "index.js",
+  "compatibility_date": "2024-01-01"
+}

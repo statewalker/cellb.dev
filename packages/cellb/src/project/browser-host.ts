@@ -52,6 +52,8 @@ import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bundlesNodePolyfills,
   createProjectRuntime,
+  enhancedErrorSerialization,
+  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -59,6 +61,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   redirectsOf,
+  requestGlobalOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -427,10 +430,11 @@ async function importWorkerCode(
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
-    Request: redirectsOf(config).redirectError
-      ? workersGlobals.RedirectErrorWorkersRequest
-      : workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`; without
+    // cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
+    Request: requestGlobalOf(workersGlobals, config),
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
@@ -497,7 +501,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
+  const workerFetch = fetchGlobalOf(
+    workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config)),
+    opts.config,
+  );
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

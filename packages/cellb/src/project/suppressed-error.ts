@@ -8,12 +8,15 @@
 const realm = globalThis as { SuppressedError?: unknown };
 if (typeof realm.SuppressedError !== "function") {
   class SuppressedError extends Error {
-    error: unknown;
-    suppressed: unknown;
+    declare error: unknown;
+    declare suppressed: unknown;
     constructor(error: unknown, suppressed: unknown, message?: string) {
       super(message === undefined ? undefined : String(message));
-      this.error = error;
-      this.suppressed = suppressed;
+      // Own, non-enumerable (the specification's CreateNonEnumerableDataPropertyOrThrow): JSON
+      // and V8's serialization of a plain object leave them out, as workerd's.
+      const own = { writable: true, enumerable: false, configurable: true };
+      Object.defineProperty(this, "error", { ...own, value: error });
+      Object.defineProperty(this, "suppressed", { ...own, value: suppressed });
     }
   }
   Object.defineProperty(SuppressedError.prototype, "name", {

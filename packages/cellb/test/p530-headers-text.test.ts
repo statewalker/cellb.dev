@@ -359,9 +359,11 @@ describe("P530 on the wire (cellb serve)", () => {
         port,
         `GET /echo HTTP/1.1\r\nHost: worker\r\nx-text: ${latin1("€")}\r\nx-lone: \xe9\r\nConnection: close\r\n\r\n`,
       );
-      const body = echo.slice(echo.indexOf("\r\n\r\n") + 4);
-      // A chunked body: its one chunk, between the size line and the last chunk.
-      const json = body.slice(body.indexOf("\r\n") + 2, body.lastIndexOf("\r\n0\r\n"));
+      // Response.json()'s body, its length known: sent with `Content-Length`, as workerd frames
+      // it (statewalker/cellb.dev#536).
+      const head = echo.slice(0, echo.indexOf("\r\n\r\n"));
+      const json = echo.slice(echo.indexOf("\r\n\r\n") + 4);
+      expect(head).toContain(`\r\nContent-Length: ${json.length}\r\n`);
       expect(JSON.parse(Buffer.from(json, "latin1").toString("utf8"))).toEqual({
         text: "€",
         lone: "\ufffd",

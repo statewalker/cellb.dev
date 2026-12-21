@@ -3,6 +3,7 @@ import { DurableObject } from "../core/durable-object.js";
 import { idFromName } from "../core/id.js";
 import type { OpenCellSql, SyncSqlDriver } from "../ports.js";
 import { deserialize } from "../v8/serialize.js";
+import { once } from "./ready-gate.js";
 
 /**
  * Moves the KV entries and queued messages that CellB kept in celld's layout (before it ran
@@ -24,9 +25,6 @@ import { deserialize } from "../v8/serialize.js";
  * - an entry or a message that cannot be read as CellB kept it (a value's file gone or cut
  *   short, metadata or a body that does not parse);
  * - one workerd's service refuses (`RefusedRow`: a 4xx answer but a timeout or a rate limit);
- * - where several nodes or threads share the store (a bucket, the LTX log the threads of
- *   `startProjectShards` share), a value over workerd KV's inline limit (64 KiB): workerd's KV
- *   service keeps such values as blobs in the files of the node or thread that wrote them;
  * - messages on their way to another queue (dead-letter, redrive) or purged while out with a
  *   consumer: they were not pending.
  *
@@ -57,9 +55,6 @@ export const celldQueueCell = (queue: string) =>
 
 /** Where CellB kept a KV cell's values over celld's inline limit, in the project's files. */
 const kvBlobDir = (cellId: string) => `/kv-blobs/${cellId}`;
-
-/** workerd's KV service keeps values up to this many bytes in its object; larger ones as blobs. */
-export const WORKERD_KV_INLINE = 64 * 1024;
 
 /** Whether celld-layout data of these namespaces or queues may exist (cheap: no cell opened). */
 export function hasCelldData(
@@ -177,8 +172,6 @@ interface KvPut {
 interface KvMove {
   /** Where the cell's values over celld's inline limit are (a data directory's files). */
   blobs?: { files: FilesApi; dir: string };
-  /** Values over this many bytes (and blobs) stay in the cell; default: every value moves. */
-  maxBytes?: number;
   now?: number;
   durable?: () => Promise<void>;
 }
@@ -187,8 +180,6 @@ interface KvMove {
 interface KvKept {
   /** Keys workerd's KV refuses as names. */
   names: string[];
-  /** Values over workerd KV's inline limit (`maxBytes`, on a bucket). */
-  large: string[];
   /** Entries that cannot be read as CellB kept them: key and reason. */
   unreadable: [string, string][];
   /** Entries workerd's KV service refused: key and its answer. */
@@ -234,7 +225,7 @@ async function moveKvRows(
   target: KvPut,
   o: KvMove = {},
 ): Promise<{ moved: number; kept: KvKept }> {
-  const kept: KvKept = { names: [], large: [], unreadable: [], refused: [], earlier: [] };
+  const kept: KvKept = { names: [], unreadable: [], refused: [], earlier: [] };
   const table = tableSql(db, "__kv");
   if (table === undefined) return { moved: 0, kept };
   if (movedBefore(db, "KVNamespace")) {
@@ -266,10 +257,6 @@ async function moveKvRows(
         continue;
       }
       const inline = value == null ? new Uint8Array() : bytesOf(value);
-      if (o.maxBytes !== undefined && (blobId != null || inline.byteLength > o.maxBytes)) {
-        kept.large.push(key);
-        continue;
-      }
       let meta: unknown;
       if (metadata != null)
         try {
@@ -337,11 +324,6 @@ function keptWarnings(namespace: string, kept: KvKept): string[] {
   const where = `stay in the cell CellB kept the namespace in before (${celldKvCell(namespace)}), unread`;
   const out: string[] = [];
   const keys = (rows: [string, string][]) => rows.map(([k]) => k);
-  if (kept.large.length)
-    out.push(
-      `${head} ${listed(kept.large)} ${where}: their values are over 64 KiB, which workerd's KV ` +
-        "service keeps on the node's own disk, and the nodes of a bucket do not share it.",
-    );
   if (kept.names.length)
     out.push(`${head} ${listed(kept.names)} ${where}: workerd's KV refuses them as key names.`);
   if (kept.unreadable.length)
@@ -533,36 +515,16 @@ export interface CelldCellsEnv {
   kv?: (namespace: string) => KvPut;
   /** The project's files, where CellB kept values over celld's inline limit (`kv-blobs/`). */
   files?: FilesApi;
-  /**
-   * Only the values workerd's KV keeps in its object (up to 64 KiB) move: on a store several
-   * nodes or threads share, workerd's KV keeps larger ones in the files of the one that wrote
-   * them, which the others do not read; they stay in the old cell, with a warning.
-   */
-  inlineOnly?: boolean;
   /** A producer of a queue, not waiting for the move (what it sends through). */
   queue?: (queue: string) => QueueSend;
   log?: (message: string) => void;
 }
 
 /**
- * One move at a time per cell: a call while one runs (another node's, routed to this cell's
- * owner) gets its outcome, so each node's call returns only once the data moved.
- */
-function once<T>(moving: Map<string, Promise<T>>, key: string, move: () => Promise<T>): Promise<T> {
-  let p = moving.get(key);
-  if (!p) {
-    p = move().finally(() => moving.delete(key));
-    moving.set(key, p);
-  }
-  return p;
-}
-
-/**
  * The cell an older CellB kept a KV namespace in, as the runtime opens it in a bucket (storage
  * `__KvNamespace`, namespace key `cells:v1:kv:__KvNamespace`, name `<id>/0`): `moveKv` moves its
  * entries into workerd's KV service, inside the cell, under the bucket's ownership, each set of
- * moved rows deleted durably before the next is written. With `inlineOnly`, values over workerd
- * KV's inline limit stay (with a warning).
+ * moved rows deleted durably before the next is written.
  */
 export class CelldKvCell extends DurableObject<CelldCellsEnv> {
   readonly #moving = new Map<string, Promise<number>>();
@@ -575,7 +537,6 @@ export class CelldKvCell extends DurableObject<CelldCellsEnv> {
         sqlRows(this.ctx.storage.sql as unknown as Sql),
         target,
         {
-          ...(this.env.inlineOnly && { maxBytes: WORKERD_KV_INLINE }),
           ...(files && { blobs: { files, dir: kvBlobDir(this.ctx.id.toString()) } }),
           durable: () => this.ctx.storage.sync(),
         },

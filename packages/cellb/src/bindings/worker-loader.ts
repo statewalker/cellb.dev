@@ -11,6 +11,7 @@ import {
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
+import { type CompatConfig, enhancedErrorSerialization } from "../project/compat-flags.js";
 import { type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
 import { commonJsModule } from "./cjs-module.js";
 
@@ -232,14 +233,33 @@ export type ModuleLoader = (
  * The Worker Loader binding (`worker_loaders` in wrangler config): runtime-loaded code,
  * cached by id; the callback runs only when the id is not loaded yet.
  */
+/**
+ * workerd's `enhanced_error_serialization` for loaded code: its own compatibility date and flags
+ * decide (on from 2026-04-21, off with `legacy_error_serialization`).
+ */
+export function loadedEnhancedErrors(code: WorkerCode): boolean {
+  return enhancedErrorSerialization(loadedCompat(code));
+}
+
+/** A loaded Worker's own compatibility date and flags, as a configuration (compat-flags.ts). */
+export function loadedCompat(code: WorkerCode): CompatConfig {
+  return {
+    compatibility_date: code.compatibilityDate,
+    compatibility_flags: code.compatibilityFlags,
+  };
+}
+
 export function workerLoader(
   load: ModuleLoader,
   opts: {
     classes?: ModuleLoader;
+    /** The loading Worker's `enhanced_error_serialization`: how its arguments cross. */
+    enhancedErrors?: boolean;
     /** The loading Worker's compatibility flags its entrypoints' `fetch` follows redirects under. */
     redirects?: RedirectPolicy;
   } = {},
 ) {
+  const parentEnhanced = !!opts.enhancedErrors;
   const LoaderRequest = requestClassOf(opts.redirects);
   // With isolated loading, Durable Object classes (facets) still load in this realm.
   const classCache = new Map<string, Promise<{ module: Record<string, unknown>; env: unknown }>>();
@@ -300,7 +320,8 @@ export function workerLoader(
               if (own === p) own = undefined;
             });
             const env = code.env ?? {};
-            return { module, env, exports: ctxExports(module, env), code, logs };
+            const exports = ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code));
+            return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
           p.catch(() => forget(id, p!));
@@ -355,7 +376,10 @@ export function workerLoader(
         return r;
       };
       return {
-        getDurableObjectClass(name: string) {
+        getDurableObjectClass(name: string, options: { props?: unknown } = {}) {
+          // The facets made of the class get these props as `ctx.props` (workerd's
+          // DurableObjectClass with props); they cross now, as workerd serializes them.
+          const props = options.props === undefined ? undefined : cross(options.props);
           const classesLoaded = () => {
             let p = classCache.get(id);
             if (!p) {
@@ -373,13 +397,17 @@ export function workerLoader(
               const iso = (await loaded()).module[ISOLATED as unknown as string] as
                 | ((name: string) => IsolatedClass)
                 | undefined;
-              if (iso) return { isolated: iso(name) };
+              if (iso) return { isolated: iso(name), ...(props === undefined ? {} : { props }) };
             }
             const { module, env } = opts.classes ? await classesLoaded() : await loaded();
             const cls = module[name];
             if (typeof cls !== "function")
               throw new Error(`Loaded worker "${id}" does not export class "${name}"`);
-            return { cls: cls as DurableObjectClass, env };
+            return {
+              cls: cls as DurableObjectClass,
+              env,
+              ...(props === undefined ? {} : { props }),
+            };
           });
         },
         /**
@@ -430,6 +458,7 @@ export function workerLoader(
                       options.props,
                       l.exports,
                       opts.redirects,
+                      { args: parentEnhanced, results: loadedEnhancedErrors(l.code) },
                     );
                     // The loading Worker's Request, which checks its `redirect` and keeps a
                     // buffer to send again on a redirect (statewalker/cellb.dev#532).

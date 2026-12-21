@@ -11,6 +11,7 @@ import {
   isWorkerEntrypoint,
   isWorkflowEntrypoint,
 } from "./durable-object.js";
+import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
 
@@ -24,7 +25,9 @@ export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
 export interface ClassHandle {
   readonly __cellsClassHandle: true;
   resolve(): Promise<
-    { cls: DurableObjectClass; env: unknown; props?: unknown } | { isolated: IsolatedClass }
+    | { cls: DurableObjectClass; env: unknown; props?: unknown }
+    | { isolated: IsolatedClass; props?: unknown }
+    | { remote: ClassHandle }
   >;
 }
 
@@ -45,6 +48,31 @@ export interface IsolatedFacetOptions {
    * isolate then removes its own facets' files too, else it empties them.
    */
   removesFacets?: boolean;
+  /** The facet's `ctx.props` (its class handle's, workerd's DurableObjectClass with props). */
+  props?: unknown;
+  /**
+   * Runs the facets that the facet, or one of its own facets, starts from a class of the host's
+   * realm (a handle the host passed in): in the host, beneath the facet's key.
+   */
+  hosted?: HostedFacets;
+}
+
+/**
+ * Facets of one realm's classes that a facet in another realm (an isolate's) starts: each named
+ * by its parent's cell key in this realm and its name, run here as the parent's own facets
+ * would be (core/object-host.ts).
+ */
+export interface HostedFacets {
+  call(
+    parentKey: string,
+    name: string,
+    cls: ClassHandle,
+    method: string,
+    args: unknown[],
+  ): Promise<unknown>;
+  fetch(parentKey: string, name: string, cls: ClassHandle, req: Request): Promise<Response>;
+  abort(parentKey: string, name: string, reason?: unknown): Promise<void>;
+  delete(parentKey: string, name: string): Promise<void>;
 }
 
 /** A Durable Object class that runs in an isolate: its instances and storage live there. */
@@ -102,33 +130,79 @@ const NativeReadableStream = globalThis.ReadableStream;
 
 /**
  * A copy of `v` for a call in one realm, as workerd's RPC makes it: a ReadableStream is passed
- * itself, a Request or Response too (its body moves with it) unless the far side would see it
- * otherwise (`rpcCopy`: its headers there are not immutable, it has no URL), Headers are copied
- * (an immutable one stays immutable), and anything else is structured-cloned.
+ * as the receiver's end of it (rpcReadable), a Request or Response itself (its body moves with
+ * it) unless the far side would see it otherwise (`rpcCopy`: its headers there are not
+ * immutable, it has no URL), Headers are copied (an immutable one stays immutable), and anything
+ * else is structured-cloned. `enhanced`: the sender's `enhanced_error_serialization`, `receiver`
+ * the receiver's (a stream's cancel reason is the receiver's to send back).
  */
-export function copyInRealm(v: unknown): unknown {
+export function copyInRealm(v: unknown, _enhanced = false, receiver = _enhanced): unknown {
   if (v instanceof NativeHeaders) {
     const copy = new WorkersHeaders(v);
     return isImmutableHeaders(v) ? immutableHeaders(copy) : copy;
   }
   if (v instanceof NativeRequest || v instanceof NativeResponse) return rpcCopy(v);
-  if (v instanceof NativeReadableStream) return v;
+  if (v instanceof NativeReadableStream) return rpcReadable(v, receiver);
   return structuredClone(v);
+}
+
+/** The error a stream's origin gets when its receiver over RPC cancels it (readable.c++). */
+const RPC_RELEASED =
+  "ReadableStream sent over RPC was canceled or released by the remote execution context.";
+
+/**
+ * The receiver's end of a ReadableStream sent over JS RPC: it reads the stream, and its cancel
+ * reaches the stream's origin as workerd sends it back (statewalker/cellb.dev#350): the reason
+ * copied without the stacks of its errors when the receiver serializes errors with
+ * `enhanced_error_serialization`, else (and for a cancel with no reason, or one that cannot be
+ * copied) the generic release error, since V8's own error encoding would carry the receiver's
+ * stacks. `enhanced`: the receiver's mode.
+ */
+function rpcReadable(origin: ReadableStream, enhanced: boolean): ReadableStream {
+  // Sent, the stream is the receiver's: locked at once, as workerd's pump locks it.
+  const reader = origin.getReader();
+  const open = () => reader;
+  const reasonFor = (reason: unknown): unknown => {
+    if (enhanced && reason !== undefined)
+      try {
+        return cross(reason, undefined, undefined, true);
+      } catch {}
+    return new Error(RPC_RELEASED);
+  };
+  return new NativeReadableStream(
+    {
+      async pull(controller) {
+        const r = await open().read();
+        if (r.done) controller.close();
+        else controller.enqueue(r.value);
+      },
+      cancel(reason) {
+        return open().cancel(reasonFor(reason));
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 /**
  * What crosses a stub, as in workerd: functions, `RpcTarget`s, stubs and class handles by
  * reference (`ref` says what stands for one on the far side; in one realm, `inRealm`: a stub
  * over a function or an `RpcTarget`, the value itself for a stub or a class handle), arrays and
- * plain objects walked, anything else copied (`copy`; in one realm, `copyInRealm`).
+ * plain objects walked, anything else copied (`copy`; in one realm, `copyInRealm`). `enhanced`:
+ * the sender's `enhanced_error_serialization`, which writes the errors; `receiver`: the
+ * receiver's, which calls the stubs made here (their arguments in its mode, their results in
+ * the sender's) and cancels the streams.
  */
 export function cross<T>(
   v: T,
-  ref: (v: object) => unknown = (x) => inRealm(x),
-  copy: (v: unknown) => unknown = copyInRealm,
+  ref?: (v: object) => unknown,
+  copy: (v: unknown, enhanced?: boolean, receiver?: boolean) => unknown = copyInRealm,
+  enhanced = false,
+  receiver = enhanced,
 ): T {
+  ref ??= (x) => inRealm(x, enhanced, receiver);
   if (v === undefined || v === null || (typeof v !== "object" && typeof v !== "function"))
-    return copy(v) as T;
+    return copy(v, enhanced, receiver) as T;
   const refused = (v as Record<symbol, unknown>)[REFUSE];
   if (typeof refused === "string") throw new DOMException(refused, "DataCloneError");
   if (
@@ -138,13 +212,34 @@ export function cross<T>(
     isClassHandle(v)
   )
     return ref(v) as T;
-  if (Array.isArray(v)) return v.map((x) => cross(x, ref, copy)) as T;
+  if (Array.isArray(v)) return v.map((x) => cross(x, ref, copy, enhanced, receiver)) as T;
   if (Object.getPrototypeOf(v) === Object.prototype) {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = cross(x, ref, copy);
+    for (const [k, x] of Object.entries(v)) out[k] = cross(x, ref, copy, enhanced, receiver);
     return out as T;
   }
-  return copy(v) as T;
+  // An error in the sender's mode (error-serialization.ts): what it holds crosses as any value.
+  if (isNativeError(v) || isDomException(v))
+    return rpcError(
+      v,
+      enhanced,
+      (x) => cross(x, ref, copy, enhanced, receiver),
+      (x) => copy(x, enhanced, receiver),
+    ) as T;
+  return copy(v, enhanced, receiver) as T;
+}
+
+/**
+ * The error serialization of the two ends of a JS RPC call: the caller's writes the arguments,
+ * the callee's the result and what it throws (`true`: `enhanced_error_serialization`).
+ */
+export interface ErrorModes {
+  args: boolean;
+  results: boolean;
+}
+/** One Worker's mode for both ends, or each end's own. */
+export function errorModes(m: boolean | ErrorModes | undefined): ErrorModes {
+  return typeof m === "object" ? m : { args: !!m, results: !!m };
 }
 
 /**
@@ -237,8 +332,8 @@ export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
  * `[Symbol.dispose]`, calls returning promises; statewalker/cellb.dev#387). Set by
  * ./rpc-stub.ts, which imports this module.
  */
-let targetStub: (target: object) => unknown = (t) => t;
-export function setTargetStub(wrap: (target: object) => unknown): void {
+let targetStub: (target: object, modes: ErrorModes) => unknown = (t) => t;
+export function setTargetStub(wrap: (target: object, modes: ErrorModes) => unknown): void {
   targetStub = wrap;
 }
 
@@ -255,9 +350,11 @@ export const getStubPrototype = (): object => stubPrototype;
 
 /**
  * In one realm: a stub over a function or an `RpcTarget`; a stub, a class handle or an
- * RpcPromise (pipelined: the callee awaits its value) is itself.
+ * RpcPromise (pipelined: the callee awaits its value) is itself. A new stub's calls come from
+ * the receiver (`receiver`: its mode writes their arguments) to the sender (`enhanced`: its
+ * mode writes their results and what they throw).
  */
-function inRealm(v: object): unknown {
+function inRealm(v: object, enhanced = false, receiver = enhanced): unknown {
   const marks = v as Record<symbol, unknown>;
   if (
     marks[STUB] === true ||
@@ -266,32 +363,21 @@ function inRealm(v: object): unknown {
     isClassHandle(v)
   )
     return v;
-  return typeof v === "function" || isRpcTarget(v) ? targetStub(v) : v;
+  return typeof v === "function" || isRpcTarget(v)
+    ? targetStub(v, { args: receiver, results: enhanced })
+    : v;
 }
 
-const SERIALIZED_ERRORS: Record<string, ErrorConstructor> = {
-  EvalError,
-  RangeError,
-  ReferenceError,
-  SyntaxError,
-  TypeError,
-  URIError,
-};
-
 /**
- * An error thrown by a Durable Object's or a WorkerEntrypoint's code as its caller gets it on
- * workerd, which serializes it (V8's ValueSerializer): the standard error type by its name (any
- * other is an Error), its message, stack and cause; its other own properties (a `code`) stay
- * behind. Any other thrown value, and a DOMException (workerd serializes its name and message),
- * pass as they are.
+ * What a JS RPC caller gets for what its callee threw, in the callee's mode
+ * (error-serialization.ts's thrownAcrossRpc): `durableObjectId` for a Durable Object's.
  */
-export function crossedError(e: unknown): unknown {
-  if (!(e instanceof Error) || (typeof DOMException !== "undefined" && e instanceof DOMException))
-    return e;
-  const Ctor = SERIALIZED_ERRORS[e.name] ?? Error;
-  const copy = new Ctor(e.message, e.cause === undefined ? undefined : { cause: e.cause });
-  if (e.stack !== undefined) copy.stack = e.stack;
-  return copy;
+export function crossedError(
+  e: unknown,
+  enhanced = false,
+  extra?: { durableObjectId?: string; inEveryMode?: boolean },
+): unknown {
+  return thrownAcrossRpc(e, enhanced, (x) => cross(x, undefined, undefined, enhanced), extra);
 }
 
 /**
@@ -304,7 +390,9 @@ export function asyncStub(
   fetch: (req: Request) => Promise<Response>,
   service = false,
   redirects?: RedirectPolicy,
+  modes?: boolean | ErrorModes,
 ): Record<string, any> {
+  const { args: argsMode, results: resultsMode } = errorModes(modes);
   const stub: Record<string, any> = new Proxy(
     {},
     {
@@ -326,8 +414,8 @@ export function asyncStub(
             fetchThrough(input, init, fetch, redirects);
         const method = (...args: unknown[]) =>
           rpcCall(
-            () => call(String(prop), cross(args)),
-            (v) => cross(v),
+            () => call(String(prop), cross(args, undefined, undefined, argsMode, resultsMode)),
+            (v) => cross(v, undefined, undefined, resultsMode, argsMode),
           );
         Object.defineProperty(method, RPC_PROPERTY, { value: true });
         return method;
@@ -402,7 +490,8 @@ function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown
  * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
  * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
  * headers, as an incoming request's. Its `fetch` follows redirects under `redirects`, the
- * caller's compatibility flags.
+ * caller's compatibility flags. `modes`: the error serialization of the caller (the arguments)
+ * and of the entrypoint's Worker (its results and what it throws).
  */
 export function entrypointStub(
   target: unknown,
@@ -410,7 +499,9 @@ export function entrypointStub(
   props: unknown,
   exports?: unknown,
   redirects?: RedirectPolicy,
+  modes?: boolean | ErrorModes,
 ): Record<string, any> {
+  const { results: thrownMode } = errorModes(modes);
   const ctxOf = () =>
     asExecutionContext({
       props: cross(props ?? {}),
@@ -424,17 +515,18 @@ export function entrypointStub(
     return target as any;
   };
   const forwards = (target as Record<symbol, unknown> | null)?.[FORWARDS_CALLS] === true;
+  // What fails in the callee crosses as workerd tunnels it back (crossedError): what its code or
+  // its constructor throws, and the refusals of a call workerd checks (rpcMethod, handlerArgs),
+  // which workerd raises in the callee too.
+  const crossing = (e: unknown): never => {
+    throw crossedError(e, thrownMode);
+  };
   return asyncStub(
     (method, args) => {
-      const instance = make();
-      // What its code throws crosses as workerd serializes it (crossedError), the refusals of a
-      // call workerd checks (rpcMethod, handlerArgs) too. An RpcPromise it returns stays one:
-      // calls on it are still pipelined.
-      const crossing = (e: unknown): never => {
-        throw crossedError(e);
-      };
+      // An RpcPromise the method returns stays one: calls on it are still pipelined.
       let r: unknown;
       try {
+        const instance = make();
         if (forwards) r = instance[method](...args, env, ctxOf());
         else {
           const plain = typeof target !== "function";
@@ -453,16 +545,21 @@ export function entrypointStub(
       return r instanceof Promise ? r.catch(crossing) : r;
     },
     async (req) => {
-      const instance = make();
-      if (typeof instance?.fetch !== "function")
-        throw new Error("Handler does not export a fetch() function.");
-      if (forwards) return instance.fetch(req, env, ctxOf());
-      return typeof target === "function"
-        ? instance.fetch(receivedRequest(req))
-        : instance.fetch(receivedRequest(req), env, ctxOf());
+      try {
+        const instance = make();
+        if (typeof instance?.fetch !== "function")
+          throw new Error("Handler does not export a fetch() function.");
+        if (forwards) return await instance.fetch(req, env, ctxOf());
+        return await (typeof target === "function"
+          ? instance.fetch(receivedRequest(req))
+          : instance.fetch(receivedRequest(req), env, ctxOf()));
+      } catch (e) {
+        return crossing(e);
+      }
     },
     true,
     redirects,
+    modes,
   );
 }
 
@@ -504,18 +601,19 @@ const LOOPBACK =
  * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
  * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
  * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
- * compatibility flags (`redirects`).
+ * compatibility flags (`redirects`), and its errors cross in the Worker's mode (`modes`).
  */
 export function ctxExports(
   worker: Record<string, unknown>,
   env: unknown,
   workflows: Record<string, unknown> = {},
   redirects?: RedirectPolicy,
+  modes?: boolean | ErrorModes,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
-      const stub = entrypointStub(value, env, o.props, exports, redirects);
+      const stub = entrypointStub(value, env, o.props, exports, redirects, modes);
       return new Proxy(stub, {
         get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });

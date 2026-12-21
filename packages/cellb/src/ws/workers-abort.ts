@@ -20,6 +20,17 @@ const disconnected = new WeakSet<AbortSignal>();
 /** The signals an `AbortSignal.any()` signal follows. */
 const sourcesOf = new WeakMap<AbortSignal, readonly AbortSignal[]>();
 
+/** The signal a host Request's own signal follows: the one the Request was made with. */
+const followed = new WeakMap<AbortSignal, AbortSignal>();
+
+/**
+ * Notes that `signal`, a host Request's, follows `source`, the signal the Request was given:
+ * workerd's Request holds that very signal, so a call it makes aborts as the given one's would.
+ */
+export function followsSignal(signal: AbortSignal, source: AbortSignal): void {
+  if (signal !== source) followed.set(signal, source);
+}
+
 /** An error with workerd's `retryable` property, as jsg sets it on a DISCONNECTED exception. */
 function retryable<E extends object>(e: E): E {
   (e as { retryable?: boolean }).retryable = true;
@@ -84,7 +95,8 @@ export const WorkersAbortSignal: typeof AbortSignal = new Proxy(HostAbortSignal,
 /** Whether `signal` was aborted with workerd's own reason, itself or through a signal it follows. */
 function isDisconnected(signal: AbortSignal): boolean {
   if (disconnected.has(signal)) return true;
-  const sources = sourcesOf.get(signal);
+  const source = followed.get(signal);
+  const sources = source ? [source] : sourcesOf.get(signal);
   return !!sources?.some((s) => s.aborted && s.reason === signal.reason && isDisconnected(s));
 }
 
