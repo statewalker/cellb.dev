@@ -370,8 +370,9 @@ export async function bundleWorker(
       js: [
         ...(opts.nodeCompat
           ? [
-              'import { createRequire as __cellbCreateRequire } from "node:module";',
-              "const require = __cellbCreateRequire(import.meta.url);",
+              // One single-quoted string: a shard thread's bundle of this file (node-shards.ts)
+              // replaces `import.meta.url` in it with a double-quoted string.
+              'import { createRequire as __cellbCreateRequire } from "node:module";\nconst require = __cellbCreateRequire(import.meta.url);',
             ]
           : []),
         ...(opts.compatibilityFlags
