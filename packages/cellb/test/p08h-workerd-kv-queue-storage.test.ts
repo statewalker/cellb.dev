@@ -1,12 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import workerdBinary from "workerd";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import workerdBinary from "workerd";
 import { loadProject } from "../src/project/node-load.js";
 
 // KV and Queues store what `workerd serve --data-dir` stores, where it stores it: the same

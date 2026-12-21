@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — a script, not typed
-import { COMMIT, MODULES, header, sha256, unwrap } from "../scripts/vendor-workerd-services.mjs";
+import { COMMIT, header, MODULES, sha256, unwrap } from "../scripts/vendor-workerd-services.mjs";
 
 // vendor/workerd-services/{kv,queues,cron}.js are workerd serve's KV, Queues and cron services
 // unchanged:
