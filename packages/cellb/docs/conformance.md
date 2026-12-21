@@ -107,6 +107,15 @@ cases, `do-cross-request-promises-executor`, are pinned) and `headers-text` (hea
 status texts of any text, kept as their UTF-8:
 [cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530)).
 
+`worker-api-texts` is judged by `workerd serve` as well
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): the reason phrase of a
+response without a status text, in its status line (`299 Successful`, `404 Not Found`, an empty
+one set to "" kept empty) and as a caller across a Worker boundary reads it (`ctx.exports`, a
+Durable Object's stub, the assets binding, RPC); `ctx.exports.default` and RPC to a plain object's
+methods, with workerd's refusals; which headers Worker code cannot change (an incoming request's,
+a response it received), and that their copies it can. The scenario records each step's status
+text (`statusText: true`).
+
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
 `workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
 `onX` handlers, half-open closes, the client socket and `CloseEvent`). `wsclient` too: its client

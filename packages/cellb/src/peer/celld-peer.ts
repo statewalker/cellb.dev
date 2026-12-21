@@ -10,7 +10,7 @@ import { deserialize, serialize } from "../v8/serialize.js";
 import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
-import { hostResponse } from "../ws/workers-fetch.js";
+import { hostResponse, wireReason } from "../ws/workers-fetch.js";
 
 export { cellSocket, offeredProtocols };
 
@@ -226,8 +226,9 @@ function reply(
   status: number,
   headers: Record<string, string>,
   body?: Uint8Array | string,
+  reason?: string,
 ) {
-  res.writeHead(status, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
+  res.writeHead(status, reason, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
   res.end(body);
 }
 const stale = (res: ServerResponse) =>
@@ -358,7 +359,8 @@ export async function startCelldPeerServer(opts: {
       r.headers.forEach((v, k) => {
         if (k !== "content-length" && k !== "transfer-encoding" && k !== "connection") out[k] = v;
       });
-      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()));
+      // Its reason phrase as workerd sends it (statewalker/cellb.dev#274).
+      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()), wireReason(r));
     } catch (e) {
       if (notOwner(e)) return stale(res);
       reply(res, 500, { "content-type": "text/plain" }, String((e as Error)?.message ?? e));

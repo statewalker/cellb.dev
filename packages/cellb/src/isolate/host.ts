@@ -4,7 +4,7 @@ import {
   outboundFetch,
   type WorkerCode,
 } from "../bindings/worker-loader.js";
-import { ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
+import { FORWARDS_CALLS, ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
 import type { CellStorage } from "../ports.js";
 import { hostPort, type PortLike } from "./protocol.js";
 
@@ -174,6 +174,8 @@ export function isolatedModuleLoader(opts: {
         {},
         {
           get(_t, prop) {
+            // The isolate's own stub checks each call as workerd does (entrypointStub).
+            if (prop === FORWARDS_CALLS) return true;
             if (prop === "then" || typeof prop === "symbol") return undefined;
             // Called as a plain-object entrypoint (entrypointStub): `ctx` comes last, after `env`
             // (the isolate has its own); its props cross with the call.

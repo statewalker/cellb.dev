@@ -2,6 +2,8 @@ import {
   byteEntries,
   copyHostHeaders,
   hostGet,
+  immutableHeaders,
+  isImmutableHeaders,
   presentHeaders,
   presentsText,
 } from "./fetch-text.js";
@@ -19,9 +21,13 @@ import {
  */
 const isWebSocketHeader = (name: string) => name === "upgrade" || name.startsWith("sec-websocket-");
 
-/** `req` with `headers` as its own, presenting their bytes as `current` presents them. */
+/**
+ * `req` with `headers` as its own, presenting their bytes as `current` presents them, and as
+ * immutable to Worker code as they were (statewalker/cellb.dev#274).
+ */
 function ownHeaders<R extends Request>(req: R, headers: Headers, current: Headers): R {
   if (presentsText(current)) presentHeaders(headers);
+  if (isImmutableHeaders(current)) immutableHeaders(headers);
   Object.defineProperty(req, "headers", { value: headers, configurable: true, enumerable: true });
   return req;
 }

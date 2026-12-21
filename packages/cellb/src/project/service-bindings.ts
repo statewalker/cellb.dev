@@ -30,7 +30,7 @@ import type { CellRuntime, WorkerModule } from "../core/runtime.js";
 import { H, type Send, withScheme } from "../transport/cells-link.js";
 import { v8Codec } from "../v8/codec.js";
 import { copyHostHeaders, nonAscii } from "../ws/fetch-text.js";
-import { hostResponse, statusTextOf, WorkersResponse } from "../ws/workers-fetch.js";
+import { hostResponse, reasonPhrase, WorkersResponse } from "../ws/workers-fetch.js";
 
 /** A call through a binding whose project is not active (removed, never added, or unreachable). */
 export class ServiceUnavailableError extends Error {
@@ -465,8 +465,9 @@ export async function serveServiceCall(
       const res = hostResponse(answer);
       const out = new Headers(res.headers);
       out.set(H.kind, "service");
-      const statusText = statusTextOf(answer);
-      if (statusText) out.set(H.statusText, encodeURIComponent(statusText));
+      // Its reason phrase, an empty one too (statewalker/cellb.dev#274): the caller reads it
+      // whatever the link's status line says.
+      out.set(H.statusText, encodeURIComponent(reasonPhrase(answer)));
       return new Response(res.body, {
         status: res.status,
         statusText: res.statusText,

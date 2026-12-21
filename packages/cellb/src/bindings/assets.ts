@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { crossingFetch } from "../ws/workers-fetch.js";
 
 /**
  * Static assets as `workerd serve` serves a project's `assets` (docs/services/static-assets.md):
@@ -1198,13 +1198,11 @@ export function createAssets(
     },
     /**
      * The `env.ASSETS` binding: the assets alone, whatever `run_worker_first` says; its answers
-     * are workerd's Responses to Worker code (statewalker/cellb.dev#530).
+     * are workerd's Responses to Worker code (statewalker/cellb.dev#530), as a Fetcher gives them
+     * (statewalker/cellb.dev#274): with their reason phrase, the request's URL, immutable headers.
      */
     binding: {
-      fetch: workersFetch(
-        async (input: RequestInfo | URL, init?: RequestInit) =>
-          (await decide(new Request(input, init), true)) as Response,
-      ),
+      fetch: crossingFetch(async (req) => (await decide(req, true)) as Response),
     },
   };
 }

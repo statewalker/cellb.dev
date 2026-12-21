@@ -98,8 +98,10 @@ does not protect.
   `module.exports`, and an import of it gives `module.exports` as the default export.
 - `globalOutbound: null` makes its global `fetch()` throw; a Fetcher as `globalOutbound` receives
   its fetches instead.
-- Its `ctx.exports` holds its own `WorkerEntrypoint` classes; `getEntrypoint(name, { props })`
-  passes `props` to `ctx.props`.
+- Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`);
+  `getEntrypoint(name, { props })` passes `props` to `ctx.props`. A response it answers without a
+  status text reaches the caller with workerd's reason phrase (`404 Not Found`), and headers the
+  caller cannot change, as across any Worker boundary.
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.

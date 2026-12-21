@@ -5,11 +5,10 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
-import { copyHostHeaders, presentHeaders } from "../ws/fetch-text.js";
 import {
+  crossedResponse,
   hostRequest,
-  presentRequest,
-  presentResponse,
+  receivedRequest,
   WorkersRequest,
 } from "../ws/workers-fetch.js";
 import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
@@ -73,7 +72,7 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(presentRequest(closingWith(req, h.closing)))),
+              async () => responseOf(obj.fetch(receivedRequest(closingWith(req, h.closing)))),
               (r, root) => root.push("http.response.status_code", r.status),
             );
             res = r;
@@ -266,26 +265,6 @@ export function runInDurableObject<T>(
   return ep?.ready ? ep.ready.then(run) : run();
 }
 
-const IMMUTABLE = "Can't modify immutable headers.";
-
-/**
- * A stub's response, whose headers are immutable as workerd makes them (a response received
- * over a subrequest): set(), append() and delete() throw. Its headers are read as they were.
- */
-function withImmutableHeaders(res: Response): Response {
-  presentResponse(res); // workerd's Response (statewalker/cellb.dev#530)
-  if (res.status === 101) return res; // a WebSocket's: the runtime hands it on as it is
-  const headers = presentHeaders(copyHostHeaders(res.headers));
-  for (const m of ["set", "append", "delete"] as const)
-    Object.defineProperty(headers, m, {
-      value() {
-        throw new TypeError(IMMUTABLE);
-      },
-    });
-  Object.defineProperty(res, "headers", { value: headers, configurable: true });
-  return res;
-}
-
 /** Stub = Proxy: `fetch` → fetch handler, any other property → JS-RPC call (an RpcPromise). */
 function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): DurableObjectStub {
   const target = { id, name: id.name };
@@ -310,9 +289,12 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
       // the Fetch standard: re-attach it so objects can read `request.cf`.
       const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
       if (cf !== undefined) Object.defineProperty(sent, "cf", { value: cf, enumerable: true });
-      // To the object as the host holds it (its own transport, another node's): the bytes.
-      return tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))).then(
-        withImmutableHeaders,
+      // To the object as the host holds it (its own transport, another node's): the bytes. The
+      // answer as workerd's caller reads it: the reason phrase it was sent with, the request's
+      // URL, immutable headers (statewalker/cellb.dev#274).
+      const url = sent.url;
+      return tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))).then((res) =>
+        crossedResponse(res, url),
       );
     },
   });

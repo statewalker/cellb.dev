@@ -167,9 +167,9 @@ running end with the runtime instance's `close()`.
   name must end with `.js`, and an object names exactly one kind.
 - `globalOutbound: null` makes the isolate's `fetch` throw. A Fetcher redirects it instead: the
   isolate opens a fetch port back to the parent, which calls the Fetcher.
-- Its `ctx.exports` holds its own `WorkerEntrypoint` classes. Each one can be used as a stub
-  (`ctx.exports.Alt.greet()`) or called with `{ props }`. The props given to
-  `getEntrypoint(name, { props })` reach `ctx.props` inside the isolate.
+- Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`).
+  Each one can be used as a stub (`ctx.exports.Alt.greet()`) or called with `{ props }`. The
+  props given to `getEntrypoint(name, { props })` reach `ctx.props` inside the isolate.
 - Durable Object classes of loaded code (facets) run inside the isolate, with their own SQLite; their
   commits are logged through the parent's storage, in Node and in a browser. Under the root's lease
   the isolate rebuilds a facet's database from that storage when it opens, as the root does. On
