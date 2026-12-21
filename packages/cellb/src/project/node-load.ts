@@ -21,7 +21,6 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
-import { defaultStorageFormat } from "../core/object-tables.js";
 import type { WorkerModule } from "../core/runtime.js";
 import type { CellStorage } from "../ports.js";
 import {
@@ -136,11 +135,6 @@ export async function loadProject(
   return runBuilt(await readBuiltProject(reader, manifest), host);
 }
 
-/** The storage format `options` give a runtime (as runtime.ts resolves it). */
-function formatOf(options: NodeLoadProjectOptions): "celld" | "workerd" {
-  return options.format ?? options.bucket?.format ?? defaultStorageFormat();
-}
-
 /**
  * R2's store, which CellB kept in the project's files (`<data>/files/r2/`), moves to where
  * `workerd serve` keeps it, `<data>/r2/` (statewalker/cellb.dev#274): at once while there is no
@@ -171,16 +165,21 @@ function nodeHost(
   // workerd's services keep their files (KV's blobs) in the data directory itself, where
   // `workerd serve --data-dir` keeps them.
   let stateFiles: FilesApi | undefined;
+  let formatChosen: ((format: "celld" | "workerd") => void) | undefined;
   if (options.data) {
     const data = resolve(options.data);
     // Handed over to another host (#199): its objects are written there now.
     assertNotHandedOver(data);
     moveR2Store(data);
-    if (formatOf(options) === "workerd") {
-      // As workerd serve's state directory (statewalker/cellb.dev#274): `cache/` is there from
-      // the start (the Cache API's), and CellB's `files/` only once something is kept in it.
-      mkdirSync(join(data, "cache"), { recursive: true });
-    } else mkdirSync(join(data, "files"), { recursive: true });
+    // Laid out once the format is chosen (by the data the directory holds when no format is
+    // named: nothing of either format is made before).
+    formatChosen = (format) => {
+      if (format === "workerd") {
+        // As workerd serve's state directory (statewalker/cellb.dev#274): `cache/` is there from
+        // the start (the Cache API's), and CellB's `files/` only once something is kept in it.
+        mkdirSync(join(data, "cache"), { recursive: true });
+      } else mkdirSync(join(data, "files"), { recursive: true });
+    };
     files = new NodeFilesApi({ rootDir: join(data, "files") });
     stateFiles = new NodeFilesApi({ rootDir: data });
   } else files = new MemFilesApi();
@@ -194,6 +193,7 @@ function nodeHost(
     ...(stateFiles ? { stateFiles } : {}),
     storage: options.bucket,
     format: options.format,
+    ...(formatChosen ? { formatChosen } : {}),
     ai: options.ai,
     browser: options.browser,
     containers: options.containers,

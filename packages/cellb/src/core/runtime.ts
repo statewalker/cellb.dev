@@ -36,9 +36,9 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
-import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
+import { chooseStorageFormat, type StorageFormat } from "./storage-format.js";
 import {
   type RejectionHandler,
   rejectionScope,
@@ -212,11 +212,15 @@ export interface CellRuntimeOptions {
    */
   sqlExperimental?: boolean;
   /**
-   * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
-   * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
-   * and must match the storage's (`celldBucket` or `workerdBucket`).
+   * Whose storage format the objects follow: `celld` or `workerd`. It decides their internal
+   * tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key), and must
+   * match the storage's (`celldBucket` or `workerdBucket`). Default: the storage's, else the one
+   * the data `openSql` holds is in (`storedData`; celld's is deprecated, and kept with a warning
+   * through `log`), else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
    */
   format?: StorageFormat;
+  /** The host's diagnostics (a storage kept in celld's deprecated format); default `console.warn`. */
+  log?: (message: string) => void;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
 }
@@ -300,8 +304,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
   const storage = opts.storage ?? {};
   const { backup, ownership } = storage;
-  // The objects' format: as asked, else the storage's own, else the environment's default.
-  const format = opts.format ?? storage.format ?? defaultStorageFormat();
+  // The objects' format: as asked, else the storage's own, else what the store holds already,
+  // else the environment's default.
+  const format = chooseStorageFormat(
+    opts.format ?? storage.format,
+    () => opts.openSql.storedData?.(opts.scriptName ?? "worker"),
+    opts.log,
+  );
   const durability: CellDurability = storage.durability ?? { committed: () => Promise.resolve() };
   // V8 serialization: storage values in celld's (and workerd's) format.
   const codec = opts.codec ?? v8Codec;

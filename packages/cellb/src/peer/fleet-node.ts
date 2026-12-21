@@ -17,6 +17,7 @@ import type { ContainerEngine } from "../container.js";
 import { withClientAddress } from "../core/client-address.js";
 import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
+import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
 import {
   type CloudflareImportOptions,
   cloudflareImport,
@@ -76,13 +77,18 @@ export interface FleetNodeOptions {
    */
   durability?: "fleet" | "bucket";
   /**
-   * The bucket's format: celld's fleet (default) or workerd's cluster (`workerd serve
-   * --cluster-addr`): then this node speaks workerd's cluster port at `internalListen`, with
-   * `clusterKey` (workerd's WORKERD_CLUSTER_KEY), and celld's log tier is not used.
+   * The bucket's format: workerd's cluster (`workerd serve --cluster-addr`): this node speaks
+   * workerd's cluster port at `internalListen`, with `clusterKey` (workerd's
+   * WORKERD_CLUSTER_KEY); or celld's fleet, deprecated (celld's peer tunnel and log tier).
+   * Default: the one the bucket holds (a celld fleet is kept, with a deprecation warning through
+   * `log`: its conversion to workerd's format is to come, statewalker/cellb.dev#326), else
+   * CELLB_STORAGE_FORMAT, else workerd's.
    */
   format?: "celld" | "workerd";
   /** The cluster's key, for the workerd format. */
   clusterKey?: string;
+  /** The node's own messages (the deprecation warning of a celld fleet); default console.warn. */
+  log?: (message: string) => void;
   /**
    * The engine that runs the project's `containers` classes (their images under
    * `cellb.containers`; Wasmer or Lifo from @statewalker/cellb-containers). A cell's container
@@ -153,21 +159,54 @@ const hostPort = (s: string, what: string): [string, number] => {
   return [s.slice(0, i).replace(/^\[|\]$/g, ""), port];
 };
 
+/** The S3 bucket of `o` (each caller gets a store of its own). */
+function s3StoreOf(o: FleetNodeOptions): ObjectStore {
+  if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
+  if (!o.credentials) throw new Error("an S3 bucket needs credentials");
+  return s3ObjectStore({
+    endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
+    bucket: o.bucket.name,
+    prefix: o.bucket.prefix,
+    region: o.region ?? "us-east-1",
+    ...o.credentials,
+  });
+}
+
+/** How `cellb serve` and startFleetNode name celld's deprecated format, in messages. */
+const NAME_CELLD = '--format celld, or format: "celld"';
+
+/**
+ * The format of a node that names none: the one its bucket holds (a celld fleet is kept, with a
+ * deprecation warning), else CELLB_STORAGE_FORMAT, else workerd's cluster, whose key it needs
+ * (core/storage-format.ts).
+ */
+async function fleetFormatOf(o: FleetNodeOptions): Promise<"celld" | "workerd"> {
+  const name = o.bucket
+    ? `bucket s3://${o.bucket.name}${o.bucket.prefix ? `/${o.bucket.prefix}` : ""}`
+    : "the fleet's bucket";
+  const held = await bucketFormatOf(o.store ?? s3StoreOf(o));
+  const format = chooseStorageFormat(
+    undefined,
+    () => (held ? { format: held, name } : undefined),
+    o.log,
+    NAME_CELLD,
+  );
+  if (format === "workerd" && !o.clusterKey)
+    throw new Error(
+      held === "workerd"
+        ? `${name} holds a workerd cluster: its nodes need the cluster key (--cluster-key or WORKERD_CLUSTER_KEY; clusterKey)`
+        : `${name} holds no fleet yet, so its objects are kept in workerd's storage format: a ` +
+            "workerd cluster's nodes need the cluster key (--cluster-key or WORKERD_CLUSTER_KEY; " +
+            `clusterKey). For a fleet in celld's deprecated format, name it (${NAME_CELLD}).`,
+    );
+  return format;
+}
+
 /** Starts a node of a fleet: it listens, records itself in the fleet bucket and serves the cells it owns. */
 export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
-  if (o.format === "workerd") return startWorkerdFleetNode(o);
+  if ((o.format ?? (await fleetFormatOf(o))) === "workerd") return startWorkerdFleetNode(o);
   const node = o.node ?? `cellb-${randomBytes(6).toString("hex")}`;
-  const s3 = () => {
-    if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
-    if (!o.credentials) throw new Error("an S3 bucket needs credentials");
-    return s3ObjectStore({
-      endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
-      bucket: o.bucket.name,
-      prefix: o.bucket.prefix,
-      region: o.region ?? "us-east-1",
-      ...o.credentials,
-    });
-  };
+  const s3 = () => s3StoreOf(o);
   // The bucket's close() closes its store: it gets one of its own.
   const store = o.store ?? s3();
   // celld's log tier: this node leads a session (its commits acknowledged by followers) unless
@@ -369,19 +408,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
 async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   if (!o.clusterKey) throw new Error("a workerd cluster needs its key (--cluster-key)");
   const node = o.node ?? randomBytes(16).toString("hex");
-  const store =
-    o.store ??
-    (() => {
-      if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
-      if (!o.credentials) throw new Error("an S3 bucket needs credentials");
-      return s3ObjectStore({
-        endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
-        bucket: o.bucket.name,
-        prefix: o.bucket.prefix,
-        region: o.region ?? "us-east-1",
-        ...o.credentials,
-      });
-    })();
+  const store = o.store ?? s3StoreOf(o);
   const scriptName = readWranglerConfig(o.dir).name ?? "worker";
   // With a data directory, the cells' SQLite files persist there, and so does the record of which
   // of them the bucket still vouches for: a restart keeps them instead of restoring each object.
@@ -559,7 +586,10 @@ export interface ServeArgs {
   durability?: "fleet" | "bucket";
   /** `--containers MODULE` (CELLB_CONTAINERS): a module whose default export makes the engine. */
   containers?: string;
-  /** `--format workerd`: a node of a workerd cluster (default celld's fleet). */
+  /**
+   * `--format workerd|celld`: a node of a workerd cluster, or of a celld fleet (deprecated).
+   * Default: the bucket's (startFleetNode), else CELLB_STORAGE_FORMAT, else workerd's.
+   */
   format?: "celld" | "workerd";
   /** `--cluster-key` (WORKERD_CLUSTER_KEY): the workerd cluster's key. */
   clusterKey?: string;
@@ -573,8 +603,10 @@ export interface ServeArgs {
 /**
  * `cellb serve [PROJECT] --bucket s3://NAME[/PREFIX] [--endpoint URL] [--region R]
  * [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT] [--node NAME]
- * [--lease-ttl MS] [--data DIR]`, with celld's environment variables as defaults (CELLD_BUCKET,
- * S3_ENDPOINT, AWS_REGION / AWS_DEFAULT_REGION).
+ * [--lease-ttl MS] [--data DIR] [--format workerd|celld] [--cluster-key KEY]`, with workerd's
+ * and celld's environment variables as defaults (WORKERD_CLUSTER_BUCKET or CELLD_BUCKET,
+ * WORKERD_CLUSTER_KEY, S3_ENDPOINT or AWS_ENDPOINT_URL, AWS_REGION / AWS_DEFAULT_REGION). Without
+ * `--format` the node takes the bucket's when it starts.
  */
 export function parseServeArgs(args: string[], env: Record<string, string | undefined>): ServeArgs {
   const flags: Record<string, string> = {};
@@ -608,14 +640,22 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     } else if (dir === undefined) dir = a;
     else throw new Error("one project directory only");
   }
-  const format = flags.format ?? "celld";
-  if (format !== "celld" && format !== "workerd")
+  const format = flags.format;
+  if (format !== undefined && format !== "celld" && format !== "workerd")
     throw new Error(`--format must be celld or workerd, got ${JSON.stringify(format)}`);
   const workerd = format === "workerd";
-  const url = flags.bucket ?? (workerd ? env.WORKERD_CLUSTER_BUCKET : env.CELLD_BUCKET);
+  const celld = format === "celld";
+  // Each format's variables; without --format, workerd's first (the bucket tells the format).
+  const url =
+    flags.bucket ??
+    (workerd
+      ? env.WORKERD_CLUSTER_BUCKET
+      : celld
+        ? env.CELLD_BUCKET
+        : (env.WORKERD_CLUSTER_BUCKET ?? env.CELLD_BUCKET));
   if (!url)
     throw new Error(
-      `--bucket s3://NAME[/PREFIX] (or ${workerd ? "WORKERD_CLUSTER_BUCKET" : "CELLD_BUCKET"}) is required`,
+      `--bucket s3://NAME[/PREFIX] (or ${workerd ? "WORKERD_CLUSTER_BUCKET" : celld ? "CELLD_BUCKET" : "WORKERD_CLUSTER_BUCKET or CELLD_BUCKET"}) is required`,
     );
   const m = /^(?:([a-z0-9]+):\/\/)?([^/]+)(?:\/(.*))?$/.exec(url);
   if (!m || (m[1] && m[1] !== "s3"))
@@ -623,7 +663,7 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   const out: ServeArgs = {
     dir: dir ?? ".",
     bucket: { name: m[2], prefix: (m[3] ?? "").replace(/\/+$/, "") },
-    endpoint: flags.endpoint ?? env.S3_ENDPOINT ?? (workerd ? env.AWS_ENDPOINT_URL : undefined),
+    endpoint: flags.endpoint ?? env.S3_ENDPOINT ?? (celld ? undefined : env.AWS_ENDPOINT_URL),
     region: flags.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? "us-east-1",
     listen: flags.listen ?? "127.0.0.1:8080",
   };
@@ -638,14 +678,16 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
       throw new Error(`--durability must be fleet or bucket, got ${JSON.stringify(durability)}`);
     out.durability = durability;
   }
-  if (workerd) {
-    out.format = "workerd";
+  if (format) out.format = format;
+  if (!celld) {
+    // workerd's cluster key: required with --format workerd; without --format, a bucket that
+    // turns out to hold a workerd cluster (or nothing yet) needs it when the node starts.
     const key = flags["cluster-key"] ?? env.WORKERD_CLUSTER_KEY;
-    if (!key || key.length < 32)
+    if ((workerd || key !== undefined) && (!key || key.length < 32))
       throw new Error(
-        "--format workerd needs --cluster-key (or WORKERD_CLUSTER_KEY), 32 bytes or more",
+        `${workerd ? "--format workerd needs " : ""}--cluster-key (or WORKERD_CLUSTER_KEY), 32 bytes or more`,
       );
-    out.clusterKey = key;
+    if (key) out.clusterKey = key;
   }
   const containers = flags.containers ?? env.CELLB_CONTAINERS;
   if (containers) out.containers = containers;

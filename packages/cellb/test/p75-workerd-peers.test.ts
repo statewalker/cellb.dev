@@ -261,8 +261,24 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
       /cluster-key/,
     );
     expect(() => parseServeArgs(["--format", "x", "--bucket", "s3://b"], {})).toThrow(/--format/);
-    // celld's stays the default, with celld's variables.
+    // No --format: the node takes its bucket's when it starts (startFleetNode), with either
+    // format's variables.
     expect(parseServeArgs([], { CELLD_BUCKET: "s3://c" }).format).toBeUndefined();
+    expect(parseServeArgs([], { CELLD_BUCKET: "s3://c" }).clusterKey).toBeUndefined();
+    expect(parseServeArgs([], { ...env, CELLD_BUCKET: "s3://c" })).toMatchObject({
+      bucket: { name: "b", prefix: "app" },
+      clusterKey: "k".repeat(64),
+      endpoint: "http://127.0.0.1:9000",
+    });
+    expect(() =>
+      parseServeArgs([], { CELLD_BUCKET: "s3://c", WORKERD_CLUSTER_KEY: "short" }),
+    ).toThrow(/cluster-key/);
+    expect(parseServeArgs(["--format", "celld"], { ...env, CELLD_BUCKET: "s3://c" })).toMatchObject(
+      { format: "celld", bucket: { name: "c", prefix: "" } },
+    );
+    expect(
+      parseServeArgs(["--format", "celld"], { ...env, CELLD_BUCKET: "s3://c" }).clusterKey,
+    ).toBeUndefined();
   });
 
   it("the cluster port refuses malformed, stale, replayed or misdirected CONNECTs", async () => {

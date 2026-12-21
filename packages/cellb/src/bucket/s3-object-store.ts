@@ -191,22 +191,26 @@ export function s3ObjectStore(o: S3Options): ObjectStore {
       if (!r.ok) throw new Error(`S3 PUT ${key}: ${r.status} ${await r.text()}`);
       return r.headers.get("etag") ?? "";
     },
-    async list(prefix) {
+    async list(prefix, opts) {
       const keys: string[] = [];
+      const limit = opts?.limit;
       let token: string | undefined;
       do {
         const url = new URL(`${base}/`);
         url.searchParams.set("list-type", "2");
         url.searchParams.set("prefix", full(prefix));
+        if (limit !== undefined) url.searchParams.set("max-keys", String(Math.max(1, limit)));
         if (token) url.searchParams.set("continuation-token", token);
         const r = await call("GET", url);
         if (!r.ok) throw new Error(`S3 LIST ${prefix}: ${r.status} ${await r.text()}`);
         const xml = await r.text();
         for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g))
           keys.push(unxml(m[1]).slice(root.length));
-        token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
-          ? unxml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "")
-          : undefined;
+        token =
+          /<IsTruncated>true<\/IsTruncated>/.test(xml) &&
+          !(limit !== undefined && keys.length >= limit)
+            ? unxml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "")
+            : undefined;
       } while (token);
       return keys.sort();
     },

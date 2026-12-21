@@ -1,26 +1,17 @@
 import { CELLD_SCHEMA } from "./celld-schema.js";
+import type { StorageFormat } from "./storage-format.js";
 
 /**
  * Where an object keeps its own state inside its database, as one runtime or the other lays it
- * out, so that the database (and the log of its pages) reads the same in that runtime:
+ * out, so that the database (and the log of its pages) reads the same in that runtime
+ * (storage-format.ts chooses the format):
  *
  * - `celld`: celld's tables (celld-schema.ts), rows keyed by the cell's scope `<Class>:<id>`.
  * - `workerd`: workerd's (`util/sqlite-kv.c++`, `util/sqlite-metadata.c++`): KV in
  *   `_cf_KV(key, value) WITHOUT ROWID`, the alarm in `_cf_METADATA` key 1 as nanoseconds since
  *   the epoch. workerd keeps an alarm's retry count in memory, and so does this dialect.
  */
-export type StorageFormat = "celld" | "workerd";
-
-/**
- * The format of a runtime that names none and whose storage names none:
- * `CELLB_STORAGE_FORMAT=workerd` in the environment (Node), else celld's. It lets one test
- * suite run on both formats.
- */
-export function defaultStorageFormat(): StorageFormat {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    ?.env;
-  return env?.CELLB_STORAGE_FORMAT === "workerd" ? "workerd" : "celld";
-}
+export { defaultStorageFormat, type StorageFormat } from "./storage-format.js";
 
 /** A statement runner: the storage's internal one (no `_cf_` check). */
 export type Exec = (

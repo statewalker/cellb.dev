@@ -1,0 +1,431 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { DurableObject } from "../src/core/durable-object.js";
+import { idFromName, namespaceKey } from "../src/core/id.js";
+import {
+  bucketFormatOf,
+  chooseStorageFormat,
+  defaultStorageFormat,
+  storedFormatOf,
+} from "../src/core/storage-format.js";
+import {
+  createCellRuntime,
+  filesApiObjectStore,
+  memoryObjectStore,
+  type ObjectStore,
+  runInDurableObject,
+} from "../src/index.js";
+import { loadProject, nodeSqliteOpener, startFleetNode } from "../src/node.js";
+
+// New data directories, pools and buckets are kept in workerd's storage format; data already
+// kept in celld's (CellB 0.29's default) stays in celld's, with a deprecation warning, until it can
+// be converted (statewalker/cellb.dev#326). The format comes from: the `format` option, else the
+// data that is there, else CELLB_STORAGE_FORMAT, else workerd's. The fixtures are what CellB
+// 0.29.0 wrote for test/fixtures/cellb-0.29/project (its README says how).
+
+const FIXTURES = join(import.meta.dirname, "fixtures", "cellb-0.29");
+const PROJECT = join(FIXTURES, "project");
+
+const temps: string[] = [];
+const temp = () => {
+  const d = mkdtempSync(join(tmpdir(), "p08l-"));
+  temps.push(d);
+  return d;
+};
+afterAll(() => {
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+interface Written {
+  counter: number;
+  sql: number;
+  unique: string;
+}
+/** A data directory as CellB 0.29.0 left it, in its default format (celld's) or workerd's. */
+function dataOf029(format: "celld" | "workerd", dir = temp()): { dir: string; written: Written } {
+  const f = JSON.parse(readFileSync(join(FIXTURES, `data-${format}.json`), "utf8")) as {
+    written: Written;
+    files: Record<string, string>;
+  };
+  for (const [path, gz] of Object.entries(f.files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), gunzipSync(Buffer.from(gz, "base64")));
+  }
+  return { dir, written: f.written };
+}
+/** A bucket as CellB 0.29.0 left it: its celld fleet layout, or its workerd cluster's. */
+async function bucketOf029(format: "celld" | "workerd", store: ObjectStore = memoryObjectStore()) {
+  const f = JSON.parse(readFileSync(join(FIXTURES, `bucket-${format}.json`), "utf8")) as {
+    written: Written;
+    objects: Record<string, { body: string; attrs?: Record<string, unknown> }>;
+  };
+  for (const [key, o] of Object.entries(f.objects))
+    await store.put(key, gunzipSync(Buffer.from(o.body, "base64")), undefined, o.attrs);
+  return { store, written: f.written };
+}
+
+/** Every entry under `dir`, directories ending in `/`. */
+const entries = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((f) => (statSync(join(dir, f)).isDirectory() ? `${f}/` : f))
+    .sort();
+
+/** Runs `paths` on the fixture's project over `data`; answers the bodies and the host's log. */
+async function run(data: string, paths: string[], format?: "celld" | "workerd") {
+  const log: string[] = [];
+  const project = await loadProject(PROJECT, {
+    data,
+    log: (m) => log.push(m),
+    ...(format ? { format } : {}),
+  });
+  try {
+    const out = [];
+    for (const path of paths)
+      out.push(await (await project.fetch(new Request(`http://x${path}`))).json());
+    return { out, log, warnings: log.filter((m) => /deprecated/.test(m)) };
+  } finally {
+    await project.close();
+  }
+}
+
+/** What the fixture's `/read` gives after one `/write` and `reads` reads before. */
+const read = (reads = 0, unique = true) => ({
+  counter: 2 + reads,
+  sql: 2 + reads,
+  unique: unique ? 2 + reads : null,
+  d1: 1,
+  kv: "v",
+  r2: "hello",
+});
+
+describe("P08l the default storage format", () => {
+  it("workerd's, unless CELLB_STORAGE_FORMAT=celld", () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    expect(defaultStorageFormat()).toBe("workerd");
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "workerd");
+    expect(defaultStorageFormat()).toBe("workerd");
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "celld");
+    expect(defaultStorageFormat()).toBe("celld");
+  });
+});
+
+describe("P08l what a store's files tell of its format", () => {
+  const celldId = idFromName(namespaceKey("fmt", "Counter", "celld"), "c").toString();
+  const workerdId = idFromName(namespaceKey("fmt", "Counter", "workerd"), "c").toString();
+  it("workerd's layout; objects by the namespace their ids belong to; CellB's other flat files", () => {
+    expect(storedFormatOf([], "fmt")).toBeUndefined();
+    // Both formats' directories, and files that are no database.
+    expect(storedFormatOf(["files/", "files/a", "r2/", "r2/lock", "notes.txt"], "fmt")).toBe(
+      undefined,
+    );
+    for (const workerd of [
+      ["cache/"],
+      ["kv/", "kv/KVNamespace/"],
+      ["fmt-Counter/", `fmt-Counter/${workerdId}.sqlite`],
+      [`/fmt-Counter/${workerdId}.sqlite`], // an OPFS pool's name
+      ["fmt-Counter/metadata.sqlite"],
+      ["__cellb-copies.sqlite"],
+      [`Counter_${workerdId}.sqlite`], // CellB 0.29's flat name, an id of workerd's namespace
+    ])
+      expect(storedFormatOf(workerd, "fmt"), workerd.join()).toBe("workerd");
+    for (const celld of [
+      [`Counter_${celldId}.sqlite`, `Counter_${celldId}.sqlite-wal`],
+      [`/Counter_${celldId}.sqlite`, "/__cellb_alarms.sqlite"],
+      [`Counter_${celldId}_facets_x.sqlite`, "files/"],
+    ])
+      expect(storedFormatOf(celld, "fmt"), celld.join()).toBe("celld");
+    // Flat files that tell neither: KV's cell (celld's in both formats up to 0.29), the alarm
+    // index, an object of another script's namespace.
+    for (const legacy of [
+      ["__KvNamespace_cca686610d0cca0badf900d48f0efe417bd05d5220e8abdc3e989e951c38d6eb.sqlite"],
+      ["__cellb_alarms.sqlite", "files/"],
+      [`Counter_${idFromName(namespaceKey("other", "Counter", "celld"), "c")}.sqlite`],
+    ])
+      expect(storedFormatOf(legacy, "fmt"), legacy.join()).toBe("legacy");
+    expect(storedFormatOf([`Counter_${celldId}.sqlite`, "cache/"], "fmt")).toBe("mixed");
+  });
+
+  it("chosen: as named, else as found, else CELLB_STORAGE_FORMAT, else workerd's", () => {
+    const log = vi.fn();
+    const found = (format?: "celld" | "workerd" | "legacy" | "mixed") => () => ({
+      format,
+      name: "data directory /d",
+    });
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    expect(chooseStorageFormat("celld", found("workerd"), log)).toBe("celld");
+    expect(chooseStorageFormat(undefined, found(), log)).toBe("workerd");
+    expect(chooseStorageFormat(undefined, () => undefined, log)).toBe("workerd");
+    expect(chooseStorageFormat(undefined, found("workerd"), log)).toBe("workerd");
+    expect(log).not.toHaveBeenCalled();
+    expect(chooseStorageFormat(undefined, found("celld"), log)).toBe("celld");
+    expect(chooseStorageFormat(undefined, found("legacy"), log)).toBe("celld");
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls[0][0]).toMatch(
+      /data directory \/d holds data in celld's storage format, which is deprecated.*format: "celld".*statewalker\/cellb\.dev#326/,
+    );
+    expect(() => chooseStorageFormat(undefined, found("mixed"), log)).toThrow(/both/);
+    log.mockClear();
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "workerd");
+    expect(chooseStorageFormat(undefined, found(), log)).toBe("workerd");
+    expect(chooseStorageFormat(undefined, found("legacy"), log)).toBe("workerd");
+    expect(chooseStorageFormat(undefined, found("celld"), log)).toBe("celld"); // found wins
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockClear();
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "celld");
+    expect(chooseStorageFormat(undefined, found(), log)).toBe("celld");
+    expect(chooseStorageFormat(undefined, found("workerd"), log)).toBe("workerd"); // found wins
+    expect(chooseStorageFormat(undefined, found("celld"), log)).toBe("celld");
+    expect(log).not.toHaveBeenCalled(); // celld's format named by the environment
+  });
+});
+
+describe("P08l a Node data directory", () => {
+  it("an empty one: workerd's format, workerd serve's layout, no warning", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const data = temp();
+    const { out, warnings } = await run(data, ["/write", "/read"]);
+    expect(warnings).toEqual([]);
+    expect(out[1]).toMatchObject({ counter: 2, sql: 2, d1: 1, kv: "v", r2: "hello" });
+    const files = entries(data);
+    expect(files).toContain("cache/");
+    expect(files).toContain(
+      `fmt-Counter/${idFromName(namespaceKey("fmt", "Counter", "workerd"), "c")}.sqlite`,
+    );
+    expect(files.filter((f) => !f.includes("/"))).toEqual([]); // no flat file
+  }, 30_000);
+
+  it("CellB 0.29's (celld's format): kept, data readable, warned once", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { dir, written } = dataOf029("celld");
+    const before = entries(dir).filter((f) => f.endsWith(".sqlite"));
+    const first = await run(dir, [`/read?unique=${written.unique}`]);
+    expect(first.out).toEqual([read()]);
+    expect(first.warnings).toHaveLength(1);
+    expect(first.warnings[0]).toContain(dir);
+    expect(first.warnings[0]).toMatch(/format: "celld"/);
+    // celld's flat files, where they were; nothing of workerd's layout.
+    const after = entries(dir);
+    for (const f of before) expect(after).toContain(f);
+    expect(after).not.toContain("cache/");
+    expect(after.some((f) => /^fmt-/.test(f))).toBe(false);
+    // Again: the same, and named, no warning.
+    const second = await run(dir, [`/read?unique=${written.unique}`]);
+    expect(second.out).toEqual([read(1)]);
+    expect(second.warnings).toHaveLength(1);
+    const named = await run(dir, [`/read?unique=${written.unique}`], "celld");
+    expect(named.out).toEqual([read(2)]);
+    expect(named.warnings).toEqual([]);
+  }, 30_000);
+
+  it("CellB 0.29's in workerd's format: kept, moved into workerd's layout, no warning", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { dir, written } = dataOf029("workerd");
+    const { out, warnings } = await run(dir, [`/read?unique=${written.unique}`]);
+    expect(out).toEqual([read()]);
+    expect(warnings).toEqual([]);
+    expect(entries(dir)).toContain("cache/");
+    expect(entries(dir).some((f) => /^Counter_/.test(f))).toBe(false); // moved in
+  }, 30_000);
+
+  it("written in workerd's format by this version: kept, no warning", async () => {
+    const data = temp();
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    await run(data, ["/write"], "workerd");
+    // Not even CELLB_STORAGE_FORMAT=celld takes the data for celld's.
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "celld");
+    const { out, warnings } = await run(data, ["/read"]);
+    expect(out[0]).toMatchObject({ counter: 2, sql: 2, d1: 1, kv: "v", r2: "hello" });
+    expect(warnings).toEqual([]);
+  }, 30_000);
+
+  it("written in celld's format by this version: kept, warned", async () => {
+    const data = temp();
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    await run(data, ["/write"], "celld");
+    const { out, warnings } = await run(data, ["/read"]);
+    expect(out[0]).toMatchObject({ counter: 2, sql: 2, d1: 1, kv: "v", r2: "hello" });
+    expect(warnings).toHaveLength(1);
+    expect(existsSync(join(data, "cache"))).toBe(false);
+  }, 30_000);
+
+  it("CellB's flat files that tell no format: celld's, unless CELLB_STORAGE_FORMAT names one", async () => {
+    // Only KV's cell and CellB's records: celld's cells in both formats up to 0.29.
+    const legacy = () => {
+      const { dir } = dataOf029("celld");
+      for (const f of readdirSync(dir)) if (/^(Counter|SqlOnly)_/.test(f)) rmSync(join(dir, f));
+      return dir;
+    };
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const kept = await run(legacy(), ["/read"]);
+    expect(kept.out[0]).toMatchObject({ counter: 1, d1: 1, kv: "v", r2: "hello" });
+    expect(kept.warnings).toHaveLength(1);
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "workerd");
+    const dir = legacy();
+    const moved = await run(dir, ["/read"]);
+    expect(moved.out[0]).toMatchObject({ counter: 1, d1: 1, kv: "v", r2: "hello" });
+    expect(moved.warnings).toEqual([]);
+    expect(entries(dir)).toContain("cache/");
+  }, 30_000);
+
+  it("objects of both formats: refused, the format to be named", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { dir } = dataOf029("celld");
+    mkdirSync(join(dir, "cache"));
+    await expect(run(dir, ["/read"])).rejects.toThrow(/both celld's and workerd's/);
+    expect((await run(dir, ["/read"], "celld")).out[0]).toMatchObject({ counter: 2 });
+  }, 30_000);
+});
+
+class Counter extends DurableObject {
+  async bump() {
+    const n = ((await this.ctx.storage.get<number>("n")) ?? 0) + 1;
+    await this.ctx.storage.put("n", n);
+    return n;
+  }
+}
+/** A runtime over `dir` with nothing but its opener: the format as it chooses it. */
+async function bump(dir: string, log: (m: string) => void) {
+  const rt = createCellRuntime({
+    worker: { Counter, default: {} },
+    durableObjects: { C: { className: "Counter" } },
+    scriptName: "fmt",
+    openSql: nodeSqliteOpener(dir),
+    log,
+  });
+  try {
+    // biome-ignore lint/suspicious/noExplicitAny: a namespace of the runtime
+    const stub = (rt.env.C as any).getByName("c");
+    return await runInDurableObject(stub, async (o: Counter, ctx) => ({
+      n: await o.bump(),
+      id: ctx.id.toString(),
+    }));
+  } finally {
+    await rt.close();
+  }
+}
+
+describe("P08l the bare runtime over a data directory", () => {
+  it("empty: workerd's ids and layout; celld's data: kept, warned once", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const log = vi.fn();
+    const fresh = temp();
+    expect(await bump(fresh, log)).toEqual({
+      n: 1,
+      id: idFromName(namespaceKey("fmt", "Counter", "workerd"), "c").toString(),
+    });
+    expect(entries(fresh)).toContain("fmt-Counter/");
+    expect(log).not.toHaveBeenCalled();
+    const { dir } = dataOf029("celld");
+    expect(await bump(dir, log)).toEqual({
+      n: 2,
+      id: idFromName(namespaceKey("fmt", "Counter", "celld"), "c").toString(),
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toContain(dir);
+    // workerd's data, written just now: no warning.
+    expect((await bump(fresh, log)).n).toBe(2);
+    expect(log).toHaveBeenCalledTimes(1);
+  }, 30_000);
+});
+
+describe("P08l a bucket", () => {
+  it("celld's fleet, workerd's cluster, or none, in every kind of store", async () => {
+    const kinds: [string, () => ObjectStore][] = [
+      ["memory", memoryObjectStore],
+      ["files", () => filesApiObjectStore(new MemFilesApi(), "")],
+    ];
+    for (const [kind, make] of kinds) {
+      expect(await bucketFormatOf(make()), kind).toBeUndefined();
+      expect(await bucketFormatOf((await bucketOf029("celld", make())).store), kind).toBe("celld");
+      expect(await bucketFormatOf((await bucketOf029("workerd", make())).store), kind).toBe(
+        "workerd",
+      );
+      const r2Only = make();
+      await r2Only.put("r2/bucket/k", new TextEncoder().encode("x"));
+      expect(await bucketFormatOf(r2Only), kind).toBeUndefined();
+      const both = (await bucketOf029("celld", make())).store;
+      await both.put("v1/nodes/n.json", new TextEncoder().encode("{}"));
+      expect(await bucketFormatOf(both), kind).toBe("mixed");
+    }
+  });
+});
+
+describe("P08l a fleet node's bucket", () => {
+  const KEY = "k".repeat(64);
+  it("CellB 0.29's celld fleet: a celld node, data readable, warned", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { store, written } = await bucketOf029("celld");
+    const log = vi.fn();
+    const node = await startFleetNode({ dir: PROJECT, store, listen: "127.0.0.1:0", log });
+    try {
+      const r = await fetch(`${node.url}/read?unique=${written.unique}`);
+      expect(await r.json()).toEqual(read());
+    } finally {
+      await node.close();
+    }
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toMatch(/deprecated/);
+    expect((await store.list("v1/")).length).toBe(0);
+  }, 60_000);
+
+  it("CellB 0.29's workerd cluster: a workerd node, no warning", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { store, written } = await bucketOf029("workerd");
+    const log = vi.fn();
+    const node = await startFleetNode({
+      dir: PROJECT,
+      store,
+      listen: "127.0.0.1:0",
+      clusterKey: KEY,
+      log,
+    });
+    try {
+      // Its objects and R2's; not D1's and KV's, which CellB 0.29 kept under other namespaces of
+      // a workerd cluster's bucket (`fmt-__D1Database`, `fmt-__KvNamespace`), whatever the format
+      // is chosen by.
+      const r = await fetch(`${node.url}/read?unique=${written.unique}`);
+      const { d1: _, kv: __, ...kept } = read();
+      expect(await r.json()).toMatchObject(kept);
+    } finally {
+      await node.close();
+    }
+    expect(log).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it("an empty bucket: workerd's cluster, which needs its key", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    await expect(
+      startFleetNode({ dir: PROJECT, store: memoryObjectStore(), listen: "127.0.0.1:0" }),
+    ).rejects.toThrow(/cluster key[\s\S]*format: "celld"/);
+    const store = memoryObjectStore();
+    const node = await startFleetNode({
+      dir: PROJECT,
+      store,
+      listen: "127.0.0.1:0",
+      clusterKey: KEY,
+    });
+    try {
+      expect(await (await fetch(`${node.url}/write`)).json()).toMatchObject({ counter: 1 });
+    } finally {
+      await node.close();
+    }
+    expect((await store.list("v1/")).length).toBeGreaterThan(0);
+    expect((await store.list("cells/")).length).toBe(0);
+  }, 60_000);
+});

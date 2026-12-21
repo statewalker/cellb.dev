@@ -16,13 +16,14 @@ import {
   type NetworkOptions,
   workerNetwork,
 } from "../core/network.js";
-import { defaultStorageFormat, type StorageFormat } from "../core/object-tables.js";
+import type { StorageFormat } from "../core/object-tables.js";
 import {
   type CellRuntime,
   type CellRuntimeOptions,
   createCellRuntime,
   type WorkerModule,
 } from "../core/runtime.js";
+import { chooseStorageFormat } from "../core/storage-format.js";
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
@@ -224,6 +225,12 @@ export interface ProjectHost
    * Worker's console or its Tail Workers. Default: `console.warn`.
    */
   log?: (message: string) => void;
+  /**
+   * Told the storage format once it is chosen (`format`, else the storage's, else the one the
+   * data `openSql` holds is in, else the default), before any binding or object opens: a host
+   * that lays its directory out by format (Node's data directory) does it then.
+   */
+  formatChosen?(format: StorageFormat): void;
   /** Runs each loaded Worker in its own realm (celld isolates); classes still use `loadModules`. */
   isolatedModules?: ModuleLoader;
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
@@ -430,11 +437,17 @@ export function createProjectRuntime(
   module: WorkerModule,
   host: ProjectHost,
 ): ProjectRuntime {
-  // The storage format the runtime keeps its objects in (core/runtime.ts decides it the same way):
-  // the host's, else its storage's, else the default (`CELLB_STORAGE_FORMAT`). Every binding
-  // follows it, so a format named by the storage or the environment alone lays data out as one
-  // named by the host.
-  const format = host.format ?? host.storage?.format ?? defaultStorageFormat();
+  // The storage format the runtime keeps its objects in (core/storage-format.ts; core/runtime.ts
+  // decides it the same way): the host's, else its storage's, else the one of the data its store
+  // holds already (celld's is deprecated: kept, with a warning), else the default
+  // (`CELLB_STORAGE_FORMAT`, else workerd's). Every binding follows it, so a format named by the
+  // storage, the data or the environment alone lays data out as one named by the host.
+  const format = chooseStorageFormat(
+    host.format ?? host.storage?.format,
+    () => host.openSql.storedData?.(config.name ?? "worker"),
+    host.log,
+  );
+  host.formatChosen?.(format);
   const workerdFormat = format === "workerd";
   // workerd serve's names of D1 databases without an id (statewalker/cellb.dev#516), and the
   // names CellB gave them before, to find what it kept under them.
@@ -740,7 +753,8 @@ export function createProjectRuntime(
       __Queue: "cells:v1:queue:__Queue",
     },
     storage: host.storage,
-    format: host.format,
+    format,
+    log: host.log,
     wakePollMs: host.wakePollMs,
     seedCell: host.seedCell,
     clock: host.clock,

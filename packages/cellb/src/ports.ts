@@ -4,6 +4,7 @@
  */
 
 import type { ObjectStore } from "./bucket/object-store.js";
+import type { StoredData } from "./core/storage-format.js";
 
 /** Result of one SQL statement, in array-of-arrays form (cheap to copy across ports). */
 export interface SqlResult {
@@ -160,6 +161,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * journal and WAL, once what it held moved elsewhere. A store without it keeps the file.
    */
   removeOwn?(cellKey: string): void;
+  /**
+   * The data this store holds already, for choosing the objects' storage format of a runtime
+   * that names none (core/storage-format.ts): what its files tell, for Worker `scriptName`'s
+   * objects, and its name in messages. A store without it (memory) holds none.
+   */
+  storedData?(scriptName: string): StoredData;
 };
 
 /**

@@ -43,8 +43,12 @@ export interface ObjectStore {
     cond?: PutConditions,
     attrs?: ObjectAttributes,
   ): Promise<string>;
-  /** Keys under a prefix, ascending. */
-  list(prefix: string): Promise<string[]>;
+  /**
+   * Keys under a prefix, ascending. With `limit`, a store may stop once it has that many (the
+   * first ones): an S3 bucket's listing is paged, and asking whether a prefix holds anything
+   * needs one key.
+   */
+  list(prefix: string, opts?: { limit?: number }): Promise<string[]>;
   delete(key: string): Promise<void>;
 }
 

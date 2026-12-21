@@ -3,7 +3,7 @@
  * The `cellb` command.
  *
  *   cellb build <project-dir> [--out <dir>]   writes a folder `loadProject` loads in a browser
- *   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] …   runs a node of a celld fleet
+ *   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] …   runs a node of a cluster or fleet
  *   cellb migrate backfill --node URL --binding B --class C --script S   copies idle objects
  */
 import { asyncLocalStorageMode, FRAME, NO_FRAME } from "./core/async-mode.js";
@@ -19,22 +19,24 @@ const USAGE = `Usage:
   cellb serve [project-dir] --bucket s3://NAME[/PREFIX] [--endpoint URL] [--region REGION]
               [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT]
               [--node NAME] [--lease-ttl MS] [--data DIR] [--durability fleet|bucket]
-              [--containers MODULE] [--format celld|workerd] [--cluster-key KEY]
+              [--containers MODULE] [--format workerd|celld] [--cluster-key KEY]
               [--migrate-from WORKER_URL] [--allow-private-network]
 
-    Runs the project as a node of a celld fleet: the same bucket, ownership records and peer
-    tunnel as \`celld --bucket\`, so celld and cellb nodes serve one set of cells together.
-    Credentials: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (AWS_SESSION_TOKEN). Defaults:
-    CELLD_BUCKET, S3_ENDPOINT, AWS_REGION; --listen 127.0.0.1:8080, --internal-listen
-    127.0.0.1:0. --durability (CELLD_DURABILITY), as celld: "fleet" (default) acknowledges a
-    write once follower nodes hold it, "bucket" once the bucket does. --containers
-    (CELLB_CONTAINERS): a module whose default export makes the container engine for the
-    project's \`containers\` classes (Wasmer or Lifo); a cell's container runs on its owner.
-    SIGTERM or SIGINT releases the node's cells and leaves the fleet.
-    --format workerd: a node of a workerd cluster instead (\`workerd serve --cluster-addr\`):
+    Runs the project as a node of a workerd cluster (\`workerd serve --cluster-addr\`):
     workerd's bucket layout, and workerd's cluster port at --internal-listen, keyed by
-    --cluster-key (WORKERD_CLUSTER_KEY); the bucket defaults to WORKERD_CLUSTER_BUCKET and the
-    endpoint to AWS_ENDPOINT_URL.
+    --cluster-key (WORKERD_CLUSTER_KEY, 32 bytes or more), so workerd and cellb nodes serve one
+    set of objects together. --format celld (deprecated): a node of a celld fleet instead, with
+    the same bucket, ownership records and peer tunnel as \`celld --bucket\`. Without --format,
+    a bucket that holds a celld fleet keeps it (with a deprecation warning), any other one is
+    workerd's (CELLB_STORAGE_FORMAT names the format of a bucket that holds neither).
+    Credentials: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (AWS_SESSION_TOKEN). Defaults:
+    WORKERD_CLUSTER_BUCKET (or CELLD_BUCKET), S3_ENDPOINT (or AWS_ENDPOINT_URL), AWS_REGION;
+    --listen 127.0.0.1:8080, --internal-listen 127.0.0.1:0. --durability (CELLD_DURABILITY),
+    in a celld fleet, as celld: "fleet" (default) acknowledges a write once follower nodes hold
+    it, "bucket" once the bucket does. --containers (CELLB_CONTAINERS): a module whose default
+    export makes the container engine for the project's \`containers\` classes (Wasmer or
+    Lifo); a cell's container runs on its owner. SIGTERM or SIGINT releases the node's cells and
+    leaves the cluster.
     --migrate-from (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN: migrates from
     Cloudflare. Each named Durable Object copies itself, the first time this node opens it, from
     the Worker wrapped with @rivet-dev/durable-object-migrator at that URL (its workers.dev URL).

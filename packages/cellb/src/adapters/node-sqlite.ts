@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { storedFormatOf } from "../core/storage-format.js";
 import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
@@ -402,6 +403,25 @@ function removeAtExit(dir: string): void {
  * under the OS temp directory), removed when the cell closes, so it still starts empty each
  * time as in memory (a bucket restores it).
  */
+/**
+ * A data directory's entries, for telling its storage format (core/storage-format.ts): its files,
+ * its directories (ending in `/`) and what each of them holds, by name.
+ */
+function dataDirEntries(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.isDirectory()) {
+      out.push(e.name);
+      continue;
+    }
+    out.push(`${e.name}/`);
+    for (const f of readdirSync(join(dir, e.name), { withFileTypes: true }))
+      out.push(`${e.name}/${f.name}${f.isDirectory() ? "/" : ""}`);
+  }
+  return out;
+}
+
 export function nodeSqliteOpener(
   dir?: string,
   opts: {
@@ -451,6 +471,14 @@ export function nodeSqliteOpener(
     });
   };
   return Object.assign(open, {
+    ...(dir
+      ? {
+          storedData: (scriptName: string) => ({
+            name: `data directory ${dir}`,
+            format: storedFormatOf(dataDirEntries(dir), scriptName),
+          }),
+        }
+      : {}),
     ...(layout
       ? {
           namespace(
