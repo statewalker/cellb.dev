@@ -151,8 +151,8 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
   decidesFacetDeletes?: boolean;
   /**
    * Whether the store holds a database for `cellKey`, without opening (and so creating) it:
-   * how a project in workerd's storage format finds data celld's layout left (celld's KV and
-   * queue cells). A store without it is taken to hold none.
+   * how a project finds data an older layout left (celld's KV and queue cells). A store
+   * without it is taken to hold none.
    */
   has?(cellKey: string): boolean;
   /**

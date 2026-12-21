@@ -8,11 +8,9 @@ import { WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
 
 /**
- * KV and Queues as `workerd serve` runs them, in workerd's storage format: workerd's own services
- * (`/workerd/kv.js` and `/workerd/queues.js`, vendored unchanged from the release cellb records
- * its conformance with) on a cellb host, wired as cli/project.rs wires a project's
- * `kv_namespaces` and `queues` (in celld's format celld-kv.ts and celld-queues.ts keep celld's
- * cells behind the same bindings):
+ * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
+ * `/workerd/queues.js`, vendored unchanged from the release cellb records its conformance with)
+ * on a cellb host, wired as cli/project.rs wires a project's `kv_namespaces` and `queues`:
  *
  * - KV is the Worker `<name>-kv`: its Durable Object class `KVNamespace` (uniqueKey
  *   `KVNamespace`, SQLite) is bound as `SHARD`, one object per namespace by `idFromName`, stored

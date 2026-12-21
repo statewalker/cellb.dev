@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { defaultStorageFormat } from "../src/core/object-tables.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 
 const project = (maxConcurrency?: number) => {
@@ -44,18 +43,14 @@ const project = (maxConcurrency?: number) => {
 };
 
 describe("P08e Queues max_concurrency", () => {
-  // Each format runs its own queue engine (statewalker/cellb.dev#274).
-  const workerd = defaultStorageFormat() === "workerd";
   for (const [conc, peak] of [
     // workerd serve's queues.js: unset, a shard has up to 8 batches in flight (IN_FLIGHT); set, a
     // queue has at most that many shards, one batch in flight each, and the producers of one
-    // instance send to one of them.
-    // celld's queue cell: unset means its ceiling (250), not 1, and set, that many batches
-    // (consumer.maxConcurrency ?? limits.maxConcurrency).
+    // instance send to one of them (statewalker/cellb.dev#274: workerd's own service).
     [undefined, 6],
-    [3, workerd ? 1 : 3],
+    [3, 1],
   ] as const) {
-    it(`max_concurrency ${conc ?? `default (${workerd ? "workerd: 8 a shard" : "celld: 250"})`} → at most ${peak} batch(es) in flight`, async () => {
+    it(`max_concurrency ${conc ?? "default (workerd: 8 a shard)"} → at most ${peak} batch(es) in flight`, async () => {
       const g = globalThis as any;
       const { runtime } = await loadNodeProject(project(conc), {
         openSql: nodeSqliteOpener(),

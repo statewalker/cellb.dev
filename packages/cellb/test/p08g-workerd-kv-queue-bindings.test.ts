@@ -3,10 +3,9 @@ import { queueCompat } from "../src/bindings/queue-workerd.js";
 
 // The KV and Queue bindings answer as workerd serve's: workerd's bindings (src/workerd/api/kv.c++
 // and queue.c++) in front of its own services (src/workerd/server/kv/kv.js and queues/queues.js,
-// vendored in vendor/workerd-services/) in workerd's storage format, and in front of the same
-// service protocol over celld's namespace and queue cells in celld's (the default).
+// vendored in vendor/workerd-services/).
 
-/** A project with KV `KV` and the producer `Q` of `jobs`, in the default storage format. */
+/** A project with KV `KV` and the producer `Q` of `jobs`, on workerd's own services. */
 async function project(compatibilityDate = "2026-01-01") {
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -215,8 +214,8 @@ describe("P08g Queue consumer as workerd serve's", () => {
   }, 30_000);
 
   // queues.js's #deliver: a handler that throws is the outcome "exception", which retries every
-  // message of the batch it did not ack; its error is logged. In both storage formats: workerd
-  // serve's own queue service, and celld's queue cell settled as it settles.
+  // message of the batch it did not ack; its error is logged. In both storage formats, which run
+  // workerd serve's own queue service alike.
   for (const format of ["celld", "workerd"] as const)
     it(`a queue() that throws retries its batch but what it acked (${format}'s format)`, async () => {
       const { mkdtempSync, writeFileSync } = await import("node:fs");

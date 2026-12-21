@@ -129,10 +129,9 @@ describe.concurrent("P09 celld examples on cellb (Node) vs recorded celld 0.6.3"
       waitOf(name) + 30_000,
     );
   }
-  // The KV and queue scenarios workerd serve judges, once more in celld's storage format: there
-  // KV and Queues keep celld's namespace and queue cells (bindings/celld-kv.ts, celld-queues.ts)
-  // behind workerd serve's services, and must answer as workerd serve does
-  // (statewalker/cellb.dev#274).
+  // The KV and queue scenarios workerd serve judges, once more in celld's storage format: KV and
+  // Queues run workerd serve's own services in that format too, and must answer as workerd serve
+  // does (statewalker/cellb.dev#274).
   for (const name of Object.keys(scenarios).filter(
     (n) => scenarios[n].judge === "workerd-serve" && !scenarios[n].knownGap && usesKvOrQueues(n),
   ))
