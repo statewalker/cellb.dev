@@ -1,5 +1,5 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createCellRuntime,
   DurableObject,
@@ -89,5 +89,58 @@ describe("P10b per-cell ownership with lease epochs fencing the log", () => {
         await ctx.storage.getAlarm(),
       ]),
     ).toEqual([1, null]);
+  });
+});
+
+class Teller extends DurableObject {
+  async balance() {
+    return (await this.ctx.storage.get<number>("balance")) ?? 0;
+  }
+}
+
+/**
+ * A cell refused by its ownership ("owned by another node") reaches a Worker that lets the error
+ * go uncaught as workerd serve answers any uncaught error: a bare 500, the refusal only in the
+ * log. The celld interop tests (e2e/uncaught.ts) wait for a hand-over by reading it there.
+ */
+describe("P10b a refused cell through a Worker", () => {
+  it("answers a bare 500 and logs why the cell was refused", async () => {
+    const clock = new FakeClock(1_000_000);
+    const files = new MemFilesApi();
+    const leases = new MemoryLeases();
+    const teller = (name: string) =>
+      createCellRuntime({
+        worker: {
+          Teller,
+          default: {
+            async fetch(_req: Request, env: { TELLER: any }) {
+              return Response.json(await env.TELLER.getByName("acc-3").balance());
+            },
+          },
+        },
+        durableObjects: { TELLER: { className: "Teller" } },
+        openSql: nodeSqliteOpener(),
+        storage: { ...filesApiChangeLog(files), ownership: leases.for(name) },
+        clock,
+      });
+    const nodeA = teller("A");
+    const nodeB = teller("B");
+    expect(await (await nodeA.fetch(new Request("http://w/"))).json()).toBe(0); // A owns it
+    let log = "";
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => {
+      log += String(chunk);
+      return true;
+    }) as typeof process.stderr.write);
+    try {
+      const r = await nodeB.fetch(new Request("http://w/"));
+      expect([r.status, r.headers.get("content-type"), await r.text()]).toEqual([
+        500,
+        null,
+        "Internal Server Error",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(log).toMatch(/Uncaught .*owned by another node/);
   });
 });

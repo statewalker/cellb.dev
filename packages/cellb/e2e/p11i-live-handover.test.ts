@@ -14,6 +14,7 @@ import {
 } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener, sqliteObjectStore } from "../src/node.js";
 import { startCelldDev } from "../test/celld-dev.js";
+import { textWithLog } from "./uncaught.js";
 
 // Hand-over while BOTH runtimes are up (celld dev and cellb on one bucket): each refuses
 // a cell whose owner is live, the cell moves only when its owner stops or loses its lease, and a
@@ -32,7 +33,8 @@ const stop = (p: ChildProcess) =>
     p.kill("SIGTERM");
   });
 const inc = async (f: (u: string) => Promise<Response>) => {
-  const text = await (await f("/increment?name=a")).text();
+  // cellb's refusals reach the client as a bare 500: textWithLog adds the logged error
+  const text = await textWithLog(() => f("/increment?name=a"));
   try {
     return { n: JSON.parse(text).n as number };
   } catch {
