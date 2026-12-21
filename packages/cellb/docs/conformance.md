@@ -25,7 +25,10 @@ CellB's behaviour is being aligned with the real `workerd serve` in every area, 
 storage format. Until a scenario is aligned it is still judged by celld 0.6.3, as below. P73
 (`test/p73-workerd-serve-conformance.test.ts`) replays `workerd serve`'s answers, and
 `conformance/workerd-serve-differs.ts` lists what is left to align
-([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). The
+[compatibility matrix](workerd-matrix.md) shows, feature by feature and scenario by scenario,
+what `workerd serve` records and where CellB answers as it does; `conformance/workerd-matrix.ts`
+generates it, and `test/workerd-matrix.test.ts` fails when it is out of date.
 
 ## Where CellB follows workerd instead
 
