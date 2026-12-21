@@ -104,7 +104,10 @@ export class D1DatabaseObject extends engine.D1Database {
 export interface D1Tables {
   /** sqlite_schema's rows of the application's objects, in creation order. */
   schema: { type: string; name: string; tbl_name: string; sql: string }[];
-  /** Each table's columns and rows (ordinary and virtual tables, and sqlite_sequence). */
+  /**
+   * Each table's columns, as SQL names (quoted, and a bare rowid name first where its rowid is
+   * kept), and rows: ordinary and virtual tables, and sqlite_sequence.
+   */
   rows: Record<string, { columns: string[]; rows: unknown[][] }>;
 }
 type LegacyNamespace = {
@@ -155,17 +158,41 @@ function moveOutOf(storage: DurableObjectState["storage"]): D1Tables | null {
   if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
     tables.push("sqlite_sequence");
   for (const t of tables) {
-    // Generated columns (table_xinfo's hidden 2 and 3) are computed, never inserted.
-    const columns = (
-      sql.exec(`PRAGMA table_xinfo(${escapeId(t)})`).toArray() as { name: string; hidden: number }[]
-    )
-      .filter((c) => c.hidden !== 2 && c.hidden !== 3)
-      .map((c) => c.name);
-    if (!columns.length) continue;
-    const cursor = sql.exec(`SELECT ${columns.map(escapeId).join(", ")} FROM ${escapeId(t)}`);
+    const info = sql.exec(`PRAGMA table_xinfo(${escapeId(t)})`).toArray() as TableColumn[];
+    // Only the columns a row stores as written: generated ones (table_xinfo's hidden 2 and 3) are
+    // computed again, and a virtual table's hidden ones (1: FTS5's `<table>` and `rank`) are not
+    // columns to insert into.
+    const names = info.filter((c) => c.hidden === 0).map((c) => escapeId(c.name));
+    if (!names.length) continue;
+    const created = schema.find((o) => o.type === "table" && o.name === t)?.sql ?? "";
+    const rowid = keptRowid(t, created, info);
+    const columns = rowid ? [rowid, ...names] : names;
+    const cursor = sql.exec(`SELECT ${columns.join(", ")} FROM ${escapeId(t)}`);
     rows[t] = { rows: [...cursor.raw()], columns };
   }
   return { schema, rows };
+}
+
+type TableColumn = { name: string; type: string; pk: number; hidden: number };
+
+/**
+ * The name to copy a table's rowid by, where the rowid is not one of its columns already, so the
+ * rows keep the rowids triggers, joins and `last_row_id` gave them: an ordinary table without an
+ * INTEGER PRIMARY KEY (which is the rowid), and the full-text tables (FTS3/4/5), whose index rows
+ * are addressed by it. `undefined` for a table without rowid, one whose rowid is its INTEGER
+ * PRIMARY KEY, other virtual tables, and one whose columns hide every name of the rowid.
+ */
+function keptRowid(table: string, created: string, info: TableColumn[]): string | undefined {
+  if (table === "sqlite_sequence") return undefined;
+  if (/^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(created)) {
+    if (!/\bUSING\s+fts[345]\b/i.test(created)) return undefined;
+  } else {
+    if (/\bWITHOUT\s+ROWID\b/i.test(created)) return undefined;
+    const pk = info.filter((c) => c.pk > 0);
+    if (pk.length === 1 && pk[0].type.trim().toUpperCase() === "INTEGER") return undefined;
+  }
+  const taken = new Set(info.map((c) => c.name.toLowerCase()));
+  return ["rowid", "_rowid_", "oid"].find((n) => !taken.has(n));
 }
 
 /** The tables virtual tables keep their data in (`<vtab>_<suffix>`), which they create themselves. */
@@ -212,7 +239,7 @@ async function moveIn(
       if (!rows.length) continue;
       // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces that.
       if (table === "sqlite_sequence") sql.exec("DELETE FROM sqlite_sequence");
-      const insert = `INSERT INTO ${escapeId(table)} (${columns.map(escapeId).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+      const insert = `INSERT INTO ${escapeId(table)} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
       for (const row of rows) sql.exec(insert, ...row);
     }
     for (const o of tables.schema) if (o.type !== "table") sql.exec(o.sql);

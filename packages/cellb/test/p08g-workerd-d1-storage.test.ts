@@ -295,6 +295,70 @@ describe("P08g a D1 database CellB stored before moves to workerd's object", () 
     });
   });
 
+  it("with full-text tables (FTS5), searchable after the move, their rowids kept", async () => {
+    const data = temp("p08g-fts5-");
+    await storeTheOldWay(data, [
+      "CREATE VIRTUAL TABLE docs USING fts5(title, body)",
+      "INSERT INTO docs (rowid, title, body) VALUES (10, 'one', 'hello world'), (20, 'two', 'other'), (30, 'three', 'world again')",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(
+      await ask(data, {
+        sql: "SELECT rowid AS r, title FROM docs WHERE docs MATCH 'world' ORDER BY rowid",
+      }),
+    ).toMatchObject({
+      results: [
+        { r: 10, title: "one" },
+        { r: 30, title: "three" },
+      ],
+    });
+    // Opened again, the moved database is whole.
+    expect(await ask(data, { sql: "SELECT count(*) AS n FROM docs" })).toMatchObject({
+      results: [{ n: 3 }],
+    });
+  });
+
+  it("with an external-content FTS5 index kept by triggers, its joins on rowid still right", async () => {
+    const data = temp("p08g-fts5-ext-");
+    await storeTheOldWay(data, [
+      "CREATE TABLE posts (id INTEGER PRIMARY KEY, body TEXT)",
+      "CREATE VIRTUAL TABLE posts_fts USING fts5(body, content='posts', content_rowid='id')",
+      "CREATE TRIGGER posts_ai AFTER INSERT ON posts BEGIN INSERT INTO posts_fts (rowid, body) VALUES (new.id, new.body); END",
+      "INSERT INTO posts (id, body) VALUES (3, 'red apple'), (7, 'green pear'), (9, 'red cherry')",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    const red = {
+      sql: "SELECT posts.id, posts.body FROM posts_fts JOIN posts ON posts.id = posts_fts.rowid WHERE posts_fts MATCH 'red' ORDER BY posts.id",
+    };
+    expect(await ask(data, red)).toMatchObject({
+      results: [
+        { id: 3, body: "red apple" },
+        { id: 9, body: "red cherry" },
+      ],
+    });
+    // The trigger was made after the copy and indexes what comes next.
+    await ask(data, { sql: "INSERT INTO posts (id, body) VALUES (12, 'red plum')" });
+    expect((await ask(data, red)).results).toHaveLength(3);
+  });
+
+  it("keeps the rowids of a table without an INTEGER PRIMARY KEY", async () => {
+    const data = temp("p08g-rowid-");
+    await storeTheOldWay(data, [
+      "CREATE TABLE notes (body TEXT)",
+      "INSERT INTO notes (body) VALUES ('a'), ('b'), ('c')",
+      "DELETE FROM notes WHERE body = 'a'",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(
+      await ask(data, { sql: "SELECT rowid AS r, body FROM notes ORDER BY rowid" }),
+    ).toMatchObject({
+      results: [
+        { r: 2, body: "b" },
+        { r: 3, body: "c" },
+      ],
+    });
+  });
+
   it("a database dropped empty after the move is not filled again from the old one", async () => {
     const data = temp("p08g-drop-");
     await storeTheOldWay(data, OLD);
