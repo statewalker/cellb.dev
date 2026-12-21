@@ -51,7 +51,7 @@ CellB runs workerd's own KV service, `src/workerd/server/kv/kv.js`, vendored unc
 `vendor/workerd-services/kv.js` (`scripts/vendor-workerd-services.mjs`), and wires it as `workerd
 serve` does (cli/project.rs): the service's Durable Object class `KVNamespace` (uniqueKey
 `KVNamespace`) holds one namespace per object, by `idFromName(<id, else the binding name>)`, and
-values above 64 KiB are blobs on its `BLOBS` disk. So a Node data directory holds what `workerd
+values above 64 KiB are blobs in its `BLOBS`. So a Node data directory holds what `workerd
 serve --data-dir` holds, in its format:
 
 ```
@@ -69,6 +69,29 @@ the binding keeps the text's UTF-8 there, as Worker code's own Headers do, `src/
 
 This holds in both storage formats: celld's format keeps celld's layout for Durable Objects, D1
 and R2, but KV runs workerd's service there too.
+
+On a bucket several nodes share (a fleet node's, celld's fleet or a workerd cluster, or a
+browser's), the service is wired as a workerd cluster wires it (`cli/project.rs` `kv_services`
+when it joins a cluster). `BLOBS` is a `bucket` service of path `kv` in the bucket
+(`src/bindings/cluster-bucket.ts`), so a value over 64 KiB is an object of the bucket, its bytes as
+they are, which every node reads, after the node that wrote it is gone too:
+
+```
+v1/services/kv/<object id>/b/<random>   in a workerd cluster's bucket, where workerd's cluster keeps it
+services/kv/<object id>/b/<random>      in a celld fleet's bucket (a v1/ would read as workerd's layout)
+```
+
+`BLOB_CACHE` is the node's own files, `kv/blob-cache/` (in a Node fleet node's `data` directory,
+else in its memory, at most 1 GiB, kv.js's limit; in a browser, in the project's files), and
+`CLUSTERED` is true: as in a workerd cluster, each node keeps the rows it read (and the keys it
+found missing) for the read's `cacheTtl` (60 s unless the call names one, at least 30), which its
+own writes update and nothing else invalidates. So a node may answer a key as it was up to
+`cacheTtl` seconds before another node changed it, as a workerd cluster's node does (Cloudflare's
+KV is eventually consistent too), and `getWithMetadata()` then reports `cacheStatus: "HIT"`. A real workerd node and a CellB node
+share one bucket's namespace and large values (`e2e/p11s-workerd-cluster-blobs.test.ts`). The
+threads of `startProjectShards({ files })` keep the blobs in the files they share, below
+`services/kv/`, and read every row from the namespace's object (one runtime per thread, no node
+cache).
 
 Data an older CellB kept in celld's layout (a cell `__KvNamespace:<id>/0`, values over 1 MiB in
 `files/kv-blobs/`) moves into the service the first time the project opens, in either format, from
@@ -93,14 +116,14 @@ the bucket's listing, which creates nothing, and asks it through the runtime to 
 one owner moves it inside the cell, once, and answers only when the move is durable. Until a node
 has that answer its binding's calls wait; while the move fails (its owner cannot be reached, say)
 they fail with the reason, and a call 5 seconds later tries again, so no node reads the namespace
-half moved, or empty. Values over 64 KiB stay in the old cell, unread, with a warning: the service
-keeps such values as blobs in the node's own files, which no other node of the bucket reads (a
-Node fleet node keeps them in memory).
+half moved, or empty. Values over 64 KiB move with the rest, into the bucket's blobs. A value over
+1 MiB that CellB 0.29 kept in the files of a Node fleet node, which were its memory, is gone
+already: its entry stays in the old cell, named in the warning.
 
 An LTX store's old cell moves the same way, found by the store's own listing: the LTX log the
-threads of `startProjectShards({ files })` share (values over 64 KiB stay, as on a bucket: each
-thread keeps the service's blobs in its own files) and a browser's `ltx` directory, whose one
-runtime moves every value, those over 1 MiB from its files directory.
+threads of `startProjectShards({ files })` share (values over 64 KiB into the shared files' blobs)
+and a browser's `ltx` directory, whose one runtime moves every value, those over 1 MiB from its
+files directory.
 
 ## How it is checked
 
@@ -119,6 +142,9 @@ beyond Latin-1 among them; and CellB reads what `workerd serve` stored as `worke
 workerd cluster's bucket (`test/fixtures/cellb-0.29/`), two nodes starting at once and an owner
 that cannot be reached among them, and the LTX log of `startProjectShards`' threads;
 `e2e-browser/bucket-029.spec.ts` does in a browser's OPFS bucket and `ltx` directory.
+`test/p08n-kv-blobs-bucket.test.ts` checks where a bucket keeps the values over 64 KiB (one object
+each, read by another node once their writer is gone, a value over 8 MiB, a node's blob cache) and
+a node's cache of what it read.
 
 ## What breaks
 
@@ -132,8 +158,9 @@ workerd's service, so it answers as `workerd serve`'s does:
   least 60 seconds ahead), `KV GET failed: 400 Invalid cache_ttl of 10. Cache TTL must be at least
   30.`, `KV GET failed: 400 Invalid key_count_limit of 1001. …`, `KV GET_BULK failed: 400 You can
   request a maximum of 100 keys`, and a bulk get takes only `"text"` and `"json"`;
-- `getWithMetadata()` reports `cacheStatus: "MISS"` (workerd serve keeps no cache), `list()`
-  `cacheStatus: null`; list cursors are workerd's (base64 of the last key);
+- `getWithMetadata()` reports `cacheStatus: "MISS"` (workerd serve keeps no cache; on a bucket,
+  `"HIT"` for a row the node kept, as on a workerd cluster), `list()` `cacheStatus: null`; list
+  cursors are workerd's (base64 of the last key);
 - a bulk get answers the Map workerd's binding builds from its service's JSON object, which leaves
   out keys that are array indices (`"7"`) and `__proto__`;
 - `deleteBulk()` fails as on `workerd serve`, whose KV service does not serve it: `TypeError: The

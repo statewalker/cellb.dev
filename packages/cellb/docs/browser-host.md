@@ -468,20 +468,22 @@ The page signs each S3 request with SigV4 itself. There are two ways to let it r
 
 ### Directly, with CORS on the bucket
 
-The bucket must accept the page's origin. The rules below list the headers the S3 store sends and
-reads. Conditional writes are used for ownership, and user metadata holds R2's `celld-r2` record:
+The bucket must accept the page's origin. The rules below list the methods and headers the S3
+store sends and reads. Conditional writes are used for ownership, user metadata holds R2's record
+(`workerd-r2` in workerd's cluster layout, `celld-r2` in celld's), and in workerd's cluster layout
+R2's multipart uploads (and puts over 8 MiB) are S3's own, which take `POST`:
 
 ```json
 [
   {
     "AllowedOrigins": ["https://your-app.example"],
-    "AllowedMethods": ["GET", "PUT", "DELETE", "HEAD"],
+    "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
     "AllowedHeaders": [
       "authorization", "content-type", "x-amz-date", "x-amz-content-sha256",
       "x-amz-meta-*", "if-match", "if-none-match",
       "cache-control", "content-disposition", "content-encoding", "content-language"
     ],
-    "ExposeHeaders": ["etag", "last-modified", "x-amz-meta-celld-r2", "content-type",
+    "ExposeHeaders": ["etag", "last-modified", "x-amz-meta-workerd-r2", "x-amz-meta-celld-r2", "content-type",
       "cache-control", "content-disposition", "content-encoding", "content-language"],
     "MaxAgeSeconds": 3600
   }
