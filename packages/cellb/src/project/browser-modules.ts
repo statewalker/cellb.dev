@@ -7,6 +7,8 @@ import {
 import {
   compileWasmModules,
   type LogSink,
+  loadedCompat,
+  loadedEnhancedErrors,
   type ModuleLoader,
   moduleText,
   outboundFetch,
@@ -14,8 +16,9 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { cachelessRequest, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { cacheOptionEnabled } from "./compat-flags.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
@@ -91,6 +94,13 @@ export function browserModuleLoader(
         debug: wrap("debug"),
       });
       consolePrelude = `const console = globalThis.__cellsConsoles[${JSON.stringify(key)}];\n`;
+    }
+    // Without cache_option_enabled (the code's own date and flags), its `Request` refuses a
+    // RequestInit's `cache`, as on workerd.
+    if (!cacheOptionEnabled(loadedCompat(code))) {
+      const g = globalThis as Record<string, unknown>;
+      g.__cellsCachelessRequest ??= cachelessRequest(globalThis.Request);
+      consolePrelude += "const Request = globalThis.__cellsCachelessRequest;\n";
     }
     const outbound = outboundFetch(code);
     if (outbound) {
@@ -176,7 +186,7 @@ export function browserModuleLoader(
       string,
       unknown
     >;
-    scope?.bind({ env, exports: ctxExports(module, env) });
+    scope?.bind({ env, exports: ctxExports(module, env, loadedEnhancedErrors(code)) });
     return module;
   };
 }

@@ -30,6 +30,7 @@ import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import { workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
+import { enhancedErrorSerialization } from "./compat-flags.js";
 import {
   BINDING_KINDS,
   type BindingKind,
@@ -42,6 +43,15 @@ import {
   type ServiceResolver,
   serviceBinding,
 } from "./service-bindings.js";
+
+// Read here as for loaded code (compat-flags.ts).
+export {
+  cacheOptionEnabled,
+  enhancedErrorSerialization,
+  NODE_COMPAT_GLOBALS,
+  nodeCompatGlobals,
+  nodeCompatModules,
+} from "./compat-flags.js";
 
 /** The subset of wrangler.json(c) that celld deploys (and cellb reads). */
 export interface WranglerConfig {
@@ -597,7 +607,13 @@ export function createProjectRuntime(
       const props = workflows.props(w, undefined);
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
-      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+      // The engine is a bundled Worker dated 2026-01-01: its objects serialize errors legacy.
+      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = {
+        className,
+        env: workflows.env,
+        props,
+        enhancedErrors: false,
+      };
     }
   }
   // Cron Triggers in workerd's format: workerd's own cron service (vendor/workerd-services/cron.js),
@@ -694,6 +710,7 @@ export function createProjectRuntime(
     sqlExtensions,
     deleteAllPreservesAlarm,
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
+    enhancedErrors: enhancedErrorSerialization(config),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share.
     namespaceKeys: {
@@ -790,9 +807,10 @@ export function createProjectRuntime(
       continue;
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
+    const enhancedErrors = enhancedErrorSerialization(config);
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
-      : workerLoader(withInternet(host.loadModules, internet));
+      ? workerLoader(withInternet(host.isolatedModules, internet), { enhancedErrors }) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet), { enhancedErrors });
   }
   const runScheduled = (c: unknown, x: unknown) =>
     runtime.runTracedEvent(
@@ -871,15 +889,30 @@ export function createProjectRuntime(
     if (!workflows || !props) continue;
     // The engine reaches the instances as `workflow:<name>`; the Worker does not.
     const key = `${WORKFLOW_OBJECTS}${w.name}`;
+    const instances = env[key] as { idFromName(name: string): { toString(): string } };
     workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
-      env[key] as never,
+      instances as never,
     );
     delete env[key];
+    // Each side of the engine's RPCs writes in its own Worker's mode: the engine legacy, the
+    // Workflow's `run()`, its callbacks and the Worker's binding calls the project's.
+    const workflowErrors = enhancedErrorSerialization(config);
     props.workflowClass = workflows.workflowClassAcross(
-      entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
+      entrypointStub(module[w.class_name], env, undefined, runtime.exports, {
+        args: false,
+        results: workflowErrors,
+      }) as never,
+      {
+        enhancedErrors: workflowErrors,
+        // An instance is its Workflow's object named by the instance id (the engine's binding).
+        objectId: (id) => instances.idFromName(id).toString(),
+      },
     );
     env[w.binding] = workflows.binding(
-      entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+      entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }, undefined, {
+        args: workflowErrors,
+        results: false,
+      }) as never,
     );
   }
   // Service bindings to this script's own entrypoints (a celld fleet runs one application):
@@ -893,7 +926,14 @@ export function createProjectRuntime(
     const target = s.entrypoint ? module[s.entrypoint] : module.default;
     if (!target)
       unsupported.push(`services[${s.binding}].entrypoint "${s.entrypoint}" is not exported`);
-    else env[s.binding] = entrypointStub(target, env, s.props);
+    else
+      env[s.binding] = entrypointStub(
+        target,
+        env,
+        s.props,
+        undefined,
+        enhancedErrorSerialization(config),
+      );
   }
   // R2 objects live directly in the host's store, as celld keeps them in the fleet bucket.
   // With a celld fleet bucket, R2 objects live in it as celld keeps them; else in the FilesApi.
@@ -1096,6 +1136,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
+  enhancedErrors: boolean;
 } {
   const flags = config.compatibility_flags ?? [];
   const reasonByteLimit = flags.includes("no_websocket_close_reason_byte_limit")
@@ -1106,6 +1147,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
     standardBinaryType: flags.includes("websocket_standard_binary_type"),
     pedanticWpt: flags.includes("pedantic_wpt") && !flags.includes("non_pedantic_wpt"),
     reasonByteLimit,
+    enhancedErrors: enhancedErrorSerialization(config),
   };
 }
 

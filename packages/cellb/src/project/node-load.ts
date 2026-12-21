@@ -51,7 +51,9 @@ import {
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import {
+  cacheOptionEnabled,
   createProjectRuntime,
+  enhancedErrorSerialization,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -229,7 +231,12 @@ async function runBuilt(
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    Request: workersGlobals.WorkersRequest,
+    // Without cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
+    Request: cacheOptionEnabled(config)
+      ? workersGlobals.WorkersRequest
+      : workersGlobals.CachelessWorkersRequest,
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,

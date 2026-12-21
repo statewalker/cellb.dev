@@ -110,6 +110,24 @@ export class WorkersRequest extends CellsRequest {
   }
 }
 
+/**
+ * `Request` as workerd has it without `cache_option_enabled` (before compatibility date
+ * 2024-11-11, or with `cache_option_disabled`): a RequestInit's `cache` is refused, as
+ * `RequestInitializerDict::validate` refuses it (http.c++).
+ */
+export function cachelessRequest<C extends new (...args: any[]) => Request>(Base: C): C {
+  return class Request extends Base {
+    constructor(...args: any[]) {
+      if ((args[1] as RequestInit | undefined)?.cache !== undefined)
+        throw new Error("The 'cache' field on 'RequestInitializerDict' is not implemented.");
+      super(...args);
+    }
+  };
+}
+
+/** workerd's `Request` without `cache_option_enabled` (cachelessRequest). */
+export const CachelessWorkersRequest = cachelessRequest(WorkersRequest);
+
 type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
 
 /**

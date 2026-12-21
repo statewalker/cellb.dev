@@ -11,6 +11,7 @@ import {
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
+import { type CompatConfig, enhancedErrorSerialization } from "../project/compat-flags.js";
 import { commonJsModule } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
@@ -231,7 +232,31 @@ export type ModuleLoader = (
  * The Worker Loader binding (`worker_loaders` in wrangler config): runtime-loaded code,
  * cached by id; the callback runs only when the id is not loaded yet.
  */
-export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader } = {}) {
+/**
+ * workerd's `enhanced_error_serialization` for loaded code: its own compatibility date and flags
+ * decide (on from 2026-04-21, off with `legacy_error_serialization`).
+ */
+export function loadedEnhancedErrors(code: WorkerCode): boolean {
+  return enhancedErrorSerialization(loadedCompat(code));
+}
+
+/** A loaded Worker's own compatibility date and flags, as a configuration (compat-flags.ts). */
+export function loadedCompat(code: WorkerCode): CompatConfig {
+  return {
+    compatibility_date: code.compatibilityDate,
+    compatibility_flags: code.compatibilityFlags,
+  };
+}
+
+export function workerLoader(
+  load: ModuleLoader,
+  opts: {
+    classes?: ModuleLoader;
+    /** The loading Worker's `enhanced_error_serialization`: how its arguments cross. */
+    enhancedErrors?: boolean;
+  } = {},
+) {
+  const parentEnhanced = !!opts.enhancedErrors;
   // With isolated loading, Durable Object classes (facets) still load in this realm.
   const classCache = new Map<string, Promise<{ module: Record<string, unknown>; env: unknown }>>();
   type Loaded = {
@@ -291,7 +316,8 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
               if (own === p) own = undefined;
             });
             const env = code.env ?? {};
-            return { module, env, exports: ctxExports(module, env), code, logs };
+            const exports = ctxExports(module, env, loadedEnhancedErrors(code));
+            return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
           p.catch(() => forget(id, p!));
@@ -346,7 +372,10 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
         return r;
       };
       return {
-        getDurableObjectClass(name: string) {
+        getDurableObjectClass(name: string, options: { props?: unknown } = {}) {
+          // The facets made of the class get these props as `ctx.props` (workerd's
+          // DurableObjectClass with props); they cross now, as workerd serializes them.
+          const props = options.props === undefined ? undefined : cross(options.props);
           const classesLoaded = () => {
             let p = classCache.get(id);
             if (!p) {
@@ -364,13 +393,17 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
               const iso = (await loaded()).module[ISOLATED as unknown as string] as
                 | ((name: string) => IsolatedClass)
                 | undefined;
-              if (iso) return { isolated: iso(name) };
+              if (iso) return { isolated: iso(name), ...(props === undefined ? {} : { props }) };
             }
             const { module, env } = opts.classes ? await classesLoaded() : await loaded();
             const cls = module[name];
             if (typeof cls !== "function")
               throw new Error(`Loaded worker "${id}" does not export class "${name}"`);
-            return { cls: cls as DurableObjectClass, env };
+            return {
+              cls: cls as DurableObjectClass,
+              env,
+              ...(props === undefined ? {} : { props }),
+            };
           });
         },
         /**
@@ -415,7 +448,10 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
                   // Boxed, so awaiting the load does not await the call: calls on its
                   // RpcPromise are pipelined.
                   const run = loaded().then((l) => {
-                    const stub = entrypointStub(l.module[name], l.env, options.props, l.exports);
+                    const stub = entrypointStub(l.module[name], l.env, options.props, l.exports, {
+                      args: parentEnhanced,
+                      results: loadedEnhancedErrors(l.code),
+                    });
                     const request =
                       prop === "fetch"
                         ? new Request(args[0] as RequestInfo, args[1] as RequestInit)

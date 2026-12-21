@@ -1,4 +1,5 @@
 import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
+import { cloneValue } from "../core/error-serialization.js";
 import {
   internalError,
   refusedUrlNow,
@@ -90,6 +91,8 @@ export class CfWebSocket extends ServerWebSocket {
   #peerClosed = false;
   /** The close codes and reasons `close()` takes: the project's flags (`webSocketPairClass`). */
   closeRules: CloseRules = DEFAULT_CLOSE_RULES;
+  /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
+  enhancedErrors = false;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -278,10 +281,10 @@ export class CfWebSocket extends ServerWebSocket {
   }
 
   serializeAttachment(v: unknown): void {
-    this.#attachment = structuredClone(v);
+    this.#attachment = cloneValue(v, this.enhancedErrors);
   }
   deserializeAttachment(): unknown {
-    return structuredClone(this.#attachment);
+    return cloneValue(this.#attachment, this.enhancedErrors);
   }
 
   /**
@@ -548,6 +551,8 @@ export class StandardWebSocketPair extends WebSocketPair {
 export interface WebSocketPairFlags extends CloseRules {
   /** `websocket_standard_binary_type`. */
   standardBinaryType: boolean;
+  /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
+  enhancedErrors?: boolean;
 }
 
 const pairClasses = new Map<string, typeof WebSocketPair>();
@@ -562,7 +567,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
     pedanticWpt: flags.pedanticWpt,
     reasonByteLimit: flags.reasonByteLimit,
   };
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}`;
+  const enhanced = !!flags.enhancedErrors;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${enhanced}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -571,6 +577,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         super();
         this[0].closeRules = rules;
         this[1].closeRules = rules;
+        this[0].enhancedErrors = enhanced;
+        this[1].enhancedErrors = enhanced;
       }
     };
     pairClasses.set(key, cls);

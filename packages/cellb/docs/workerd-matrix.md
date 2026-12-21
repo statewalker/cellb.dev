@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**80 of 82** scenarios `workerd serve` records get the same answers from CellB.
-17 more cannot be recorded by `workerd serve` (it refuses a field of their
+**86 of 88** scenarios `workerd serve` records get the same answers from CellB.
+16 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 15 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -30,13 +30,13 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
 | WebSockets, hibernation | 15 | 15 | 15 | 0 | 0 |
 | Durable Object facets | 2 | 0 | 0 | 0 | 2 |
-| Dynamic Workers (Worker Loader) | 7 | 0 | 0 | 0 | 7 |
+| Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 7 | 7 | 7 | 0 | 0 |
+| Workers (stateless handlers) | 13 | 13 | 13 | 0 | 0 |
 
 ## By scenario
 
@@ -100,7 +100,6 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api-pipeline` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `wd-worker-loader-stubs` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
-| Dynamic Workers (Worker Loader) | `wd-worker-loader-gaps` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); differs: cellb ignores WorkerCode.compatibilityFlags (compatDateFlags) and the props of getDurableObjectClass(name, { props }) (facets) |
 | Dynamic Workers (Worker Loader) | `wd-worker-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `wd-worker-loader-gc` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | RPC (stubs, pipelining, streams) | `rpc` | alike | workerd serve |
@@ -108,7 +107,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | RPC (stubs, pipelining, streams) | `workers-module` | alike | workerd serve |
 | RPC (stubs, pipelining, streams) | `worker-details-rpc-target` | alike | workerd serve |
 | RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-enhanced` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
-| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-legacy` | not recorded: workerd serve refuses `services` | workerd (Miniflare); differs: cellb delivers the receiver's cancel reason, where workerd without enhanced_error_serialization gives the stream's origin the generic release error (statewalker/cellb.dev#350) |
+| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-legacy` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
 | RPC (stubs, pipelining, streams) | `wd-jsrpc-callback-trace` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
 | RPC (stubs, pipelining, streams) | `wd-jsrpc-pipelined-trace` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
 | RPC (stubs, pipelining, streams) | `wd-jsrpc-timing` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
@@ -140,4 +139,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization-dated` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization-enhanced` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization-legacy` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization-workflows` | alike | workerd serve |
+| Workers (stateless handlers) | `error-serialization-workflows-enhanced` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |

@@ -66,6 +66,10 @@ export function workersHostRegistry(entries: {
   CloseEvent?: unknown;
   /** Worker code's global `fetch` (the internet service, core/network.ts). */
   fetch?: unknown;
+  /** Worker code's `structuredClone` (its errors in the project's mode); else the realm's. */
+  structuredClone?: unknown;
+  /** Worker code's `DOMException` (workers-globals-module.ts's); else the realm's. */
+  DOMException?: unknown;
 }): void {
   const map = new Map<string, unknown>([
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],
@@ -73,6 +77,8 @@ export function workersHostRegistry(entries: {
     ["cloudflare:sockets", entries.socketsModule],
     ["cloudflare:workflows", entries.workflowsModule],
     ...WORKERS_GLOBAL_NAMES.map((n) => [n, entries[n]] as const),
+    ["structuredClone", entries.structuredClone ?? globalThis.structuredClone],
+    ["DOMException", entries.DOMException ?? globalThis.DOMException],
     ...Object.entries(entries.node ?? {}),
   ]);
   const { projectWorkersModule: project, loadedPrefix } = entries;

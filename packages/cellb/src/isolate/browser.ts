@@ -46,6 +46,9 @@ export function browserIsolatedLoader(opts: {
           // Compiled here once: a Dedicated Worker takes a WebAssembly.Module as it is.
           modules: (await compileWasmModules(code)).modules,
           mainModule: code.mainModule,
+          // The loaded code's own: they decide its globals in the isolate.
+          compatibilityDate: code.compatibilityDate,
+          compatibilityFlags: code.compatibilityFlags,
           storageName: storageName(id),
           legacyStorageName: legacyStorageName(id),
         } as never;

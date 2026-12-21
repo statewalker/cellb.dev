@@ -6,13 +6,16 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheOption,
   closeReasonByteLimit,
   crossRequestPromises,
+  enhancedErrors,
   network,
   pedanticWpt,
   standardBinaryType,
 } from "cellb:compat";
 import {
+  CachelessWorkersRequest,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
@@ -20,6 +23,8 @@ import {
   gatedWithResolvers,
   PedanticWebSocket,
   PedanticWorkersResponse,
+  structuredCloneFor,
+  WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
@@ -29,11 +34,14 @@ import {
 export {
   CloseEvent,
   caches,
+  DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
-  WorkersRequest as Request,
 } from "cellb:ws";
+
+/** workerd's `Request`: its RequestInit's `cache` only with `cache_option_enabled`. */
+export const Request = cacheOption ? WorkersRequest : CachelessWorkersRequest;
 
 // The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
@@ -63,7 +71,14 @@ export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
+  enhancedErrors,
 });
+
+/**
+ * workerd's `structuredClone`: errors in the project's `enhanced_error_serialization` mode
+ * ("cellb:compat"; core/error-serialization.ts), their stacks kept.
+ */
+export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";

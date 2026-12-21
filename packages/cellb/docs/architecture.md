@@ -155,10 +155,12 @@ running end with the runtime instance's `close()`.
   stub whose calls go back to the parent runtime instance.
 - Calls cross the port with `@statewalker/webrun-rpc` (`callPort`/`listenPort` on a multiplexed
   port, with no timeout). An error thrown on one side arrives on the other with its own properties
-  (`name`, `message`, `code`, …), and the caller of an entrypoint gets it as workerd gives it: its
-  standard type, message, stack and cause, without its other own properties (`crossedError` in
-  `src/core/handles.ts`). A call returns an RpcPromise, and a call made on that result is sent at
-  once, naming the pending answer (promise pipelining).
+  (`name`, `message`, `code`, …), and the caller of an entrypoint gets it as workerd gives it, in
+  the loaded Worker's `enhanced_error_serialization` mode (`crossedError` in
+  `src/core/handles.ts`, `thrownAcrossRpc` in `src/core/error-serialization.ts`): rebuilt from its
+  description, legacy, or a copy without its stack, enhanced; marked `remote` either way. A call
+  returns an RpcPromise, and a call made on that result is sent at once, naming the pending answer
+  (promise pipelining).
 - A fetch into the isolate gets a port of its own and crosses as HTTP/1.1 with streamed bodies
   (the cells-http wire of `src/transport/port.ts`), so the first chunk of a response arrives while
   the loaded Worker is still producing the rest.

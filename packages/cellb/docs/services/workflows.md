@@ -104,9 +104,15 @@ As `workerd serve` does for a wrangler project (`cli/wrangler.rs`):
 - The binding is workerd's `cloudflare-internal:workflows-api` over the engine's `WorkflowBinding`
   entrypoint.
 - Errors cross between the Worker, the binding, the instances and `run()` as across workerd's
-  RPC: an error keeps its type if it is one of JavaScript's own, and any other arrives as an
-  `Error` whose message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
-  `Error: WorkflowFatalError: …`).
+  RPC, each side writing them in its own Worker's error serialization. The engine is a Worker of
+  its own dated 2026-01-01, so legacy whatever the project says: what an instance or a `step`
+  throws keeps its type if it is one of JavaScript's own, any other arrives as an `Error` whose
+  message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
+  `Error: WorkflowFatalError: …`), and all are marked `remote`, a `step`'s also with the
+  instance's `durableObjectId`. What `run()` and a step's callback return or throw is written in
+  the project's mode: under `enhanced_error_serialization` (from 2026-04-21) an error `run()`
+  throws keeps its own name in the instance's status, and an error a step returns loses its
+  stack.
 - `WorkflowEntrypoint`'s constructor takes only an ExecutionContext (the `ctx` of a handler or an
   entrypoint, or an object inheriting from one) and an object or a function as `env`, and refuses
   anything else with workerd's TypeError
@@ -138,4 +144,6 @@ Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node 
   a step timeout, `NonRetryableError`, rollbacks on failure and on terminate, `sensitive`, a stream
   result, and `subscribe()` with a cursor and a filter;
 - `workflow-restart`: the runtime stops while an instance sleeps and starts again on the same
-  storage; the instance completes, and the step it had completed does not run again.
+  storage; the instance completes, and the step it had completed does not run again;
+- `error-serialization-workflows` and `-enhanced`: errors a step returns and throws, and the one
+  `run()` throws, without and with `enhanced_error_serialization`.
