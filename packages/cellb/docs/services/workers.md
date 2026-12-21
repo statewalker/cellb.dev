@@ -27,7 +27,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
 ## A Worker gets the answers workerd serve gives
 
 - An uncaught error produces workerd serve's `500` with no `content-type` and the body
-  `Internal Server Error`, and `Uncaught <stack>` on stderr (celld answers JSON,
+  `Internal Server Error` (as does a request to a Worker that exports no `fetch()`), and
+  `Uncaught <stack>` on stderr (celld answers JSON,
   `Worker failed: rejected: <name>: <message>`). A handler that returns something other than a
   `Response` fails with workerd's `TypeError: Incorrect type for Promise: the Promise did not
   resolve to 'Response'.`
