@@ -15,6 +15,7 @@ import {
   type WorkerHttpService,
   webSocketUpgradeResponse,
 } from "@statewalker/webrun-http-browser/sw";
+import type { StorageFormat } from "../core/object-tables.js";
 import { withUrl } from "../core/request-body.js";
 import type { CellRuntimeOptions } from "../core/runtime.js";
 import { shardOf } from "../core/shard.js";
@@ -49,6 +50,9 @@ interface ShardInit {
   browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
   pool: string;
+  /** Every shard's pool, for the format their data holds together (`shardPools`). */
+  pools: string[];
+  format?: StorageFormat;
   filesDir: string;
   /** For ports[2..]: the shard each port links to (`link`) or is served to (`serve`). */
   peers: { shard: number; role: "link" | "serve" }[];
@@ -107,6 +111,8 @@ export function serveProjectShard(opts: {
           bucket: init.bucket,
           sqlite3: await sqlite3(),
           pool: init.pool,
+          ...(init.pools ? { shardPools: init.pools } : {}),
+          ...(init.format ? { format: init.format } : {}),
           filesDir: init.filesDir,
           isolateScript: opts.isolateScript,
           ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
@@ -142,6 +148,8 @@ export function serveProjectShard(opts: {
         bucket: init.bucket,
         sqlite3: await sqlite3(),
         pool: init.pool,
+        shardPools: init.pools,
+        ...(init.format ? { format: init.format } : {}),
         filesDir: init.filesDir,
         isolateScript: opts.isolateScript,
         ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
@@ -262,6 +270,12 @@ export async function startProjectShards(opts: {
   bucket?: BrowserBucket | ((shard: number) => BrowserBucket);
   /** Prefix of the shards' OPFS pools and files directories (`<name>-<shard>`). */
   name: string;
+  /**
+   * The objects' storage format, in every shard, when the bucket names none. Default: the one
+   * the bucket holds, else the one the shards' pools hold together (celld's, deprecated, is kept
+   * with a warning), else workerd's (core/storage-format.ts).
+   */
+  format?: StorageFormat;
 }): Promise<ProjectShards> {
   const bucketOf = (i: number): BrowserBucket | undefined =>
     typeof opts.bucket === "function"
@@ -310,6 +324,8 @@ export async function startProjectShards(opts: {
             network: opts.network,
             bucket: buckets[i],
             pool: `${opts.name}-${i}`,
+            pools: workers.map((_, j) => `${opts.name}-${j}`),
+            ...(opts.format ? { format: opts.format } : {}),
             filesDir: `${opts.name}-files-${i}`,
             peers: wiring[i].peers,
           } satisfies ShardInit,

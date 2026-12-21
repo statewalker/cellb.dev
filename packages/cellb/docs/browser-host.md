@@ -129,6 +129,10 @@ serveProjectShard({ sqlite3: () => sqlite3InitModule({ print() {}, printErr() {}
   next topology.
 - `browserProjectRuntime({ route })` is the building block: any placement that maps a cell to the
   worker hosting it works the same way.
+- The shards keep one storage format, as ids depend on it: `format` if given, else the one their
+  pools hold together (each worker reads the others' file names without opening their pools,
+  `shardPools`), so a shard whose pool is empty keeps celld's format beside one whose pool holds
+  it, with one warning ([workerd-format.md](workerd-format.md)); else workerd's.
 
 ### A project shared by the tabs: `joinProjectShards` and `installProjectRouter`
 
@@ -164,7 +168,8 @@ shard worker, wherever it runs, with their URL unchanged, as a Worker on a Cloud
 them. With `stripBase: true` the Worker sees `/…` instead. The tabs split the shards evenly: each
 tab computes the same owners from the tabs present and takes its own. A project of 4 shards runs
 all 4 in one tab, 2 / 2 in two tabs and 2 / 1 / 1 in three, so more tabs bring more processes and
-more cores.
+more cores. The shards keep one storage format, decided as for `startProjectShards`: `format`
+(every tab gives the same), else the one the shards' pools hold together, else workerd's.
 
 - **A tab joins or leaves (`close()`):** the shards whose owner changes are handed over. The router
   stops sending the shard new requests (they wait for the next owner), lets the ones in flight

@@ -76,6 +76,12 @@ export interface ProjectTabsOptions {
   /** Each shard is its own fleet node, `<node>-s<shard>`. */
   bucket?: BrowserBucket;
   /**
+   * The objects' storage format, in every shard, when the bucket names none. Default: the one
+   * the bucket holds, else the one the shards' pools hold together (celld's, deprecated, is kept
+   * with a warning), else workerd's (core/storage-format.ts). Every tab must give the same.
+   */
+  format?: BrowserProjectOptions["format"];
+  /**
    * The active ServiceWorker that runs `installProjectRouter`. This page must be inside its scope
    * and controlled by it (webrun-http-browser's adapter asks the worker to claim the page if it
    * is not, and rejects with a `ServiceWorkerControlError` after 30 s if that fails: after a hard
@@ -160,6 +166,8 @@ export function joinProjectShards(opts: ProjectTabsOptions): Promise<ProjectTabs
         network: opts.network,
         bucket: opts.bucket && { ...opts.bucket, node: `${opts.bucket.node}-s${shard}` },
         pool: `${opts.name}-shard-${shard}`,
+        pools: Array.from({ length: opts.shards }, (_, i) => `${opts.name}-shard-${i}`),
+        ...(opts.format ? { format: opts.format } : {}),
         filesDir: `${opts.name}-files-${shard}`,
       } satisfies TabShardInit),
   });

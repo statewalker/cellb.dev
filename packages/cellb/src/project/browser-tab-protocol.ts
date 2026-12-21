@@ -33,6 +33,10 @@ export interface TabShardInit {
   browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
   pool: string;
+  /** Every shard's pool, for the format their data holds together (`shardPools`). */
+  pools?: string[];
+  /** The objects' storage format in every shard (`joinProjectShards`' `format`). */
+  format?: "celld" | "workerd";
   filesDir: string;
 }
 
@@ -97,8 +101,9 @@ export interface FragmentShardInit {
    */
   ingress?: string;
   /**
-   * The fragments' storage format (default celld's): in workerd's, each shard's pool is laid out
-   * as `workerd serve --data-dir` (statewalker/cellb.dev#274).
+   * The fragments' storage format: in workerd's, each shard's pool is laid out as `workerd serve
+   * --data-dir` (statewalker/cellb.dev#274). Default: the one a fragment's shard pools hold
+   * together, else workerd's.
    */
   format?: "celld" | "workerd";
   /** Fragments disabled in the tabs and loaded nowhere: the shard answers 503 for them. */

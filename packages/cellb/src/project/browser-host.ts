@@ -1,5 +1,7 @@
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { installLtxVfs } from "../adapters/ltx-vfs.js";
+import { opfsPoolFileNames } from "../adapters/opfs-pool-names.js";
+import { layoutPath } from "../adapters/pool-layout-files.js";
 import {
   sahpoolOpener,
   tuneCellConnection,
@@ -24,7 +26,12 @@ import {
 } from "../core/network.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
-import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
+import {
+  bucketFormatOf,
+  chooseStorageFormat,
+  combinedFormat,
+  storedFormatOf,
+} from "../core/storage-format.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
@@ -187,6 +194,14 @@ export interface BrowserProjectOptions {
   sqlite3: unknown;
   /** OPFS sahpool name for this host's SQLite files (one pool per worker). */
   pool: string;
+  /**
+   * For one shard of a project: every shard's OPFS pool, `pool` among them. A format no option
+   * names is then the one their data holds together, so that every shard computes the same ids
+   * (a shard whose pool is empty does not take workerd's while another's holds celld's); the
+   * others' names are read without opening their pools (adapters/opfs-pool-names.ts). The first
+   * pool's shard warns of celld's format, once for all.
+   */
+  shardPools?: string[];
   /** OPFS directory for the project's FilesApi (Workers' fs-like bindings, R2 without bucket). */
   filesDir: string;
   assetFiles?: AssetFiles;
@@ -248,7 +263,8 @@ function bucketName(b: BrowserBucket): string {
 /**
  * The format of a browser runtime: named (the bucket's, or the project's), else an `ltx`
  * directory's (celld's: its layout is celld's LTX), else the one the bucket holds, else the one
- * the OPFS pool holds, else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
+ * the OPFS pool holds (with `shardPools`, the one every shard's pool holds together), else
+ * `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
  */
 async function browserFormatOf(
   opts: BrowserProjectOptions,
@@ -259,13 +275,30 @@ async function browserFormatOf(
   if (named) return named;
   if (opts.bucket && "ltx" in opts.bucket) return "celld";
   const held = store && opts.bucket ? await bucketFormatOf(store) : undefined;
+  if (held && opts.bucket)
+    return chooseStorageFormat(
+      undefined,
+      () => ({ format: held, name: bucketName(opts.bucket as BrowserBucket) }),
+      opts.log,
+    );
+  const script = opts.config.name ?? "worker";
+  const own = openSql.storedData?.(script);
+  const siblings = (opts.shardPools ?? []).filter((p) => p !== opts.pool);
+  if (!siblings.length) return chooseStorageFormat(undefined, () => own, opts.log);
+  const theirs = await Promise.all(
+    siblings.map(async (pool) => {
+      const names = await opfsPoolFileNames(pool);
+      return names && storedFormatOf(names.map(layoutPath), script);
+    }),
+  );
+  const pools = opts.shardPools ?? [];
   return chooseStorageFormat(
     undefined,
-    () =>
-      held && opts.bucket
-        ? { format: held, name: bucketName(opts.bucket) }
-        : openSql.storedData?.(opts.config.name ?? "worker"),
-    opts.log,
+    () => ({
+      format: combinedFormat([own?.format, ...theirs]),
+      name: `OPFS pools ${pools.map((p) => `"${p}"`).join(", ")}`,
+    }),
+    pools[0] === opts.pool ? opts.log : () => {},
   );
 }
 

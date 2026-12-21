@@ -171,6 +171,10 @@ export function serveFragmentShard(opts: {
       sqlite3: await sqlite3(),
       // Its own namespace: a pool and a files directory of its own, in every shard.
       pool: `${FRAGMENTS_STORAGE}-${msg.id}-shard-${init.shard}`,
+      shardPools: Array.from(
+        { length: init.shards },
+        (_, i) => `${FRAGMENTS_STORAGE}-${msg.id}-shard-${i}`,
+      ),
       filesDir: `${FRAGMENTS_STORAGE}-${msg.id}-files-${init.shard}`,
       isolateScript: opts.isolateScript,
       ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,

@@ -35,8 +35,8 @@ is, in order (`src/core/storage-format.ts`):
 1. its `format` option, or its storage's own (`celldBucket` is celld, `workerdBucket` is workerd);
 2. the format of the data it finds: in its data directory (`loadProject(dir, { data })`,
    `cellb serve --data`; a project's threads, `startProjectShards`, decide together over
-   `data/s<i>`), its OPFS pool, or its bucket (a fleet node's, a browser's `s3`, `opfs`, `idb` or
-   `store`);
+   `data/s<i>`), its OPFS pool (a project's browser shards decide together over their pools), or
+   its bucket (a fleet node's, a browser's `s3`, `opfs`, `idb` or `store`);
 3. `CELLB_STORAGE_FORMAT` (`celld` or `workerd`, Node), which also lets one test suite run in both;
 4. workerd's.
 
@@ -62,8 +62,11 @@ stays byte for byte `workerd serve`'s. What tells them apart:
   needs the cluster key (`--cluster-key`, `WORKERD_CLUSTER_KEY`), unless celld's format is named.
 
 A `CellRouter` sees no data: its `format` is the one the shards keep (default: workerd's, unless
-`CELLB_STORAGE_FORMAT=celld`). A browser's shards each read their own pool, so a project whose
-shards all started in celld's format keeps it in each; the LTX stores (a browser's `{ ltx }`
+`CELLB_STORAGE_FORMAT=celld`). A project's browser shards (`startProjectShards`,
+`joinProjectShards`, a fragment's shards under `joinFragmentShards`) each hold their own pool and
+read the others' file names without opening them (`src/adapters/opfs-pool-names.ts`), so that a
+shard whose pool is empty keeps celld's format beside a shard whose pool holds it: every shard
+computes the same ids. The first shard warns, once for all. The LTX stores (a browser's `{ ltx }`
 bucket, `startProjectShards`' `files`) are celld's format only.
 
 ```ts
