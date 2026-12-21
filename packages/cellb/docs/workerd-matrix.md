@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**71 of 74** scenarios `workerd serve` records get the same answers from CellB.
+**72 of 74** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -33,7 +33,7 @@ those are judged by workerd through Miniflare, or by celld.
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
-| Durable Objects / cells | 13 | 12 | 11 | 1 | 1 |
+| Durable Objects / cells | 13 | 12 | 12 | 0 | 1 |
 | Workers (stateless handlers) | 5 | 5 | 5 | 0 | 0 |
 
 ## By scenario
@@ -121,8 +121,8 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-block-concurrency-depth` | alike | celld 0.6.3 |
-| Durable Objects / cells | `wd-actor-block-concurrency-timer` | alike | workerd serve; Chromium: a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet) |
-| Durable Objects / cells | `wd-actor-cross-context-promise` | differs: a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339) | celld 0.6.3 |
+| Durable Objects / cells | `wd-actor-block-concurrency-timer` | alike | workerd serve |
+| Durable Objects / cells | `wd-actor-cross-context-promise` | alike | workerd serve; Chromium: settlementWaitsForACriticalSectionToEnd: telling a settlement from another request needs async context, which a browser lacks (statewalker/cellb.dev#339) |
 | Durable Objects / cells | `wd-actor-fetch-rejection` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-stub` | alike | workerd serve |
 | Durable Objects / cells | `wd-durable-object-offpeak-hint` | alike | celld 0.6.3 |

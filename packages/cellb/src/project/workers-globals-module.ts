@@ -16,6 +16,7 @@ export {
   gatedSetInterval,
   gatedSetTimeout,
   gatedTimerCallback,
+  gatedWithResolvers,
 } from "../core/critical-sections.js";
 export {
   CellsResponse,

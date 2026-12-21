@@ -283,3 +283,47 @@ export function gatedClearInterval(handle?: Handle): void {
   gatedClearTimer(handle);
   realClearInterval(handle);
 }
+
+/** ES2024's `PromiseWithResolvers`. */
+interface Resolvers<T> {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
+}
+
+/** The Worker event code runs in now, as core/worker-rejections.ts scopes it (Node). */
+const WORKER_EVENTS = Symbol.for("cellb.workerRejections");
+function inWorkerEvent(): boolean {
+  const scope = (globalThis as Record<symbol, unknown>)[WORKER_EVENTS] as
+    | { getStore(): unknown }
+    | undefined;
+  return scope?.getStore() !== undefined;
+}
+
+/**
+ * `Promise.withResolvers()` with workerd's `handle_cross_request_promise_resolution`: a promise a
+ * Durable Object's event made, settled from another request (a Worker's event, another object's),
+ * settles in the object's context, behind its input lock: while the object has open
+ * blockConcurrencyWhile() sections, the settlement waits for them to end
+ * (statewalker/cellb.dev#339). Settled from the object's own code, it settles at once.
+ *
+ * Only the resolvers of `Promise.withResolvers()` are held: a native promise's own (`new
+ * Promise(executor)`, `async` functions) settle where they are called, since only workerd's
+ * isolate can queue a reaction in another context. Telling the other request needs async context:
+ * on Node; in a browser the settlement is never held.
+ */
+export function gatedWithResolvers<T>(): Resolvers<T> {
+  const P = Promise as unknown as { withResolvers<V>(): Resolvers<V> };
+  const made = P.withResolvers<T>();
+  if (!sectionSlot) return made;
+  const sections = origin().sections;
+  if (!sections) return made;
+  const gate =
+    <A extends unknown[]>(settle: (...a: A) => void) =>
+    (...a: A): void => {
+      const by = origin();
+      if (by.sections !== sections && inWorkerEvent()) sections.deliver(by, () => settle(...a));
+      else settle(...a);
+    };
+  return { promise: made.promise, resolve: gate(made.resolve), reject: gate(made.reject) };
+}

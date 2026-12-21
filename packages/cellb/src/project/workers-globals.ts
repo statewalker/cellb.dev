@@ -5,12 +5,13 @@
  * EXTERNAL module (workers-globals-module.ts): if it were bundled, the injected `Response` would
  * also replace the `Response` that CellsResponse itself extends.
  */
-import { pedanticWpt, standardBinaryType } from "cellb:compat";
+import { crossRequestPromises, pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
   gatedSetTimeout,
+  gatedWithResolvers,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
@@ -52,6 +53,16 @@ export const setTimeout = gatedSetTimeout;
 export const setInterval = gatedSetInterval;
 export const clearTimeout = gatedClearTimer;
 export const clearInterval = gatedClearInterval;
+
+/**
+ * `Promise.withResolvers` (workersGlobalDefines points it here): with
+ * `handle_cross_request_promise_resolution`, a Durable Object's promise settled from another
+ * request waits for the object's open blockConcurrencyWhile() sections (statewalker/cellb.dev#339).
+ */
+const NativePromise = Promise as unknown as { withResolvers(): unknown };
+export const __cellbPromiseWithResolvers = crossRequestPromises
+  ? gatedWithResolvers
+  : () => NativePromise.withResolvers();
 
 /**
  * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's

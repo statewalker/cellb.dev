@@ -15,4 +15,7 @@ export const TIMERS_MODULE_SOURCE = [
   "export const clearTimeout = timersHost.gatedClearTimer ?? ((h) => timersRealm.clearTimeout(h));",
   "export const clearInterval = timersHost.gatedClearInterval ?? ((h) => timersRealm.clearInterval(h));",
   "export const scheduler = { wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };",
+  // `Promise.withResolvers` (workersGlobalDefines): through an alias, which the define leaves.
+  "const timersPromise = Promise;",
+  "export const __cellbPromiseWithResolvers = timersHost.gatedWithResolvers ?? (() => timersPromise.withResolvers());",
 ].join(" ");

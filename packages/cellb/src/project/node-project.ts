@@ -53,6 +53,7 @@ import {
   checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
+  handlesCrossRequestPromises,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
@@ -202,6 +203,8 @@ export async function bundleWorker(
     nodeCompat?: boolean;
     standardBinaryType?: boolean;
     pedanticWpt?: boolean;
+    /** workerd's `handle_cross_request_promise_resolution` (wrangler.ts). */
+    crossRequestPromises?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -367,7 +370,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt};`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises};`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -502,6 +505,7 @@ export async function loadNodeProject(
         nodeCompat,
         standardBinaryType,
         pedanticWpt,
+        crossRequestPromises: handlesCrossRequestPromises(config),
         scope,
         rules: config.rules,
         ...(ownEnv ? { processEnv: textVars } : {}),

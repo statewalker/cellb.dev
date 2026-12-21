@@ -591,8 +591,9 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   },
   "wd-websocket-buffered-amount": { judge: "workerd-serve" },
   "wd-actor-cross-context-promise": {
-    knownGap:
-      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
+    judge: "workerd-serve",
+    browserGap:
+      "settlementWaitsForACriticalSectionToEnd: telling a settlement from another request needs async context, which a browser lacks (statewalker/cellb.dev#339)",
   },
   "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
