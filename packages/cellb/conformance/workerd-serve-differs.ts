@@ -9,9 +9,8 @@
  */
 const CELLD = (what: string) => `cellb follows ${what}`;
 export const differs: Record<string, string> = {
-  d1: CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "d1-details": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "sql-ingest": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
+  "d1-details":
+    "/pitr: ctx.storage's bookmark calls are not functions (the Durable Object storage branch adds them); D1 itself answers as workerd's",
   "wd-sql": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),

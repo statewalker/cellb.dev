@@ -11,6 +11,7 @@ import {
   parseDescendingKey,
   percentDecode,
   replayObject,
+  SERVICE_UNIQUE_KEYS,
   WORKERD_LEADER_RECORD,
   WORKERD_LEGACY_LEADER_RECORD,
   type WorkerdFrame,
@@ -156,8 +157,9 @@ export function workerdBucket(
   const ttl = opts.leaseTtlMs ?? 20_000;
   const compactAfter = opts.compactAfter ?? 64;
   const node = opts.node ?? randomHex(16);
-  const uniqueKey =
-    opts.uniqueKey ?? ((cls: string) => workerdUniqueKey(opts.scriptName ?? "worker", cls));
+  const uniqueKey = (cls: string) =>
+    SERVICE_UNIQUE_KEYS[cls] ??
+    (opts.uniqueKey ?? ((c: string) => workerdUniqueKey(opts.scriptName ?? "worker", c)))(cls);
   const instance = Number.parseInt(randomHex(6), 16);
   const V1 = "v1/";
 

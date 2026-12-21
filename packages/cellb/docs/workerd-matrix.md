@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**65 of 74** scenarios `workerd serve` records get the same answers from CellB.
+**67 of 74** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -20,7 +20,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Workflows | 4 | 4 | 4 | 0 | 0 |
 | Queues | 3 | 3 | 3 | 0 | 0 |
 | KV | 5 | 5 | 5 | 0 | 0 |
-| D1 | 3 | 3 | 0 | 3 | 0 |
+| D1 | 3 | 3 | 2 | 1 | 0 |
 | R2 | 4 | 4 | 4 | 0 | 0 |
 | Static assets | 4 | 4 | 4 | 0 | 0 |
 | Cron triggers | 1 | 1 | 1 | 0 | 0 |
@@ -52,9 +52,9 @@ those are judged by workerd through Miniflare, or by celld.
 | KV | `kv-values` | alike | celld 0.6.3 |
 | KV | `wd-actor-kv` | alike | celld 0.6.3 |
 | KV | `wd-sync-kv` | alike | celld 0.6.3 |
-| D1 | `d1` | differs: cellb follows celld's D1 (Miniflare's simulator) where workerd serve has its own D1 | celld 0.6.3 |
-| D1 | `d1-details` | differs: cellb follows celld's D1 (Miniflare's simulator) where workerd serve has its own D1 | celld 0.6.3 |
-| D1 | `sql-ingest` | differs: cellb follows celld's D1 (Miniflare's simulator) where workerd serve has its own D1 | celld 0.6.3 |
+| D1 | `d1` | alike | workerd serve |
+| D1 | `d1-details` | differs: /pitr: ctx.storage's bookmark calls are not functions (the Durable Object storage branch adds them); D1 itself answers as workerd's | workerd serve |
+| D1 | `sql-ingest` | alike | workerd serve |
 | R2 | `r2` | alike | celld 0.6.3 |
 | R2 | `r2-advanced` | alike | celld 0.6.3 |
 | R2 | `r2-details` | alike | workerd serve |

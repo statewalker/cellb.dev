@@ -126,6 +126,8 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/" },
     ],
     mask: ["at"],
+    // workerd serve's D1 (d1-api.ts) splits exec() on newlines: the multi-line schema fails.
+    judge: "workerd-serve",
   },
   rpc: {
     steps: [
@@ -424,14 +426,22 @@ export const scenarios: Record<string, Scenario> = {
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
   },
-  "d1-details": { steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }] },
+  "d1-details": {
+    steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
+    // A D1 bookmark is the time (12 hex digits) and a count.
+    textMask: [['"[0-9a-f]{12}-([0-9a-f]{8})"', '"<time>-$1"']],
+    judge: "workerd-serve",
+    knownGap:
+      "/pitr: ctx.storage's bookmark calls are not functions (the Durable Object storage branch adds them)",
+  },
   "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
     judge: "workerd-serve",
   },
-  "sql-ingest": { steps: [{ path: "/" }] },
+  // sql.ingest() is workerd's only under the `experimental` flag, which the project has not.
+  "sql-ingest": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "miniflare2-details": {
     steps: ["/storage", "/stub"].map((path) => ({ path })),
     judge: "workerd-serve",

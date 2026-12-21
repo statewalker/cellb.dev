@@ -72,6 +72,10 @@ WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compare
 `workerd serve` refuses its client socket to the loopback reference server (see
 `workerd-serve-differs.ts`).
 
+D1 is judged by `workerd serve` too: CellB runs workerd's own D1 Worker (vendored) behind workerd's client, and
+`d1`, `d1-details` and `sql-ingest` (`sql.ingest()` exists only under the `experimental` flag) are
+compared with `conformance/golden-workerd-serve/`. A D1 bookmark's time is masked (`<time>-<count>`).
+
 A scenario may restart its runtime (a `{ restart: true }` step): `record-workerd-serve.ts` stops
 `workerd serve` and starts it again on the same data directory, and CellB's runners close the
 runtime and load the project again on the same cells (files in Node, the OPFS pool in Chromium).
