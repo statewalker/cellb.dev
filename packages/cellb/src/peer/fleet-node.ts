@@ -87,7 +87,11 @@ export interface FleetNodeOptions {
   format?: "celld" | "workerd";
   /** The cluster's key, for the workerd format. */
   clusterKey?: string;
-  /** The node's own messages (the deprecation warning of a celld fleet); default console.warn. */
+  /**
+   * The node's own messages: the deprecation warning of a celld fleet (default console.warn), and
+   * the project host's diagnostics, such as what stays behind of the data CellB 0.29 left in the
+   * bucket (default stderr).
+   */
   log?: (message: string) => void;
   /**
    * The engine that runs the project's `containers` classes (their images under
@@ -237,6 +241,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -432,6 +437,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);

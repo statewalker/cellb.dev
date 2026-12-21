@@ -4,9 +4,13 @@ import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
-import { WorkerdKvNamespace } from "./kv-workerd.js";
+import { putThroughService, WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
 import { ServiceResponse, serviceRequest } from "./workerd-headers.js";
+
+// The cells an older CellB kept KV namespaces and queues in (celld's layout), which a project on
+// a bucket opens to move their data in (celld-migration.ts).
+export { type CelldCellsEnv, CelldKvCell, CelldQueueCell } from "./celld-migration.js";
 
 /**
  * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
@@ -118,16 +122,43 @@ interface Engine {
   default: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
 }
 
-/** Calls held until a promise settles (whatever its outcome). */
+/** How long after a failed `waitUntilDone` task the next call tries it again. */
+export const RETRY_MOVE_MS = 5_000;
+
+/**
+ * Calls held until a promise settles (whatever its outcome, `waitFor`), or until a task succeeds
+ * (`waitUntilDone`): while it fails, each call fails with its error (never runs as though there
+ * were nothing to wait for), and the first call `RETRY_MOVE_MS` after a failure tries it again.
+ */
 function readyGate() {
   let held: Promise<unknown> | undefined;
+  let failed: { task: () => Promise<unknown>; at: number } | undefined;
+  const attempt = (task: () => Promise<unknown>) => {
+    failed = undefined;
+    const p = task().then(
+      () => undefined,
+      (e) => {
+        if (held === p) failed = { task, at: Date.now() };
+        throw e;
+      },
+    );
+    p.catch(() => {}); // the calls that wait for it report it
+    held = p;
+  };
   return {
-    ready: () => held,
+    ready() {
+      if (failed && Date.now() - failed.at >= RETRY_MOVE_MS) attempt(failed.task);
+      return held;
+    },
     waitFor(p: Promise<unknown>) {
+      failed = undefined;
       held = p.then(
         () => undefined,
         () => undefined,
       );
+    },
+    waitUntilDone(task: () => Promise<unknown>) {
+      attempt(task);
     },
   };
 }
@@ -166,10 +197,21 @@ export function workerdKv(opts: { files: FilesApi }) {
           return fetcher(namespace).fetch(request);
         },
       })),
-    /** The binding without waiting for `waitFor` (what the migration writes through). */
-    direct: (namespace: string) => new WorkerdKvNamespace(() => fetcher(namespace)),
+    /**
+     * A writer of the namespace that does not wait for `waitFor`, taking any expiration the service
+     * takes (what the migration writes through).
+     */
+    direct: (namespace: string) => ({
+      put: (
+        key: string,
+        value: ArrayBuffer | Uint8Array,
+        options?: { expiration?: number; metadata?: unknown },
+      ) => putThroughService(fetcher(namespace), key, value, options),
+    }),
     /** Holds the bindings' calls until `p` settles (a migration of older data). */
     waitFor: gate.waitFor,
+    /** Holds the bindings' calls until `task` succeeds (a migration of older data, retried). */
+    waitUntilDone: gate.waitUntilDone,
   };
 }
 
@@ -254,5 +296,7 @@ export function workerdQueues(opts: {
     direct: (queue: string) => new WorkerdQueue(() => fetcher(queue), compat),
     /** Holds the producers' calls until `p` settles (a migration of older data). */
     waitFor: gate.waitFor,
+    /** Holds the producers' calls until `task` succeeds (a migration of older data, retried). */
+    waitUntilDone: gate.waitUntilDone,
   };
 }

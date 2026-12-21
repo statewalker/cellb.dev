@@ -140,3 +140,48 @@ describe("P08i KV and queue data in celld's layout moves to workerd's services",
       await again.runtime.close();
     }, 60_000);
 });
+
+describe("P08i entries workerd's KV binding would refuse", () => {
+  // The KV binding takes `expiration` as a 32-bit int (workerd's jsg `int`); workerd's KV service,
+  // like the KV CellB kept before, stores any: the move writes through the service. Keys "." and
+  // "..", which celld's KV took, workerd's refuses: they stay in the old cell, with a warning.
+  it('an expiration in 2100 moves; a key "." stays in the old cell', async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p08i-"));
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "m",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        kv_namespaces: [{ binding: "KV", id: "ns" }],
+      }),
+    );
+    writeFileSync(join(dir, "index.js"), `export default { fetch() { return new Response("") } };`);
+    const data = mkdtempSync(join(tmpdir(), "p08i-data-"));
+    const kv = new DatabaseSync(fileOf(data, celldKvCell("ns")));
+    kv.exec(`CREATE TABLE __kv (
+      name TEXT PRIMARY KEY, value BLOB, blob_id TEXT, size INTEGER NOT NULL, tag TEXT NOT NULL,
+      metadata TEXT, expires_at INTEGER) WITHOUT ROWID`);
+    const put = kv.prepare("INSERT INTO __kv VALUES (?, ?, ?, ?, ?, ?, ?)");
+    put.run("y2100", new TextEncoder().encode("far"), null, 3, "text", null, 4_102_444_800_000);
+    put.run(".", new TextEncoder().encode("dot"), null, 3, "text", null, null);
+    kv.close();
+    const log: string[] = [];
+    const project = await loadProject(dir, {
+      data,
+      format: "workerd",
+      log: (m) => log.push(m),
+    });
+    try {
+      const KV = project.runtime.env.KV as Kv;
+      expect(await KV.get("y2100")).toBe("far");
+      expect((await KV.list()).keys).toEqual([{ name: "y2100", expiration: 4_102_444_800 }]);
+    } finally {
+      await project.runtime.close();
+    }
+    expect(log.join("\n")).toMatch(/KV namespace "ns": the key\(s\) "\." stay in the cell/);
+    const old = new DatabaseSync(fileOf(data, celldKvCell("ns")), { readOnly: true });
+    expect(old.prepare("SELECT name FROM __kv").all()).toEqual([{ name: "." }]);
+    old.close();
+  }, 60_000);
+});

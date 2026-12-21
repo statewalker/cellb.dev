@@ -300,5 +300,10 @@ export interface CellStorage {
   ownership?: Lease;
   /** Where R2 bindings keep their objects (a celld fleet bucket, in celld's layout). */
   objects?: ObjectStore;
+  /**
+   * Whether the storage holds the cell `cellKey`, written by any node: found from the storage's
+   * own listing, neither opening nor claiming the cell (an open only to look would create it).
+   */
+  holds?(cellKey: string): Promise<boolean>;
   close?(): Promise<void>;
 }

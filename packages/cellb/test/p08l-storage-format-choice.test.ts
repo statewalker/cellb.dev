@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { workerdNamespaceHash } from "../src/bucket/workerd-format.js";
 import { DurableObject } from "../src/core/durable-object.js";
 import { idFromName, namespaceKey } from "../src/core/id.js";
 import {
@@ -563,29 +564,96 @@ describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucke
       }
     }, 60_000);
 
-  it("two nodes starting at once: one moves, neither reads before it is done", async () => {
+  it("an owner that cannot be reached: the namespace's calls fail, never read it empty, until it moved", async () => {
     vi.stubEnv("CELLB_STORAGE_FORMAT", "");
     const { store } = await bucketOf029("celld", memoryObjectStore(), "kv-queue");
-    const nodes = await Promise.all([
-      start(store, "celld", vi.fn()),
-      start(store, "celld", vi.fn()),
-    ]);
+    const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+    // The KV namespace's old cell is owned by a node whose lease is live but which answers
+    // nothing: the move cannot run until its lease runs out.
+    const [own] = (await store.list("cells/__KvNamespace:")).filter((k) => k.endsWith("/own.json"));
+    await store.put(own, json({ node: "ghost", epoch: 1 }));
+    const lease = (ms: number) => ({ node: "ghost", addr: "127.0.0.1:1", expires_ms: ms });
+    await store.put("nodes/ghost.json", json(lease(Date.now() + 60_000)));
+    const log = vi.fn();
+    const node = await start(store, "celld", log);
     try {
-      const reads = await Promise.all(nodes.map((n) => readOf(n.url)));
-      for (const r of reads) expect(r).toMatchObject({ entries: ENTRIES, large: null });
-      // Each message once: had both nodes moved them, the queue would hold each twice.
-      const urls = nodes.map((n) => n.url);
-      expect(await consumed(urls, MESSAGES.length)).toHaveLength(MESSAGES.length);
-      await new Promise((r) => setTimeout(r, 500));
-      const got = await consumed(urls, MESSAGES.length);
-      expect(new Set(got.map((m) => JSON.stringify(m)))).toEqual(
-        new Set(MESSAGES.map((m) => JSON.stringify(m))),
+      expect((await fetch(node.url)).status).toBe(500);
+      expect(log.mock.calls.flat().join("\n")).toMatch(
+        /KV namespace "kv-2"[\s\S]*has not moved into workerd's service yet/,
       );
-      expect(got).toHaveLength(MESSAGES.length);
+      // The owner's lease runs out: a later call moves the namespace (here), then reads it all.
+      await store.put("nodes/ghost.json", json(lease(Date.now() - 1)));
+      let r: Response | undefined;
+      for (let i = 0; i < 100 && r?.status !== 200; i++) {
+        if (i) await new Promise((res) => setTimeout(res, 200));
+        r = await fetch(node.url);
+      }
+      expect(r?.status).toBe(200);
+      expect(await r?.json()).toMatchObject({ entries: ENTRIES, large: null });
     } finally {
-      await Promise.all(nodes.map((n) => n.close()));
+      await node.close();
     }
   }, 60_000);
+
+  for (const format of ["celld", "workerd"] as const)
+    it(`a ${format === "celld" ? "celld fleet" : "workerd cluster"} without them: looking makes none`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const store = memoryObjectStore();
+      // KV and D1 (PROJECT), KV and a queue (reader): each written or read once.
+      for (const dir of [PROJECT, reader()]) {
+        const node = await startFleetNode({
+          dir,
+          store,
+          listen: "127.0.0.1:0",
+          format,
+          ...(format === "workerd" ? { clusterKey: KEY } : {}),
+        });
+        try {
+          expect((await fetch(`${node.url}/write`)).status).toBe(200);
+        } finally {
+          await node.close();
+        }
+      }
+      // The cells CellB 0.29 kept them in were looked for in the bucket's listing, never opened:
+      // none was made (a celld fleet keeps D1's in place).
+      const old =
+        format === "celld"
+          ? ["cells/__KvNamespace:", "cells/__Queue:"]
+          : await Promise.all(
+              ["fmt-__KvNamespace", "fmt-__Queue", "fmt-__D1Database"].map(
+                async (k) => `v1/do/${await workerdNamespaceHash(k)}/`,
+              ),
+            );
+      for (const prefix of old) expect(await store.list(prefix), prefix).toEqual([]);
+      expect((await store.list(format === "celld" ? "cells/" : "v1/do/")).length).toBeGreaterThan(
+        0,
+      );
+    }, 60_000);
+
+  for (const format of ["celld", "workerd"] as const)
+    it(`two nodes of a ${format === "celld" ? "celld fleet" : "workerd cluster"} starting at once: one moves, neither reads before it is done`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const { store } = await bucketOf029(format, memoryObjectStore(), "kv-queue");
+      const nodes = await Promise.all([
+        start(store, format, vi.fn()),
+        start(store, format, vi.fn()),
+      ]);
+      try {
+        const reads = await Promise.all(nodes.map((n) => readOf(n.url)));
+        for (const r of reads) expect(r).toMatchObject({ entries: ENTRIES, large: null });
+        // Each message once: had both nodes moved them, the queue would hold each twice.
+        const urls = nodes.map((n) => n.url);
+        expect(await consumed(urls, MESSAGES.length)).toHaveLength(MESSAGES.length);
+        await new Promise((r) => setTimeout(r, 500));
+        const got = await consumed(urls, MESSAGES.length);
+        expect(new Set(got.map((m) => JSON.stringify(m)))).toEqual(
+          new Set(MESSAGES.map((m) => JSON.stringify(m))),
+        );
+        expect(got).toHaveLength(MESSAGES.length);
+      } finally {
+        await Promise.all(nodes.map((n) => n.close()));
+      }
+    }, 60_000);
 });
 
 describe("P08l the threads of startProjectShards", () => {
