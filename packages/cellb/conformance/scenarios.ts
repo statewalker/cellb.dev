@@ -128,6 +128,9 @@ const json = { "content-type": "application/json" };
 const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
+const SITE_GLOBAL_OBJECT =
+  "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
+
 export const scenarios: Record<string, Scenario> = {
   hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }], judge: "workerd-serve" },
   webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }], judge: "workerd-serve" },
@@ -461,6 +464,37 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "node-compat": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // workerd's compatibility flags by date and by flag (statewalker/cellb.dev#274): nodejs_compat
+  // and what it implies, nodejs_als, the navigator, WebSocketPair's binaryType, deleteAll()'s alarm.
+  "compat-dated": {
+    steps: ["/navigator", "/pair", "/alarm", "/node", "/als"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-dated-off": {
+    steps: ["/navigator", "/pair", "/alarm"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-early": {
+    steps: ["/navigator", "/pair", "/alarm"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "compat-early-on": {
+    steps: ["/navigator", "/pair", "/alarm", "/als"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  // The navigator through the global object (`globalThis.navigator`), with the flag and without.
+  "compat-dated-global": {
+    project: "compat-dated",
+    steps: [{ path: "/global" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-early-global": {
+    project: "compat-early",
+    steps: [{ path: "/global" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
   "assets-force": {
     steps: // "/about/" and "/docs/" omitted: celld 0.6.2–0.6.3 answer 404 for every path ending in "/"
       // except the root (a bug; docs/celld-compatibility.md) — unit-tested against Cloudflare's behaviour instead.

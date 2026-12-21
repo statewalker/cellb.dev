@@ -65,9 +65,8 @@ describe("webSocketFlagsOf", () => {
   });
   it("reads pedantic_wpt, which non_pedantic_wpt turns off", () => {
     expect(webSocketFlagsOf({ compatibility_flags: ["pedantic_wpt"] }).pedanticWpt).toBe(true);
-    expect(
-      webSocketFlagsOf({ compatibility_flags: ["pedantic_wpt", "non_pedantic_wpt"] }).pedanticWpt,
-    ).toBe(false);
+    // Naming both is workerd's error, reported as such (p274-compat-flags.test.ts).
+    expect(webSocketFlagsOf({ compatibility_flags: ["non_pedantic_wpt"] }).pedanticWpt).toBe(false);
   });
 });
 

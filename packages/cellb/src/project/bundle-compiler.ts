@@ -14,6 +14,7 @@ import {
 } from "@statewalker/webrun-bundler";
 import { CELLS_GLOBALS_MODULE, cellbHostModule } from "./host-modules.js";
 import type { ProjectCompiler } from "./source-project.js";
+import { writableGlobalDefines } from "./workers-global-names.js";
 
 export interface BundleCompilerOptions {
   /** esbuild-wasm, initialized (`await esbuild.initialize({ wasmURL })`). */
@@ -67,6 +68,7 @@ export function bundleCompiler(options: BundleCompilerOptions): ProjectCompiler 
         packages,
         modules,
         inject: [CELLS_GLOBALS_MODULE], // Response, WebSocketPair… of the runtime, not the realm's
+        define: writableGlobalDefines(), // navigator, read and written through the module's
         conditions: options.conditions ?? ["workerd", "worker", "browser"],
         lowerAwait: options.lowerAwait ?? nodeCompat,
         sourcemap: false,
