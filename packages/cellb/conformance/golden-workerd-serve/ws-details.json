@@ -32,6 +32,18 @@
         "readyState": 1,
         "sendBeforeAccept": "TypeError"
       }
+    },
+    {
+      "request": "GET /close-before-accept",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "plain": "TypeError: You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.",
+        "coded": "TypeError: You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.",
+        "badCode": "InvalidAccessError: Invalid WebSocket close code: 1005.",
+        "readyState": 1,
+        "afterAccept": "ok"
+      }
     }
   ]
 }

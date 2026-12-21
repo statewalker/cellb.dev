@@ -69,8 +69,10 @@ export const workerdUniqueKey = (script: string, className: string) =>
  * namespace is keyed by its class).
  */
 export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
+  // D1's, KV's and Queues' objects (core/workerd-state.ts `workerdStateStorage`).
+  "workerd-state:d1:D1Database": "D1Database",
+  // The storage name D1's objects had before (statewalker/cellb.dev#274): the same namespace.
   __D1Database_workerd: "D1Database",
-  // KV's and Queues' objects (core/workerd-state.ts `workerdStateStorage`).
   "workerd-state:kv:KVNamespace": "KVNamespace",
   "workerd-state:queues:QueueShard": "QueueShard",
 };

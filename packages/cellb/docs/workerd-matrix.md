@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**71 of 74** scenarios `workerd serve` records get the same answers from CellB.
+**72 of 75** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -22,7 +22,7 @@ those are judged by workerd through Miniflare, or by celld.
 | KV | 5 | 5 | 5 | 0 | 0 |
 | D1 | 3 | 3 | 3 | 0 | 0 |
 | R2 | 4 | 4 | 4 | 0 | 0 |
-| Static assets | 4 | 4 | 4 | 0 | 0 |
+| Static assets | 5 | 5 | 5 | 0 | 0 |
 | Cron triggers | 1 | 1 | 1 | 0 | 0 |
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
@@ -63,6 +63,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Static assets | `assets-api` | alike | workerd serve |
 | Static assets | `assets-force` | alike | workerd serve |
 | Static assets | `assets-drop` | alike | workerd serve |
+| Static assets | `assets-routing` | alike | workerd serve |
 | Cron triggers | `cron` | alike | celld 0.6.3 |
 | Durable Object alarms | `alarm` | alike | celld 0.6.3 |
 | Durable Object alarms | `alarm-retry` | alike | celld 0.6.3 |

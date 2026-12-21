@@ -212,8 +212,15 @@ export async function servePageRequest(
   fetch: (req: Request) => Promise<Response>,
 ): Promise<Response> {
   const cookie = req.headers.get(H.cookie);
-  if (cookie === null) return fetch(stripControl(req));
-  const inner = cookie ? withHeaders(stripControl(req), { cookie }) : stripControl(req);
+  const extra: Record<string, string> = {};
+  if (cookie) extra.cookie = cookie;
+  const mode = req.headers.get(H.fetchMode);
+  const dest = req.headers.get(H.fetchDest);
+  if (mode) extra["sec-fetch-mode"] = mode;
+  if (dest) extra["sec-fetch-dest"] = dest;
+  const stripped = stripControl(req);
+  const inner = Object.keys(extra).length ? withHeaders(stripped, extra) : stripped;
+  if (cookie === null) return fetch(inner);
   return tunnelSetCookies(await fetch(inner));
 }
 

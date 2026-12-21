@@ -1,6 +1,7 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import type { FilesApi } from "@statewalker/webrun-files";
+import { type Locked, storeLock } from "./store-lock.js";
 
 /**
  * workerd's `bucket` service without a cluster, as `workerd serve` gives its R2 Worker
@@ -15,8 +16,8 @@ import type { FilesApi } from "@statewalker/webrun-files";
  * - `blobs/<id>`: an object's or a part's bytes, never rewritten;
  * - `tmp/`: where every file is written first, then moved in; `lock`, an empty file.
  *
- * A call that reads before it writes holds the store's lock (in this process: workerd's is a
- * file lock across processes too). A version and a blob id are 16 random bytes in hex.
+ * A call that reads before it writes holds the store's lock, against every runtime over the
+ * store: other tabs, shards and processes (store-lock.ts; workerd's is a file lock). A version and a blob id are 16 random bytes in hex.
  */
 
 /** A PUT's body is stored a part at a time beyond this (bucket.rs `PART`). */
@@ -243,19 +244,10 @@ function parseRange(header: string): Range {
   return { offset: a, length };
 }
 
-/** A tiny async mutex: `locked(fn)` runs `fn` after every earlier call has finished. */
-function mutex() {
-  let tail: Promise<unknown> = Promise.resolve();
-  return <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = tail.then(fn, fn);
-    tail = run.catch(() => {});
-    return run;
-  };
-}
-
 /** local.rs `Local`: the store in the directory `root` of `files`. */
 export class LocalBucketStore {
-  readonly locked = mutex();
+  /** `Local::locked`: excludes every store over `root`, in this process and others (store-lock.ts). */
+  readonly locked: Locked;
   #ready: Promise<void> | undefined;
 
   constructor(
@@ -265,7 +257,9 @@ export class LocalBucketStore {
     readonly minPart = 5 * 1024 * 1024,
     /** Runs before the store is first used (a migration of an older layout). */
     readonly prepare?: (store: LocalBucketStore) => Promise<void>,
-  ) {}
+  ) {
+    this.locked = storeLock(files, root);
+  }
 
   path(dir: string, name: string) {
     return `${this.root}/${dir}/${name}`;

@@ -75,15 +75,11 @@ export interface ObjectTables {
 }
 
 /**
- * `recordName: false` keeps workerd's tables exactly as workerd writes them (no name beside the
- * alarm): for objects whose names are kept elsewhere, as a bundled service's alarm index does.
+ * An object's tables in a storage format. In workerd's they are exactly as workerd writes them:
+ * the name an object was addressed by goes with its alarm, in the alarm index (core/alarms.ts).
  */
-export function objectTables(
-  format: StorageFormat,
-  scope: string,
-  { recordName = true }: { recordName?: boolean } = {},
-): ObjectTables {
-  return format === "workerd" ? new WorkerdTables(recordName) : new CelldTables(scope);
+export function objectTables(format: StorageFormat, scope: string): ObjectTables {
+  return format === "workerd" ? new WorkerdTables() : new CelldTables(scope);
 }
 
 const bytes = (v: unknown) => new Uint8Array(v as ArrayBuffer);
@@ -207,8 +203,10 @@ class CelldTables implements ObjectTables {
 /** workerd's `_cf_METADATA` keys: the alarm (nanoseconds since the epoch). */
 const ALARM_KEY = 1;
 /**
- * The name the object was addressed by. workerd records none; CellB needs it to give
- * `ctx.id.name` back when an alarm wakes an object by id, and workerd reads only keys 1 and 2.
+ * The name the object was addressed by, which CellB recorded here before (statewalker/cellb.dev#274).
+ * workerd records none in the object: it keeps the name with the alarm (`_cf_ALARM.actor_name` of
+ * the namespace's metadata.sqlite), and so does CellB now (core/alarms.ts). Still read, for objects
+ * stored before.
  */
 const NAME_KEY = 0x63656c6c; // "cell"
 /** workerd's `_cf_METADATA` key of its local development bookmark (an integer). */
@@ -243,14 +241,8 @@ class WorkerdTables implements ObjectTables {
   readonly format = "workerd";
   /** The retry state of the alarm stored now, as workerd keeps it: in memory. */
   #retry = { retry: 0, counted: 0, generation: 0 };
-  /** The name the object was addressed by: recorded with its alarm (the only reader of it). */
-  #name: string | undefined;
-  readonly #recordName: boolean;
-  constructor(recordName = true) {
-    this.#recordName = recordName;
-  }
-  init(_exec: Exec, actorName?: string): void {
-    if (actorName !== undefined && this.#recordName) this.#name = actorName;
+  init(_exec: Exec, _actorName?: string): void {
+    // workerd writes nothing at open; the name goes with the alarm, in the namespace's index
   }
   /** Runs a write, creating the table it needs first if it does not exist yet. */
   #write<T>(exec: Exec, ddl: string, write: () => T): T {
@@ -305,12 +297,6 @@ class WorkerdTables implements ObjectTables {
         at === null ? null : BigInt(Math.trunc(at)) * 1_000_000n,
       ]),
     );
-    // With an alarm, the name it wakes the object by (workerd reads only keys 1 and 2).
-    if (at !== null && this.#name !== undefined)
-      exec("INSERT OR IGNORE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
-        NAME_KEY,
-        new TextEncoder().encode(this.#name),
-      ]);
   }
   setAlarm(exec: Exec, at: number) {
     this.#writeAlarm(exec, at);

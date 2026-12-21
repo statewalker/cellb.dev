@@ -3,7 +3,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
-import { DurableObject } from "../core/durable-object.js";
+import { asExecutionContext, DurableObject } from "../core/durable-object.js";
 import { deserialize } from "../v8/serialize.js";
 import { jsgInt, WorkerdKvNamespace } from "./kv-workerd.js";
 import { queueCompat, WorkerdQueue } from "./queue-workerd.js";
@@ -131,11 +131,12 @@ function readyGate() {
   };
 }
 
-const ctxWith = (props: unknown) => ({
-  props,
-  waitUntil() {},
-  passThroughOnException() {},
-});
+const ctxWith = (props: unknown) =>
+  asExecutionContext({
+    props,
+    waitUntil() {},
+    passThroughOnException() {},
+  });
 
 // ---- KV ----------------------------------------------------------------------------------
 

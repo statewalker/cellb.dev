@@ -53,13 +53,21 @@ answers as workerd serve does: the ADR above is the reason. For scenarios that o
 `workerd serve` records (KV, D1, Queues), the judge must first read
 `conformance/golden-workerd-serve/` ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 
-Static assets (`static-assets`, `assets-api`, `assets-force`, `assets-drop`) and R2 (`r2-api`,
+Static assets (`static-assets`, `assets-api`, `assets-force`, `assets-drop`, `assets-routing`) and R2 (`r2-api`,
 `r2-details`) are judged by `workerd serve` (`judge: "workerd-serve"`), ETags included. An
 asset's ETag is workerd's hash of the file's path, size and modification time, so every target
 gives each asset of a conformance project one mtime, 2026-01-01 (`conformance/asset-times.ts`:
 `record-workerd-serve.ts` sets it on its copy of the project, the Node and Chromium targets load
 the assets with it). An ETag that is a SHA-256 (celld's, and CellB's for a file without an mtime)
 is still compared by shape only (`<etag>`).
+
+A scenario with `hostLog: true` ends with a `HOST LOG` exchange: what the host printed about the
+project's config before it served (`workerd serve`'s stderr up to `Listening on`: its services'
+warnings; CellB's `log` host option on Node and in Chromium). A step's `Sec-Fetch-Mode` reaches
+`workerd serve` as written (`http-target.ts` sends such a request over `node:http`: Node's
+`fetch` would send `cors`), and the Chromium target as a browser's navigation carries it (a
+browser drops the name from a `Request` it builds, so the runner keeps it in a standalone
+`Headers`).
 
 Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): CellB runs workerd's own
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with

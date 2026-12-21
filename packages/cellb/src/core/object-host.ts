@@ -191,8 +191,6 @@ export class ObjectHost {
     sqlExperimental?: boolean;
     /** Whose layout the object's internal tables follow (default celld's). */
     format?: StorageFormat;
-    /** Records the object's name beside its alarm (workerd format); off for workerd's engines. */
-    recordName?: boolean;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
     container?: () => Container;
     /**
@@ -267,9 +265,7 @@ export class ObjectHost {
     );
     // The object's tables as celld (rows under the cell's scope "Class:idhex") or workerd lays
     // them out, so its database reads the same in that runtime.
-    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey), {
-      recordName: opts.recordName,
-    });
+    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
     const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
     this.#kv = kv;

@@ -378,8 +378,11 @@ ServiceWorker and the shard worker). The package provides `CellRouter`, `createS
 
 A project loaded with an OPFS pool (no bucket) has `exportCells()` on its `LoadedProject`: each
 cell's database as `[file name, bytes]`, read from the pool. The names are the ones
-`nodeSqliteOpener(dir)` gives the same cells, so the files placed in a data directory make
-`loadProject(dir, { data })` on Node start where the browser's cells are. With a bucket it
+`nodeSqliteOpener(dir)` gave the same cells before it took workerd serve's layout, so the files
+placed in a data directory make `loadProject(dir, { data })` on Node start where the browser's cells
+are (in workerd's format they move to `<uniqueKey>/<id>.sqlite` on that first open,
+[data directory](workerd-format.md#the-local-data-directory)). A Node data directory in workerd's
+format holds its objects under those directories, which the pool does not read back yet. With a bucket it
 returns nothing: the bucket already holds the cells. CellB's own databases (`__cellb_*`: cron
 state, the alarm index) are included, R2 objects are not. Call it between events: a database is
 read from the pool's file, and a transaction under way whose pages SQLite already spilled to it

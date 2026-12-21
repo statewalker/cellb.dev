@@ -107,6 +107,10 @@ As `workerd serve` does for a wrangler project (`cli/wrangler.rs`):
   RPC: an error keeps its type if it is one of JavaScript's own, and any other arrives as an
   `Error` whose message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
   `Error: WorkflowFatalError: …`).
+- `WorkflowEntrypoint`'s constructor takes only an ExecutionContext (the `ctx` of a handler or an
+  entrypoint, or an object inheriting from one) and an object or a function as `env`, and refuses
+  anything else with workerd's TypeError
+  (`Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.`).
 
 `scripts/vendor-workerd-workflows.mjs` takes the engine from the workerd release cellb records its
 conformance with (`vendor/workerd-workflows/PROVENANCE`); `test/p99-workerd-workflows-vendor.test.ts`
@@ -129,7 +133,7 @@ Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node 
 
 - `workflow`: celld's example;
 - `workflow-api`: replayed steps, sleeps, events sent before and after the wait, retries, errors,
-  pause, resume, terminate and deletes;
+  pause, resume, terminate and deletes, and what `WorkflowEntrypoint`'s constructor refuses;
 - `workflow-engine`: retries with the default and a linear backoff, durations and invalid configs,
   a step timeout, `NonRetryableError`, rollbacks on failure and on terminate, `sensitive`, a stream
   result, and `subscribe()` with a cursor and a filter;

@@ -1,5 +1,5 @@
 import { splitSqlStatements } from "../core/sql-split.js";
-import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
+import { isWorkerdAlarmIndex, legacyCellKey, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { type DirtyPages, installPageHook } from "./wasm-page-hook.js";
 import { type WasmSqlite3, wasmSessionCapture } from "./wasm-session.js";
@@ -527,6 +527,25 @@ export async function sahpoolOpener(
   return Object.assign(open, {
     room,
     has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey)),
+    /**
+     * The pool keeps its own (flat) names, but a namespace's cells kept under a former storage
+     * name (D1's `__D1Database_workerd`, statewalker/cellb.dev#274) move to its own on first open.
+     */
+    namespace(storage: string, _uniqueKey: string, o: { formerStorages?: readonly string[] } = {}) {
+      if (!o.formerStorages?.length || !pool.getFileNames || !pool.exportFile || !pool.unlink)
+        return false;
+      const names = new Set(pool.getFileNames());
+      for (const former of o.formerStorages)
+        for (const file of names) {
+          const key = legacyCellKey(file.slice(1), former);
+          if (!key) continue;
+          const to = pathOf(`${storage}${key.slice(former.length)}`);
+          if (!names.has(to)) (pool as any).importDb(to, pool.exportFile(file));
+          pool.unlink(file);
+          pool.unlink(`${file}-journal`);
+        }
+      return false;
+    },
     reserve: (n: number) => pool.reserveMinimumCapacity(n),
     /**
      * Gives the pool's OPFS files back once every database is closed, so that another worker

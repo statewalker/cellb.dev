@@ -6,7 +6,10 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
+import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
+import { idFromName } from "../core/id.js";
+import { defaultStorageFormat, type StorageFormat } from "../core/object-tables.js";
 import {
   type CellRuntime,
   type CellRuntimeOptions,
@@ -14,9 +17,10 @@ import {
   type WorkerModule,
 } from "../core/runtime.js";
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
+import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import { applyClassMigrations } from "./class-migrations.js";
+import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
   type BindingKind,
@@ -207,6 +211,12 @@ export interface ProjectHost
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
+  /**
+   * The host's own log, where `workerd serve` prints its diagnostics about the config (its
+   * stderr: the assets service's warnings about `_redirects` and `_headers`), never the
+   * Worker's console or its Tail Workers. Default: `console.warn`.
+   */
+  log?: (message: string) => void;
   /** Runs each loaded Worker in its own realm (celld isolates); classes still use `loadModules`. */
   isolatedModules?: ModuleLoader;
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
@@ -320,11 +330,17 @@ const D1_OBJECTS = "__CELLS_D1_OBJECTS";
 /** In workerd's format: the objects D1 databases were kept in before (bindings/d1.ts `moveIn`). */
 const D1_LEGACY_OBJECTS = "__CELLS_D1_LEGACY_OBJECTS";
 /**
- * Where workerd's D1 objects are kept in workerd's format: the namespace workerd serve gives them
- * (uniqueKey `D1Database`, bucket/workerd-format.ts `SERVICE_UNIQUE_KEYS`), apart from the
- * objects CellB kept them in before (`__D1Database`, celld's key `cells:v1:d1:__D1Database`).
+ * Where workerd's D1 objects are kept in workerd's format: where workerd serve keeps them
+ * (`<data>/d1/D1Database/<id>.sqlite`, uniqueKey `D1Database`), apart from the objects CellB kept
+ * them in before (`__D1Database`, celld's key `cells:v1:d1:__D1Database`, moved in by d1.ts
+ * `moveIn`). Their files under the storage name of CellB 0.x's first workerd D1
+ * (`__D1Database_workerd`) move in on first open.
  */
-const D1_WORKERD_STORAGE = "__D1Database_workerd";
+const D1_WORKERD_STATE = {
+  dir: "d1/D1Database",
+  uniqueKey: "D1Database",
+  formerStorages: ["__D1Database_workerd"],
+};
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
 /** Prefix of the bindings of a Workflow's instances (the engine's, removed from the Worker's env). */
 const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS:";
@@ -358,7 +374,10 @@ export function createProjectRuntime(
   module: WorkerModule,
   host: ProjectHost,
 ): ProjectRuntime {
-  config = withResourceIds(config);
+  // workerd serve's names of D1 databases without an id (statewalker/cellb.dev#516), and the
+  // names CellB gave them before, to find what it kept under them.
+  const d1Former = host.format === "workerd" ? formerD1Names(config) : {};
+  config = withResourceIds(config, host.format);
   const unsupported: string[] = [];
   // What this host supports (host-support.ts): the same table hostDescription() publishes.
   const support = bindingSupport(host);
@@ -382,9 +401,16 @@ export function createProjectRuntime(
   const durableObjects: NonNullable<CellRuntimeOptions["durableObjects"]> = {};
   // Class migrations, applied once per tag and recorded with the project's data (#182).
   // `new_classes` are KV-backed on Cloudflare; SQLite here (a superset).
-  const classes = applyClassMigrations(host.openSql, config.migrations ?? [], {
-    bucket: !!host.storage,
-  });
+  // In workerd's format, as workerd serve derives them from the config, with nothing recorded.
+  const classes =
+    (host.format ?? host.storage?.format ?? defaultStorageFormat()) === "workerd"
+      ? workerdClassMigrations(
+          config.migrations ?? [],
+          (config.durable_objects?.bindings ?? []).map((b) => b.class_name),
+        )
+      : applyClassMigrations(host.openSql, config.migrations ?? [], {
+          bucket: !!host.storage,
+        });
   unsupported.push(...classes.unsupported);
   // wrangler's module rule types: the bundles apply CompiledWasm, Data and Text (module-rules.ts)
   for (const [i, r] of (config.rules ?? []).entries())
@@ -450,6 +476,8 @@ export function createProjectRuntime(
   let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined;
   if (config.kv_namespaces?.length) {
     kv = binding(host, "kv", "kv_namespaces").workerdKv({ files: host.stateFiles ?? host.files });
+    // workerd serve makes the blobs' disk (`kv/blobs/`) at start, before any value needs it.
+    void (host.stateFiles ?? host.files).mkdir("/kv/blobs").catch(() => {});
     worker.__WorkerdKVNamespace = kv.KVNamespace as never;
     durableObjects[KV_OBJECTS] = {
       className: "__WorkerdKVNamespace",
@@ -467,8 +495,8 @@ export function createProjectRuntime(
       worker.__D1Legacy = d1.LegacyD1Object;
       durableObjects[D1_OBJECTS] = {
         className: "__D1Database",
-        storageName: D1_WORKERD_STORAGE,
         env: d1Env,
+        workerdState: D1_WORKERD_STATE,
       };
       durableObjects[D1_LEGACY_OBJECTS] = { className: "__D1Legacy", storageName: "__D1Database" };
     } else durableObjects[D1_OBJECTS] = { className: "__D1Database", env: d1Env };
@@ -589,9 +617,6 @@ export function createProjectRuntime(
     // celld's fleet-wide namespaces for the resources several scripts can share.
     namespaceKeys: {
       __D1Database: "cells:v1:d1:__D1Database",
-      // workerd's D1 namespace is its class's (`D1Database`) in workerd's format: its objects,
-      // their ids and their place in a bucket are workerd serve's.
-      [D1_WORKERD_STORAGE]: "D1Database",
     },
     storage: host.storage,
     format: host.format,
@@ -644,10 +669,14 @@ export function createProjectRuntime(
         await runtime.runTracedEvent(
           { type: "queue", queueName: b.queue ?? "", batchSize: b.messages?.length ?? 0 },
           async () =>
-            handler?.(batch, env, {
-              waitUntil: (p: Promise<unknown>) => pending.push(p),
-              passThroughOnException() {},
-            }),
+            handler?.(
+              batch,
+              env,
+              asExecutionContext({
+                waitUntil: (p: Promise<unknown>) => pending.push(p),
+                passThroughOnException() {},
+              }),
+            ),
         );
         await Promise.allSettled(pending);
       },
@@ -714,7 +743,12 @@ export function createProjectRuntime(
       host.assetFiles ?? new Map(),
       config.assets,
       hasWorker,
-      { navigationPrefersAssetServing: navigationPrefersAssetServing(config), warn: console.warn },
+      {
+        navigationPrefersAssetServing: navigationPrefersAssetServing(config),
+        // As workerd serve's `service_warning`: its assets service is `<name>-assets`.
+        warn: (message) =>
+          (host.log ?? console.warn)(`service ${config.name ?? "worker"}-assets: ${message}`),
+      },
     );
     if (config.assets.binding) env[config.assets.binding] = assets.binding;
     const workerFetch = runtime.fetch.bind(runtime);
@@ -763,15 +797,37 @@ export function createProjectRuntime(
       );
     } else {
       const { r2BucketOverEngine, workerdR2 } = binding(host, "r2Workerd", "r2_buckets");
-      env[r2.binding] = r2BucketOverEngine(workerdR2(host.files), r2.bucket_name);
+      env[r2.binding] = r2BucketOverEngine(
+        // In the state directory's `r2/`, where workerd serve keeps it (statewalker/cellb.dev#274).
+        workerdR2(host.stateFiles ?? host.files),
+        r2.bucket_name,
+      );
     }
   }
   // workerd's d1-api.ts client over workerd's D1 Worker's entrypoint (bindings/d1.ts), with the
   // props and env `workerd serve` gives it (cli/project.rs `d1_services`).
   if (config.d1_databases?.length) {
-    const { D1_LEGACY } = binding(host, "d1", "d1_databases");
+    const { D1_LEGACY, D1_LEGACY_NAMES, D1_FORMER_NAMES } = binding(host, "d1", "d1_databases");
     d1Env.DATABASE = env[D1_OBJECTS];
-    if (env[D1_LEGACY_OBJECTS]) d1Env[D1_LEGACY] = env[D1_LEGACY_OBJECTS];
+    // Only the databases kept before are asked for: asking opens (so creates) an object, and a
+    // data directory holds no object workerd serve's does not.
+    const has = host.openSql.has?.bind(host.openSql);
+    const kept = (storage: string, ns: string, name: string) =>
+      !has || has(`${storage}/${idFromName(ns, name)}`);
+    const former = Object.entries(d1Former).filter(([, f]) =>
+      kept(workerdStateStorage(D1_WORKERD_STATE.dir), D1_WORKERD_STATE.uniqueKey, f),
+    );
+    if (former.length) d1Env[D1_FORMER_NAMES] = Object.fromEntries(former);
+    if (env[D1_LEGACY_OBJECTS]) {
+      const names = (config.d1_databases ?? [])
+        .map((d) => (host.format === "workerd" && d.preview_database_id) || d.database_id)
+        .flatMap((n) => (n && d1Former[n] ? [d1Former[n], n] : n ? [n] : []))
+        .filter((n) => kept("__D1Database", "cells:v1:d1:__D1Database", n));
+      if (!has || names.length) {
+        d1Env[D1_LEGACY] = env[D1_LEGACY_OBJECTS];
+        if (has) d1Env[D1_LEGACY_NAMES] = names;
+      }
+    }
     delete env[D1_LEGACY_OBJECTS];
   }
   for (const d1 of config.d1_databases ?? []) {
@@ -808,10 +864,12 @@ function cronState(db: ReturnType<ProjectHost["openSql"]>) {
 /**
  * KV namespaces and D1 databases may omit their ids: wrangler provisions them on deploy, and
  * framework builds (Astro's Cloudflare adapter, for one) emit such entries. A KV namespace
- * then takes its binding name as id; a D1 database its `database_name`, else its binding name.
- * Entries with ids are kept as they are, so storage shared with celld keeps its names.
+ * then takes its binding name as id; a D1 database its `database_name`, else its binding name,
+ * or in workerd's format its binding name alone, as `workerd serve` names it (cli/project.rs,
+ * statewalker/cellb.dev#516). Entries with ids are kept as they are, so storage shared with
+ * celld keeps its names.
  */
-export function withResourceIds(config: WranglerConfig): WranglerConfig {
+export function withResourceIds(config: WranglerConfig, format?: StorageFormat): WranglerConfig {
   const kv = config.kv_namespaces;
   const d1 = config.d1_databases;
   if (!kv?.some((n) => !n.id) && !d1?.some((d) => !d.database_id)) return config;
@@ -819,9 +877,29 @@ export function withResourceIds(config: WranglerConfig): WranglerConfig {
     ...config,
     kv_namespaces: kv?.map((n) => (n.id ? n : { ...n, id: n.binding })),
     d1_databases: d1?.map((d) =>
-      d.database_id ? d : { ...d, database_id: d.database_name ?? d.binding },
+      d.database_id || (format === "workerd" && d.preview_database_id)
+        ? d
+        : { ...d, database_id: (format === "workerd" ? undefined : d.database_name) ?? d.binding },
     ),
   };
+}
+
+/**
+ * In workerd's format, the names CellB gave D1 databases without an id before
+ * statewalker/cellb.dev#516 (their `database_name`), by the name workerd serve gives them (the
+ * binding's): d1.ts moves such a database in on its first open.
+ */
+function formerD1Names(config: WranglerConfig): Record<string, string> {
+  const former: Record<string, string> = {};
+  for (const d of config.d1_databases ?? [])
+    if (
+      !d.database_id &&
+      !d.preview_database_id &&
+      d.database_name &&
+      d.database_name !== d.binding
+    )
+      former[d.binding] = d.database_name;
+  return former;
 }
 
 /**

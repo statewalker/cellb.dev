@@ -27,6 +27,11 @@ export const H = {
   // Set-Cookie values come back URI-encoded and comma-separated (browser-cookies.ts).
   cookie: "x-cellb-cookie",
   setCookie: "x-cellb-set-cookie",
+  // …and its fetch metadata: a browser sends `Sec-Fetch-Mode`/`Sec-Fetch-Dest` on the wire (the
+  // assets router reads them), but a ServiceWorker sees them as the request's `mode` and
+  // `destination`, and a rebuilt Request drops them; they travel here.
+  fetchMode: "x-cellb-sec-fetch-mode",
+  fetchDest: "x-cellb-sec-fetch-dest",
   // A call through a service binding (project/service-bindings.ts): the target's entrypoint
   // ("" for its default export), the binding's props (URI-encoded JSON), and a fetch's url (the
   // routers between shards and hosts rewrite the request's own url, and H.url with it).

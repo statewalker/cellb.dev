@@ -1,0 +1,100 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /cdn-cgi/trace",
+      "headers": {
+        "location": null,
+        "x-routing": null,
+        "x-mf-additional-response-log": null
+      },
+      "status": 299,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "worker GET /cdn-cgi/trace"
+    },
+    {
+      "request": "GET /cdn-cgi/trace",
+      "headers": {
+        "location": null,
+        "x-routing": "yes",
+        "x-mf-additional-response-log": null
+      },
+      "status": 404,
+      "contentType": "text/html; charset=utf-8",
+      "body": "not found page\n"
+    },
+    {
+      "request": "GET /cdn-cgi/hello.txt",
+      "headers": {
+        "location": null,
+        "x-routing": "yes",
+        "x-mf-additional-response-log": null
+      },
+      "status": 200,
+      "contentType": "text/plain; charset=utf-8",
+      "body": "an asset under /cdn-cgi/\n"
+    },
+    {
+      "request": "POST /cdn-cgi/trace",
+      "headers": {
+        "location": null,
+        "x-routing": null,
+        "x-mf-additional-response-log": null
+      },
+      "status": 299,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "worker POST /cdn-cgi/trace"
+    },
+    {
+      "request": "GET /nope",
+      "headers": {
+        "location": null,
+        "x-routing": "yes",
+        "x-mf-additional-response-log": null
+      },
+      "status": 404,
+      "contentType": "text/html; charset=utf-8",
+      "body": "not found page\n"
+    },
+    {
+      "request": "GET /old",
+      "headers": {
+        "location": "/index.html",
+        "x-routing": "yes",
+        "x-mf-additional-response-log": null
+      },
+      "status": 301,
+      "contentType": null,
+      "body": ""
+    },
+    {
+      "request": "GET /x",
+      "headers": {
+        "location": null,
+        "x-routing": null,
+        "x-mf-additional-response-log": null
+      },
+      "status": 299,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "worker GET /x"
+    },
+    {
+      "request": "HOST LOG",
+      "messages": [
+        "service assets-routing-assets: Found 2 invalid redirect rule(s):",
+        "  Expected exactly 2 or 3 whitespace-separated tokens. Got 1.",
+        "    at _redirects:2 | bogus",
+        "  Valid status codes are 200, 301, 302 (default), 303, 307, or 308. Got 999.",
+        "    at _redirects:3 | /x /y 999",
+        "service assets-routing-assets: Skipping the _redirects rule /a/:p/:p: it cannot be compiled.",
+        "service assets-routing-assets: Found 3 invalid header rule(s):",
+        "  Path should come before header (nopath-header: x)",
+        "    at _headers:1 | nopath-header: x",
+        "  Expected a colon-separated header pair (e.g. name: value)",
+        "    at _headers:5 | bad header line",
+        "  No headers specified",
+        "    at _headers | /bad"
+      ]
+    }
+  ]
+}

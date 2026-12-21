@@ -89,18 +89,81 @@ export function memoryObjectStore(): ObjectStore {
   };
 }
 
+/** Where `filesApiObjectStore` keeps a key that cannot be a file of its own name. */
+const ESCAPED = ".cellb-keys";
+/** The longest segment kept as a file name (most filesystems allow 255 bytes). */
+const MAX_SEGMENT = 200;
+const utf8 = new TextEncoder();
+
+const toHex = (key: string) =>
+  Array.from(utf8.encode(key), (b) => b.toString(16).padStart(2, "0")).join("");
+
+function fromHex(hex: string): string | undefined {
+  if (!/^(?:[0-9a-f]{2})*$/.test(hex)) return undefined;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(out);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * A FilesApi as a bucket (OPFS, node fs, …). Conditions are checked then written — atomic
- * only within one writer (a browser tab, or one process): for several writers use a store
- * with real conditional writes (S3, celld dev's SQLite store).
+ * The escaped name of `key`: `.cellb-keys/` and its UTF-8 bytes in hex, cut into directories of
+ * {@link MAX_SEGMENT} digits and ended by `~` (never a digit: no escaped name is the directory of
+ * another).
+ */
+function escapedName(key: string): string {
+  const hex = toHex(key);
+  const parts: string[] = [];
+  for (let i = 0; i + MAX_SEGMENT < hex.length; i += MAX_SEGMENT)
+    parts.push(hex.slice(i, i + MAX_SEGMENT));
+  parts.push(`${hex.slice(parts.length * MAX_SEGMENT)}~`);
+  return `${ESCAPED}/${parts.join("/")}`;
+}
+
+/** The key an escaped name (below `.cellb-keys/`) stands for. */
+function unescapedKey(rest: string): string | undefined {
+  if (!rest.endsWith("~")) return undefined;
+  return fromHex(rest.slice(0, -1).split("/").join(""));
+}
+
+/** Segments a path cannot hold: empty ones (the root, a `//`), `.` and `..`. */
+const pathlike = (key: string) => !key.split("/").some((s) => s === "" || s === "." || s === "..");
+
+/**
+ * Whether `key` may be the file of its own name: a path (see {@link pathlike}) whose segments fit
+ * a file name and whose first segment is none of the store's own directories.
+ */
+function plain(key: string): boolean {
+  if (!pathlike(key)) return false;
+  const segments = key.split("/");
+  if ([".etags", ".attrs", ESCAPED].includes(segments[0])) return false;
+  return segments.every((s) => utf8.encode(s).byteLength <= MAX_SEGMENT);
+}
+
+/**
+ * A FilesApi as a bucket (OPFS, node fs, …): celld's file layout, a file per key under `root`
+ * (`<root>/<key>`), its etag in `<root>/.etags/<key>`, its attributes and time in
+ * `<root>/.attrs/<key>.json`. A key that cannot be a file of its own name (an empty segment:
+ * R2's empty key, `a//b`, `a/`; a `.` or `..` segment; a segment too long for a file name; a
+ * key under one of the store's own directories; a key whose file a directory of other keys
+ * holds, or below another key's file: `a` and `a/b`) is kept at {@link escapedName} instead
+ * (statewalker/cellb.dev#509), so every key round-trips and `list` sees them all; every key
+ * written before keeps its file.
+ *
+ * Conditions are checked then written — atomic only within one writer (a browser tab, or one
+ * process): for several writers use a store with real conditional writes (S3, celld dev's
+ * SQLite store).
  */
 export function filesApiObjectStore(
   files: import("@statewalker/webrun-files").FilesApi,
   root = "/bucket",
 ): ObjectStore {
-  const path = (key: string) => `${root}/${key}`;
-  const etagPath = (key: string) => `${root}/.etags/${key}`;
-  const attrsPath = (key: string) => `${root}/.attrs/${key}.json`;
+  const path = (name: string) => `${root}/${name}`;
+  const etagPath = (name: string) => `${root}/.etags/${name}`;
+  const attrsPath = (name: string) => `${root}/.attrs/${name}.json`;
   const read = async (p: string) => {
     if (!(await files.exists(p))) return undefined;
     const chunks: Uint8Array[] = [];
@@ -113,62 +176,105 @@ export function filesApiObjectStore(
     }
     return out;
   };
+  const kind = async (p: string) => (await files.stats(p))?.kind;
+  /** The names `key` may be kept at: its own (if a path) first, then its escaped one. */
+  const names = (key: string) => (pathlike(key) ? [key, escapedName(key)] : [escapedName(key)]);
+  /**
+   * Where `key` is kept now (`name`, undefined if it is not stored), and what its own name holds
+   * (`own`: a stored key's file, a directory of other keys, or nothing).
+   */
+  const locate = async (key: string) => {
+    const own = pathlike(key) ? await kind(path(key)) : undefined;
+    if (own === "file") return { name: key, own };
+    const escaped = escapedName(key);
+    return { name: (await kind(path(escaped))) === "file" ? escaped : undefined, own };
+  };
+  /** The name a write of `key` uses: its own, unless the tree keeps that from being a file. */
+  const target = async (key: string, own: string | undefined) => {
+    if (own === "file") return key;
+    if (!plain(key)) return escapedName(key);
+    // The nearest existing ancestor must be a directory (then so are those above it).
+    const segments = key.split("/");
+    for (let i = segments.length - 1; i > 0; i--) {
+      const up = await kind(path(segments.slice(0, i).join("/")));
+      if (up === "file") return escapedName(key);
+      if (up === "directory") break;
+    }
+    if (own === "directory") {
+      // A directory its keys' deletes left empty is no longer in the way.
+      for await (const _ of files.list(path(key))) return escapedName(key);
+      await files.remove(path(key));
+      if ((await kind(etagPath(key))) === "directory") await files.remove(etagPath(key));
+    }
+    return key;
+  };
+  /** Removes the files of `key` kept at `name` (never a directory of other keys). */
+  const removeAt = async (name: string) => {
+    if ((await kind(path(name))) !== "file") return;
+    await files.remove(path(name));
+    await files.remove(etagPath(name));
+    await files.remove(attrsPath(name));
+  };
   let lock: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const r = lock.then(fn, fn);
     lock = r.catch(() => {});
     return r;
   };
+  const getAt = async (name: string | undefined): Promise<StoredObject | undefined> => {
+    if (name === undefined) return undefined;
+    const body = await read(path(name));
+    if (!body) return undefined;
+    const side = await read(attrsPath(name));
+    const extra = side
+      ? (JSON.parse(new TextDecoder().decode(side)) as {
+          attrs?: ObjectAttributes;
+          modifiedMs?: number;
+        })
+      : {};
+    return {
+      body,
+      etag: new TextDecoder().decode((await read(etagPath(name))) ?? new Uint8Array()),
+      ...extra,
+    };
+  };
   return {
     async get(key) {
-      const body = await read(path(key));
-      if (!body) return undefined;
-      const side = await read(attrsPath(key));
-      const extra = side
-        ? (JSON.parse(new TextDecoder().decode(side)) as {
-            attrs?: ObjectAttributes;
-            modifiedMs?: number;
-          })
-        : {};
-      return {
-        body,
-        etag: new TextDecoder().decode((await read(etagPath(key))) ?? new Uint8Array()),
-        ...extra,
-      };
+      return getAt((await locate(key)).name);
     },
     put(key, body, cond, attrs) {
-      // A file per key: an empty segment (`r2/<bucket>/`, R2's empty key) would be the
-      // directory of the keys below it, so this store cannot hold one.
-      if (key.split("/").includes(""))
-        return Promise.reject(
-          new Error(`this bucket (files) cannot store a key with an empty segment: "${key}"`),
-        );
       return serial(async () => {
-        checkConditions(key, await this.get(key), cond);
+        const at = await locate(key);
+        checkConditions(key, await getAt(at.name), cond);
         const etag = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
-        await files.write(path(key), [body]);
-        await files.write(etagPath(key), [new TextEncoder().encode(etag)]);
-        await files.write(attrsPath(key), [
-          new TextEncoder().encode(JSON.stringify({ attrs, modifiedMs: Date.now() })),
+        const name = await target(key, at.own);
+        await files.write(path(name), [body]);
+        await files.write(etagPath(name), [utf8.encode(etag)]);
+        await files.write(attrsPath(name), [
+          utf8.encode(JSON.stringify({ attrs, modifiedMs: Date.now() })),
         ]);
+        if (at.name !== undefined && at.name !== name) await removeAt(at.name);
         return etag;
       });
     },
     async list(prefix) {
-      const out: string[] = [];
-      if (!(await files.exists(root))) return out;
+      const out = new Set<string>();
+      if (!(await files.exists(root))) return [];
       for await (const f of files.list(root, { recursive: true }))
         if (f.kind === "file") {
-          const key = f.path.slice(root.length + 1);
-          if (!key.startsWith(".etags/") && !key.startsWith(".attrs/") && key.startsWith(prefix))
-            out.push(key);
+          const name = f.path.slice(root.length + 1);
+          if (name.startsWith(".etags/") || name.startsWith(".attrs/")) continue;
+          const key = name.startsWith(`${ESCAPED}/`)
+            ? unescapedKey(name.slice(ESCAPED.length + 1))
+            : name;
+          if (key?.startsWith(prefix)) out.add(key);
         }
-      return out.sort();
+      return [...out].sort();
     },
-    async delete(key) {
-      await files.remove(path(key));
-      await files.remove(etagPath(key));
-      await files.remove(attrsPath(key));
+    delete(key) {
+      return serial(async () => {
+        for (const name of names(key)) await removeAt(name);
+      });
     },
   };
 }
