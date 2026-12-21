@@ -11,9 +11,8 @@ import { createFragmentHost, loadProject, nodeSqliteOpener } from "../src/node.j
 // there, named as a facet of the project's own class is: `<Class>_<id>_facets_<sha>.sqlite`, by the
 // parent's facet key. So it outlives the process, and a fragment's `<data>/fragments/<id>/` holds it.
 const project = join(__dirname, "../conformance/projects/isolation-api");
-// The facet's segment: celld's 32 hex digits, or in workerd's format (CELLB_STORAGE_FORMAT) its
-// escaped name.
-// In workerd's format it is where workerd serve keeps a facet: `<uniqueKey>/<id>.<n>.sqlite`.
+// In workerd's format it is where workerd serve keeps a facet: `<uniqueKey>/<id>.<n>.sqlite`; in
+// celld's (CELLB_STORAGE_FORMAT=celld) the facet's segment is 32 hex digits or its escaped name.
 const facetFile = /^(Holder_[0-9a-f]{64}_facets_\w+|[\w-]+-Holder\/[0-9a-f]{64}\.\d+)\.sqlite$/;
 const listed = (dir: string) => readdirSync(dir, { recursive: true, encoding: "utf8" });
 const probe = async (fetch: (r: Request) => Promise<Response>) => {

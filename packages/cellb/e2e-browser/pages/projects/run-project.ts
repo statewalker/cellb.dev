@@ -83,7 +83,10 @@ export async function runProject(job: {
   assets: [string, string, string?][];
   wsServer?: string;
   logs: string[];
-  /** The storage format: by default workerd's for a scenario judged by workerd serve's recordings. */
+  /**
+   * The storage format: by default a scenario's recordings' (workerd's for workerd serve's,
+   * celld's for celld's), else the pool's data's, else workerd's.
+   */
   format?: "celld" | "workerd";
   /**
    * A celld fleet bucket (browser-host.ts): on S3 shared with celld nodes (`endpoint` …), or in
@@ -138,9 +141,16 @@ export async function runProject(job: {
       pool: job.pool ?? `cells-${run}`,
       filesDir: `files-${run}`,
       assetFiles,
-      // Judged by workerd serve's recordings: workerd's ids and tables, as P73 runs them.
+      // A scenario runs the ids and tables of the recordings that judge it: workerd serve's as P73
+      // runs them, celld's as P09 does (the ids differ by format). Another job takes the default:
+      // the format of the pool's data, else workerd's.
       format:
-        job.format ?? (scenarios[job.scenario]?.judge === "workerd-serve" ? "workerd" : undefined),
+        job.format ??
+        (scenarios[job.scenario]
+          ? scenarios[job.scenario].judge === "workerd-serve"
+            ? "workerd"
+            : "celld"
+          : undefined),
       bucket: !b
         ? undefined
         : "idb" in b

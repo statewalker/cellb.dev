@@ -73,8 +73,9 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     const hostLog: string[] = [];
     const log = (message: string) => hostLog.push(...message.split("\n"));
     const s = scenarios[name];
-    // Judged by workerd serve's recordings: workerd's ids and tables, as the conformance runs.
-    const format = s.judge === "workerd-serve" ? "workerd" : undefined;
+    // The ids and tables of the recordings that judge the scenario, as the conformance runs:
+    // workerd serve's, else celld's (deprecated, but its recordings' ids are celld's).
+    const format = s.judge === "workerd-serve" ? "workerd" : "celld";
     let host = await loadProject(url, { data: run, sqlite3, log, format });
     let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {

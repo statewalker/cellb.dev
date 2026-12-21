@@ -103,6 +103,7 @@ async function roundTrip(
       prefix,
       ...KEYS,
       node: `chromium-${prefix}`,
+      format: "celld", // celld's fleet: the format celld itself keeps (deprecated in CellB)
     },
   });
   expect(r.ok, r.error).toBe(true);
