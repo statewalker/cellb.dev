@@ -26,6 +26,7 @@ import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
 import { LOCAL_CLIENT_IP } from "./client-address.js";
 import { inStatelessEvent } from "./critical-sections.js";
+import { type WorkerDispatch, workerDispatch } from "./dispatch-exceptions.js";
 import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
@@ -81,6 +82,12 @@ export interface CellRuntimeOptions {
    * `unhandledRejection` listeners. Default: one line on stderr, outside the Worker's console.
    */
   onUnhandledRejection?: RejectionHandler;
+  /**
+   * The Worker's listener exceptions (core/dispatch-exceptions.ts): its compatibility flags'
+   * policy, and its global scope, where `unhandledrejection` is dispatched and which its bundle's
+   * global `addEventListener` reaches. Default: one of the runtime's own (`report`).
+   */
+  dispatch?: WorkerDispatch;
   /** The Worker's module namespace (what wrangler/celld bundle as main module). */
   worker: WorkerModule;
   /**
@@ -377,6 +384,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // …and in a scope that keeps the Worker's unhandled rejections its own (Node).
   const rejections = rejectionScope(
     opts.onUnhandledRejection ?? reportToStderr(opts.scriptName ?? "worker"),
+    opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" }),
   );
   const root = asyncRoot();
   const eventsRoot: AsyncRoot = (fn) => root(() => rejections(fn));

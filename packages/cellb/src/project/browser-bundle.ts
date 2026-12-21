@@ -53,7 +53,9 @@ function nodeStub(name: string): string {
   ].join("\n");
 }
 
-const GLOBALS_SHIM = `${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = globalThis.__cellsGlobals.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE}`;
+// The realm's own global, where the host gives none (a host older than the bundle), through an
+// alias: `globalThis.<name>` here would be the substituted global (workersGlobalDefines) itself.
+const GLOBALS_SHIM = `const __cellbRealm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = __cellbRealm.__cellsGlobals.${n} ?? __cellbRealm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE}`;
 
 /** A bare Node.js built-in name ("path", "fs/promises"): nodejs_compat takes it as `node:…`. */
 const bareBuiltin = new Set(builtinModules.filter((m) => !m.startsWith("_") && !m.includes(":")));

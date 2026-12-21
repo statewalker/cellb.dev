@@ -43,6 +43,17 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   stderr) instead of the process's `unhandledRejection` listeners. The Worker's global
   `addEventListener("unhandledrejection")` and `addEventListener("rejectionhandled")` see them
   first, as in workerd, in Node and in browsers.
+- An exception thrown by an event listener is the Worker's too, as workerd deals with it under
+  `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15): it is reported
+  as an `error` ErrorEvent at the Worker's global (`message` `Uncaught Error: …`, not
+  cancelable), then as one `Uncaught` line on stderr, and the other listeners still run. Before
+  that date, or with `no_spec_compliant_dispatch_exceptions`, the first one ends the dispatch
+  and propagates out of `dispatchEvent()` or `controller.abort()`. This holds for `EventTarget`,
+  `AbortController` and `AbortSignal` (a Request's `signal` too), `MessageChannel` ports,
+  WebSockets and the global scope's `addEventListener`, in Node and in browsers; on Node such an
+  exception used to end the host process. `reportError(e)` reports as workerd's does, and a
+  listener returning `true` cancels the event. The `dispatch-exceptions` and
+  `dispatch-exceptions-early` projects check both sides against `workerd serve`.
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches`) always misses, as on celld, which has no shared edge cache. `put()`
@@ -88,6 +99,8 @@ from a date), and gives these flags both ways:
 - `websocket_standard_binary_type` (from 2026-03-17): a WebSocketPair's ends and `new
   WebSocket()` clients start with `binaryType` `blob`, else `arraybuffer`.
 - `delete_all_deletes_alarm` (from 2026-02-24): `storage.deleteAll()` also deletes the alarm.
+- `spec_compliant_dispatch_exceptions` (from 2026-09-15): a listener's exception is reported and
+  the other listeners run, else it ends the dispatch and propagates (above).
 
 `createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
 and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The

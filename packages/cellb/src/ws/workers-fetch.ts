@@ -7,6 +7,7 @@
  * the host is the host's bytes (`hostRequest`, `hostResponse`), the very object when it holds
  * ASCII alone.
  */
+import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
 import {
   byteEntries,
   checkStatusText,
@@ -340,6 +341,11 @@ export class WorkersRequest extends CellsRequest {
 
   override get headers(): Headers {
     return presentHeaders(super.headers);
+  }
+
+  /** Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts). */
+  override get signal(): AbortSignal {
+    return guardWorkerSignal(super.signal);
   }
 
   /** workerd's: "follow", "manual" (an incoming request's), or "error". */

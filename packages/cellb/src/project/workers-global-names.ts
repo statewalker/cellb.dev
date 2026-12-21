@@ -15,6 +15,17 @@ export const WORKERS_GLOBAL_NAMES = [
   "CloseEvent",
   // The internet service's fetch (core/network.ts): by default public addresses only.
   "fetch",
+  // workerd's event targets and global scope, whose listeners' exceptions are the Worker's
+  // (core/dispatch-exceptions.ts, spec_compliant_dispatch_exceptions).
+  "EventTarget",
+  "AbortController",
+  "AbortSignal",
+  "MessageChannel",
+  "ErrorEvent",
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "reportError",
 ] as const;
 
 /**

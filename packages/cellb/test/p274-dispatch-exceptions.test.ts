@@ -131,4 +131,50 @@ describe("P274 a listener's exception is the Worker's, not the host process's", 
       await runtime.close();
     }
   }, 30_000);
+
+  it("a request's signal: one Worker code made, and the one of the request it is handling", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = project("2026-12-17");
+    // The runtime's close() aborts the signals of the requests in flight.
+    writeFileSync(
+      join(dir, "index.js"),
+      `let reported = [];
+addEventListener("error", (e) => reported.push(e.message));
+export default {
+  async fetch(request) {
+    const calls = [];
+    const throwing = (name) => () => { calls.push(name); throw new Error(name); };
+    const controller = new AbortController();
+    const made = new Request("http://x/", { signal: controller.signal });
+    made.signal.addEventListener("abort", throwing("made"));
+    controller.abort();
+    await new Promise((resolve) => {
+      request.signal.addEventListener("abort", resolve);
+      request.signal.addEventListener("abort", throwing("incoming"));
+    });
+    return Response.json({ calls, reported });
+  },
+};`,
+    );
+    const { runtime } = await loadNodeProject(dir, {
+      openSql: nodeSqliteOpener(),
+      files: new MemFilesApi(),
+    });
+    let closed: Promise<void> | undefined;
+    try {
+      const { value, uncaught } = await uncaughtDuring(async () => {
+        const answer = runtime.fetch(new Request("http://t/"));
+        await new Promise((r) => setTimeout(r, 100));
+        closed = runtime.close();
+        return (await answer).json();
+      });
+      expect(uncaught).toEqual([]);
+      expect(value).toEqual({
+        calls: ["made", "incoming"],
+        reported: ["Uncaught Error: made", "Uncaught Error: incoming"],
+      });
+    } finally {
+      await (closed ?? runtime.close());
+    }
+  }, 30_000);
 });

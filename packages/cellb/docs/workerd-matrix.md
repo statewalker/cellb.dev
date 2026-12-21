@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+**92 of 94** scenarios `workerd serve` records get the same answers from CellB.
 18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 6 | 6 | 6 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
+| Workers (stateless handlers) | 13 | 12 | 12 | 0 | 1 |
 
 ## By scenario
 
@@ -146,6 +146,8 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `webapi` | alike | workerd serve |
 | Workers (stateless handlers) | `router` | alike | workerd serve |
 | Workers (stateless handlers) | `body` | alike | workerd serve |
+| Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
+| Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
@@ -167,13 +169,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 14 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 15 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 135 | a Worker can tell CellB from workerd |
+| differs | 134 | a Worker can tell CellB from workerd |
 
-Of the 135 that differ, **33** differ for a new project (no flags, the
+Of the 134 that differ, **32** differ for a new project (no flags, the
 release's date 2026-12-17); the other 102 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -365,7 +367,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `workflows_enable_fast_engine_creation` | `workflows_disable_fast_engine_creation` | 2026-08-11 |  |  | on | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `wasm_memory_discard` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `python_workers_314` | `no_python_workers_314` |  | `python_workers` from 2026-09-08 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
-| `spec_compliant_dispatch_exceptions` | `no_spec_compliant_dispatch_exceptions` | 2026-09-15 |  |  | on | **differs** (new projects too) | A listener's exception is the host's to report: Chromium reports it and goes on, as with the flag; Node goes on but rethrows it as an uncaught exception of the host process, which ends it unless the host handles `uncaughtException`. workerd without the flag stops the dispatch and throws from `dispatchEvent()`. |
+| `spec_compliant_dispatch_exceptions` | `no_spec_compliant_dispatch_exceptions` | 2026-09-15 |  |  | on | honoured | By date and flag, on Node and in browsers: the listeners Worker code adds to its `EventTarget`s, `AbortController`/`AbortSignal`s (a Request's `signal` too), `MessageChannel` ports, WebSockets and global scope are wrapped, so that what one throws is the Worker's, never the host's (Node rethrew it as an uncaught exception of the process, which ended it). With the flag it is reported as workerd's global scope reports it (a non-cancelable `error` ErrorEvent at the global, message `Uncaught …`, then one line on the host's stderr; `reportError()` does the same) and the other listeners run; without it the first one ends the dispatch and propagates out of `dispatchEvent()` or `abort()` (the signal's dependents aborted, their listeners not run), or, from the runtime's own dispatches, is logged. As workerd's: a listener returning `true` cancels the event; a WebSocket whose `message` listener threw fails (an `error` event, the peer's end closed with 1006, no `close` event, later sends dropped but counted in `bufferedAmount`); a MessagePort dispatches the exception as `messageerror` (without the flag, as a second `message`); `unhandledrejection` and `rejectionhandled` propagate whatever the flag. Code a Worker Loader loads gets the policy of the Worker whose event runs it, or, in an isolate, its realm's own dispatch (reported, the others run). Code: `src/project/wrangler.ts#dispatchExceptionPolicyOf`, `src/core/dispatch-exceptions.ts#workerEventGlobals`, `src/core/dispatch-exceptions.ts#workerDispatch`, `src/ws/server.ts#CfWebSocket`. |
 | `auto_inject_python_workers` | `no_auto_inject_python_workers` |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `durable_object_io_tasks_prevent_eviction` | `durable_object_io_tasks_do_not_prevent_eviction` | 2026-10-01 |  |  | on | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `webcrypto_modern_algorithms` |  |  |  |  | off | **differs** (new projects too) | Web Crypto is the host's whatever the flag, which no date turns on in workerd: Node.js 22's has none of ML-KEM, ML-DSA, ChaCha20-Poly1305, the SHA-3 digests or `SubtleCrypto.supports()` (as without the flag), but Chromium's (158) has ML-KEM, ML-DSA, ChaCha20-Poly1305 and `SubtleCrypto.supports()` (no SHA-3 digest), and Node.js 24.7 and later add them (its changelog; not probed). |

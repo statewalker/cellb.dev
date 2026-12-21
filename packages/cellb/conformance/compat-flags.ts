@@ -740,9 +740,14 @@ export const STATUS: Record<string, FlagStatus> = {
   workflows_enable_fast_engine_creation: UNREAD,
   wasm_memory_discard: OBSOLETE,
   python_workers_314: PYTHON,
-  spec_compliant_dispatch_exceptions: differs(
-    true,
-    "A listener's exception is the host's to report: Chromium reports it and goes on, as with the flag; Node goes on but rethrows it as an uncaught exception of the host process, which ends it unless the host handles `uncaughtException`. workerd without the flag stops the dispatch and throws from `dispatchEvent()`.",
+  spec_compliant_dispatch_exceptions: honoured(
+    [
+      "src/project/wrangler.ts#dispatchExceptionPolicyOf",
+      "src/core/dispatch-exceptions.ts#workerEventGlobals",
+      "src/core/dispatch-exceptions.ts#workerDispatch",
+      "src/ws/server.ts#CfWebSocket",
+    ],
+    "By date and flag, on Node and in browsers: the listeners Worker code adds to its `EventTarget`s, `AbortController`/`AbortSignal`s (a Request's `signal` too), `MessageChannel` ports, WebSockets and global scope are wrapped, so that what one throws is the Worker's, never the host's (Node rethrew it as an uncaught exception of the process, which ended it). With the flag it is reported as workerd's global scope reports it (a non-cancelable `error` ErrorEvent at the global, message `Uncaught …`, then one line on the host's stderr; `reportError()` does the same) and the other listeners run; without it the first one ends the dispatch and propagates out of `dispatchEvent()` or `abort()` (the signal's dependents aborted, their listeners not run), or, from the runtime's own dispatches, is logged. As workerd's: a listener returning `true` cancels the event; a WebSocket whose `message` listener threw fails (an `error` event, the peer's end closed with 1006, no `close` event, later sends dropped but counted in `bufferedAmount`); a MessagePort dispatches the exception as `messageerror` (without the flag, as a second `message`); `unhandledrejection` and `rejectionhandled` propagate whatever the flag. Code a Worker Loader loads gets the policy of the Worker whose event runs it, or, in an isolate, its realm's own dispatch (reported, the others run).",
   ),
   auto_inject_python_workers: PYTHON,
   durable_object_io_tasks_prevent_eviction: UNREAD,

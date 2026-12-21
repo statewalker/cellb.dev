@@ -6,12 +6,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "a",
-          "b",
-          "handleEvent",
-          "d"
-        ],
+        "calls": ["a", "b", "handleEvent", "d"],
         "x": {
           "result": true
         },
@@ -38,11 +33,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "g",
-          "h",
-          "h"
-        ],
+        "calls": ["g", "h", "h"],
         "x": {
           "result": true
         },
@@ -65,17 +56,9 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "a",
-          "b",
-          "onabort",
-          "any"
-        ],
+        "calls": ["a", "b", "onabort", "any"],
         "x": {},
-        "aborted": [
-          true,
-          true
-        ],
+        "aborted": [true, true],
         "reported": [
           {
             "event": "ErrorEvent",
@@ -98,10 +81,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "t1",
-          "t2"
-        ],
+        "calls": ["t1", "t2"],
         "aborted": true,
         "reported": [
           {
@@ -124,21 +104,10 @@
           "second one",
           "error ErrorEvent: Uncaught Error: message listener (Error: message listener)"
         ],
-        "client": [
-          "close 1006 WebSocket disconnected without sending Close frame. false"
-        ],
-        "readyState": [
-          3,
-          3
-        ],
-        "sends": [
-          {},
-          {}
-        ],
-        "buffered": [
-          5,
-          5
-        ],
+        "client": ["close 1006 WebSocket disconnected without sending Close frame. false"],
+        "readyState": [3, 3],
+        "sends": [{}, {}],
+        "buffered": [5, 5],
         "reported": [
           {
             "event": "ErrorEvent",
@@ -155,17 +124,9 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "server": [
-          "close 1000 bye",
-          "second close 1000"
-        ],
-        "client": [
-          "close 1000 bye true"
-        ],
-        "readyState": [
-          3,
-          3
-        ],
+        "server": ["close 1000 bye", "second close 1000"],
+        "client": ["close 1000 bye true"],
+        "readyState": [3, 3],
         "reported": [
           {
             "event": "ErrorEvent",
@@ -182,11 +143,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "message hi",
-          "second hi",
-          "messageerror Error: port listener"
-        ],
+        "calls": ["message hi", "second hi", "messageerror Error: port listener"],
         "reported": [
           {
             "event": "ErrorEvent",
@@ -203,17 +160,12 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "calls": [
-          "async",
-          "after"
-        ],
+        "calls": ["async", "after"],
         "x": {
           "result": true
         },
         "reported": [],
-        "rejected": [
-          "Error: async listener"
-        ]
+        "rejected": ["Error: async listener"]
       }
     },
     {

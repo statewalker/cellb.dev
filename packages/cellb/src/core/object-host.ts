@@ -17,6 +17,7 @@ import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
 import { inObjectEvent } from "./critical-sections.js";
+import { guardWorkerSignal } from "./dispatch-exceptions.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
@@ -55,7 +56,9 @@ export function closingWith(req: Request, closing: AbortSignal): Request {
       get: () => {
         if (!merged) {
           const before = own();
-          merged = before ? AbortSignal.any([before, closing]) : closing;
+          // Its own signal (never the runtime's shared one), whose listeners' exceptions are the
+          // Worker's (core/dispatch-exceptions.ts).
+          merged = guardWorkerSignal(AbortSignal.any(before ? [before, closing] : [closing]));
         }
         return merged;
       },
@@ -64,6 +67,7 @@ export function closingWith(req: Request, closing: AbortSignal): Request {
   } catch {
     // A request whose `signal` cannot be redefined: a copy with the merged signal, as before.
     const r = new Request(req, { signal: AbortSignal.any([req.signal, closing]) });
+    guardWorkerSignal(r.signal);
     for (const k of ["cf", "headers"]) {
       const d = Object.getOwnPropertyDescriptor(req, k);
       if (d) Object.defineProperty(r, k, d);

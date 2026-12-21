@@ -63,7 +63,15 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
     when given a non-object, and the handler runs where it was first set among the listeners;
   - `accept({ allowHalfOpen: true })` does not reply to the peer's close: the end stays CLOSING
     after its `close` event until its own `close()` (otherwise the reply is automatic, as with
-    `web_socket_auto_reply_to_close`).
+    `web_socket_auto_reply_to_close`);
+  - a `message` listener that throws fails its end, as workerd's read loop does: an `error`
+    event carries the exception (`Uncaught Error: …`), the end is CLOSED without a `close`
+    event, the peer's end closes with 1006 (`WebSocket disconnected without sending Close
+    frame.`, not clean), and later `send()`s on either end are dropped but counted in
+    `bufferedAmount`. Under `spec_compliant_dispatch_exceptions` (on from 2026-09-15) the other
+    listeners still get the message and a `close` listener's exception is only reported;
+    without it the first exception ends the dispatch, and one from a `close` listener is
+    followed by an `error` event.
 - A stub's `fetch()` answered with a WebSocket to a request without `Upgrade: websocket` rejects
   with workerd's TypeError.
 - `new WebSocket(url)` is the host's client socket answering as workerd's: `binaryType` takes

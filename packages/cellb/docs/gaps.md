@@ -235,6 +235,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `READY_STATE_*` statics, and `instanceof` covers both ends of a `WebSocketPair` and client
   sockets. The `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
   which a browser's `new Request()` drops.
+- **A listener's exception is reported with less detail than workerd gives.** CellB reports and
+  propagates listener exceptions as workerd does by `spec_compliant_dispatch_exceptions`
+  ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
+  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0 (workerd's name where the
+  exception was thrown); workerd also calls an `on<type>` property that any event target has
+  (`target.onfoo = fn` on a `new EventTarget()`), CellB only the standard handler attributes; a
+  `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
+  reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
+  when its listener throws, and `cellb serve` closes the client's connection with 1000 where
+  workerd drops it; and code a Worker Loader loads gets the policy of the Worker whose event runs
+  it (in an isolate, reported whatever its date).
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own

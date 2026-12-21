@@ -21,6 +21,11 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import {
+  currentWorkerDispatch,
+  workerDispatch,
+  workerEventGlobals,
+} from "../core/dispatch-exceptions.js";
 import type { WorkerModule } from "../core/runtime.js";
 import type { CellStorage } from "../ports.js";
 import { workersFetch } from "../ws/workers-fetch.js";
@@ -49,10 +54,12 @@ import {
   writeStderr,
 } from "./node-project.js";
 import { workerScope } from "./worker-scope.js";
+import { WorkerdMessageChannel } from "./workerd-message-channel.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   createProjectRuntime,
+  dispatchExceptionPolicyOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -233,8 +240,17 @@ async function runBuilt(
     host.workerFetch ?? nodeWorkerFetch(host.network),
     redirectsOf(config),
   );
+  // The project's listeners' exceptions (spec_compliant_dispatch_exceptions): the Worker's whose
+  // event runs now, else this project's (its module's top level).
+  const dispatch = workerDispatch({
+    policy: dispatchExceptionPolicyOf(config),
+    name: config.name ?? "worker",
+  });
   g.__cellsGlobals = {
     ...workersGlobals,
+    ...workerEventGlobals(() => currentWorkerDispatch() ?? dispatch, {
+      MessageChannel: WorkerdMessageChannel,
+    }),
     Headers: workersGlobals.WorkersHeaders,
     // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
     Request: redirectsOf(config).redirectError
@@ -283,6 +299,7 @@ async function runBuilt(
     // Worker's logs go through).
     log: writeStderr,
     ...host,
+    dispatch,
   });
   scope.bind(project.runtime);
   const { runtime, unsupported } = project;

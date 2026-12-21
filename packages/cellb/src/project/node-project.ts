@@ -29,6 +29,7 @@ import {
   type WorkerCode,
   wasmModulesOf,
 } from "../bindings/worker-loader.js";
+import { type WorkerDispatch, workerDispatch } from "../core/dispatch-exceptions.js";
 import { ctxExports } from "../core/handles.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
@@ -57,6 +58,7 @@ import {
   checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
+  dispatchExceptionPolicyOf,
   handlesCrossRequestPromises,
   hasNodeAls,
   hasNodeCompat,
@@ -239,6 +241,12 @@ export async function bundleWorker(
     navigator?: { global: boolean; language: boolean };
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
+    /**
+     * The Worker's listener exceptions (core/dispatch-exceptions.ts): the bundle's global scope,
+     * shared with the Worker's runtime (`CellRuntimeOptions.dispatch`). Default: one of its own
+     * (`report`).
+     */
+    dispatch?: WorkerDispatch;
   } = {},
 ): Promise<WorkerModule> {
   // A process of the bundle's own: the real one, but for `env`.
@@ -271,6 +279,10 @@ export async function bundleWorker(
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
+    // …its global scope and listener exceptions…
+    g.__cellsDispatches ??= {};
+    (g.__cellsDispatches as Record<string, unknown>)[outboundKey] =
+      opts.dispatch ?? workerDispatch();
     // …its `navigator`, whose beacons go through that `fetch`.
     g.__cellsNavigators ??= {};
     (g.__cellsNavigators as Record<string, unknown>)[outboundKey] = navigatorGlobals(
@@ -416,7 +428,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const workerDispatch = globalThis.__cellsDispatches[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -546,6 +558,11 @@ export async function loadNodeProject(
   const nodeCompat = hasNodeCompat(config);
   const nodeAls = hasNodeAls(config);
   const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
+  // The Worker's listener exceptions, shared by its bundle's globals and its runtime.
+  const dispatch = workerDispatch({
+    policy: dispatchExceptionPolicyOf(config),
+    name: config.name ?? "worker",
+  });
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
   const scope = workerScope(loadTimeEnv(config, host.ai));
@@ -570,6 +587,7 @@ export async function loadNodeProject(
         navigator: navigatorFlagsOf(config),
         redirectError: redirectsOf(config).redirectError,
         scope,
+        dispatch,
         rules: config.rules,
         network: host.network,
         ...(ownEnv ? { processEnv: textVars } : {}),
@@ -588,6 +606,7 @@ export async function loadNodeProject(
     // Worker's logs go through).
     log: writeStderr,
     ...host,
+    dispatch,
     workerFetch: host.workerFetch ?? nodeWorkerFetch(host.network),
   });
   scope.bind(project.runtime);
