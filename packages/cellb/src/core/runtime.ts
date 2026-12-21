@@ -17,7 +17,8 @@ import {
 } from "../ports.js";
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
-import { type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { closingAnswer } from "../ws/body-length.js";
+import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -224,6 +225,14 @@ export interface CellRuntimeOptions {
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
+   * An incoming request's `signal`, as workerd's compatibility flags make it (ws/request-signal.ts):
+   * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
+   * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
+   * default false) lets subrequests made with the request take it. Either way it also aborts
+   * when the runtime closes.
+   */
+  requestSignal?: { enabled?: boolean; passthrough?: boolean };
+  /**
    * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
    * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
    * keeps it; a wrangler project follows its flags).
@@ -237,7 +246,10 @@ export interface CellRuntimeOptions {
    * through `log`), else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
    */
   format?: StorageFormat;
-  /** The host's diagnostics (a storage kept in celld's deprecated format); default `console.warn`. */
+  /**
+   * The host's diagnostics (a storage kept in celld's deprecated format, workerd's warning about a
+   * Worker without a `fetch()` handler); default `console.warn`.
+   */
   log?: (message: string) => void;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
@@ -831,6 +843,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   let cellsClosed = false;
   /** Aborts when close() starts: the signal of the Worker's requests in flight. */
   const closing = new AbortController();
+  /** Whether workerd's warning about a Worker without a fetch() handler went (once per isolate). */
+  let warnedNoFetch = false;
   const schedule = () => {
     if (!backup || closed) return;
     timer = clock.setTimeout(() => {
@@ -945,15 +959,39 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
-      if (!handler)
-        return sentResponse(new Response("Worker has no fetch handler", { status: 500 }));
+      if (!handler) {
+        // workerd serve: a warning (once per isolate, `logWarningOnce`), then an exception
+        // (global-scope.c++), logged, and answered with the bare 500 that closes the connection.
+        if (!warnedNoFetch) {
+          warnedNoFetch = true;
+          (opts.log ?? console.warn)(
+            "Received a FetchEvent but we lack a handler for FetchEvents. Did you remember to export a fetch() function?",
+          );
+        }
+        const missing = new Error("Handler does not export a fetch() function.");
+        missing.stack = `Error: ${missing.message}`;
+        reportUncaught(opts.scriptName ?? "worker", missing);
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
+        );
+      }
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
-        return sentResponse(new Response("cellb: the runtime is closed", { status: 503 }));
-      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then. Worker
-      // code reads its headers as workerd decodes their bytes (statewalker/cellb.dev#530), and
-      // cannot change them, as an incoming request's on workerd (statewalker/cellb.dev#274).
-      req = receivedRequest(closingWith(req, closing.signal));
+        return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
+      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
+      // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
+      // when the client goes away). Without `request_signal_passthrough`, subrequests made with
+      // it do not take it. Worker code reads its headers as workerd decodes their bytes
+      // (statewalker/cellb.dev#530), and cannot change them, as an incoming request's on workerd
+      // (statewalker/cellb.dev#274).
+      req = receivedRequest(
+        closingWith(req, closing.signal, {
+          own: opts.requestSignal?.enabled ?? true,
+          ignoreForSubrequests: !(opts.requestSignal?.passthrough ?? false),
+        }),
+      );
       let passThrough = false;
       const ctx = asExecutionContext({
         waitUntil,
@@ -976,10 +1014,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
           const r = await rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
-          // A non-Response fails the request, as on workerd (its log says why).
+          // A non-Response fails the request, as on workerd (its log says why), and so does
+          // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
             throw new TypeError(
               "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
+            );
+          if (r.type === "error")
+            throw new TypeError(
+              "Return value from serve handler must not be an error response (like Response.error())",
             );
           // What the host sends: the UTF-8 of the text Worker code set, and workerd's reason
           // phrase where it set none (`404 Not Found`), as workerd sends it.
@@ -993,12 +1036,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
             )
           : await call();
       } catch (e) {
-        // workerd serve: the error is logged and the client gets a bare 500 (no content type);
-        // after passThroughOnException(), with no origin to pass the request to, an empty one.
+        // workerd serve: the error is logged and the client gets a bare 500 (no content type),
+        // its connection closed after it; after passThroughOnException(), with no origin to pass
+        // the request to, an empty one.
         reportUncaught(opts.scriptName ?? "worker", e);
         if (passThrough) return sentResponse(new Response(null, { status: 500 }));
-        return sentResponse(
-          new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
         );
       }
     },

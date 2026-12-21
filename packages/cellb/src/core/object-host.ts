@@ -12,6 +12,8 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
+import { carryBodyLength } from "../ws/body-length.js";
+import { ignoreForSubrequests } from "../ws/request-signal.js";
 import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
@@ -32,6 +34,17 @@ import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
 
+/** How `closingWith` merges a request's signal. */
+export interface ClosingOptions {
+  /**
+   * Whether the request's own signal stays in it (default true): a front-end's, which aborts when
+   * the client goes away (workerd's `enable_request_signal`; ws/request-signal.ts).
+   */
+  own?: boolean;
+  /** Whether a subrequest made with it does not take it (no `request_signal_passthrough`). */
+  ignoreForSubrequests?: boolean;
+}
+
 /**
  * The request as the object sees it: its signal also aborts when the host closes (the runtime
  * shuts down), as on Cloudflare when the client goes away; a long poll or an SSE stream that
@@ -42,28 +55,35 @@ import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
  * much as a small handler's whole turn, and most handlers never read the signal. The request is
  * the caller's own object (`runtime.fetch`) or a stub's fresh copy (a Durable Object's `fetch`);
  * `cf` and the upgrade's `headers` that cellb sets on it stay as they are. A copy the handler
- * makes itself (`new Request(req)`) takes the request's own signal, without the host's.
+ * makes itself (`new Request(req)`) takes the merged signal too (WorkersRequest), as workerd's
+ * copy takes the request's.
  */
-export function closingWith(req: Request, closing: AbortSignal): Request {
+export function closingWith(
+  req: Request,
+  closing: AbortSignal,
+  { own: keepOwn = true, ignoreForSubrequests: ignore = false }: ClosingOptions = {},
+): Request {
   if (closing.aborted) return req;
   const own = signalOf(req);
+  const merge = (before: AbortSignal | undefined) => {
+    const merged = AbortSignal.any(keepOwn && before ? [before, closing] : [closing]);
+    return ignore ? ignoreForSubrequests(merged) : merged;
+  };
   let merged: AbortSignal | undefined;
   try {
     Object.defineProperty(req, "signal", {
       configurable: true,
       enumerable: false,
       get: () => {
-        if (!merged) {
-          const before = own();
-          merged = before ? AbortSignal.any([before, closing]) : closing;
-        }
+        merged ??= merge(own());
         return merged;
       },
     });
     return req;
   } catch {
     // A request whose `signal` cannot be redefined: a copy with the merged signal, as before.
-    const r = new Request(req, { signal: AbortSignal.any([req.signal, closing]) });
+    const r = new Request(req, { signal: merge(req.signal) });
+    if (ignore) ignoreForSubrequests(r.signal);
     for (const k of ["cf", "headers"]) {
       const d = Object.getOwnPropertyDescriptor(req, k);
       if (d) Object.defineProperty(r, k, d);
@@ -933,6 +953,8 @@ export class ObjectHost {
       },
     };
     const body = new ReadableStream(underlying);
+    // It holds what the object's held: a length known there is known here (body-length.ts).
+    carryBodyLength(r.body, body);
     // workerd's Response, as the object's was (statewalker/cellb.dev#530): its status text and
     // headers as the object gave them.
     const wrapped = new WorkersResponse(body, r) as Response & { cf?: unknown };

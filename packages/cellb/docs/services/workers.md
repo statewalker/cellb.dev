@@ -27,10 +27,24 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
 ## A Worker gets the answers workerd serve gives
 
 - An uncaught error produces workerd serve's `500` with no `content-type` and the body
-  `Internal Server Error`, and `Uncaught <stack>` on stderr (celld answers JSON,
+  `Internal Server Error` (as does a request to a Worker that exports no `fetch()`), and
+  `Uncaught <stack>` on stderr (celld answers JSON,
   `Worker failed: rejected: <name>: <message>`). A handler that returns something other than a
   `Response` fails with workerd's `TypeError: Incorrect type for Promise: the Promise did not
   resolve to 'Response'.`
+- `cellb serve` writes its answers on the wire as workerd serve's HTTP server does
+  ([cellb.dev#535](https://github.com/statewalker/cellb.dev/issues/535),
+  [#536](https://github.com/statewalker/cellb.dev/issues/536)). A body of known length (bytes,
+  text, a Blob, a FormData, a `FixedLengthStream`'s, a `fetch()` answer received with a
+  `Content-Length`) goes with `Content-Length`, any other chunked (close-delimited to an HTTP/1.0
+  client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
+  announces its body's length unless it is 0, or keeps the Worker's own `Content-Length`. The
+  Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
+  `Transfer-Encoding` are not sent, nor a `Date` the Worker did not set. A client that asked to
+  close gets `Connection: close` last and the connection ends after the answer; one that
+  half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
+  is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
+  connection (before the head if it failed first); a body whose client goes away is cancelled.
 - An inbound request has `request.cf` set to `{ clientIp }`, the connecting peer's socket address
   as workerd serve spells it, port included (`127.0.0.1:52144`, `[::1]:52144`); `X-Forwarded-For`
   and `CF-Connecting-IP` change nothing (celld: `{}`). `cellb serve` gives it; a server of your
@@ -88,6 +102,13 @@ from a date), and gives these flags both ways:
 - `websocket_standard_binary_type` (from 2026-03-17): a WebSocketPair's ends and `new
   WebSocket()` clients start with `binaryType` `blob`, else `arraybuffer`.
 - `delete_all_deletes_alarm` (from 2026-02-24): `storage.deleteAll()` also deletes the alarm.
+- `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
+  `AbortError: The client has disconnected` when its client goes away before the handler is done
+  (on `cellb serve`, a reset connection; in a browser, a page request its ServiceWorker gives up
+  on). The handler is done once it threw or answered with no body, bytes or another server's body;
+  a body it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
+  the request (`fetch(new Request(url, request))`, `{ signal: request.signal }`) takes the signal.
+  Either way the signal also aborts when the runtime closes.
 
 `createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
 and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The
