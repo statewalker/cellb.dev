@@ -294,7 +294,7 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
       // URL, immutable headers (statewalker/cellb.dev#274).
       const url = sent.url;
       return tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))).then((res) =>
-        crossedResponse(res, url),
+        crossedResponse(res, url, sent.method),
       );
     },
   });

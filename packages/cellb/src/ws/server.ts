@@ -5,6 +5,7 @@ import {
   type WorkerNetwork,
   workerNetwork,
 } from "../core/network.js";
+import { noteBodyLength, noteInitLength, WHOLE } from "./body-length.js";
 import { type CloseRules, checkClose, DEFAULT_CLOSE_RULES, type Frame } from "./frames.js";
 
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
@@ -648,6 +649,8 @@ export class CellsResponse extends Response {
     });
     this.#status = init.status ?? 200;
     this.webSocket = init.webSocket ?? null;
+    // The length a server frames the body with, where workerd knows it (body-length.ts).
+    if (!upgrade) noteInitLength(this.body, body);
     if (dropsSetCookie) {
       // In a browser the platform's headers drop `Set-Cookie`, which Workers set (Astro appends
       // its cookies to the response): the response keeps its headers in a standalone `Headers`,
@@ -682,7 +685,12 @@ export class CellsResponse extends Response {
   // `Set-Cookie`: these build instances of this class there (`Response.json()` is how most
   // APIs answer, and their cookies are appended to it afterwards).
   static override json(data: unknown, init: ResponseInit = {}): Response {
-    if (!dropsSetCookie) return super.json(data, init);
+    if (!dropsSetCookie) {
+      const res = super.json(data, init);
+      // bytes in memory: their length is known once read (the platform keeps it to itself)
+      noteBodyLength(res.body, WHOLE);
+      return res;
+    }
     const headers = new Headers(init.headers);
     if (!headers.has("content-type")) headers.set("content-type", "application/json");
     return new CellsResponse(JSON.stringify(data), { ...init, headers });

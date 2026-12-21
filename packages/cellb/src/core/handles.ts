@@ -312,7 +312,7 @@ export function asyncStub(
           return (input: RequestInfo | URL, init?: RequestInit) => {
             const req = new WorkersRequest(input as RequestInfo, init);
             const url = req.url;
-            return fetch(req).then((res) => crossedResponse(res, url));
+            return fetch(req).then((res) => crossedResponse(res, url, req.method));
           };
         const method = (...args: unknown[]) =>
           rpcCall(

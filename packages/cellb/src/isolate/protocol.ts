@@ -13,6 +13,7 @@ import {
 } from "@statewalker/webrun-rpc";
 import { cross, pipeTo, rpcPromise, STUB } from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
+import { bodyLength, noteBodyLength } from "../ws/body-length.js";
 import {
   byteEntries,
   immutableHeaders,
@@ -409,7 +410,8 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       entries: byteEntries(v),
       ...(isImmutableHeaders(v) ? { immutable: true } : {}),
     };
-  if (v instanceof NativeReadableStream) return { [WIRE]: "stream", body: bodies.add(v) };
+  if (v instanceof NativeReadableStream)
+    return { [WIRE]: "stream", body: bodies.add(v), ...knownLength(v) };
   if (v instanceof NativeResponse) {
     if ((v as { webSocket?: unknown }).webSocket)
       throw new DOMException(
@@ -425,6 +427,7 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       ...(res.statusText === "" && hasStatusText(v) ? { emptyStatusText: true } : {}),
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
+      ...(res.body ? knownLength(res.body) : {}),
     };
   }
   if (v instanceof NativeRequest) {
@@ -439,6 +442,12 @@ function toWire(v: unknown, bodies: Bodies): unknown {
     };
   }
   return v;
+}
+
+/** A body's length where it is known (body-length.ts): the other side's server frames with it. */
+function knownLength(body: ReadableStream): { length?: number } {
+  const length = bodyLength(body);
+  return length !== undefined && length >= 0 ? { length } : {};
 }
 
 /** Releases a body that was never read, once its stream is collected. */
@@ -486,8 +495,11 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
       const headers = presentHeaders(new Headers(v.entries));
       return v.immutable ? immutableHeaders(headers) : headers;
     }
-    case "stream":
-      return body(v.body);
+    case "stream": {
+      const stream = body(v.body);
+      if (v.length !== undefined) noteBodyLength(stream, v.length);
+      return stream;
+    }
     case "response": {
       // `Response.error()` (status 0) is rebuilt as one.
       if (v.status === 0) {
@@ -507,7 +519,7 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
       if (!constructible) {
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
-      }
+      } else if (!noBody && v.length !== undefined) noteBodyLength(res.body, v.length);
       presentResponse(res);
       return v.emptyStatusText ? withStatusText(res, "") : res;
     }

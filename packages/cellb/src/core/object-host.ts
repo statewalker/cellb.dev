@@ -12,6 +12,7 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
+import { carryBodyLength } from "../ws/body-length.js";
 import { receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
@@ -931,6 +932,8 @@ export class ObjectHost {
       },
     };
     const body = new ReadableStream(underlying);
+    // It holds what the object's held: a length known there is known here (body-length.ts).
+    carryBodyLength(r.body, body);
     // workerd's Response, as the object's was (statewalker/cellb.dev#530): its status text and
     // headers as the object gave them.
     const wrapped = new WorkersResponse(body, r) as Response & { cf?: unknown };

@@ -7,6 +7,8 @@
  * the host is the host's bytes (`hostRequest`, `hostResponse`), the very object when it holds
  * ASCII alone.
  */
+
+import { bodyLength, carryBodyLength, noteBodyLength } from "./body-length.js";
 import {
   byteEntries,
   checkStatusText,
@@ -302,7 +304,11 @@ export class WorkersResponse extends CellsResponse {
   override clone(): Response {
     if ((this as { webSocket?: unknown }).webSocket)
       throw new TypeError("Cannot clone a response to a WebSocket handshake.");
+    const body = this.body;
     const copy = super.clone();
+    // Both tee'd branches (this response's body is one now) hold what the body held.
+    carryBodyLength(body, this.body);
+    carryBodyLength(body, copy.body);
     Object.setPrototypeOf(copy, Object.getPrototypeOf(this));
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
@@ -523,16 +529,20 @@ const withoutFragment = (url: string): string => {
  * `ctx.exports`, a Durable Object's stub, the Worker Loader, the assets binding): workerd sends it
  * (`Response::send`) and the caller reads a new one (`makeHttpResponse`). Its status text is the
  * reason phrase it was sent with (`reasonPhrase`), its URL the request's (`url`, without a
- * fragment), it has no `cf`, and its headers are immutable to Worker code. Its body moves to it;
- * a WebSocket handshake is handed over as it is.
+ * fragment), it has no `cf`, and its headers are immutable to Worker code. Its body moves to it,
+ * unless it answers a HEAD request (`method`); a WebSocket handshake is handed over as it is.
  */
-export function crossedResponse(res: Response, url?: string): Response {
+export function crossedResponse(res: Response, url?: string, method?: string): Response {
   if (handsOver(res)) return presentResponse(res);
   const text = reasonPhrase(res);
   if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url);
   const bytes = utf8Bytes(text);
   const statusText = hostReasonBytes(bytes);
-  const out = new CellsResponse(res.body, {
+  // The answer to a HEAD request has no body (workerd's makeHttpResponse): the sender's is read
+  // to its end and dropped, as workerd's server discards it.
+  const head = method?.toUpperCase() === "HEAD" && res.body !== null;
+  if (head) discard(res.body as ReadableStream);
+  const out = new CellsResponse(head ? null : res.body, {
     status: res.status,
     statusText,
     headers: copyHostHeaders(res.headers),
@@ -548,6 +558,17 @@ export function crossedResponse(res: Response, url?: string): Response {
   presentResponse(out);
   immutableHeaders(out.headers);
   return out;
+}
+
+/** Reads `body` to its end, or its failure, for nobody. */
+function discard(body: ReadableStream): void {
+  const reader = body.getReader();
+  const next = (): Promise<void> =>
+    reader.read().then(
+      ({ done }) => (done ? undefined : next()),
+      () => undefined,
+    );
+  void next();
 }
 
 /**
@@ -619,7 +640,7 @@ export function crossingFetch(base: (req: Request) => Promise<Response>): typeof
       input instanceof HostRequest ? hostRequest(input) : input,
       hostRequestInit(init),
     );
-    return crossedResponse(await base(req), req.url);
+    return crossedResponse(await base(req), req.url, req.method);
   }) as typeof fetch;
 }
 
@@ -631,8 +652,32 @@ export function crossingFetch(base: (req: Request) => Promise<Response>): typeof
 export function workersFetch(base: typeof fetch): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) =>
     presentResponse(
-      await base(input instanceof HostRequest ? hostRequest(input) : input, hostRequestInit(init)),
+      receivedLength(
+        await base(
+          input instanceof HostRequest ? hostRequest(input) : input,
+          hostRequestInit(init),
+        ),
+      ),
       WorkersResponse,
       true,
     )) as typeof fetch;
+}
+
+/**
+ * `res`, a server's answer, its body's length noted where workerd knows it: the server's
+ * `Content-Length`, unless the body was decoded (a `Content-Encoding` other than identity), which
+ * changes the length. An answer a Fetcher's Worker made keeps what its body holds.
+ */
+function receivedLength(res: Response): Response {
+  const network = res.type === "basic" || res.type === "cors";
+  if (!network || res.body === null || bodyLength(res.body) !== undefined) return res;
+  const length = res.headers.get("content-length");
+  const encoding = res.headers.get("content-encoding");
+  if (
+    length !== null &&
+    /^\d+$/.test(length) &&
+    (encoding === null || /^identity$/i.test(encoding))
+  )
+    noteBodyLength(res.body, Number(length));
+  return res;
 }
