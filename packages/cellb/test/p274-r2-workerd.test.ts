@@ -27,11 +27,6 @@ for (const [name, make] of Object.entries(buckets))
   describe(`R2 as workerd serve (${name})`, () => {
     it("an empty key is a key; one over 1024 bytes or with a `..` segment is not", async () => {
       const B = make();
-      if (name === "celld bucket (files)") {
-        // A file per object: the store refuses the key rather than shadow the bucket's directory.
-        expect(await message(B.put("", "x"))).toMatch(/cannot store a key with an empty segment/);
-        return;
-      }
       expect((await B.put("", "x"))?.key).toBe("");
       expect(await ((await B.get("")) as R2ObjectBody).text()).toBe("x");
       expect((await B.list()).objects.map((o) => o.key)).toEqual([""]);

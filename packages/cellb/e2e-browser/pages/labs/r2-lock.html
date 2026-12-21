@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — the R2 store's lock across workers</title>
+<body>
+  <script type="module">
+    // e2e-browser/r2-lock.spec.ts: two workers, one OPFS store, the same create-only writes.
+    window.__race = async ({ dir, keys }) => {
+      const run = (who) =>
+        new Promise((resolve) => {
+          const w = new Worker(new URL("./r2-lock-worker.ts", import.meta.url), { type: "module" });
+          w.onmessage = (e) => {
+            w.terminate();
+            resolve(e.data);
+          };
+          w.postMessage({ dir, keys, who });
+        });
+      return Promise.all([run("a"), run("b")]);
+    };
+    document.body.dataset.ready = "true";
+  </script>
+</body>
