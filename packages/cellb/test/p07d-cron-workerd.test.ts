@@ -50,13 +50,6 @@ async function start(data: string, clock: FakeClock, crons = ["* * * * *"]) {
   running.push(runtime);
   return runtime;
 }
-/** Lets the alarms due now run (their objects open, and so on) before looking. */
-const settle = async (clock: FakeClock) => {
-  for (let i = 0; i < 5; i++) {
-    await clock.advance(0);
-    await new Promise((r) => setTimeout(r, 10));
-  }
-};
 /**
  * Lets the clock's due timers run until `holds()`: an alarm's work (the Schedule object, the
  * Worker's handler, the next alarm) completes on the data directory's I/O, so a test that moves
@@ -100,7 +93,7 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     const data = mkdtempSync(join(tmpdir(), "cellb-cron-data-"));
     const clock = new FakeClock(Date.parse("2026-01-01T00:00:30Z"));
     const rt = await start(data, clock);
-    await settle(clock);
+    await until(clock, () => schedule(data).alarm?.length === 1, "the schedule's alarm");
     const armed = schedule(data);
     expect(armed.kv).toEqual({ name: "w", at: Date.parse("2026-01-01T00:01:00Z"), owed: null });
     expect(armed.alarm).toEqual([
@@ -158,7 +151,7 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     old.close();
     const clock = new FakeClock(Date.parse("2026-01-01T00:10:30Z"));
     const rt = await start(data, clock);
-    await settle(clock);
+    await until(clock, () => schedule(data).kv?.fired !== undefined, "the missed occurrence's end");
     // The alarm workerd's schedule would have armed after 00:00 ran: due, so it runs now.
     expect(await runs(rt)).toEqual([{ cron: "* * * * *", at: "2026-01-01T00:01:00.000Z" }]);
     expect(readdirSync(data).filter((f) => f.startsWith("__cellb"))).toEqual([]);
@@ -179,12 +172,15 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     const data = mkdtempSync(join(tmpdir(), "cellb-cron-data-"));
     const clock = new FakeClock(Date.parse("2026-01-01T00:00:30Z"));
     const first = await start(data, clock);
+    await until(clock, () => schedule(data).alarm?.length === 1, "the schedule's alarm");
     await clock.advance(60_000);
+    await until(clock, () => schedule(data).kv?.fired !== undefined, "the first occurrence's end");
     expect(await runs(first)).toHaveLength(1);
     await running.splice(0)[0].close();
     clock.t = Date.parse("2026-01-01T00:05:30Z");
     const second = await start(data, clock);
-    await settle(clock);
+    const past = Date.parse("2026-01-01T00:02:00Z");
+    await until(clock, () => schedule(data).kv?.fired === past, "the past occurrence's end");
     // The alarm armed for 00:02 is past: it runs once, then the next is 00:06.
     expect(await runs(second)).toEqual([{ cron: "* * * * *", at: "2026-01-01T00:02:00.000Z" }]);
     expect(schedule(data).kv?.at).toBe(Date.parse("2026-01-01T00:06:00Z"));
