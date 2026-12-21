@@ -5,8 +5,12 @@
  *   npx tsx conformance/record-workerd-serve.ts [name...]
  * It is the judge of CellB's `workerd` storage format (ids from workerd's `uniqueKey`, workerd's
  * tables), where Miniflare's (record-workerd.ts) derives other ids. It prints, per scenario,
- * whether workerd agrees with celld's golden. Projects that workerd serve refuses (a binding it
- * does not serve, a celld-only flag) are skipped and listed.
+ * whether workerd agrees with celld's golden (for information only). Projects that workerd serve
+ * refuses (a binding it does not serve, a celld-only flag) are skipped and listed.
+ *
+ * A scenario with `logs` also records what user code logged: the lines workerd writes on stdout
+ * (console.log, info and debug, formatted as Node's util.format), masked and sorted. workerd
+ * writes console.warn and console.error on stderr among its own messages, which are not recorded.
  */
 
 import { spawn } from "node:child_process";
@@ -28,7 +32,7 @@ import { startReferenceServer } from "../test/ws-reference-server.ts";
 import { setFixedTimes } from "./asset-times.ts";
 import { httpTarget } from "./http-target.ts";
 import { projectDir } from "./projects.ts";
-import { alignDocumentedDifferences, runScenario, scenarios } from "./scenarios.ts";
+import { alignDocumentedDifferences, normalizeLogs, runScenario, scenarios } from "./scenarios.ts";
 
 const here = import.meta.dirname;
 const root = resolve(here, "../../..");
@@ -60,12 +64,16 @@ async function serve(source: string) {
   setFixedTimes(dir);
   const data = mkdtempSync(join(tmpdir(), "workerd-serve-"));
   let proc = await start(dir, data);
+  // What the processes wrote on stdout after they listened, across restarts.
+  let earlierStdout = "";
   const server = {
     origin: proc.origin,
     output: () => proc.output(),
+    stdout: () => earlierStdout + proc.stdout(),
     // A `restart` step: the process stops (SIGINT) and starts again on the same data directory.
     restart: async () => {
       await proc.stop();
+      earlierStdout += proc.stdout();
       proc = await start(dir, data);
       server.origin = proc.origin;
     },
@@ -94,12 +102,20 @@ async function start(dir: string, data: string) {
     { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
+  let stdout = "";
+  let listening = false;
   const ready = new Promise<void>((res, rej) => {
     const onData = (b: Buffer) => {
       output += b.toString();
-      if (output.includes("Listening on")) res();
+      if (output.includes("Listening on")) {
+        listening = true;
+        res();
+      }
     };
-    proc.stdout.on("data", onData);
+    proc.stdout.on("data", (b: Buffer) => {
+      if (listening) stdout += b.toString();
+      onData(b);
+    });
     proc.stderr.on("data", onData);
     proc.on("exit", (code) => rej(new Error(`workerd exited (${code}): ${output.trim()}`)));
     setTimeout(() => rej(new Error(`workerd did not start: ${output.trim()}`)), 30_000);
@@ -109,6 +125,7 @@ async function start(dir: string, data: string) {
   return {
     origin: `http://127.0.0.1:${port}`,
     output: () => output,
+    stdout: () => stdout,
     stop: async () => {
       proc.kill("SIGINT");
       await new Promise((r) => proc.once("exit", r));
@@ -147,9 +164,14 @@ for (const name of names) {
         .split(root)
         .join("{root}"),
     );
+    let logs: string[] | undefined;
+    if (scenario.logs) {
+      await new Promise((r) => setTimeout(r, scenario.settleMs ?? 1500));
+      logs = normalizeLogs(s.stdout().split("\n"), scenario);
+    }
     writeFileSync(
       join(out, `${name}.json`),
-      `${JSON.stringify({ workerd: version, transcript }, null, 2)}\n`,
+      `${JSON.stringify({ workerd: version, transcript, ...(logs ? { logs } : {}) }, null, 2)}\n`,
     );
     const goldenFile = resolve(here, "golden", `${name}.json`);
     const celld = existsSync(goldenFile)

@@ -3,21 +3,27 @@
 What CellB does not do yet, or does differently from workerd (and, for existing fleets, from
 celld). Each entry starts with what you will see and what to do about it; the details follow.
 
-## Recorded celld behaviours CellB does not reproduce
+## Recorded workerd behaviours CellB does not reproduce
 
 Each is a `knownGap` scenario in `conformance/scenarios.ts`: the Node suite expects it to differ
-from the celld golden, and turns red when it stops differing ([Conformance](conformance.md)).
+from its judge's recording, workerd's, and turns red when it stops differing
+([Conformance](conformance.md)).
 
-| Scenario | What differs |
-|---|---|
-| `wd-sql-default` | celld stops at `sql.ingest()`'s syntax error and reports it with its own stack frames; CellB words SQL errors as workerd and goes further. Against workerd serve it stays pinned: workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do. |
-| `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`, the props of `getDurableObjectClass(name, { props })`, and `facetUafRegression` (it needs `gc()`). celld fails most of them too (it refuses `allowExperimental` and stubs in `env`). |
+| Scenario | Judged by | What differs |
+|---|---|---|
+| `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
+| `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
+| `wd-worker-loader-gaps` | workerd (Miniflare) | Exports of workerd's Worker Loader test CellB does not pass: `compatDateFlags` (CellB ignores `WorkerCode.compatibilityFlags`) and `facets` (the props of `getDurableObjectClass(name, { props })`). |
+| `wd-js-rpc-streams-cancel-reason-legacy` | workerd (Miniflare) | Without `enhanced_error_serialization`, workerd gives a stream's origin the generic release error (`ReadableStream sent over RPC was canceled or released by the remote execution context.`) when the receiver cancels it; CellB passes the receiver's reason on ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)). |
+
+`vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
+tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
 
 ## Stubs pass by reference, as on workerd, except between nodes
 
 - Functions, `RpcTarget`s and stubs pass by reference through a stub and into or out of a loaded
   Worker's isolate, in its `env`, `props`, arguments and results. celld refuses them; these cases
-  are judged against workerd ([Conformance](conformance.md#where-cellb-follows-workerd-instead)).
+  are judged against workerd ([Conformance](conformance.md#what-the-workerd-judged-corpus-covers-that-celld-refused)).
 - **A parameter's stub the callee keeps without `dup()` stays usable after the call returns**;
   on workerd it is disposed. Call `dup()` on a callback you keep, as workerd requires. Details:
   within one realm, a function or an `RpcTarget` in a call's arguments or result reaches the other

@@ -1,0 +1,63 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "inner": {
+          "sawHostGlobal": "undefined",
+          "envKeys": [
+            "GREETER",
+            "PLAIN"
+          ],
+          "plain": {
+            "n": 1,
+            "list": [
+              "a"
+            ]
+          },
+          "viaStub": "hello loaded from the host",
+          "hostSecretInEnv": null
+        },
+        "leakedIntoHost": "undefined"
+      }
+    },
+    {
+      "request": "GET /facet",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "a": {
+          "sawHost": "undefined",
+          "n": 1
+        },
+        "b": {
+          "sawHost": "undefined",
+          "n": 2
+        },
+        "leakedIntoHost": "undefined"
+      }
+    },
+    {
+      "request": "GET /error",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "name": "RangeError",
+        "message": "refused",
+        "code": null
+      }
+    },
+    {
+      "request": "GET /stream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "firstBeforeLast": true,
+        "body": "first;last"
+      }
+    }
+  ]
+}

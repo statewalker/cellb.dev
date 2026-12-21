@@ -10,8 +10,10 @@ Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
 **79 of 81** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
-`wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
-those are judged by workerd through Miniflare, or by celld.
+`wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
+Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+`conformance/record-workerd.ts`), which judges them, and
+1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
 ## By feature
 
@@ -44,19 +46,19 @@ those are judged by workerd through Miniflare, or by celld.
 | Workflows | `workflow-api` | alike | workerd serve |
 | Workflows | `workflow-engine` | alike | workerd serve |
 | Workflows | `workflow-restart` | alike | workerd serve |
-| Queues | `queues` | alike | celld 0.6.3 |
+| Queues | `queues` | alike | workerd serve |
 | Queues | `queues-api` | alike | workerd serve |
 | Queues | `queues-details` | alike | workerd serve |
-| KV | `kv` | alike | celld 0.6.3 |
+| KV | `kv` | alike | workerd serve |
 | KV | `kv-details` | alike | workerd serve |
-| KV | `kv-values` | alike | celld 0.6.3 |
-| KV | `wd-actor-kv` | alike | celld 0.6.3 |
-| KV | `wd-sync-kv` | alike | celld 0.6.3 |
+| KV | `kv-values` | alike | workerd serve |
+| KV | `wd-actor-kv` | alike | workerd serve |
+| KV | `wd-sync-kv` | alike | workerd serve |
 | D1 | `d1` | alike | workerd serve |
 | D1 | `d1-details` | alike | workerd serve |
 | D1 | `sql-ingest` | alike | workerd serve |
-| R2 | `r2` | alike | celld 0.6.3 |
-| R2 | `r2-advanced` | alike | celld 0.6.3 |
+| R2 | `r2` | alike | workerd serve |
+| R2 | `r2-advanced` | alike | workerd serve |
 | R2 | `r2-details` | alike | workerd serve |
 | R2 | `r2-api` | alike | workerd serve |
 | Static assets | `static-assets` | alike | workerd serve |
@@ -64,20 +66,20 @@ those are judged by workerd through Miniflare, or by celld.
 | Static assets | `assets-force` | alike | workerd serve |
 | Static assets | `assets-drop` | alike | workerd serve |
 | Static assets | `assets-routing` | alike | workerd serve |
-| Cron triggers | `cron` | alike | celld 0.6.3 |
-| Durable Object alarms | `alarm` | alike | celld 0.6.3 |
-| Durable Object alarms | `alarm-retry` | alike | celld 0.6.3 |
-| Durable Object alarms | `wd-actor-alarms` | alike | celld 0.6.3 |
-| Durable Object alarms | `wd-actor-alarms-delete` | alike | celld 0.6.3 |
-| Durable Object alarms | `wd-actor-alarms-in-memory` | alike | celld 0.6.3 |
-| Durable Object alarms | `wd-delete-all-deletes-alarm-disabled` | alike | celld 0.6.3 |
-| Durable Object alarms | `wd-delete-all-deletes-alarm-enabled` | alike | celld 0.6.3 |
+| Cron triggers | `cron` | alike | workerd serve |
+| Durable Object alarms | `alarm` | alike | workerd serve |
+| Durable Object alarms | `alarm-retry` | alike | workerd serve |
+| Durable Object alarms | `wd-actor-alarms` | alike | workerd serve |
+| Durable Object alarms | `wd-actor-alarms-delete` | alike | workerd serve |
+| Durable Object alarms | `wd-actor-alarms-in-memory` | alike | workerd serve |
+| Durable Object alarms | `wd-delete-all-deletes-alarm-disabled` | alike | workerd serve |
+| Durable Object alarms | `wd-delete-all-deletes-alarm-enabled` | alike | workerd serve |
 | Durable Object SQL storage | `wd-sql-cursor-close` | alike | workerd serve |
-| Durable Object SQL storage | `wd-sql-default` | differs: workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries | celld 0.6.3 |
+| Durable Object SQL storage | `wd-sql-default` | differs: workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries | workerd serve |
 | Durable Object SQL storage | `wd-sql` | alike | workerd serve |
-| Durable Object SQL storage | `wd-sql-resizable-arraybuffer` | alike | celld 0.6.3 |
-| Durable Object SQL storage | `wd-sql-restrict-names` | alike | celld 0.6.3 |
-| WebSockets, hibernation | `wsecho` | alike | celld 0.6.3 |
+| Durable Object SQL storage | `wd-sql-resizable-arraybuffer` | alike | workerd serve |
+| Durable Object SQL storage | `wd-sql-restrict-names` | alike | workerd serve |
+| WebSockets, hibernation | `wsecho` | alike | workerd serve |
 | WebSockets, hibernation | `wsclient` | alike | workerd serve |
 | WebSockets, hibernation | `ws-details` | alike | workerd serve |
 | WebSockets, hibernation | `ws-close-rules` | alike | workerd serve |
@@ -92,49 +94,49 @@ those are judged by workerd through Miniflare, or by celld.
 | WebSockets, hibernation | `wd-websocket-send-before-open` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-send-before-open-legacy` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-send-blob` | alike | workerd serve |
-| Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
+| Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api-pipeline` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `wd-worker-loader-stubs` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
-| Dynamic Workers (Worker Loader) | `wd-worker-loader-gaps` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Dynamic Workers (Worker Loader) | `wd-worker-loader` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Dynamic Workers (Worker Loader) | `wd-worker-loader-gc` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `rpc` | alike | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `worker-details-pipeline` | alike | workerd (Miniflare) |
-| RPC (stubs, pipelining, streams) | `workers-module` | alike | workerd (Miniflare) |
-| RPC (stubs, pipelining, streams) | `worker-details-rpc-target` | alike | workerd (Miniflare) |
-| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-enhanced` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-legacy` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-jsrpc-callback-trace` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-jsrpc-pipelined-trace` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-jsrpc-timing` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-rpc-stub-gc-warning` | not recorded: workerd serve refuses `services` | celld 0.6.3 |
-| RPC (stubs, pipelining, streams) | `wd-stub-storage` | alike | workerd (Miniflare) |
-| HTMLRewriter | `html-rewriter` | alike | celld 0.6.3 |
-| HTMLRewriter | `html-rewriter-async` | alike | celld 0.6.3 |
-| Node.js compatibility | `node-compat` | alike | celld 0.6.3 |
-| Node.js compatibility | `wd-als` | alike | celld 0.6.3; Chromium: AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md) |
-| Vectorize-style search | `vectordb` | not recorded: workerd serve has no `sqlite_vec` | celld 0.6.3 |
-| Durable Objects / cells | `counter` | alike | celld 0.6.3 |
-| Durable Objects / cells | `async` | alike | celld 0.6.3 |
-| Durable Objects / cells | `runtime-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
+| Dynamic Workers (Worker Loader) | `wd-worker-loader-gaps` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); differs: cellb ignores WorkerCode.compatibilityFlags (compatDateFlags) and the props of getDurableObjectClass(name, { props }) (facets) |
+| Dynamic Workers (Worker Loader) | `wd-worker-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Dynamic Workers (Worker Loader) | `wd-worker-loader-gc` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `rpc` | alike | workerd serve |
+| RPC (stubs, pipelining, streams) | `worker-details-pipeline` | alike | workerd serve |
+| RPC (stubs, pipelining, streams) | `workers-module` | alike | workerd serve |
+| RPC (stubs, pipelining, streams) | `worker-details-rpc-target` | alike | workerd serve |
+| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-enhanced` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `wd-js-rpc-streams-cancel-reason-legacy` | not recorded: workerd serve refuses `services` | workerd (Miniflare); differs: cellb delivers the receiver's cancel reason, where workerd without enhanced_error_serialization gives the stream's origin the generic release error (statewalker/cellb.dev#350) |
+| RPC (stubs, pipelining, streams) | `wd-jsrpc-callback-trace` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `wd-jsrpc-pipelined-trace` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `wd-jsrpc-timing` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `wd-rpc-stub-gc-warning` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| RPC (stubs, pipelining, streams) | `wd-stub-storage` | alike | workerd serve |
+| HTMLRewriter | `html-rewriter` | alike | workerd serve |
+| HTMLRewriter | `html-rewriter-async` | alike | workerd serve |
+| Node.js compatibility | `node-compat` | alike | workerd serve |
+| Node.js compatibility | `wd-als` | alike | workerd serve; Chromium: AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md) |
+| Vectorize-style search | `vectordb` | not recorded: workerd serve has no `sqlite_vec` | celld 0.6.3, as workerd cannot run it: its Durable Object's SQL uses sqlite-vec's `vec0` tables, which celld loads under its `sqlite_vec` flag; workerd has neither the extension nor the flag |
+| Durable Objects / cells | `counter` | alike | workerd serve |
+| Durable Objects / cells | `async` | alike | workerd serve |
+| Durable Objects / cells | `runtime-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Durable Objects / cells | `do-ids` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises-executor` | differs: new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md) | workerd serve |
 | Durable Objects / cells | `storage-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
-| Durable Objects / cells | `wd-actor-block-concurrency-depth` | alike | celld 0.6.3 |
+| Durable Objects / cells | `wd-actor-block-concurrency-depth` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-block-concurrency-timer` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-cross-context-promise` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-fetch-rejection` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-stub` | alike | workerd serve |
-| Durable Objects / cells | `wd-durable-object-offpeak-hint` | alike | celld 0.6.3 |
-| Workers (stateless handlers) | `hello` | alike | celld 0.6.3 |
-| Workers (stateless handlers) | `webapi` | alike | celld 0.6.3 |
-| Workers (stateless handlers) | `router` | alike | celld 0.6.3 |
-| Workers (stateless handlers) | `body` | alike | celld 0.6.3 |
+| Durable Objects / cells | `wd-durable-object-offpeak-hint` | alike | workerd serve |
+| Workers (stateless handlers) | `hello` | alike | workerd serve |
+| Workers (stateless handlers) | `webapi` | alike | workerd serve |
+| Workers (stateless handlers) | `router` | alike | workerd serve |
+| Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |

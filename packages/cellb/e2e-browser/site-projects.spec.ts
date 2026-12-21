@@ -15,11 +15,12 @@ import {
 } from "../test/async-context-worker.ts";
 import { startReferenceServer } from "../test/ws-reference-server.ts";
 
-// The celld projects served by an IN-BROWSER HTTP SERVER: the page mounts a
+// The conformance projects served by an IN-BROWSER HTTP SERVER: the page mounts a
 // webrun-site-builder handler (sources compiled to ESM by webrun-modules) with
 // webrun-site-host in the ServiceWorker; a Dedicated Worker `import()`s the code from those
 // URLs and runs it on cellb; the Worker Loader uploads loaded code to the same server.
-// Results must equal the transcripts and logs recorded from the real celld 0.6.2.
+// Results must equal the transcripts and logs their judge recorded (scenarios.ts's `judge`:
+// workerd serve, workerd through Miniflare, or celld 0.6.3 where workerd cannot run the project).
 const golden = (name: string) =>
   JSON.parse(
     readFileSync(

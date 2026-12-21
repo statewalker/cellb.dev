@@ -1,0 +1,16 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "errorReasonFromCaller": "ok",
+        "errorReasonFromReceiver": "ok",
+        "nestedErrorReasonFromReceiver": "ok",
+        "stringReasonFromReceiver": "ok"
+      }
+    }
+  ]
+}
