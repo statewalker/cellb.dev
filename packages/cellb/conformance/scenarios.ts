@@ -819,7 +819,7 @@ export const scenarios: Record<string, Scenario> = {
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {
-    steps: [{ path: "/keys" }, { path: "/flow" }, { path: "/use" }],
+    steps: [{ path: "/keys" }, { path: "/flow" }, { path: "/tags" }, { path: "/use" }],
     judge: "workerd-serve",
   },
 };

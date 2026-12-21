@@ -41,6 +41,15 @@
       }
     },
     {
+      "request": "GET /tags",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "DB": ["[object WrappedBinding]", "D1Database"],
+        "FLOW": ["[object WrappedBinding]", "WorkflowImpl"]
+      }
+    },
+    {
       "request": "GET /use",
       "status": 200,
       "contentType": "application/json",
