@@ -97,6 +97,9 @@ async function setup(prefix: string) {
         CLI,
         "serve",
         dir,
+        // a node of the celld fleet (celld's format is deprecated: named, not detected)
+        "--format",
+        "celld",
         "--bucket",
         bucket,
         "--endpoint",

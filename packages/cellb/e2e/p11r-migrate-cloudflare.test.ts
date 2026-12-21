@@ -141,6 +141,8 @@ const node = (store = memoryObjectStore()) =>
     dir: join(FIXTURE, "cellb"),
     store,
     listen: "127.0.0.1:0",
+    // a celld fleet node, as this was written for (durability is celld's log tier's)
+    format: "celld",
     durability: "bucket",
     migrateFrom: { workerUrl: cf.base, token: TOKEN, retryDelayMs: 20 },
   });
@@ -310,6 +312,7 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
       dir: join(FIXTURE, "cellb"),
       store,
       listen: "127.0.0.1:0",
+      format: "celld",
       durability: "bucket",
     });
     await ok(plain.url, "/hit/both/cellb");

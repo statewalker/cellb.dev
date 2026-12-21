@@ -113,6 +113,9 @@ async function fleet(prefix: string, counts: { celld: number; cellb: number }) {
           CLI,
           "serve",
           dir,
+          // a node of the celld fleet (celld's format is deprecated: named, not detected)
+          "--format",
+          "celld",
           "--bucket",
           bucket,
           "--endpoint",
