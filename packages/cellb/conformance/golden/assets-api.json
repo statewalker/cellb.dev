@@ -10,7 +10,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "39",
         "content-range": null,
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -25,7 +25,7 @@
         "cache-control": null,
         "content-length": null,
         "content-range": null,
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 304,
       "contentType": null,
@@ -40,7 +40,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "11",
         "content-range": null,
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -100,7 +100,7 @@
         "cache-control": "public, max-age=31536000, immutable",
         "content-length": "20",
         "content-range": null,
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/css; charset=utf-8",
@@ -115,7 +115,7 @@
         "cache-control": null,
         "content-length": "4",
         "content-range": "bytes 2-5/10",
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 206,
       "contentType": null,
@@ -130,7 +130,7 @@
         "cache-control": null,
         "content-length": "0",
         "content-range": "bytes */10",
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 416,
       "contentType": null,
@@ -175,7 +175,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "11",
         "content-range": null,
-        "etag": "<sha256-etag>"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",

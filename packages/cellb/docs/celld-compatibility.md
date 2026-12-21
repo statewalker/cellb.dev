@@ -18,7 +18,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
-| Static assets | supported | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
+| Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
 | WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, CellB passes it) |
 | Vectorize-style search | example | yes | yes | `vectordb` |
@@ -63,8 +63,9 @@ those transcripts, and that CellB matches:
   prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
   celld. There is no Durable Object bookmark API, as on celld.
-- KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
-  `R2 <op> (binding <NAME>): …`).
+- KV and Queues errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`). R2's
+  carry workerd serve's (`<op>: <message> (<code>)`), where celld's say
+  `R2 <op> (binding <NAME>): …`.
 - Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
   refuses).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
@@ -217,8 +218,7 @@ CellB follows celld, including its deviations from Cloudflare, with these except
 
 | Behaviour | celld 0.6.3 | CellB |
 |---|---|---|
-| A nested `dir/index.html` | redirected to `dir/` and then not served (a celld bug) | served, as on Cloudflare; the comparison omits that request |
-| Asset paths ending in `/`, except the root | 404 (a celld bug) | as on Cloudflare; unit-tested instead |
+| Static assets | celld's asset server (a nested `dir/index.html` and paths ending in `/` not served, `Range` answered with 206) | workerd serve's ([Static assets](services/static-assets.md)); judged against workerd's recording |
 | `SELECT` from `_cf_METADATA` | reports `.scope` | reports `.key` |
 | A column named `_cf_col`, `ALTER TABLE … RENAME TO _cf_t2` | allowed | rejected |
 | `new Response("text")` | no `Content-Type` | `text/plain;charset=UTF-8`, as Fetch adds it; aligned in the comparison |

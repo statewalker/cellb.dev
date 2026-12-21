@@ -10,7 +10,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "39",
         "content-range": null,
-        "etag": "<etag:\"f11705f5580fc877-27-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -25,7 +25,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": null,
         "content-range": null,
-        "etag": "<etag:\"f11705f5580fc877-27-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 304,
       "contentType": "text/html; charset=utf-8",
@@ -40,7 +40,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "11",
         "content-range": null,
-        "etag": "<etag:\"f4a0d1c8b4b05d85-b-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -100,7 +100,7 @@
         "cache-control": "public, max-age=31536000, immutable",
         "content-length": "20",
         "content-range": null,
-        "etag": "<etag:\"8b340a8e320c1eec-14-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/css; charset=utf-8",
@@ -115,7 +115,7 @@
         "cache-control": null,
         "content-length": "10",
         "content-range": null,
-        "etag": "<etag:\"9b5c5d1229c58fb-a-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": null,
@@ -130,7 +130,7 @@
         "cache-control": null,
         "content-length": "10",
         "content-range": null,
-        "etag": "<etag:\"9b5c5d1229c58fb-a-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": null,
@@ -175,7 +175,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "11",
         "content-range": null,
-        "etag": "<etag:\"f4a0d1c8b4b05d85-b-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -222,7 +222,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "15",
         "content-range": null,
-        "etag": "<etag:\"bca9b69f628fd824-f-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 404,
       "contentType": "text/html; charset=utf-8",
@@ -237,7 +237,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "15",
         "content-range": null,
-        "etag": "<etag:\"bca9b69f628fd824-f-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 404,
       "contentType": "text/html; charset=utf-8",
@@ -252,7 +252,7 @@
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "15",
         "content-range": null,
-        "etag": "<etag:\"bca9b69f628fd824-f-18f31fadffbe0e53\">"
+        "etag": "<etag>"
       },
       "status": 404,
       "contentType": "text/html; charset=utf-8",
