@@ -71,7 +71,11 @@ async function withProject<T>(
   classes: string[],
   fn: (env: Record<string, Namespace>, unsupported: string[]) => Promise<T>,
 ): Promise<T> {
-  const project = createProjectRuntime(cfg, moduleWith(...classes) as never, host);
+  // CellB's migration rules (celld's); in workerd's format they are workerd serve's (p08j).
+  const project = createProjectRuntime(cfg, moduleWith(...classes) as never, {
+    format: "celld",
+    ...host,
+  });
   try {
     return await fn(project.runtime.env as Record<string, Namespace>, project.unsupported);
   } finally {

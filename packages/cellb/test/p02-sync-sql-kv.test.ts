@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
@@ -486,7 +486,10 @@ describe("P02 implicit transaction (node:sqlite file, observed from a 2nd connec
     const dir = mkdtempSync(join(tmpdir(), "cells-"));
     const { inObject } = baseProbeRuntime({ openSql: nodeSqliteOpener(dir) });
     const seen = await inObject("i", async (ctx) => {
-      const file = join(dir, `Probe_${ctx.id.toString()}.sqlite`);
+      // Flat (celld's format) or where workerd serve keeps it (workerd's, `<uniqueKey>/<id>`).
+      const file = readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .map((f) => join(dir, f))
+        .find((f) => f.endsWith(`${ctx.id.toString()}.sqlite`)) as string;
       // The implicit transaction commits after the current turn of the event loop (as workerd),
       // so the writes of several microtasks share one commit.
       const turn = () => new Promise((r) => setImmediate(r));
