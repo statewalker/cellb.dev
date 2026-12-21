@@ -21,14 +21,14 @@ default), with a warning until it can be converted
 | Durable Objects / cells | supported | yes, same storage format where named or found (deprecated; new data is workerd's) | yes, the same | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
 | KV | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
-| Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
+| Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (judged by `workerd serve`) |
 | D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
 | Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, all but `wsecho` judged by `workerd serve` |
+| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, judged by `workerd serve` |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
 | Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |
@@ -40,9 +40,9 @@ default), with a warning until it can be converted
 ## The same request gets the same answer
 
 A project that runs on celld (`wrangler.jsonc` plus its `main`) loads unchanged with
-`loadNodeProject` or `browserProjectRuntime`. The conformance corpus runs every project on both and
-compares transcripts and user logs ([Conformance](conformance.md)). Behaviours that only show in
-those transcripts, and that CellB matches:
+`loadNodeProject` or `browserProjectRuntime`. The conformance corpus runs every project on CellB
+and compares transcripts and user logs with workerd's ([Conformance](conformance.md)); where celld
+answers otherwise, CellB answers as workerd. Behaviours that only show in those transcripts:
 
 - An uncaught error answers as workerd serve does: `500`, no `content-type`, body
   `Internal Server Error`, with `Uncaught <stack>` on stderr (celld answers
@@ -267,7 +267,7 @@ CellB follows celld, including its deviations from Cloudflare, with these except
 | `new Response("text")` | no `Content-Type` | `text/plain;charset=UTF-8`, as Fetch adds it; aligned in the comparison |
 | R2 ETags in `celld dev` | a store generation number | the store's etag; compared by type |
 | `storage.put()` of a `ctx.exports.X({ props })` stub or class handle | refused (`function () {} could not be cloned.`) | stored as a V8 host object, as on workerd; celld cannot read it back |
-| An `RpcTarget`, function or stub passed through a stub, or into a loaded Worker's `env`, `props` or arguments | refused (`RPC stubs cannot cross isolate boundaries yet.`, `function () {} could not be cloned.`, `Worker Loader env supports only Service Binding capabilities.`) | passed by reference, as on workerd; judged against workerd's recording ([Conformance](conformance.md#where-cellb-follows-workerd-instead)) |
+| An `RpcTarget`, function or stub passed through a stub, or into a loaded Worker's `env`, `props` or arguments | refused (`RPC stubs cannot cross isolate boundaries yet.`, `function () {} could not be cloned.`, `Worker Loader env supports only Service Binding capabilities.`) | passed by reference, as on workerd; judged against workerd's recording ([Conformance](conformance.md#what-the-workerd-judged-corpus-covers-that-celld-refused)) |
 
 A Durable Object that keeps out of `_cf_` names sees no difference in the stricter rows.
 
