@@ -15,13 +15,24 @@ import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
  */
 export const LOADED_CONSOLES = "__cellsLoadedConsoles";
 
-/** What `cloudflare:workers` exports on a site (`env` and `exports` are a project's own). */
+/**
+ * What `cloudflare:workers` exports on a site (`env` and `exports` are a project's own): every
+ * name of src/project/cloudflare-workers.ts but ABORT_ISOLATE (test/p274-site-workers-module-names
+ * keeps them in step). A namespace import sees only these names.
+ */
 export const WORKERS_MODULE_NAMES = [
   "DurableObject",
   "WorkerEntrypoint",
   "WorkflowEntrypoint",
   "RpcTarget",
   "abortIsolate",
+  "restore",
+  "RpcPromise",
+  "RpcProperty",
+  "RpcStub",
+  "ServiceStub",
+  "Span",
+  "tracing",
   "env",
   "exports",
   "waitUntil",

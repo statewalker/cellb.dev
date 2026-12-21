@@ -73,7 +73,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Object alarms | `wd-delete-all-deletes-alarm-enabled` | alike | celld 0.6.3 |
 | Durable Object SQL storage | `wd-sql-cursor-close` | alike | workerd serve |
 | Durable Object SQL storage | `wd-sql-default` | differs: workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries | celld 0.6.3 |
-| Durable Object SQL storage | `wd-sql` | alike | workerd serve; Chromium: testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet) |
+| Durable Object SQL storage | `wd-sql` | alike | workerd serve |
 | Durable Object SQL storage | `wd-sql-resizable-arraybuffer` | alike | celld 0.6.3 |
 | Durable Object SQL storage | `wd-sql-restrict-names` | alike | celld 0.6.3 |
 | WebSockets, hibernation | `wsecho` | alike | celld 0.6.3 |
@@ -121,7 +121,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-block-concurrency-depth` | alike | celld 0.6.3 |
-| Durable Objects / cells | `wd-actor-block-concurrency-timer` | alike | workerd serve; Chromium: a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet) |
+| Durable Objects / cells | `wd-actor-block-concurrency-timer` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-cross-context-promise` | differs: a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339) | celld 0.6.3 |
 | Durable Objects / cells | `wd-actor-fetch-rejection` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-stub` | alike | workerd serve |

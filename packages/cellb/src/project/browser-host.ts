@@ -334,6 +334,8 @@ async function importWorkerCode(
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
   };
+  // `scheduler` (SCHEDULER_EXPRESSION) of the bundle or the site's modules gates its timers here.
+  (globalThis as Record<string, unknown>).__cellsGatedTimer = workersGlobals.gatedTimerCallback;
   if ("site" in code) {
     workersHostRegistry({
       workersModule,

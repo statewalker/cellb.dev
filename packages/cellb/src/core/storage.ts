@@ -1,6 +1,6 @@
 import type { ValueCodec } from "../ports.js";
 import { serialize } from "../v8/serialize.js";
-import { asyncSlot } from "./async-context.js";
+import { asyncSlot, syncSlot } from "./async-context.js";
 import type { InputGate } from "./gates.js";
 import { type Exec, type ObjectTables, objectTables } from "./object-tables.js";
 import type { SqlStorage } from "./sql-storage.js";
@@ -282,11 +282,11 @@ export class DurableObjectStorage extends AsyncKvApi {
   /** Runs one event's handler under a token of its own (the object host delivers through it). */
   runEvent<R>(fn: () => R): R {
     const run = () => (this.#events ? this.#events.run({}, fn) : fn());
-    return currentObject ? currentObject.run(this, run) : run();
+    return currentObject.run(this, run);
   }
   /** Called from an event of another Durable Object (as far as async context tells). */
   #foreign(): boolean {
-    const current = currentObject?.get();
+    const current = currentObject.get();
     return current !== undefined && current !== this;
   }
   /** The open transaction's end, when a write from the calling event must wait for it. */
@@ -525,12 +525,17 @@ export class DurableObjectStorage extends AsyncKvApi {
   }
 }
 
-/** The storage of the Durable Object whose event runs now, where async context tells. */
-const currentObject = asyncSlot("cellb.object");
+/**
+ * The storage of the Durable Object whose event runs now, where async context tells. Without it
+ * (a browser without AsyncContext), while an event's handler runs synchronously: up to its first
+ * `await`, which is where a cursor stashed by another object is touched and a timer is set
+ * before blockConcurrencyWhile() (wd-sql, wd-actor-block-concurrency-timer); unknown after.
+ */
+const currentObject = asyncSlot("cellb.object") ?? syncSlot("cellb.object");
 
 /** The storage of the Durable Object whose event runs now, where async context tells. */
 export function currentStorage(): DurableObjectStorage | undefined {
-  return currentObject?.get() as DurableObjectStorage | undefined;
+  return currentObject.get() as DurableObjectStorage | undefined;
 }
 
 const NO_PITR = "This Durable Object's storage back-end does not implement point-in-time recovery.";

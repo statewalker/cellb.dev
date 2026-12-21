@@ -204,8 +204,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   queues its continuation behind the input lock; JavaScript runs a native promise's reactions as
   soon as it is resolved (`wd-actor-cross-context-promise`, statewalker/cellb.dev#339). Timers do
   wait: a `scheduler.wait()` set outside the open sections resolves once they end, and sibling
-  sections run one after another (statewalker/cellb.dev#346). Both need async context, so in
-  Chromium (no `AsyncContext`) timers fire and sections run as called.
+  sections run one after another (statewalker/cellb.dev#346). Both need async context. In
+  Chromium (no `AsyncContext`) CellB knows only what runs synchronously: a timer set in an event's
+  handler before its first `await` waits for the sections opened after it, one set in a section's
+  callback before its first `await` is that section's, any other timer fires as set, and sections
+  run as called. A SQL cursor of another object is refused the same way, within the synchronous
+  part of an event.
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
   does not, and what celld does there is not recorded.
 - **Some celld examples are not run.** These are `python` (Pyodide Python Workers, which CellB refuses:

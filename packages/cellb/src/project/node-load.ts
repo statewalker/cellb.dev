@@ -177,6 +177,7 @@ async function runBuilt(
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
+  g.__cellsGatedTimer = workersGlobals.gatedTimerCallback; // SCHEDULER_EXPRESSION's timers
   g.__cellsGlobals = {
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
