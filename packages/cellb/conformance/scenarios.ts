@@ -537,6 +537,8 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
     judge: "workerd-serve",
+    browserGap:
+      "testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet)",
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },
@@ -569,8 +571,15 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     knownGap:
       "celld's WebSocket has no bufferedAmount (undefined); cellb counts it, as workerd serve does (P73)",
   },
-  "wd-actor-cross-context-promise": { judge: "workerd-serve" },
-  "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
+  "wd-actor-cross-context-promise": {
+    knownGap:
+      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
+  },
+  "wd-actor-block-concurrency-timer": {
+    judge: "workerd-serve",
+    browserGap:
+      "a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet)",
+  },
   "wd-websocket-handlers": {
     knownGap:
       "onX attributes: neither defaults to null; celld times out on close and non-callable handlers, cellb drops a handler's position among listeners (statewalker/cellb.dev#337)",

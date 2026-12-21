@@ -49,6 +49,8 @@ export const differs: Record<string, string> = {
   wsclient: CELLD("celld's WebSocket behaviour, where workerd's differs"),
   "wd-websocket-constructor-gaps": "the host's own WebSocket classes (as in docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  "wd-actor-cross-context-promise":
+    "a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339)",
   "wd-websocket-allow-half-open":
     "readyState after a half-open close: CLOSED, as celld, not CLOSING (statewalker/cellb.dev#337)",
   "wd-websocket-handlers": "the onX handler attributes (statewalker/cellb.dev#337)",

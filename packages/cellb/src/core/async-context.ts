@@ -78,3 +78,32 @@ export function asyncRoot(): AsyncRoot {
     }
   };
 }
+
+export interface AsyncSlot {
+  get(): unknown;
+  run<R>(value: unknown, fn: () => R): R;
+}
+
+/** A value that follows async context, where the platform has it (Node, or AsyncContext). */
+export function asyncSlot(name: string): AsyncSlot | undefined {
+  const hooks = (
+    globalThis as { process?: { getBuiltinModule?(id: string): unknown } }
+  ).process?.getBuiltinModule?.("node:async_hooks") as
+    | {
+        AsyncLocalStorage?: new () => {
+          getStore(): unknown;
+          run<R>(store: unknown, fn: () => R): R;
+        };
+      }
+    | undefined;
+  if (hooks?.AsyncLocalStorage) {
+    const als = new hooks.AsyncLocalStorage();
+    return { get: () => als.getStore(), run: (v, fn) => als.run(v, fn) };
+  }
+  const native = nativeAsyncContext();
+  if (native) {
+    const v = new native.Variable<unknown>({ name });
+    return { get: () => v.get(), run: (value, fn) => v.run(value, fn) };
+  }
+  return undefined;
+}

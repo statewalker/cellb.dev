@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { gatedTimerCallback } from "../src/core/critical-sections.js";
 import { BrokenObjectError, runInDurableObject } from "../src/index.js";
 import { Probe, probeRuntime } from "./helpers.js";
 
@@ -73,6 +74,51 @@ describe("P03 input gate", () => {
       });
     expect(await probe(63)).toBe("ok");
     expect(await probe(64)).toBe("blockConcurrencyWhile() calls are nested too deeply.");
+  });
+
+  it("sibling blockConcurrencyWhile() sections run one after another, as workerd's (statewalker/cellb.dev#346)", async () => {
+    const { ns } = probeRuntime();
+    const log = await runInDurableObject(ns.getByName("siblings"), async (_o, ctx) => {
+      const log: string[] = [];
+      await Promise.all([
+        ctx.blockConcurrencyWhile(async () => {
+          log.push("a-start");
+          await sleep(10);
+          // A nested section still runs inside it, at once.
+          await ctx.blockConcurrencyWhile(async () => log.push("a-nested"));
+          log.push("a-end");
+        }),
+        ctx.blockConcurrencyWhile(async () => {
+          log.push("b-start");
+          await sleep(5);
+          log.push("b-end");
+        }),
+      ]);
+      return log;
+    });
+    expect(log).toEqual(["a-start", "a-nested", "a-end", "b-start", "b-end"]);
+  });
+
+  it("a timer set outside an open section fires once it ends; one set inside fires in it", async () => {
+    const { ns } = probeRuntime();
+    const events = await runInDurableObject(ns.getByName("timer"), async (_o, ctx) => {
+      const events: string[] = [];
+      const wait = (ms: number) =>
+        new Promise<void>((r) =>
+          setTimeout(
+            gatedTimerCallback(() => r()),
+            ms,
+          ),
+        );
+      const outer = wait(10).then(() => events.push("outer"));
+      await ctx.blockConcurrencyWhile(async () => {
+        await wait(50);
+        events.push("critical section");
+      });
+      await outer;
+      return events;
+    });
+    expect(events).toEqual(["critical section", "outer"]);
   });
 });
 

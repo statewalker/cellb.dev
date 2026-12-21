@@ -6,7 +6,11 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import { standardBinaryType } from "cellb:compat";
-import { WebSocketPair as LegacyWebSocketPair, StandardWebSocketPair } from "cellb:ws";
+import {
+  gatedTimerCallback,
+  WebSocketPair as LegacyWebSocketPair,
+  StandardWebSocketPair,
+} from "cellb:ws";
 
 export {
   CellsRequest as Request,
@@ -23,7 +27,10 @@ export const WebSocketPair = standardBinaryType ? StandardWebSocketPair : Legacy
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";
 
-/** workerd's `scheduler`:`await scheduler.wait(ms)` is a promise-based setTimeout. */
+/**
+ * workerd's `scheduler`:`await scheduler.wait(ms)` is a promise-based setTimeout. Set outside a
+ * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
+ */
 export const scheduler = {
-  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(gatedTimerCallback(resolve), ms)),
 };

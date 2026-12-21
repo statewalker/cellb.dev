@@ -1,6 +1,6 @@
 import type { ValueCodec } from "../ports.js";
 import { serialize } from "../v8/serialize.js";
-import { nativeAsyncContext } from "./async-context.js";
+import { asyncSlot } from "./async-context.js";
 import type { InputGate } from "./gates.js";
 import { type Exec, type ObjectTables, objectTables } from "./object-tables.js";
 import type { SqlStorage } from "./sql-storage.js";
@@ -499,6 +499,11 @@ export class DurableObjectStorage extends AsyncKvApi {
 /** The storage of the Durable Object whose event runs now, where async context tells. */
 const currentObject = asyncSlot("cellb.object");
 
+/** The storage of the Durable Object whose event runs now, where async context tells. */
+export function currentStorage(): DurableObjectStorage | undefined {
+  return currentObject?.get() as DurableObjectStorage | undefined;
+}
+
 const NO_PITR = "This Durable Object's storage back-end does not implement point-in-time recovery.";
 
 /** Runs `fn` now; its result or error as a promise. */
@@ -508,33 +513,4 @@ function now<T>(fn: () => T): Promise<T> {
   } catch (e) {
     return Promise.reject(e);
   }
-}
-
-interface AsyncSlot {
-  get(): unknown;
-  run<R>(value: unknown, fn: () => R): R;
-}
-
-/** A value that follows async context, where the platform has it (Node, or AsyncContext). */
-function asyncSlot(name: string): AsyncSlot | undefined {
-  const hooks = (
-    globalThis as { process?: { getBuiltinModule?(id: string): unknown } }
-  ).process?.getBuiltinModule?.("node:async_hooks") as
-    | {
-        AsyncLocalStorage?: new () => {
-          getStore(): unknown;
-          run<R>(store: unknown, fn: () => R): R;
-        };
-      }
-    | undefined;
-  if (hooks?.AsyncLocalStorage) {
-    const als = new hooks.AsyncLocalStorage();
-    return { get: () => als.getStore(), run: (v, fn) => als.run(v, fn) };
-  }
-  const native = nativeAsyncContext();
-  if (native) {
-    const v = new native.Variable<unknown>({ name });
-    return { get: () => v.get(), run: (value, fn) => v.run(value, fn) };
-  }
-  return undefined;
 }
