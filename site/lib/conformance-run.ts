@@ -27,6 +27,24 @@ const canonical = (v: unknown): string =>
       : x,
   );
 
+/** workerd serve's ETag of an asset: `"<hash of its path>-<size>-<mtime in ns>"`, in hex. */
+const WORKERD_ASSET_ETAG = /^(W\/)?"[0-9a-f]+-[0-9a-f]+-[0-9a-f]+"$/;
+
+/**
+ * Documented difference, not hidden (packages/cellb/docs/services/static-assets.md, "Where CellB
+ * differs from workerd serve"): a `cellb build` folder loaded over HTTP, as these pages load it,
+ * has no modification times, so CellB's ETag of its files is the SHA-256 of the bytes (`<etag>`
+ * once normalized) where workerd serve's has the file's time. Only that pair is aligned, for the
+ * comparison: the panel shows CellB's ETag as it is.
+ */
+function alignBuiltFolderEtags(ours: Exchange[], theirs: Exchange[]): Exchange[] {
+  return ours.map((e, i) => {
+    const want = theirs[i]?.headers?.etag;
+    if (e.headers?.etag !== "<etag>" || !want || !WORKERD_ASSET_ETAG.test(want)) return e;
+    return { ...e, headers: { ...e.headers, etag: want } };
+  });
+}
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) => {
   const e = document.createElement(tag);
   e.className = cls;
@@ -144,9 +162,10 @@ export function runPanel(e: ExampleData): HTMLElement {
         alignDocumentedDifferences(done.transcript as Exchange[], recorded),
         recorded,
       );
+      const compared = alignBuiltFolderEtags(ours, recorded);
       let same = 0;
       recorded.forEach((theirs, i) => {
-        const match = canonical(ours[i]) === canonical(theirs);
+        const match = canonical(compared[i]) === canonical(theirs);
         if (match) same++;
         results.append(row(theirs.request, e.judge, describe(theirs), describe(ours[i]), match));
       });
