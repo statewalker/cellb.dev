@@ -133,15 +133,24 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   by class and id through `ctx.exports` (a top-level object). A facet's persistent stub works
   while it is live, but storing it fails with `DataCloneError`, since nothing reopens a facet by
   name. A persistent stub does not cross to another node or into a loaded Worker's isolate.
-- **`global_fetch_strictly_public` is accepted, not enforced.** `fetch` from Worker code still
-  reaches private and loopback addresses, as in local development, where the services a project
-  calls often run on the same machine. So do `new WebSocket(url)` client sockets: `workerd serve`
-  with a wrangler configuration connects only to public addresses, so the `wsclient` scenario,
-  whose WebSocket server listens on `127.0.0.1`, stores a message on CellB and none on workerd.
+- **A tab checks only what it can tell without DNS.** Worker code reaches public addresses only,
+  as on `workerd serve` with a wrangler configuration (`global_fetch_strictly_public` is the
+  default, accepted and changing nothing): `fetch()`, `connect()` and `new WebSocket(url)` to a
+  loopback, private, link-local or CGNAT address fail with workerd's errors, on Node after DNS
+  (a name resolving to `10.0.0.5` is refused, and a redirect is checked where it leads). A
+  browser cannot resolve names, so a tab refuses IP literals and `localhost` (`*.localhost`) and
+  lets other names through to the browser's own network, which may reach the LAN. A refused
+  `new WebSocket(url)` to a *name* resolving to a private address on Node fails with undici's
+  error event, not workerd's `internal error`. The host opens private addresses with `network:
+  { allow: ["public", "private"] }` (`PRIVATE_NETWORK`, `cellb serve --allow-private-network`),
+  workerd's `network = (allow = ["public", "private"])`; wrangler.jsonc cannot.
 - **`version_metadata` names each load.** Every load of a project is a deploy of its own: a new
   random version `id`, the load time as `timestamp`, and an empty `tag`.
-- **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` throws
-  ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from Worker code.
+- **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` to an address the
+  network refuses gives workerd's refused socket (`opened` rejects with "proxy request failed,
+  cannot connect to the specified address"), and any other `connect()` throws ("cloudflare:sockets
+  is not supported by cellb"): CellB opens no raw TCP sockets from Worker code. The in-browser
+  `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
 - **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a
   project running in the realm enabled, so projects that share a realm (a fragment host, a
   browser shard) see the union of their flags; unknown names are undefined, as on workerd.

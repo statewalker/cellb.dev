@@ -71,9 +71,9 @@ workerd storage format, as P73 does, so its ids and stored layout are workerd's.
 
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
 `workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
-`onX` handlers, half-open closes, the client socket and `CloseEvent`). `wsclient` stays with celld:
-`workerd serve` refuses its client socket to the loopback reference server (see
-`workerd-serve-differs.ts`).
+`onX` handlers, half-open closes, the client socket and `CloseEvent`). `wsclient` too: its client
+socket to the loopback reference server is refused on both, as Worker code reaches public
+addresses only.
 
 D1 is judged by `workerd serve` too: CellB runs workerd's own D1 Worker (vendored) behind workerd's client, and
 `d1`, `d1-details` and `sql-ingest` (`sql.ingest()` exists only under the `experimental` flag) are

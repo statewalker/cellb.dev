@@ -47,6 +47,12 @@ fails, and what differs in Firefox and WebKit.
   dispatcher behind the tabs' router (`installProjectRouter`) come from
   `@statewalker/webrun-http-browser`. CellB adds the router's URLs, its shard routing, the page's
   cookies and the host page.
+- **A tab cannot resolve names.** Worker code reaches public addresses only, as on `workerd
+  serve`; a tab refuses a `fetch()`, `connect()` or `new WebSocket(url)` to a loopback or private
+  IP literal or `localhost` with workerd's errors, and lets names through. A page that serves the
+  project from its own `localhost` origin, and lets the Worker fetch from it, passes
+  `network: { allow: ["public", "private"] }` to `loadProject`, `browserProjectRuntime`,
+  `startProjectShards` or `joinProjectShards` ([Workers](services/workers.md)).
 - **Without an open page nothing runs.** No page means no Dedicated Worker and no SQLite. Cells
   that must stay reachable live on a fleet bucket that server nodes share.
 

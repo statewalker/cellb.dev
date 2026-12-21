@@ -20,7 +20,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Cron triggers | supported | yes | yes | `cron` |
 | Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, the last two judged by `workerd serve` |
+| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, all but `wsecho` judged by `workerd serve` |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
 | Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |

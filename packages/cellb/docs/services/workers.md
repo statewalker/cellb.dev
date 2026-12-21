@@ -43,6 +43,28 @@ answers with celld's recording ([Conformance](../conformance.md)).
   consumes the response and stores nothing, and `match()` resolves to `undefined`.
 - `HTMLRewriter` is lol-html compiled to WASM (Miniflare's `html-rewriter-wasm`), loaded on first use.
 
+## Worker code reaches public addresses only
+
+As on `workerd serve` with a wrangler configuration, the Worker's global `fetch()`,
+`cloudflare:sockets`' `connect()` and `new WebSocket(url)` reach public addresses only, with
+workerd's errors for the others: `Network connection failed: connecting to 127.0.0.1:8080 is not
+allowed` from `fetch()`, `internal error; reference = …` for a WebSocket upgrade, and a socket whose
+`opened` rejects with `proxy request failed, cannot connect to the specified address`. Loaded code
+(Worker Loader) without a `globalOutbound` of its own reaches what the project does. Bindings
+(service bindings, Durable Object stubs, the `ai` and `browser` endpoints) are not filtered. The
+host opens private and loopback addresses, as workerd's `network = (allow = ["public",
+"private"])`:
+
+```ts
+import { loadProject, PRIVATE_NETWORK } from "@statewalker/cellb/node";
+const project = await loadProject("./app", { network: PRIVATE_NETWORK });
+```
+
+`network` takes workerd's rules (`allow`, `deny`: `public`, `private`, `local`, `network` and
+CIDRs such as `10.1.0.0/16`); `cellb serve --allow-private-network` sets
+`PRIVATE_NETWORK`. On Node a name is checked after DNS; in a tab, only IP literals and `localhost`
+([Gaps](../gaps.md#other-gaps)).
+
 ## Node and browsers give a Worker different globals
 
 - **In Node the project's Worker shares the host's realm and process.** `process.env` is the
