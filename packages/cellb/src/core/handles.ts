@@ -1,5 +1,5 @@
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
-import { isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
+import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
 import type { DurableObjectState } from "./state.js";
 
 export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
@@ -293,19 +293,20 @@ export function entrypointStub(
   props: unknown,
   exports?: unknown,
 ): Record<string, any> {
-  const objectCtx = () => ({
-    waitUntil() {},
-    passThroughOnException() {},
-    props: cross(props ?? {}),
-  });
+  const objectCtx = () =>
+    asExecutionContext({
+      waitUntil() {},
+      passThroughOnException() {},
+      props: cross(props ?? {}),
+    });
   const make = () => {
     if (typeof target === "function") {
-      const ctx = {
+      const ctx = asExecutionContext({
         props: cross(props ?? {}),
         exports,
         waitUntil() {},
         passThroughOnException() {},
-      };
+      });
       return new (target as new (c: unknown, e: unknown) => any)(ctx, env);
     }
     return target as any;
@@ -348,7 +349,10 @@ export function defaultHandler(def: unknown, name: string): DefaultHandler | und
     if (typeof def.prototype?.[name] !== "function") return undefined;
     const Entry = def as new (ctx: object, env: unknown) => Record<string, (a: unknown) => unknown>;
     return (arg, env, ctx) =>
-      new Entry({ ...ctx, props: (ctx as { props?: unknown }).props ?? {} }, env)[name](arg);
+      new Entry(
+        asExecutionContext({ ...ctx, props: (ctx as { props?: unknown }).props ?? {} }),
+        env,
+      )[name](arg);
   }
   const method = (def as Record<string, unknown> | null | undefined)?.[name];
   if (typeof method !== "function") return undefined;

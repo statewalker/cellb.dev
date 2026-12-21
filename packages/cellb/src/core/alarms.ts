@@ -8,6 +8,8 @@ export interface AlarmEntry {
   className: string;
   idHex: string;
   at: number;
+  /** The name the object was addressed by (`idFromName`), for `ctx.id.name` when it wakes. */
+  name?: string;
 }
 
 /**
@@ -22,15 +24,45 @@ export class AlarmScheduler {
   readonly #openIndex?: () => SyncSqlDriver;
   #indexDb: SyncSqlDriver | null | undefined;
   readonly #fire: (e: AlarmEntry) => Promise<void>;
+  readonly #openNamespaceIndex?: (storage: string) => SyncSqlDriver | undefined;
+  readonly #namespaces?: () => Iterable<string>;
+  readonly #indexExists?: () => boolean;
+  /** workerd's indexes, one per namespace (`metadata.sqlite`), by storage name; null: none. */
+  readonly #nsIndexes = new Map<string, SyncSqlDriver | null>();
 
   constructor(opts: {
     clock: Clock;
     openIndex?: () => SyncSqlDriver;
+    /**
+     * workerd's layout: a namespace's own index (`_cf_ALARM` of its metadata.sqlite), opened
+     * for each of `namespaces` at restore(); a namespace without one uses `openIndex`'s.
+     */
+    openNamespaceIndex?: (storage: string) => SyncSqlDriver | undefined;
+    namespaces?: () => Iterable<string>;
+    /** Whether `openIndex`'s index exists: restore() opens (and so creates) none that does not. */
+    indexExists?: () => boolean;
     fire: (e: AlarmEntry) => Promise<void>;
   }) {
+    this.#indexExists = opts.indexExists;
     this.#clock = opts.clock;
     this.#openIndex = opts.openIndex;
+    this.#openNamespaceIndex = opts.openNamespaceIndex;
+    this.#namespaces = opts.namespaces;
     this.#fire = opts.fire;
+  }
+
+  /** The namespace's own index (workerd's `_cf_ALARM`), if it has one. */
+  #nsIndex(storage: string): SyncSqlDriver | undefined {
+    let db = this.#nsIndexes.get(storage);
+    if (db === undefined) {
+      try {
+        db = this.#openNamespaceIndex?.(storage) ?? null;
+      } catch {
+        db = null;
+      }
+      this.#nsIndexes.set(storage, db);
+    }
+    return db ?? undefined;
   }
 
   /**
@@ -43,9 +75,12 @@ export class AlarmScheduler {
       try {
         const db = this.#openIndex?.() ?? null;
         db?.exec(
-          "CREATE TABLE IF NOT EXISTS alarms (cell_key TEXT PRIMARY KEY, class_name TEXT, id_hex TEXT, at INTEGER)",
+          "CREATE TABLE IF NOT EXISTS alarms (cell_key TEXT PRIMARY KEY, class_name TEXT, id_hex TEXT, at INTEGER, name TEXT)",
           [],
         );
+        // An index from before the name column: the column added.
+        if (db && !db.exec("PRAGMA table_info(alarms)", []).rows.some((r) => r[1] === "name"))
+          db.exec("ALTER TABLE alarms ADD COLUMN name TEXT", []);
         this.#indexDb = db;
       } catch {
         this.#indexDb = null;
@@ -56,29 +91,59 @@ export class AlarmScheduler {
 
   /** Re-arms every alarm recorded in the index (due ones fire at once). */
   restore(): void {
-    for (const [cellKey, className, idHex, at] of this.#index?.exec("SELECT * FROM alarms", [])
-      .rows ?? [])
+    for (const storage of this.#namespaces?.() ?? []) {
+      const db = this.#nsIndex(storage);
+      if (!db) continue;
+      // Nanoseconds exceed JS's safe integers: read as text.
+      for (const [idHex, at, name] of db.exec(
+        "SELECT actor_id, CAST(scheduled_time AS TEXT), actor_name FROM _cf_ALARM WHERE scheduled_time IS NOT NULL",
+        [],
+      ).rows)
+        this.#arm({
+          cellKey: `${storage}/${idHex}`,
+          className: storage,
+          idHex: String(idHex),
+          at: Number(BigInt(String(at)) / 1_000_000n),
+          ...(name == null ? {} : { name: String(name) }),
+        });
+    }
+    // The runtime's own index, of the namespaces without one of their own.
+    if (this.#indexExists && !this.#indexExists()) return;
+    for (const [cellKey, className, idHex, at, name] of this.#index?.exec(
+      "SELECT cell_key, class_name, id_hex, at, name FROM alarms",
+      [],
+    ).rows ?? [])
       this.#arm({
         cellKey: String(cellKey),
         className: String(className),
         idHex: String(idHex),
         at: Number(at),
+        ...(name == null ? {} : { name: String(name) }),
       });
   }
 
   set(entry: Omit<AlarmEntry, "at">, at: number | null): void {
     this.#clear(entry.cellKey);
-    if (at === null) {
+    const ns = this.#nsIndex(entry.className);
+    if (ns) {
+      // As workerd's AlarmStore: the name kept when the new row carries none.
+      if (at === null) ns.exec("DELETE FROM _cf_ALARM WHERE actor_id = ?", [entry.idHex]);
+      else
+        ns.exec(
+          "INSERT INTO _cf_ALARM VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time, actor_name = COALESCE(excluded.actor_name, _cf_ALARM.actor_name)",
+          [entry.idHex, BigInt(Math.trunc(at)) * 1_000_000n, entry.name ?? null],
+        );
+    } else if (at === null) {
       this.#index?.exec("DELETE FROM alarms WHERE cell_key = ?", [entry.cellKey]);
-      return;
-    }
-    this.#index?.exec("INSERT OR REPLACE INTO alarms VALUES (?, ?, ?, ?)", [
-      entry.cellKey,
-      entry.className,
-      entry.idHex,
-      at,
-    ]);
-    this.#arm({ ...entry, at });
+    } else
+      this.#index?.exec("INSERT OR REPLACE INTO alarms VALUES (?, ?, ?, ?, ?)", [
+        entry.cellKey,
+        entry.className,
+        entry.idHex,
+        at,
+        entry.name ?? null,
+      ]);
+    if (at !== null) this.#arm({ ...entry, at });
   }
 
   /**
@@ -119,5 +184,9 @@ export class AlarmScheduler {
     const db = this.#indexDb;
     this.#indexDb = null; // stays closed: later records are dropped
     db?.close();
+    for (const [storage, ns] of this.#nsIndexes) {
+      ns?.close();
+      this.#nsIndexes.set(storage, null);
+    }
   }
 }

@@ -16,6 +16,7 @@ import { CellsResponse } from "../ws/server.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
+import { inObjectEvent } from "./critical-sections.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
@@ -191,8 +192,6 @@ export class ObjectHost {
     sqlExperimental?: boolean;
     /** Whose layout the object's internal tables follow (default celld's). */
     format?: StorageFormat;
-    /** Records the object's name beside its alarm (workerd format); off for workerd's engines. */
-    recordName?: boolean;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
     container?: () => Container;
     /**
@@ -267,9 +266,7 @@ export class ObjectHost {
     );
     // The object's tables as celld (rows under the cell's scope "Class:idhex") or workerd lays
     // them out, so its database reads the same in that runtime.
-    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey), {
-      recordName: opts.recordName,
-    });
+    this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
     const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
     this.#kv = kv;
@@ -320,8 +317,21 @@ export class ObjectHost {
     };
     state.props = opts.props;
     if (opts.container && !opts.facet) state.container = opts.container();
+    // workerd's layout on a local store (no log, no backup): a deleted facet's files go.
+    const durability = opts.durability;
+    const removesFacets =
+      !!opts.openSql.deleteFacet &&
+      !opts.backup &&
+      !durability.capturePages &&
+      !durability.captureChanges &&
+      opts.format === "workerd";
     state.facets = createFacets(
-      { ...opts, epoch: () => this.#epoch },
+      {
+        ...opts,
+        epoch: () => this.#epoch,
+        removeStored: removesFacets ? (cellKey) => opts.openSql.deleteFacet?.(cellKey) : undefined,
+        forget: (h) => this.#facets.delete(h),
+      },
       (name, cls, env, id, props) => {
         const facet = new ObjectHost({
           ...opts,
@@ -474,7 +484,11 @@ export class ObjectHost {
         this.#active++;
         try {
           started = Promise.resolve(
-            this.#root(() => this.state.storage.runEvent(() => fn(this.#instance, this.state))),
+            this.#root(() =>
+              this.state.storage.runEvent(() =>
+                inObjectEvent(this.state.storage, () => fn(this.#instance, this.state)),
+              ),
+            ),
           );
         } catch (e) {
           started = Promise.reject(e);
@@ -982,6 +996,8 @@ interface FacetTarget {
   fetch(req: Request): Promise<Response>;
   restart(): void | Promise<void>;
   delete(): Promise<void>;
+  /** Ends the facet for good, its database closed (a facet whose files a delete removes). */
+  end?(): Promise<void>;
 }
 
 function createFacets(
@@ -991,6 +1007,13 @@ function createFacets(
     cellKey: string;
     epoch?: () => number | undefined;
     format?: StorageFormat;
+    /**
+     * What removes facet `cellKey`'s stored files and its facets' (none open), as workerd does;
+     * undefined when the store keeps no such files (the facet is emptied instead).
+     */
+    removeStored?: (cellKey: string) => (() => void) | undefined;
+    /** A facet's host closed for good: no longer closed with its root. */
+    forget?: (h: ObjectHost) => void;
   },
   spawn: (
     name: string,
@@ -1001,6 +1024,8 @@ function createFacets(
   ) => ObjectHost,
 ) {
   const running = new Map<string, Promise<FacetTarget>>();
+  const cellKeyOf = (name: string) =>
+    `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`;
   // abort() stops the stubs handed out so far (their calls throw the reason); a later
   // get() starts the facet again on the same database — as celld does.
   const generation = new Map<string, { n: number; reason?: unknown }>();
@@ -1016,6 +1041,10 @@ function createFacets(
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());
       h.restart();
+    },
+    end: async () => {
+      await h.close();
+      parent.forget?.(h);
     },
   });
   /** A class of isolated loaded code: the facet's instance and SQLite live in the isolate. */
@@ -1084,7 +1113,17 @@ function createFacets(
         n: (generation.get(name)?.n ?? 0) + 1,
         reason: new Error(`Facet "${name}" was deleted`),
       });
-      if (p) await (await p).delete();
+      const target = await p?.catch(() => undefined);
+      // As workerd: the facet ends (its database and its facets' closed), then their files go,
+      // and the next get() starts it afresh on a new database.
+      const remove = target?.end || !target ? parent.removeStored?.(cellKeyOf(name)) : undefined;
+      if (remove) {
+        if (running.get(name) === p) running.delete(name);
+        await target?.end?.();
+        remove();
+        return;
+      }
+      if (target) await target.delete();
     },
   };
 }

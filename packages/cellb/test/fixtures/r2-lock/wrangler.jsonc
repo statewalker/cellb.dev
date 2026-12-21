@@ -1,0 +1,6 @@
+{
+  "name": "r2-lock",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "r2_buckets": [{ "binding": "A", "bucket_name": "alpha" }]
+}

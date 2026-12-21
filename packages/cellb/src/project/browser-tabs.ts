@@ -506,6 +506,10 @@ export function installProjectRouter(
     const headers = new Headers(req.headers);
     for (const h of Object.values(H)) if (h !== H.cookie) headers.delete(h);
     if (opts.stripBase && !root) headers.set(H.base, prefix);
+    // What a browser sends on the wire as `Sec-Fetch-Mode`/`Sec-Fetch-Dest` (Fetch Metadata):
+    // workerd's assets router answers a navigation with `not_found_handling`.
+    if (req.mode) headers.set(H.fetchMode, req.mode);
+    headers.set(H.fetchDest, req.destination || "empty");
     return headers;
   };
 

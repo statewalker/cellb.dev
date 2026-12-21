@@ -143,7 +143,7 @@ beforeAll(async () => {
     await loaded.close();
   }
   workerd = normalized(join(work, "wd/r2"));
-  cellb = normalized(join(work, "cellb/files/r2"));
+  cellb = normalized(join(work, "cellb/r2"));
 }, 120_000);
 
 afterAll(() => {

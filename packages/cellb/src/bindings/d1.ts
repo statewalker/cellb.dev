@@ -54,12 +54,46 @@ export function d1Fetcher(objects: unknown, database: string) {
  */
 export const D1_LEGACY = "D1_LEGACY";
 
+/**
+ * In the D1 object's env: the names CellB gave databases without an id before
+ * (statewalker/cellb.dev#516: their `database_name`), by the name workerd serve gives them (the
+ * binding's). Such a database, kept in the object of its former name, moves in on first open.
+ */
+export const D1_FORMER_NAMES = "D1_FORMER_NAMES";
+/** In the D1 object's env, with `D1_LEGACY`: the names `D1_LEGACY` holds databases of (all if absent). */
+export const D1_LEGACY_NAMES = "D1_LEGACY_NAMES";
+
 /** workerd's D1 object (d1.js `D1Database`) over a `ctx.storage.sql` that answers as workerd's. */
 export class D1DatabaseObject extends engine.D1Database {
+  readonly #ctx: DurableObjectState;
   constructor(ctx: DurableObjectState, env: Record<string, unknown> | undefined) {
     super(asWorkerdSql(ctx), env);
-    const legacy = env?.[D1_LEGACY] as LegacyNamespace | undefined;
-    if (legacy) void ctx.blockConcurrencyWhile(() => moveIn(ctx, legacy));
+    this.#ctx = ctx;
+    const name = ctx.id.name;
+    const legacyNames = env?.[D1_LEGACY_NAMES] as string[] | undefined;
+    const former =
+      name === undefined
+        ? undefined
+        : (env?.[D1_FORMER_NAMES] as Record<string, string> | undefined)?.[name];
+    const from = former ?? name;
+    const legacy =
+      from !== undefined && (!legacyNames || legacyNames.includes(from))
+        ? (env?.[D1_LEGACY] as LegacyNamespace | undefined)
+        : undefined;
+    const own = env?.DATABASE as LegacyNamespace | undefined;
+    if (legacy || (former && own))
+      void ctx.blockConcurrencyWhile(async () => {
+        // Under its former name in this namespace first, then in the objects of before.
+        if (former && own) await moveIn(ctx, own, former);
+        if (legacy) await moveIn(ctx, legacy, from);
+      });
+  }
+  /** The database's tables, for the object of its new name (once). */
+  moveOut(): D1Tables | null {
+    return moveOutOf(this.#ctx.storage);
+  }
+  moved(): void {
+    this.#ctx.storage.kv.put(MOVED, Date.now());
   }
 }
 
@@ -95,31 +129,33 @@ type SqlLike = {
  */
 export class LegacyD1Object extends DurableObject {
   moveOut(): D1Tables | null {
-    const storage = this.ctx.storage;
-    const sql = storage.sql as unknown as SqlLike;
-    if (storage.kv.get(MOVED) !== undefined || !hasOwnObjects(sql)) return null;
-    const schema = sql
-      .exec(
-        `SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE ${OWN} AND sql IS NOT NULL ORDER BY rowid`,
-      )
-      .toArray() as D1Tables["schema"];
-    const shadow = shadowTables(schema);
-    const rows: D1Tables["rows"] = {};
-    const tables = schema
-      .filter((o) => o.type === "table" && !shadow.has(o.name))
-      .map((o) => o.name);
-    if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
-      tables.push("sqlite_sequence");
-    for (const t of tables) {
-      const cursor = sql.exec(`SELECT * FROM ${escapeId(t)}`);
-      rows[t] = { rows: [...cursor.raw()], columns: cursor.columnNames };
-    }
-    return { schema, rows };
+    return moveOutOf(this.ctx.storage);
   }
 
   moved(): void {
     this.ctx.storage.kv.put(MOVED, Date.now());
   }
+}
+
+/** A database's tables, unless moved already or holding none of the application's. */
+function moveOutOf(storage: DurableObjectState["storage"]): D1Tables | null {
+  const sql = storage.sql as unknown as SqlLike;
+  if (storage.kv.get(MOVED) !== undefined || !hasOwnObjects(sql)) return null;
+  const schema = sql
+    .exec(
+      `SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE ${OWN} AND sql IS NOT NULL ORDER BY rowid`,
+    )
+    .toArray() as D1Tables["schema"];
+  const shadow = shadowTables(schema);
+  const rows: D1Tables["rows"] = {};
+  const tables = schema.filter((o) => o.type === "table" && !shadow.has(o.name)).map((o) => o.name);
+  if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
+    tables.push("sqlite_sequence");
+  for (const t of tables) {
+    const cursor = sql.exec(`SELECT * FROM ${escapeId(t)}`);
+    rows[t] = { rows: [...cursor.raw()], columns: cursor.columnNames };
+  }
+  return { schema, rows };
 }
 
 /** The tables virtual tables keep their data in (`<vtab>_<suffix>`), which they create themselves. */
@@ -139,13 +175,16 @@ const escapeId = (id: string) => `"${id.replace(/"/g, '""')}"`;
 const checked = new WeakMap<LegacyNamespace, Set<string>>();
 
 /**
- * Moves a database CellB stored before in `legacy` (same name) into this object, if this one
+ * Moves a database CellB stored before in `legacy` (under `name`, by default this object's) into this object, if this one
  * holds none of the application's objects yet: tables first, their rows, then indexes, views and
  * triggers (so triggers do not fire on the copy), in one transaction; then marks the old one
  * moved. Asked once per runtime and database while this object has no tables.
  */
-async function moveIn(ctx: DurableObjectState, legacy: LegacyNamespace): Promise<void> {
-  const name = ctx.id.name;
+async function moveIn(
+  ctx: DurableObjectState,
+  legacy: LegacyNamespace,
+  name = ctx.id.name,
+): Promise<void> {
   const sql = ctx.storage.sql as unknown as SqlLike;
   const asked = checked.get(legacy) ?? new Set<string>();
   checked.set(legacy, asked);

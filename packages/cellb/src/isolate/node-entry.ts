@@ -2,6 +2,7 @@
 import * as nodeModule from "node:module";
 import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
 import {
   CellsRequest,
@@ -79,10 +80,22 @@ serveIsolate(
     openSql: (load, hostKey) => {
       const temporary = nodeSqliteOpener(undefined, { pageCapture: true });
       if (!load?.dataDir) return temporary;
-      const files = nodeSqliteOpener(load.dataDir, { pageCapture: true });
+      const dataDir = load.dataDir;
+      const files = nodeSqliteOpener(dataDir, { pageCapture: true });
+      // In workerd's layout (statewalker/cellb.dev#274) beside its parent, where the host placed it.
+      const placed = new Set<string>();
       return (cellKey: string) => {
         const key = hostKey(cellKey);
-        return key === undefined ? temporary(cellKey) : files(key);
+        if (key === undefined) return temporary(cellKey);
+        const [storage, id] = key.split("/");
+        if (!placed.has(storage)) {
+          const dir = findObjectDir(dataDir, id);
+          if (dir) {
+            files.namespace?.(storage, dir, { dir, adopt: true });
+            placed.add(storage);
+          }
+        }
+        return files(key);
       };
     },
   },

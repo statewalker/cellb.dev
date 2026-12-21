@@ -191,7 +191,8 @@ export class AsyncKvApi {
       }
       const entries = Object.entries(keyOrEntries);
       checkKeys(entries.map(([k]) => k));
-      for (const [k, v] of entries) this.kv.put(k, v);
+      // workerd's putMultiple drops fields whose value is undefined: nothing is stored for them.
+      for (const [k, v] of entries) if (v !== undefined) this.kv.put(k, v);
     });
   }
   delete(key: string): Promise<boolean>;

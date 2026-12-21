@@ -171,9 +171,11 @@ describe("P76 workerd format: a bounded bucket, persistent local copies", () => 
     for (let i = 1; i <= 3; i++) await a.stub("bob").add(`a${i}`);
     await a.stop();
     // A's local SQLite file stays on disk, at n=3.
-    expect(readdirSync(dirA).some((f) => f.startsWith("Notes_") && f.endsWith(".sqlite"))).toBe(
-      true,
-    );
+    expect(
+      readdirSync(dirA, { recursive: true, encoding: "utf8" }).some(
+        (f) => /-Notes\/[0-9a-f]{64}\.sqlite$/.test(f), // workerd serve's place
+      ),
+    ).toBe(true);
 
     const b = node(store, "bbbb", mkdtempSync(join(tmpdir(), "p76-b-")));
     await b.stub("bob").add("b1");

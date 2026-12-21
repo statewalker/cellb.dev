@@ -44,8 +44,11 @@ describe("loadProject on Node", () => {
     const first = await loadProject(COUNTER, { data });
     expect(await counterRun(first)).toEqual([1, 2, 1]);
     await first.close();
-    expect(readdirSync(data).some((f) => f.endsWith(".sqlite"))).toBe(true);
-    expect(existsSync(join(data, "files"))).toBe(true);
+    expect(
+      readdirSync(data, { recursive: true, encoding: "utf8" }).some((f) => f.endsWith(".sqlite")),
+    ).toBe(true);
+    // workerd's format keeps `cache/`, as workerd serve, and `files/` only once used.
+    expect(existsSync(join(data, "files")) || existsSync(join(data, "cache"))).toBe(true);
     const second = track(await loadProject(COUNTER, { data }));
     expect(await counterRun(second)).toEqual([3, 4, 2]);
   });

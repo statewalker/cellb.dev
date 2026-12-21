@@ -172,3 +172,49 @@ Tests:
 - **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.
 - Not served on CellB's cluster port: workerd's deployments (`getEntrypoint`, `v1/deploy/`),
   queues, cron, traces and tail streams over it.
+
+## The local data directory
+
+On Node, `loadProject(dir, { data, format: "workerd" })` keeps a data directory that
+`workerd serve --experimental <wrangler.jsonc> --data-dir <data>` (1.20261217.1) keeps, file for
+file, and each starts on the other's (statewalker/cellb.dev#274):
+
+| Path | What |
+|---|---|
+| `<uniqueKey>/<id>.sqlite` | a Durable Object's database; `uniqueKey` is `<script>-<class key>`, the key from the wrangler migrations as workerd assigns it (a renamed class keeps its first name's, a deleted class's key is not reused: `Gone~1`) |
+| `<uniqueKey>/<id>.<n>.sqlite`, `<uniqueKey>/<id>.facets` | a facet's database, numbered by workerd's facet tree index (magic, then `parent`, `name` entries) |
+| `<uniqueKey>/metadata.sqlite` | the namespace's alarm index, `_cf_ALARM(actor_id, scheduled_time, actor_name)`, nanoseconds and the name the object was addressed by; made at start |
+| `d1/D1Database/`, `kv/KVNamespace/`, `kv/blobs/`, `queues/QueueShard/` | workerd's D1, KV and Queues services' objects, laid out the same way |
+| `r2/{blobs,lock,objects,tmp,uploads}` | R2's local bucket store ([R2](services/r2.md)) |
+| `cache/` | the Cache API's directory, made at start |
+
+Databases are SQLite 3.54.1 on both (Node 22's `node:sqlite` and workerd's), page size 4096, WAL,
+checkpointed and without `-wal` once closed, `auto_vacuum` 0, `user_version` 0, workerd's tables
+with workerd's statement text. The same requests leave byte-identical files for Durable Objects,
+facets, D1, KV and the alarm indexes (`test/p08j-workerd-serve-data-dir.test.ts`). What cannot be
+the same bytes: what either side draws at random or reads from the clock (R2's blob names and
+versions, queue message ids and times, alarm times taken from `Date.now()`); files written after
+other histories (a database that was vacuumed, or written by another SQLite version) hold the same
+rows in other pages. Not laid out yet: the cron engine's own state (workerd serve's cron.js keeps
+each schedule as a `Schedule` object in `cron/Schedule/`, its alarm the next occurrence; CellB
+keeps its own `__cellb_cron.sqlite`), the Cache API's entries (kept in memory), and workerd's
+cluster layout (`do/<uniqueKey>/`, `.cluster`). Workflows' instances are objects of their
+namespace in `workflows/`.
+
+`ctx.facets.delete(name)` removes the facet's database and its facets' (deepest first, each WAL
+before its database) and keeps their entries in `<id>.facets`, as workerd's `deleteFacet` does: a
+facet of that name made again gets its number back, and a facet deleted before it ever ran is
+numbered then.
+
+In a browser, in workerd's format, the OPFS pool holds the same tree under the same names
+(`<uniqueKey>/<id>.sqlite`, `<id>.facets`, `metadata.sqlite`, …): the pool names files by path,
+and the facet tree index is written through the pool's VFS. Its databases keep a rollback journal
+(`journal_mode=PERSIST`, the pool has no shared memory for WAL): the same rows and pages, the
+header's journal bytes 1 where Node's say WAL. `exportCells()` and `importCells` carry the tree to
+and from `exportCellFiles`/`importCellFiles` (`e2e-browser/cell-move.spec.ts`).
+
+A data directory (or an OPFS pool) an earlier CellB wrote (`<Class>_<id>.sqlite` for each object, facets as
+`<Class>_<id>_facets_<segment>.sqlite`, alarms in `__cellb_alarms.sqlite`, class keys in
+`__cellb_migrations.sqlite`, the name in `_cf_METADATA` key `0x63656c6c`, R2 in `files/r2/`) is
+moved on its first open: files renamed (a file already at its new place wins), alarms and names
+into each namespace's `_cf_ALARM`, the class record removed (keys are workerd's from then on).

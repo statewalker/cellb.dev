@@ -333,8 +333,10 @@ export function serveFragmentShard(opts: {
           throw new Error("this SQLite WASM build cannot export a pool's files");
         // Each cell opened and closed first: SQLite rolls back a hot journal a crashed commit
         // left, as the export leaves journals out. A file's name is its cell key's.
+        // (A flat name only: workerd's layout names files by path, not by cell key.)
         for (const [name] of pool.exportFiles())
-          if (name !== ALARMS_FILE) pool(name.slice(0, -".sqlite".length)).close();
+          if (name !== ALARMS_FILE && !name.includes("/") && name.endsWith(".sqlite"))
+            pool(name.slice(0, -".sqlite".length)).close();
         for (const [name, bytes] of pool.exportFiles()) {
           if (name === ALARMS_FILE) {
             alarms = [...(alarms ?? []), ...alarmRows(pool(ALARMS_DB))];

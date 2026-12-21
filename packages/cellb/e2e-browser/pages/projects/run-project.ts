@@ -122,9 +122,13 @@ export async function runProject(job: {
     }),
   );
   const b = job.bucket;
+  // What the host prints about the project's config at each start (workerd serve's stderr).
+  let hostLog: string[] = [];
   // Started again by a scenario's `restart` step: on the same OPFS pool and files.
-  const start = () =>
-    browserProjectRuntime({
+  const start = () => {
+    hostLog = [];
+    return browserProjectRuntime({
+      log: (message: string) => hostLog.push(...message.split("\n")),
       config: job.config,
       code: job.code,
       isolateScript: job.isolateScript,
@@ -155,6 +159,7 @@ export async function runProject(job: {
                 cluster: b.cluster,
               },
     });
+  };
   let host = await start();
   const { runtime, unsupported } = host;
   if (job.paths) {
@@ -179,6 +184,7 @@ export async function runProject(job: {
   const target: Target = {
     origin: "http://127.0.0.1:18701",
     wsServer: job.wsServer,
+    hostLog: () => hostLog,
     fetch: async (req) => withContentLength(req, await host.runtime.fetch(req)),
     restart: async () => {
       await host.close();

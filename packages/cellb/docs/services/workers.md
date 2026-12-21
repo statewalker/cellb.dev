@@ -31,7 +31,13 @@ answers with celld's recording ([Conformance](../conformance.md)).
   `Worker failed: rejected: <name>: <message>`). A handler that returns something other than a
   `Response` fails with workerd's `TypeError: Incorrect type for Promise: the Promise did not
   resolve to 'Response'.`
-- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }` (celld: `{}`).
+- An inbound request has `request.cf` set to `{ clientIp }`, the connecting peer's socket address
+  as workerd serve spells it, port included (`127.0.0.1:52144`, `[::1]:52144`); `X-Forwarded-For`
+  and `CF-Connecting-IP` change nothing (celld: `{}`). `cellb serve` gives it; a server of your
+  own that hands Node requests to a runtime gives it with `withClientAddress(request,
+  { address, port, family })` from `req.socket`'s `remoteAddress`, `remotePort` and
+  `remoteFamily`. A request handed to the runtime without one, and every request in a browser,
+  where no peer address is known, gets the local host's `127.0.0.1:0`.
 - A promise the Worker leaves rejected stays the Worker's problem. On Node, where the Worker shares
   the host's process, CellB passes it to `onUnhandledRejection` (which by default prints one line on
   stderr) instead of the process's `unhandledRejection` listeners. The Worker's global

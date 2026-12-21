@@ -153,7 +153,15 @@ export class CfWebSocket extends ServerWebSocket {
     this.#enqueue(async () => this._sendData(payload));
   }
 
+  /**
+   * As workerd: the code and reason are checked first, then an end that is not closing and not
+   * accepted refuses (the TypeError `send()` gives).
+   */
   override close(code?: number, reason?: string): void {
+    if (!this.accepted && this.readyState === 1) {
+      this.checkClose(code, reason);
+      throw new TypeError(NOT_ACCEPTED);
+    }
     if (this.#peerClosed && this.readyState === 2) {
       // Half-open: the peer's close event was dispatched; this is the reply, and the end is done.
       this.checkClose(code, reason);

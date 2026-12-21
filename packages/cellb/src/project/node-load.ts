@@ -6,7 +6,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -18,6 +21,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import { defaultStorageFormat } from "../core/object-tables.js";
 import type { WorkerModule } from "../core/runtime.js";
 import type { CellStorage } from "../ports.js";
 import {
@@ -38,7 +42,12 @@ import { assertNotHandedOver } from "./cell-files.js";
 import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
-import { loadNodeProject, nodeIsolatedLoader, nodeModuleLoader } from "./node-project.js";
+import {
+  loadNodeProject,
+  nodeIsolatedLoader,
+  nodeModuleLoader,
+  writeStderr,
+} from "./node-project.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import {
@@ -125,6 +134,33 @@ export async function loadProject(
   return runBuilt(await readBuiltProject(reader, manifest), host);
 }
 
+/** The storage format `options` give a runtime (as runtime.ts resolves it). */
+function formatOf(options: NodeLoadProjectOptions): "celld" | "workerd" {
+  return options.format ?? options.bucket?.format ?? defaultStorageFormat();
+}
+
+/**
+ * R2's store, which CellB kept in the project's files (`<data>/files/r2/`), moves to where
+ * `workerd serve` keeps it, `<data>/r2/` (statewalker/cellb.dev#274): at once while there is no
+ * store there yet (a store holding no file counts as none), `files/` removed once empty. A data
+ * directory holding both is left as it is, and `<data>/r2/` is the store.
+ */
+function moveR2Store(data: string): void {
+  const from = join(data, "files", "r2");
+  const to = join(data, "r2");
+  if (!existsSync(from)) return;
+  const holdsFiles = (dir: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).some(
+      (e) => !e.isDirectory() || holdsFiles(join(dir, e.name)),
+    );
+  if (existsSync(to)) {
+    if (holdsFiles(to)) return;
+    rmSync(to, { recursive: true, force: true });
+  }
+  renameSync(from, to);
+  if (!readdirSync(join(data, "files")).length) rmdirSync(join(data, "files"));
+}
+
 /** What `options` become on Node: SQLite files and a FilesApi under `data`, or memory. */
 function nodeHost(
   options: NodeLoadProjectOptions,
@@ -137,7 +173,12 @@ function nodeHost(
     const data = resolve(options.data);
     // Handed over to another host (#199): its objects are written there now.
     assertNotHandedOver(data);
-    mkdirSync(join(data, "files"), { recursive: true });
+    moveR2Store(data);
+    if (formatOf(options) === "workerd") {
+      // As workerd serve's state directory (statewalker/cellb.dev#274): `cache/` is there from
+      // the start (the Cache API's), and CellB's `files/` only once something is kept in it.
+      mkdirSync(join(data, "cache"), { recursive: true });
+    } else mkdirSync(join(data, "files"), { recursive: true });
     files = new NodeFilesApi({ rootDir: join(data, "files") });
     stateFiles = new NodeFilesApi({ rootDir: data });
   } else files = new MemFilesApi();
@@ -157,6 +198,7 @@ function nodeHost(
     services: options.services,
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
+    ...(options.log ? { log: options.log } : {}),
     closeGraceMs: options.closeGraceMs,
     network: options.network,
     workerFetch: nodeWorkerFetch(options.network),
@@ -216,6 +258,9 @@ async function runBuilt(
     loadModules: nodeModuleLoader,
     isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles: built.assets,
+    // The host's diagnostics go to stderr, as workerd serve prints them (not the console a
+    // Worker's logs go through).
+    log: writeStderr,
     ...host,
   });
   scope.bind(project.runtime);

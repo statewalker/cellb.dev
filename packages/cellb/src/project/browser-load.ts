@@ -133,6 +133,7 @@ async function run(
     browser: options.browser,
     containers: options.containers,
     hibernateAfterMs: options.hibernateAfterMs,
+    log: options.log,
     closeGraceMs: options.closeGraceMs,
     isolateScript,
     network: options.network,

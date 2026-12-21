@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it, vi } from "vitest";
+import * as assetsModule from "../src/bindings/assets.js";
 import { createAssets } from "../src/bindings/assets.js";
+import { createProjectRuntime } from "../src/index.js";
+import { nodeSqliteOpener } from "../src/node.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const files = new Map([
@@ -150,5 +154,30 @@ describe("P08c static assets", () => {
     const a = createAssets(files, {}, false);
     const etag = (await a.route(get("/")))!.headers.get("etag")!;
     expect((await a.route(get("/", { "if-none-match": `W/${etag}` })))!.status).toBe(304);
+  });
+
+  it("config warnings go to the host's log as workerd serve's `service <name>-assets:`, not the console (statewalker/cellb.dev#512)", async () => {
+    const log: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const p = createProjectRuntime(
+        { name: "site", assets: { directory: "./public" } },
+        { default: {} },
+        {
+          openSql: nodeSqliteOpener(),
+          files: new MemFilesApi(),
+          bindings: { assets: assetsModule },
+          assetFiles: new Map([["/_redirects", enc("bogus\n")]]),
+          log: (m) => log.push(m),
+        },
+      );
+      await p.runtime.close();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+    expect(log).toEqual([
+      "service site-assets: Found 1 invalid redirect rule(s):\n  Expected exactly 2 or 3 whitespace-separated tokens. Got 1.\n    at _redirects:1 | bogus",
+    ]);
   });
 });

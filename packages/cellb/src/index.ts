@@ -23,6 +23,11 @@ export type {
   SeedCell,
   SeedFn,
 } from "./core/cell-seed.js";
+export {
+  type ClientAddress,
+  clientIpOf,
+  withClientAddress,
+} from "./core/client-address.js";
 export { DurableObject, type ExecutionContext, WorkerEntrypoint } from "./core/durable-object.js";
 export {
   DurableObjectNamespace,

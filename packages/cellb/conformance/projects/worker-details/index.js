@@ -77,6 +77,12 @@ export default {
         });
       case "/cf":
         return Response.json({ hasCf: typeof request.cf, keys: Object.keys(request.cf ?? {}).sort() });
+      case "/cf-ip":
+        // The peer's socket address (its port masked); forwarding headers change nothing.
+        return Response.json({
+          clientIp: String(request.cf?.clientIp).replace(/:\d+$/, ":<port>"),
+          forwardedFor: request.headers.get("x-forwarded-for"),
+        });
       case "/headers": {
         const h = new Headers();
         h.append("set-cookie", "a=1");

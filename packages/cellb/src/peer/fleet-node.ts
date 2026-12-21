@@ -14,6 +14,7 @@ import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import { withClientAddress } from "../core/client-address.js";
 import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import {
@@ -229,11 +230,14 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     for (const [k, v] of Object.entries(req.headers))
       if (typeof v === "string") headers.set(k, v);
       else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-    return new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-      method: req.method,
-      headers,
-      body: body as BodyInit | undefined,
-    });
+    return withClientAddress(
+      new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
+        method: req.method,
+        headers,
+        body: body as BodyInit | undefined,
+      }),
+      peerOf(req),
+    );
   };
   let inFlight = 0;
   let drained: (() => void) | undefined;
@@ -439,6 +443,13 @@ const flushTelemetry = (t: CreatedTelemetry | undefined) =>
 const closeTelemetry = (t: CreatedTelemetry | undefined) =>
   t?.close().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));
 
+/** The TCP peer of a request, for workerd serve's `request.cf.clientIp`. */
+const peerOf = (req: IncomingMessage) => ({
+  address: req.socket.remoteAddress,
+  port: req.socket.remotePort,
+  family: req.socket.remoteFamily,
+});
+
 /** The node's requests: the migration's wake route when migrating, then the Worker. */
 function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
   const token = o.migrateFrom?.token;
@@ -462,11 +473,14 @@ async function serveRuntime(
         if (typeof v === "string") headers.set(k, v);
         else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
       const r = await ingress(
-        new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-          method: req.method,
-          headers,
-          body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-        }),
+        withClientAddress(
+          new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
+            method: req.method,
+            headers,
+            body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
+          }),
+          peerOf(req),
+        ),
       );
       const out: Record<string, string | string[]> = {};
       r.headers.forEach((v, k) => {
@@ -500,7 +514,12 @@ async function serveRuntime(
       async () =>
         runtime.fetch(
           withUpgrade(
-            new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, { headers }),
+            withClientAddress(
+              new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
+                headers,
+              }),
+              peerOf(req),
+            ),
             "websocket",
             protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
           ),

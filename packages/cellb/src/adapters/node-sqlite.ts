@@ -1,8 +1,8 @@
 import {
   closeSync,
   existsSync,
-  mkdirSync,
   fstatSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
@@ -19,9 +19,11 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
+import { isPathComponent, moveLegacyDatabases, WorkerdDataLayout } from "./workerd-data-dir.js";
 
 const { DatabaseSync } = requireNodeSqlite();
 
@@ -416,6 +418,8 @@ export function nodeSqliteOpener(
 ): OpenCellSql {
   let temp: string | undefined;
   let opened = 0;
+  // workerd's layout, for the namespaces the runtime places (workerd's format).
+  const layout = dir ? new WorkerdDataLayout(dir) : undefined;
   const open = (cellKey: string) => {
     const name = cellKey.replace(/[^\w.-]/g, "_");
     // The runtime's own databases (alarms index, cron state) log no pages: never captured, nor
@@ -423,7 +427,10 @@ export function nodeSqliteOpener(
     const capture =
       !!opts.pageCapture && !cellKey.startsWith("__cellb/") && !isWorkerdAlarmIndex(cellKey);
     const o = { ...opts, pageCapture: capture };
-    // Objects of workerd serve's bundled services: where workerd serve keeps them.
+    const placed = layout?.databasePath(cellKey);
+    if (placed) return new NodeSqliteDriver(placed, o);
+    // Objects of workerd serve's bundled services not placed by the runtime: where workerd
+    // serve keeps them.
     const statePath = workerdStatePath(cellKey);
     if (dir && statePath) {
       const file = join(dir, statePath);
@@ -444,8 +451,47 @@ export function nodeSqliteOpener(
     });
   };
   return Object.assign(open, {
+    ...(layout
+      ? {
+          namespace(
+            storage: string,
+            uniqueKey: string,
+            o: { dir?: string; formerStorages?: readonly string[]; adopt?: boolean } = {},
+          ) {
+            if (!o.dir && !isPathComponent(uniqueKey)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir)) return false;
+            // Placed where another opener of the directory placed it, which moved what it held.
+            if (o.adopt) return true;
+            // CellB's earlier names (statewalker/cellb.dev#274): its databases move in, its
+            // alarms into the namespace's metadata.sqlite, its class record goes.
+            const former = [storage, ...(o.formerStorages ?? [])];
+            const moved = moveLegacyDatabases(layout, storage, former);
+            const open = (path: string) => new NodeSqliteDriver(join(layout.root, path), {});
+            moveLegacyAlarms(
+              layout.inner,
+              storage,
+              moved,
+              open,
+              () => openAlarmTable(open(layout.inner.metadataPath(storage) as string)),
+              former,
+            );
+            removeLegacyRecord(layout.inner.files);
+            return true;
+          },
+          openNamespaceMetadata(storage: string) {
+            const path = layout.metadataPath(storage);
+            return path ? openAlarmTable(new NodeSqliteDriver(path, {})) : undefined;
+          },
+          deleteFacet(cellKey: string) {
+            const remove = layout.facetDeleter(cellKey);
+            return remove && (() => void remove());
+          },
+        }
+      : {}),
     has(cellKey: string) {
       if (!dir) return false;
+      const placed = layout?.databasePath(cellKey, { create: false });
+      if (placed) return existsSync(placed);
       const statePath = workerdStatePath(cellKey);
       return existsSync(
         statePath ? join(dir, statePath) : `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`,

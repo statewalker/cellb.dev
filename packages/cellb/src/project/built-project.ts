@@ -121,6 +121,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * cannot open it. Bindings and CellB's own traffic are not filtered.
    */
   network?: NetworkOptions;
+  /**
+   * The host's own log: what `workerd serve` prints about the config (the assets service's
+   * warnings about `_redirects` and `_headers`), never the Worker's console. Default: stderr on
+   * Node, `console.warn` in a browser.
+   */
+  log?: (message: string) => void;
 }
 
 /** A running project. */

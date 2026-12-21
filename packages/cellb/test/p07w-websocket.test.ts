@@ -349,6 +349,20 @@ describe("P07w a WebSocketPair's ends keep workerd's semantics", () => {
     expect((await got).data).toBe("early");
   });
 
+  it("close() before accept() throws workerd's TypeError, after checking the code (statewalker/cellb.dev#513)", () => {
+    const [client, server] = pair();
+    const notAccepted =
+      "You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.";
+    expect(() => server.close()).toThrow(new TypeError(notAccepted));
+    expect(() => server.close(1000, "bye")).toThrow(new TypeError(notAccepted));
+    expect(() => client.close()).toThrow(TypeError);
+    expect(() => server.close(1005)).toThrow("Invalid WebSocket close code: 1005.");
+    expect(server.readyState).toBe(1);
+    server.accept();
+    server.close();
+    expect(server.readyState).toBe(2);
+  });
+
   it("send(Blob) sends its bytes, counted at once, in order with the other sends", async () => {
     const [client, server] = pair();
     client.binaryType = "arraybuffer";

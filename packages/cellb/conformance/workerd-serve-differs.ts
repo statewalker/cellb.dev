@@ -8,6 +8,4 @@ export const differs: Record<string, string> = {
   "wd-sql-default":
     "workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
-  "wd-actor-cross-context-promise":
-    "a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339)",
 };

@@ -57,6 +57,11 @@ export interface Scenario {
   judge?: "workerd" | "workerd-serve";
   /** Keep each distinct log line once (periodic events whose count depends on timing). */
   uniqueLogs?: boolean;
+  /**
+   * Record what the host printed about the project's config before it served (workerd serve's
+   * stderr up to `Listening on`: its services' warnings), as a last `HOST LOG` exchange.
+   */
+  hostLog?: boolean;
 }
 
 /** The recordings a scenario is compared with: celld's, or workerd's (`judge`). */
@@ -298,6 +303,7 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/create?id=d1&kind=long" },
       { path: "/create?id=d2&kind=long" },
       { path: "/delete-batch?ids=d1,d2" },
+      { path: "/construct" },
     ],
     judge: "workerd-serve",
   },
@@ -426,6 +432,23 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["location"],
     judge: "workerd-serve",
   },
+  // Assets with a Worker and no static routing (statewalker/cellb.dev#510–#512): `/cdn-cgi/` is
+  // routed like any path (an asset under it is served, else the Worker or `not_found_handling`),
+  // no Miniflare debug header, and the warnings about `_redirects`/`_headers` in the host's log.
+  "assets-routing": {
+    steps: [
+      { path: "/cdn-cgi/trace" },
+      { path: "/cdn-cgi/trace", headers: { "sec-fetch-mode": "navigate" } },
+      { path: "/cdn-cgi/hello.txt" },
+      { method: "POST", path: "/cdn-cgi/trace" },
+      { path: "/nope", headers: { "sec-fetch-mode": "navigate" } },
+      { path: "/old" },
+      { path: "/x" },
+    ],
+    headers: ["location", "x-routing", "x-mf-additional-response-log"],
+    hostLog: true,
+    judge: "workerd-serve",
+  },
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
   },
@@ -459,9 +482,15 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "worker-details": {
-    steps: ["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
-      (path) => ({ path }),
-    ),
+    steps: [
+      ...["/throw", "/not-response", "/rpc", "/cf", "/headers", "/redirect", "/passthrough"].map(
+        (path) => ({ path }),
+      ),
+      {
+        path: "/cf-ip",
+        headers: { "x-forwarded-for": "203.0.113.7", "cf-connecting-ip": "203.0.113.8" },
+      },
+    ],
     headers: ["location", "set-cookie", "x-multi"],
     // stack frames point into each engine's own bundle
     textMask: [[" \\[at [^\\]]*\\]", ""]],
@@ -494,6 +523,7 @@ export const scenarios: Record<string, Scenario> = {
       { ws: "/?tag=red", send: ["hello", "ping", "info"], receive: 3 },
       { path: "/no-upgrade" },
       { path: "/pair" },
+      { path: "/close-before-accept" },
     ],
     judge: "workerd-serve",
   },
@@ -594,14 +624,11 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   },
   "wd-websocket-buffered-amount": { judge: "workerd-serve" },
   "wd-actor-cross-context-promise": {
-    knownGap:
-      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
-  },
-  "wd-actor-block-concurrency-timer": {
     judge: "workerd-serve",
     browserGap:
-      "a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet)",
+      "settlementWaitsForACriticalSectionToEnd: telling a settlement from another request needs async context, which a browser lacks (statewalker/cellb.dev#339)",
   },
+  "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },
   "wd-websocket-send-before-open-legacy": { judge: "workerd-serve" },
@@ -770,6 +797,8 @@ export interface Target {
   ): Promise<{ send(m: string): void; next(): Promise<unknown>; close(): void }>;
   /** Stops the runtime and starts it again on the same storage (a `restart` step). */
   restart?(): Promise<void>;
+  /** The lines the host printed about the project's config (a scenario's `hostLog`). */
+  hostLog?(): string[];
 }
 
 /** Runs one scenario against a target and returns the normalized transcript. */
@@ -806,14 +835,17 @@ export async function runScenario(target: Target, s: Scenario): Promise<Exchange
       );
     const reqHeaders = new Headers(step.headers);
     if (step.ifNoneMatchPrevious && lastEtag) reqHeaders.set("if-none-match", lastEtag);
-    const res = await target.fetch(
-      new Request(`${target.origin}${path}`, {
-        redirect: "manual",
-        method,
-        body: step.body,
-        headers: reqHeaders,
-      }),
-    );
+    const req = new Request(`${target.origin}${path}`, {
+      redirect: "manual",
+      method,
+      body: step.body,
+      headers: reqHeaders,
+    });
+    // A browser drops forbidden names (`Sec-Fetch-Mode: navigate`, which a browser itself sends
+    // with a navigation) from every Request it builds: kept as a standalone Headers.
+    if ([...reqHeaders.keys()].some((k) => !req.headers.has(k)))
+      Object.defineProperty(req, "headers", { value: reqHeaders, configurable: true });
+    const res = await target.fetch(req);
     lastEtag = res.headers.get("etag") ?? lastEtag;
     const text = await res.clone().text();
     try {
@@ -834,6 +866,10 @@ export async function runScenario(target: Target, s: Scenario): Promise<Exchange
       contentType: res.headers.get("content-type"),
       body: normalize(await res.text(), target.origin, s.mask, s.textMask),
     });
+  }
+  if (s.hostLog) {
+    if (!target.hostLog) throw new Error("this target does not report its host log");
+    out.push({ request: "HOST LOG", messages: target.hostLog() });
   }
   return out;
 }

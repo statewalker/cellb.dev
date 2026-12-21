@@ -55,6 +55,7 @@ import {
   checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
+  handlesCrossRequestPromises,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
@@ -81,6 +82,11 @@ export function readWranglerConfig(dir: string): WranglerConfig {
 }
 
 /** A bare Node.js built-in specifier ("path", "fs/promises"), not one of a package. */
+/** The Node host's log (`ProjectHost.log`): stderr, where workerd serve prints its diagnostics. */
+export const writeStderr = (message: string) => {
+  process.stderr.write(`${message}\n`);
+};
+
 const nodeBuiltinName = new RegExp(
   `^(${builtinModules
     .filter((m) => !m.startsWith("_") && !m.includes(":"))
@@ -204,6 +210,8 @@ export async function bundleWorker(
     nodeCompat?: boolean;
     standardBinaryType?: boolean;
     pedanticWpt?: boolean;
+    /** workerd's `handle_cross_request_promise_resolution` (wrangler.ts). */
+    crossRequestPromises?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -375,7 +383,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -524,6 +532,7 @@ export async function loadNodeProject(
         nodeCompat,
         standardBinaryType,
         pedanticWpt,
+        crossRequestPromises: handlesCrossRequestPromises(config),
         scope,
         rules: config.rules,
         network: host.network,
@@ -539,6 +548,9 @@ export async function loadNodeProject(
     // own realm, as celld; facets logged like the root's
     isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles,
+    // The host's diagnostics go to stderr, as workerd serve prints them (not the console a
+    // Worker's logs go through).
+    log: writeStderr,
     ...host,
     workerFetch: host.workerFetch ?? nodeWorkerFetch(host.network),
   });

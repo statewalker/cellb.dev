@@ -1,5 +1,6 @@
 // WebSocket details: hibernation API with tags and auto-response, attachments, socket
-// listing, binary echo, a 101 to a request without Upgrade, an unaccepted pair.
+// listing, binary echo, a 101 to a request without Upgrade, an unaccepted pair, close() before
+// accept().
 import { DurableObject } from "cloudflare:workers";
 
 export class Room extends DurableObject {
@@ -52,6 +53,21 @@ export default {
           }
         })(),
       });
+    }
+    if (url.pathname === "/close-before-accept") {
+      // close() on an end not accepted: workerd's TypeError, after checking code and reason.
+      const pair = new WebSocketPair();
+      const attempt = (...args) => {
+        try {
+          pair[0].close(...args);
+          return "ok";
+        } catch (e) {
+          return `${e.name}: ${e.message}`;
+        }
+      };
+      const results = { plain: attempt(), coded: attempt(1000, "bye"), badCode: attempt(1005) };
+      pair[0].accept();
+      return Response.json({ ...results, readyState: pair[0].readyState, afterAccept: attempt() });
     }
     return env.R.getByName("room").fetch(request);
   },

@@ -23,7 +23,8 @@ import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
-import type { ExecutionContext } from "./durable-object.js";
+import { LOCAL_CLIENT_IP } from "./client-address.js";
+import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
@@ -35,7 +36,6 @@ import {
   ObjectHost,
 } from "./object-host.js";
 import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
-import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import {
@@ -44,6 +44,7 @@ import {
   reportToStderr,
   reportUncaught,
 } from "./worker-rejections.js";
+import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 
 /**
  * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
@@ -107,7 +108,12 @@ export interface CellRuntimeOptions {
        * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
        * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
        */
-      workerdState?: { dir: string; uniqueKey: string };
+      workerdState?: {
+        dir: string;
+        uniqueKey: string;
+        /** Storage names its objects had before (their files move in on first open). */
+        formerStorages?: readonly string[];
+      };
     }
   >;
   /**
@@ -356,9 +362,21 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
+  // workerd's layout (a store that places namespaces): each namespace keeps its alarms in its
+  // own metadata.sqlite, as workerd serve does, and CellB keeps no index of its own.
+  const placed = new Set<string>();
+  const placing = opts.openSql.namespace ? opts.openSql : undefined;
   const alarms = new AlarmScheduler({
     clock,
     openIndex: () => opts.openSql("__cellb/alarms"),
+    ...(placing
+      ? {
+          openNamespaceIndex: (storage: string) =>
+            placed.has(storage) ? placing.openNamespaceMetadata?.(storage) : undefined,
+          namespaces: () => placed,
+          indexExists: () => opts.openSql.has?.("__cellb/alarms") ?? true,
+        }
+      : {}),
     fire: (e) => fireAlarm(e),
   });
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
@@ -386,7 +404,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     const hostFor = hostsByClass.get(e.className);
     if (!hostFor) return;
     // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
-    const host = hostFor(new DurableObjectId(e.idHex, wakeNames.get(e.cellKey)));
+    const host = hostFor(new DurableObjectId(e.idHex, e.name ?? wakeNames.get(e.cellKey)));
     try {
       await host.deliver(async (obj, state) => {
         // A wake (local timer, or an entry of the shared wake index) is a hint: the stored
@@ -504,8 +522,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           waitUntil,
           backup,
           onAlarmChange: (at) => {
-            alarmIndex?.(id, at);
-            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at);
+            // A store without workerd's layout: the bundled service's index kept here.
+            if (!placed.has(storage)) alarmIndex?.(id, at);
+            alarms.set(
+              {
+                cellKey,
+                className: storage,
+                idHex: id.toString(),
+                ...(id.name === undefined ? {} : { name: id.name }),
+              },
+              at,
+            );
           },
           exports: exportsObj,
           exportName: className,
@@ -522,7 +549,6 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
           sqlExperimental: opts.sqlExperimental,
           format: objectFormat,
-          recordName: !workerdState,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
@@ -536,6 +562,16 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       workerdState?.uniqueKey ??
       opts.namespaceKeys?.[storage] ??
       namespaceKey(opts.scriptName ?? "worker", storage, format);
+    // workerd's layout: the namespace's directory, before any of its cells opens (objects in
+    // workerd's format only: celld's keep celld's names).
+    if (placing && objectFormat === "workerd" && !placed.has(storage)) {
+      const own = placing.namespace?.(storage, nsKey, {
+        dir: workerdState?.dir,
+        formerStorages: workerdState?.formerStorages,
+      });
+      // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
+      if (own) placed.add(storage);
+    }
     const namespace = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
@@ -855,18 +891,22 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
       req = closingWith(req, closing.signal);
       let passThrough = false;
-      const ctx = {
+      const ctx = asExecutionContext({
         waitUntil,
         passThroughOnException() {
           passThrough = true;
         },
         exports: exportsObj,
-      } as ExecutionContext;
+      }) as ExecutionContext;
       // workerd serve's ingress: an inbound request has a `cf` object describing its peer
-      // (listen/mod.rs's peer_cf_blob), the client's address and nothing of the edge's. A
-      // request handed to the runtime names no peer: the local host's address stands for it.
+      // (listen/mod.rs's peer_cf_blob), the client's socket address and nothing of the edge's.
+      // A server sets it (`withClientAddress`); a request handed to the runtime with none names
+      // no peer, and the local host stands for it.
       if ((req as { cf?: unknown }).cf === undefined)
-        Object.defineProperty(req, "cf", { value: { clientIp: "127.0.0.1" }, enumerable: true });
+        Object.defineProperty(req, "cf", {
+          value: { clientIp: LOCAL_CLIENT_IP },
+          enumerable: true,
+        });
       try {
         const call = async () => {
           const r = await rejections(() => handler(req, env, ctx));

@@ -5,9 +5,13 @@
  * EXTERNAL module (workers-globals-module.ts): if it were bundled, the injected `Response` would
  * also replace the `Response` that CellsResponse itself extends.
  */
-import { network, pedanticWpt, standardBinaryType } from "cellb:compat";
+import { crossRequestPromises, network, pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
-  gatedTimerCallback,
+  gatedClearInterval,
+  gatedClearTimer,
+  gatedSetInterval,
+  gatedSetTimeout,
+  gatedWithResolvers,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
@@ -46,8 +50,28 @@ export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-chann
  * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
  */
 export const scheduler = {
-  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(gatedTimerCallback(resolve), ms)),
+  wait: (ms: number) => new Promise<void>((resolve) => gatedSetTimeout(resolve, ms)),
 };
+
+/**
+ * workerd's timers wait for the input lock: in a Durable Object, a `setTimeout`/`setInterval`
+ * callback set outside its open blockConcurrencyWhile() sections fires once they have ended
+ * (statewalker/cellb.dev#518).
+ */
+export const setTimeout = gatedSetTimeout;
+export const setInterval = gatedSetInterval;
+export const clearTimeout = gatedClearTimer;
+export const clearInterval = gatedClearInterval;
+
+/**
+ * `Promise.withResolvers` (workersGlobalDefines points it here): with
+ * `handle_cross_request_promise_resolution`, a Durable Object's promise settled from another
+ * request waits for the object's open blockConcurrencyWhile() sections (statewalker/cellb.dev#339).
+ */
+const NativePromise = Promise as unknown as { withResolvers(): unknown };
+export const __cellbPromiseWithResolvers = crossRequestPromises
+  ? gatedWithResolvers
+  : () => NativePromise.withResolvers();
 
 /**
  * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's
