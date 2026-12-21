@@ -101,7 +101,8 @@ package has one entry point per host.
   objects and their alarms move between `workerd serve` and CellB nodes, and live nodes call each
   other over workerd's cluster port. Browser tabs join through a relay that holds no key.
 - **On a celld fleet's bucket** (`celldBucket(…)`): existing celld 0.6.3 fleets keep working:
-  CellB still reads and writes their bucket format, with exactly one owner per cell.
+  CellB still reads and writes their bucket format, deprecated with celld, with exactly one owner
+  per cell. New data is kept in workerd's format.
 
 Read more in [Running in a browser](/guides/browser/), [Architecture](/architecture/) and
 [Ownership and durability](/architecture/ownership-and-durability/).

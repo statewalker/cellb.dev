@@ -28,9 +28,13 @@ Rivet's [`@rivet-dev/durable-object-migrator`](https://github.com/rivet-dev/dura
    the Worker on Cloudflare after the DNS cut-over, such as its `workers.dev` URL:
 
    ```sh
-   WORKER_MIGRATOR_TOKEN=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./app \
-     --bucket s3://cells/app --migrate-from https://app.acme.workers.dev
+   WORKER_MIGRATOR_TOKEN=… WORKERD_CLUSTER_KEY=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
+     npx cellb serve ./app --bucket s3://cells/app --migrate-from https://app.acme.workers.dev
    ```
+
+   A new bucket keeps the objects in workerd's format, as a workerd cluster does, which needs the
+   cluster's key (`--cluster-key`, `WORKERD_CLUSTER_KEY`); on the bucket of a celld fleet the node
+   keeps celld's (deprecated) format instead ([Storage formats](workerd-format.md#choosing-one)).
 
    With the library, give `startFleetNode` the option
    `migrateFrom: { workerUrl, token }`, or give any runtime

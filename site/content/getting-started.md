@@ -13,8 +13,8 @@ Two words come up on every page. **workerd** is Cloudflare's open-source Workers
 `workerd serve` runs a wrangler project, alone or as a cluster of machines sharing one bucket, and
 CellB answers as it does and stores data in its format. A **cell** is one Durable Object instance:
 its name, its SQLite database, and exactly one owner at a time. The [glossary](/glossary/) defines
-the rest. workerd has absorbed celld, Deno's fleet server, whose bucket format CellB still supports
-for existing fleets.
+the rest. workerd has absorbed celld, Deno's fleet server. celld's storage format is deprecated:
+CellB still supports it for existing fleets and for data an older CellB kept in it.
 
 ## Install
 
@@ -40,7 +40,10 @@ does. The sources live in the [cellb.dev monorepo](https://github.com/statewalke
 `loadProject(source, options)` has the same name and options in Node and in a browser. In Node it
 takes a wrangler project folder and bundles its `main` with esbuild as it loads it. `data` is where
 the cells are stored: a directory in Node (created if missing), an OPFS name in a browser. Leave it
-out to keep everything in memory.
+out to keep everything in memory. New data is stored in workerd's format. Data already there keeps
+its format: what CellB 0.29 or earlier stored by default is in celld's format, which is deprecated,
+so it stays in it and CellB warns once (`format: "celld"` keeps it without the warning). See
+[Storage formats](/compatibility/workerd-format/#choosing-one).
 
 ```ts
 import { loadProject } from "@statewalker/cellb/node";
@@ -196,9 +199,13 @@ the browser's `loadProject`):
 | an OPFS pool (default) | One SQLite file per cell in the worker's opfs-sahpool pool. Needs no COOP/COEP headers; a pool belongs to one worker |
 | `{ ltx, node }` | Each cell as celld keeps it: a snapshot and one LTX file per commit in OPFS, read page by page, so a cell's memory is its page cache. Compacts itself; needs cross-origin isolation |
 | `{ idb, node }` | SQLite in memory, persisted through page-level logs in IndexedDB, whose conditional writes are atomic across tabs and workers |
-| `{ opfs, node }` | A celld-layout bucket in this origin's OPFS: persistence without a server. Conditional writes are atomic only within one writer, so one tab or worker at a time should own its cells |
-| `{ s3, node }` | A celld fleet bucket on S3 (or an S3-compatible store), shared with celld and Node nodes. The bucket must allow CORS for the page's origin, or be reached through a same-origin proxy |
+| `{ opfs, node }` | A bucket in this origin's OPFS: persistence without a server. Conditional writes are atomic only within one writer, so one tab or worker at a time should own its cells |
+| `{ s3, node }` | A bucket on S3 (or an S3-compatible store), shared with Node nodes: a workerd cluster's, or a celld fleet's. The bucket must allow CORS for the page's origin, or be reached through a same-origin proxy |
 | `{ store, node }` | Any `ObjectStore` you construct yourself |
+
+A bucket keeps the format of what it holds: workerd's cluster layout when it is new, celld's
+(deprecated) when it holds a celld fleet. `format: "celld"` starts a new bucket in celld's layout,
+for celld nodes to share.
 
 ## Join a workerd cluster
 
@@ -247,6 +254,7 @@ With workerd's telemetry variables set (`OTEL_EXPORTER_OTLP_ENDPOINT`, or `WORKE
 
 ## Join an existing celld fleet
 
+celld's storage format is deprecated; CellB keeps it so that fleets still running keep working.
 Give the runtime instance a `celldBucket` and it becomes a node of a celld fleet. It uses the same
 bucket layout, ownership records and LTX log, so a cell can move between celld and CellB with no
 conversion. This example uses the bucket `celld dev` keeps on disk (`.celld/dev/objects.sqlite3`,
@@ -270,10 +278,12 @@ await runtime.close(); // releases the cells, so celld can take them at once
 ```
 
 From the command line, a project runs as a node of a celld fleet, next to celld nodes, on one
-S3-compatible bucket; requests for any cell, at any node, reach the cell's owner:
+S3-compatible bucket; requests for any cell, at any node, reach the cell's owner. `--format celld`
+names celld's format, which a new fleet's bucket needs (on a running fleet's the node reads it
+from the bucket):
 
 ```sh
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter --format celld \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
 

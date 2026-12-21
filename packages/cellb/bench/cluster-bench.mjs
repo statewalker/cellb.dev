@@ -123,6 +123,10 @@ async function cluster(counts) {
               join(HERE, "../bin/cellb.mjs"),
               "serve",
               dir,
+              // celld's fleet layout (deprecated), which the celld nodes share and the owner
+              // counts below read: a new prefix would otherwise start workerd's cluster.
+              "--format",
+              "celld",
               "--bucket",
               bucketUrl,
               "--endpoint",

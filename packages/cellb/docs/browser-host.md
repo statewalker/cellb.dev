@@ -443,9 +443,12 @@ await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
 
 ## A fleet bucket on S3
 
-With `bucket`, a browser node keeps its cells in the same bucket as celld nodes, in celld's layout,
-so cells move between this browser, other browsers and celld
-([Ownership & durability](ownership-and-durability.md)). A browser node:
+With `bucket`, a browser node keeps its cells in its bucket in the format the bucket holds:
+workerd's cluster layout for a new bucket ([Storage formats](workerd-format.md#choosing-one)), or
+celld's layout on the bucket of a celld fleet (deprecated; `format: "celld"` names it, which a new
+bucket that celld nodes are to share needs). In celld's layout the cells move between this
+browser, other browsers and celld ([Ownership & durability](ownership-and-durability.md)). A
+browser node of a celld fleet:
 
 - writes a node record that celld reads, marked as pressured, with placement weight 0 and an
   unroutable address. celld never pushes cells to it, and while the browser node is alive celld
@@ -485,7 +488,7 @@ RustFS and MinIO accept the same rules through their S3 API.
 
 ```ts
 bucket: { s3: { endpoint: "https://s3.eu-west-1.amazonaws.com", bucket: "cells", prefix: "prod",
-  region: "eu-west-1", accessKeyId, secretAccessKey }, node: "browser-<id>" }
+  region: "eu-west-1", accessKeyId, secretAccessKey }, node: "browser-<id>", format: "celld" }
 ```
 
 `prefix` is the PREFIX in celld's `s3://BUCKET/PREFIX`. Credentials in a page are visible to its

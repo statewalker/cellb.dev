@@ -78,7 +78,8 @@ So are the Workers and Durable Object API details: `do-ids`, `storage-details`, 
 `wd-actor-fetch-rejection` and `do-cross-request-promises` (promises an object makes and another
 request settles, beyond workerd's own `Promise.withResolvers()` test; its `new Promise(executor)`
 cases, `do-cross-request-promises-executor`, are pinned). P09 and Chromium run a
-`judge: "workerd-serve"` scenario over the workerd storage format, as P73 does, so its ids and stored layout are workerd's.
+`judge: "workerd-serve"` scenario over the workerd storage format, as P73 does, so its ids and stored layout are workerd's,
+and every other over celld's (its recording holds celld's ids), whatever the run's default.
 P09 and Chromium (`e2e-browser/celld-projects.spec.ts`) run those with KV namespaces or queues
 (`kv-details`, `queues-api`, `queues-details`) once more in celld's storage format, which runs
 workerd serve's KV and queue services as well, against the same recordings, logs included; P73

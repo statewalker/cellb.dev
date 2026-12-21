@@ -27,11 +27,19 @@ supplies:
 | Port | What it is | Implementations |
 |---|---|---|
 | `OpenCellSql` → `SyncSqlDriver` | a synchronous SQLite database per cell | `nodeSqliteOpener` (node:sqlite), `sahpoolOpener` (SQLite WASM on OPFS), `wasmMemoryOpener` (SQLite WASM in memory), the LTX VFS (`bucket: { ltx }`: SQLite WASM reading a cell's LTX files page by page, [Running in a browser](browser-host.md)) |
-| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime instance closes | `celldBucket` (a fleet bucket), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
-| `Lease` | per-cell ownership with an epoch and a "lost" signal | `celldBucket(...).ownership` |
+| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime instance closes | `workerdBucket` (a workerd cluster's bucket), `celldBucket` (a celld fleet's), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
+| `Lease` | per-cell ownership with an epoch and a "lost" signal | `workerdBucket(...).ownership`, `celldBucket(...).ownership` |
 | `ObjectStore` | a bucket with conditional writes | `s3ObjectStore`, `sqliteObjectStore` (celld dev's local store), `memoryObjectStore`, `filesApiObjectStore`, `idbObjectStore` (IndexedDB) |
 | `Clock` | timers, injectable in tests | `systemClock` |
 | `ValueCodec` | how KV values are stored | V8 serialization (the only codec) |
+
+The runtime keeps its objects in one of two storage formats, which decide ids, the objects' own
+tables and the layout of the data directory, OPFS pool or bucket: workerd's, for new data, or
+celld's, deprecated and kept for data found in it. `chooseStorageFormat`
+(`src/core/storage-format.ts`) takes the format named (the `format` option, the storage's own),
+else the one the storage's data is in (each opener's `storedData()`, `bucketFormatOf`), else
+`CELLB_STORAGE_FORMAT`, else workerd's, and warns once for data kept in celld's
+([Storage formats](workerd-format.md#choosing-one)).
 
 The SQL port is synchronous on purpose: `ctx.storage.sql.exec()` returns rows at once, as on
 Cloudflare. Both drivers are synchronous underneath (node:sqlite, and the SQLite WASM `oo1` API in a

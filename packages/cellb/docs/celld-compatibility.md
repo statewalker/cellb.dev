@@ -7,14 +7,18 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 
 celld is deprecated: CellB's target is full compatibility with workerd, and where workerd and celld
 differ CellB follows workerd. So KV, Queues and Workflows run workerd's own engines, and their data
-no longer moves between celld and CellB ([below](#bindings-keep-cellds-storage)).
+no longer moves between celld and CellB ([below](#bindings-keep-cellds-storage)). celld's storage
+format is deprecated with it: CellB keeps new data in workerd's format, and celld's only where it
+is named or found, a celld fleet's bucket or data an older CellB kept in it (CellB 0.29's
+default), with a warning until it can be converted
+([Storage formats](workerd-format.md#choosing-one), [cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)).
 
 ## Features at a glance
 
 | Feature | celld 0.6.3 | CellB, Node | CellB, browsers | How CellB is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
-| Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
+| Durable Objects / cells | supported | yes, same storage format where named or found (deprecated; new data is workerd's) | yes, the same | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
 | KV | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
 | Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
@@ -114,9 +118,15 @@ those transcripts, and that CellB matches:
 | Object names | `_cf_METADATA.actor_name` restored as `ctx.id.name` when woken by id | the same |
 | Ownership | `own.json` CAS per cell, `nodes/<node>.json` per node, `wake/` index, waker role | the same ([Ownership & durability](ownership-and-durability.md)) |
 
-This is CellB's only format. A cell moves between celld and CellB through one bucket in both
-directions without conversion. A converted cell would no longer be byte-identical, and restore
-bugs would hide in the converter.
+This is CellB's celld storage format, which is deprecated: CellB keeps new data in workerd's
+([Storage formats](workerd-format.md#choosing-one)), and keeps this one where it is named
+(`celldBucket`, `format: "celld"`, `cellb serve --format celld`) or found: a bucket that holds a
+celld fleet (`cells/`, `nodes/`, `wake/`), or a data directory or OPFS pool whose objects' ids are
+celld's, as CellB 0.29 and earlier wrote them by default. Such data keeps working, with one
+warning per storage, until it can be converted (cellb.dev#326). A cell moves between celld and
+CellB through one bucket in both directions without conversion. A converted cell would no longer
+be byte-identical, and restore bugs would hide in the converter. A new bucket that celld nodes are
+to share must name celld's format, for CellB writes workerd's otherwise.
 
 ## Bindings keep celld's storage
 
@@ -212,11 +222,13 @@ unready while a live peer reports pressure. A full celld node may route a new ce
 serves.
 
 `cellb serve` (or `startFleetNode()` from `@statewalker/cellb/node`) puts the pieces together as a
-fleet node, with celld's node flags and environment:
+fleet node, with celld's node flags and environment. On a bucket a celld fleet already holds it
+takes celld's format from the bucket (with the deprecation warning); `--format celld` names it,
+which a new fleet's bucket needs (else the node starts workerd's cluster):
 
 ```sh
 AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
-  cellb serve ./my-project --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 \
+  cellb serve ./my-project --format celld --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 \
     --listen 0.0.0.0:8080 --internal-listen 10.0.0.5:7000
 ```
 

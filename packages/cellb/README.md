@@ -5,8 +5,9 @@ browser and in Node. A Worker module and its Durable Object classes, unmodified,
 SQLite storage, input and output gates, stubs with `fetch` and RPC, alarms, WebSockets, Worker
 Loaders and facets. In a browser the cells live in SQLite on OPFS inside Dedicated Workers and are
 reached through a ServiceWorker; in Node they live in `node:sqlite`. Cells are stored exactly as
-`workerd serve` stores them (or as celld 0.6.3 did), so one cell can move between CellB in a
-browser, CellB in Node and workerd nodes through one bucket.
+`workerd serve` stores them (or, for data already kept so, as celld 0.6.3 did: a deprecated
+format), so one cell can move between CellB in a browser, CellB in Node and workerd nodes through
+one bucket.
 
 ## Why it exists
 
@@ -20,8 +21,10 @@ workerd is the reference, not an afterthought
 ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)). CellB replays the answers of the real
 `workerd serve`, stores cells in its format, speaks its cluster protocol and exports traces and logs
 as it does ([docs/telemetry.md](docs/telemetry.md)), so a cluster can mix workerd nodes, CellB nodes
-and browsers. celld has been folded into workerd (celld.dev leads there); CellB still reads and
-writes celld 0.6.3's format and speaks its peer protocol, so existing celld fleets keep working.
+and browsers. celld has been folded into workerd (celld.dev leads there) and is deprecated: CellB
+keeps new data in workerd's format, still reads and writes celld 0.6.3's where it finds it (a
+celld fleet's bucket, data an older CellB kept in it) and speaks celld's peer protocol, so existing
+celld fleets keep working.
 
 ## How to use it
 
@@ -147,6 +150,11 @@ wherever the folder is served from. Any static host serves it; Node loads it too
   and the files directory `<data>-files` (default: the project's `name`).
 - `bucket`: a fleet bucket, as `loadNodeProject`'s `storage` (a `CellStorage`) and
   `browserProjectRuntime`'s `bucket` (a `BrowserBucket`).
+- `format`: the objects' storage format, `"workerd"` or `"celld"` (deprecated). Default: the one
+  the data or the bucket already holds, else `CELLB_STORAGE_FORMAT` (Node), else workerd's. Data
+  found in celld's format (CellB 0.29's default) keeps it, with one warning per storage, until it
+  can be converted; `format: "celld"` keeps it without the warning
+  ([docs/workerd-format.md](docs/workerd-format.md#choosing-one)).
 - `network`: the addresses the Worker's own `fetch()`, `connect()` and `WebSocket` may reach.
   Public ones only by default, as `workerd serve`: a project that calls a server on 127.0.0.1 or
   the LAN needs `network: PRIVATE_NETWORK` (`{ allow: ["public", "private"] }`, workerd's
@@ -393,9 +401,12 @@ npx cellb serve ./counter --format workerd --internal-listen 10.0.0.2:7000
 ```
 
 Objects move between `workerd serve` and CellB nodes, and calls reach whichever node owns the
-object ([docs/workerd-format.md](docs/workerd-format.md)).
+object ([docs/workerd-format.md](docs/workerd-format.md)). Without `--format` a node takes its
+bucket's: workerd's for a cluster's bucket or a new one, celld's (deprecated) for a celld fleet's.
 
 ### A wrangler project on the bucket of a celld fleet
+
+celld's storage format is deprecated; CellB keeps it for celld fleets that still run.
 
 ```ts
 import { celldBucket } from "@statewalker/cellb";
@@ -421,10 +432,12 @@ await runtime.close(); // releases the cells, so celld can take them at once
 
 To run a project as a node of a celld fleet, next to celld nodes, use `cellb serve`, which takes
 celld's node flags; requests for any cell, at any node, reach the cell's owner
-([A mixed fleet](docs/celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)):
+([A mixed fleet](docs/celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)). On the
+bucket of a running fleet the node takes celld's format from it, with a deprecation warning;
+`--format celld` names it, which a new fleet's bucket needs:
 
 ```sh
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter --format celld \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
 
@@ -548,6 +561,11 @@ docs/               topic pages
   (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
+- **New data is kept in workerd's format.** celld's is deprecated: data found in it (a celld
+  fleet's bucket, a directory or OPFS pool CellB 0.29 wrote by default) keeps it, with a warning,
+  until objects made by `newUniqueId()` there can be converted
+  ([cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)). The format is read from
+  the data, so CellB writes no marker of its own.
 - **KV, Queues and Workflows run workerd's own services** in both storage formats, vendored
   unchanged (`scripts/vendor-workerd-services.mjs`, `scripts/vendor-workerd-workflows.mjs`), so
   they answer as `workerd serve` does, and KV and Queues store what `workerd serve --data-dir`

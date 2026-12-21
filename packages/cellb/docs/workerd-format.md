@@ -1,13 +1,15 @@
 # Storage formats: celld's or workerd's
 
-CellB keeps a Durable Object's state in one of two formats. The format decides three things at
-once, so an object written by one runtime reads the same in the other:
+CellB keeps a Durable Object's state in one of two formats: workerd's, for new data, or celld's,
+which is deprecated and kept for data already in it ([Choosing one](#choosing-one)). The format
+decides three things at once, so an object written by one runtime reads the same in the other:
 
-| | `celld` (default) | `workerd` |
+| | `workerd` (new data) | `celld` (deprecated) |
 |---|---|---|
-| Ids (`idFromName`) | namespace key `cells:v1:<len>:<script>:<Class>` | workerd's `uniqueKey`, `<script>-<Class>` |
-| Tables in the object's database | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_WAKE`, `_cf_FACETS` | `_cf_KV(key, value) WITHOUT ROWID`, `_cf_METADATA(key, value)` with the alarm at key 1 in nanoseconds |
-| Bucket layout | `celldBucket`: `cells/<Class>:<id>/own.json`, LTX files | `workerdBucket`: `v1/do/<ns>/<id>/leader.json`, snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto |
+| Ids (`idFromName`) | workerd's `uniqueKey`, `<script>-<Class>` | namespace key `cells:v1:<len>:<script>:<Class>` |
+| Tables in the object's database | `_cf_KV(key, value) WITHOUT ROWID`, `_cf_METADATA(key, value)` with the alarm at key 1 in nanoseconds | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_WAKE`, `_cf_FACETS` |
+| Data directory, OPFS pool | `workerd serve --data-dir`'s: `<script>-<Class>/<id>.sqlite`, `metadata.sqlite`, `cache/`, the services' `d1/`, `kv/`, `queues/` | a flat file per object, `<Class>_<id>.sqlite` (KV and Queues as in workerd's) |
+| Bucket layout | `workerdBucket`: `v1/do/<ns>/<id>/leader.json`, snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto | `celldBucket`: `cells/<Class>:<id>/own.json`, LTX files |
 
 Both derive ids the same way (HMAC-SHA-256 keyed by the SHA-256 of the namespace key); only the
 key differs. KV values are V8-serialized in both.
@@ -24,9 +26,45 @@ cluster's nodes together: an older node reads only `own.json`.
 
 ## Choosing one
 
-A runtime's format is, in order: its `format` option, its storage's own (`celldBucket` is celld,
-`workerdBucket` is workerd), the environment variable `CELLB_STORAGE_FORMAT=workerd` (Node), else
-celld.
+New data is kept in workerd's format. celld's format is deprecated: CellB still reads and writes
+it, so data already kept in it stays in it, but it is to go once such data can be converted
+([cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326): an object made by
+`newUniqueId()` in celld's format has an id workerd's format does not accept). A runtime's format
+is, in order (`src/core/storage-format.ts`):
+
+1. its `format` option, or its storage's own (`celldBucket` is celld, `workerdBucket` is workerd);
+2. the format of the data it finds: in its data directory (`loadProject(dir, { data })`,
+   `cellb serve --data`; a project's threads, `startProjectShards`, decide together over
+   `data/s<i>`), its OPFS pool, or its bucket (a fleet node's, a browser's `s3`, `opfs`, `idb` or
+   `store`);
+3. `CELLB_STORAGE_FORMAT` (`celld` or `workerd`, Node), which also lets one test suite run in both;
+4. workerd's.
+
+Data found in celld's format keeps it, and each such storage logs one warning (the host's `log`,
+else the console) that names it and says how to keep it without the warning: name the format
+(`format: "celld"`, `cellb serve --format celld`). Data of both formats is refused until the
+format is named. CellB writes no marker of its own to tell: a data directory in workerd's format
+stays byte for byte `workerd serve`'s. What tells them apart:
+
+- A data directory or an OPFS pool in workerd's format holds `workerd serve`'s layout: a
+  directory per namespace (`<script>-<Class>/<id>.sqlite`, `metadata.sqlite`, `<id>.facets`),
+  `cache/` from the start, `d1/`, `cron/`, `workflows/`, a cluster node's `do/` and
+  `__cellb-copies.sqlite`.
+- In celld's format an object's database is a flat file, `<Class>_<id>.sqlite`, and so it was in
+  both formats up to CellB 0.29 (whose default was celld's). The id tells the format: its second
+  half authenticates the first under the namespace key, which differs by format.
+- `files/`, `r2/`, `kv/` and `queues/` tell nothing (R2, KV and Queues run workerd's engines in
+  both formats), nor do CellB's other flat files (D1's cells, the alarm index, the class
+  migration record). A store that holds only those, as one CellB 0.29 started but wrote no object
+  to, is taken as celld's, 0.29's default, unless `CELLB_STORAGE_FORMAT` names one.
+- A bucket holds celld's fleet (`cells/`, `nodes/`, `wake/`) or workerd's cluster (`v1/`); `r2/`
+  is both formats'. A fleet node on a bucket that holds neither starts workerd's cluster, which
+  needs the cluster key (`--cluster-key`, `WORKERD_CLUSTER_KEY`), unless celld's format is named.
+
+A `CellRouter` sees no data: its `format` is the one the shards keep (default: workerd's, unless
+`CELLB_STORAGE_FORMAT=celld`). A browser's shards each read their own pool, so a project whose
+shards all started in celld's format keeps it in each; the LTX stores (a browser's `{ ltx }`
+bucket, `startProjectShards`' `files`) are celld's format only.
 
 ```ts
 // Node: objects on an S3 bucket that workerd instances share.
@@ -42,8 +80,11 @@ const inTab = await loadProject("/apps/my-worker/", {
   bucket: { opfs: "fleet", node: "tab-1", format: "workerd" },
 });
 
-// No bucket: workerd's ids and tables in the local SQLite files only.
-const local = await loadProject("./my-worker", { format: "workerd" });
+// No bucket: workerd's ids and tables in the local SQLite files only (the default for new data).
+const local = await loadProject("./my-worker", { data: "./data" });
+
+// Data an older CellB kept in celld's format, kept so without the deprecation warning.
+const kept = await loadProject("./my-worker", { data: "./old-data", format: "celld" });
 ```
 
 ## What a bucket holds, and for how long
@@ -177,8 +218,9 @@ Tests:
 
 ## The local data directory
 
-On Node, `loadProject(dir, { data, format: "workerd" })` keeps a data directory that
-`workerd serve --experimental <wrangler.jsonc> --data-dir <data>` (1.20261217.1) keeps, file for
+On Node, `loadProject(dir, { data })` keeps a new data directory in workerd's format (as it
+does one `workerd serve` left, or with `format: "workerd"`), and so as
+`workerd serve --experimental <wrangler.jsonc> --data-dir <data>` (1.20261217.1) keeps it, file for
 file, and each starts on the other's (statewalker/cellb.dev#274):
 
 | Path | What |
@@ -239,8 +281,9 @@ fragment's `exportData()` carries the tree, each namespace's `metadata.sqlite` w
 alarm rows, and `importData()` gives each shard its objects' files and only their alarm rows
 (`e2e-browser/fragment-handover.spec.ts`).
 
-A data directory (or an OPFS pool) an earlier CellB wrote (`<Class>_<id>.sqlite` for each object, facets as
+A data directory (or an OPFS pool) an earlier CellB wrote in workerd's format (`<Class>_<id>.sqlite` for each object, facets as
 `<Class>_<id>_facets_<segment>.sqlite`, alarms in `__cellb_alarms.sqlite`, class keys in
 `__cellb_migrations.sqlite`, the name in `_cf_METADATA` key `0x63656c6c`, R2 in `files/r2/`) is
-moved on its first open: files renamed (a file already at its new place wins), alarms and names
+moved on its first open (one in celld's format, CellB 0.29's default, keeps its flat files:
+[Choosing one](#choosing-one)): files renamed (a file already at its new place wins), alarms and names
 into each namespace's `_cf_ALARM`, the class record removed (keys are workerd's from then on).
