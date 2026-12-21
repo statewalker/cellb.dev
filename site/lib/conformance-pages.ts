@@ -22,7 +22,6 @@ interface Example {
   seconds: number;
   logs: boolean;
   needsServer: boolean;
-  assetEtags: boolean;
   judge: "celld" | "workerd";
   knownGap?: string;
   workerdDiffers?: string;
@@ -160,7 +159,7 @@ export default function generate(ctx: GenerateContext): GenerateResult {
         : "",
       "## Run it in this tab",
       "",
-      `The button starts a Dedicated Worker that loads the project with \`loadProject\`, from the folder \`cellb build\` made when this site was built, and runs it on CellB with SQLite WASM on OPFS. Then it sends the requests below and puts each answer next to the one ${e.judge} gave to the same request.${e.seconds > 0 ? ` The run takes about ${e.seconds} s, as the script waits for timers to fire.` : ""}${e.needsServer ? " `{wsserver}` stands for a WebSocket server on 127.0.0.1, where the recording's ran: CellB's internet service refuses loopback addresses by default, as `workerd serve`'s does." : ""}${e.assetEtags ? " A folder loaded over HTTP carries no modification times, so CellB's `ETag` of an asset is the SHA-256 of its bytes (`<etag>`) where `workerd serve`'s holds the file's time: a [documented difference](/services/static-assets/#where-cellb-differs-from-workerd-serve), which the comparison takes as the same." : ""}`,
+      `The button starts a Dedicated Worker that loads the project with \`loadProject\`, from the folder \`cellb build\` made when this site was built, and runs it on CellB with SQLite WASM on OPFS. Then it sends the requests below and puts each answer next to the one ${e.judge} gave to the same request.${e.seconds > 0 ? ` The run takes about ${e.seconds} s, as the script waits for timers to fire.` : ""}${e.needsServer ? " `{wsserver}` stands for a WebSocket server on 127.0.0.1, where the recording's ran: CellB's internet service refuses loopback addresses by default, as `workerd serve`'s does." : ""}`,
       "",
       fence(
         `import { runPanel } from "@site/lib/conformance-run.ts";\nimport example from "@generated/data/${e.name}.json";\ndisplay(runPanel(example));`,

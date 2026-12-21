@@ -5,7 +5,7 @@
 //                          (or workerd) recorded
 //   built/<project>/       the project as `cellb build` writes it (buildProject): wrangler.json,
 //                          worker.js, assets/ and cellb.json, which the pages load with the
-//                          browser's loadProject
+//                          browser's loadProject; built from a copy at the corpus's asset time
 //   vendor/sqlite-vec/     SQLite WASM with sqlite-vec, for the `vectordb` example
 //
 // Run with tsx (`pnpm --filter @statewalker/cellb-docs examples`), which reads cellb's TypeScript
@@ -13,6 +13,7 @@
 // missing. Its outputs are generated: remove .cache/examples/ to rebuild them.
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -23,6 +24,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { setFixedTimes } from "../../packages/cellb/conformance/asset-times.ts";
 import {
   goldenDir,
   type Scenario,
@@ -155,11 +157,21 @@ for (const f of ["sqlite3.mjs", "sqlite3.wasm"])
   copyFileSync(join(vec, f), join(OUT, "vendor/sqlite-vec", f));
 
 const bundles = new Map<string, Promise<void>>();
-rmSync(join(OUT, "built"), { recursive: true, force: true });
+for (const sub of ["built", "sources"]) rmSync(join(OUT, sub), { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
+/**
+ * Builds a project as `workerd serve` recorded it: from a copy whose files all have the corpus's
+ * one modification time (conformance/asset-times.ts; record-workerd-serve.ts gives its copy the
+ * same), so that `cellb build` records that time for each asset and CellB's ETags in a tab are
+ * the recording's. The copy's path is fixed: the bundles are the same from one build to the next.
+ */
 async function writeBundle(project: string, dir: string) {
-  await buildProject(dir, join(OUT, "built", project));
+  const copy = join(OUT, "sources", project);
+  cpSync(dir, copy, { recursive: true });
+  setFixedTimes(copy);
+  await buildProject(copy, join(OUT, "built", project));
+  rmSync(copy, { recursive: true, force: true });
 }
 
 const entries = [];
@@ -200,12 +212,6 @@ for (const [name, s] of Object.entries(scenarios)) {
     seconds: runSeconds(s),
     logs: !!s.logs,
     needsServer: !!s.wsServer,
-    // workerd serve's asset ETags hold each file's time, which a built folder loaded over HTTP
-    // has none of (lib/conformance-run.ts aligns that documented difference; the page says so).
-    assetEtags:
-      s.judge === "workerd-serve" &&
-      !!s.headers?.includes("etag") &&
-      files.some((f) => /^wrangler\.jsonc?$/.test(f.path) && /"assets"\s*:/.test(f.text)),
     // Judged by a workerd recording: through Miniflare (golden-workerd) or `workerd serve`.
     judge: s.judge ? "workerd" : "celld",
     // The example pages run in a tab: a browser-only gap is a known difference there.
@@ -221,5 +227,6 @@ for (const [name, s] of Object.entries(scenarios)) {
   });
 }
 await Promise.all(bundles.values());
+rmSync(join(OUT, "sources"), { recursive: true, force: true });
 writeFileSync(join(OUT, "examples.json"), JSON.stringify(entries, null, 1));
 console.log(`examples: ${entries.length} scenarios, ${bundles.size} projects bundled`);
