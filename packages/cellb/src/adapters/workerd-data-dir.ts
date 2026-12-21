@@ -74,7 +74,8 @@ export function nodeLayoutFiles(root: string): LayoutFiles {
             .map((d) => d.name)
         : [],
     moveDatabase(from, to) {
-      for (const s of ["-wal", ""]) if (existsSync(at(from + s))) renameSync(at(from + s), at(to + s));
+      for (const s of ["-wal", ""])
+        if (existsSync(at(from + s))) renameSync(at(from + s), at(to + s));
     },
   };
 }

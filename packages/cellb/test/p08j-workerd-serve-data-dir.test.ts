@@ -401,7 +401,9 @@ describe.skipIf(!esbuild)("P08j facets deleted as workerd serve deletes them", (
     // a (1) and its b (2) went with the delete; a came back as 1, never got 4.
     expect(workerd).toEqual(["1", "1", '"deleted"', '"deleted"', "2", "1"]);
     // (Reading the databases left their -wal and -shm.)
-    const kept = entries(wd).filter((f) => f.startsWith("facets-Parent/") && !/-(wal|shm)$/.test(f));
+    const kept = entries(wd).filter(
+      (f) => f.startsWith("facets-Parent/") && !/-(wal|shm)$/.test(f),
+    );
     expect(kept).toEqual([
       "facets-Parent/",
       expect.stringMatching(/\.1\.sqlite$/),

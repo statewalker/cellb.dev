@@ -19,19 +19,11 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
-import {
-  moveLegacyAlarms,
-  openAlarmTable,
-  removeLegacyRecord,
-} from "../core/workerd-layout.js";
-import {
-  isPathComponent,
-  moveLegacyDatabases,
-  WorkerdDataLayout,
-} from "./workerd-data-dir.js";
+import { isPathComponent, moveLegacyDatabases, WorkerdDataLayout } from "./workerd-data-dir.js";
 
 const { DatabaseSync } = requireNodeSqlite();
 

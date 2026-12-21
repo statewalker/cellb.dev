@@ -248,7 +248,7 @@ export class DataDirLayout {
    */
   facetDeleter(cellKey: string): (() => string[]) | undefined {
     const o = this.#object(cellKey);
-    if (!o || !o.key.facets.length) return undefined;
+    if (!o?.key.facets.length) return undefined;
     const { key, dir } = o;
     return () => {
       const indexFile = `${dir}/${key.id}.facets`;
