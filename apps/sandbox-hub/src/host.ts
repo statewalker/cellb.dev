@@ -12,7 +12,7 @@
 // Each deploy is a new release folder; the app's Durable Objects keep their data across releases
 // (<dir>/<name>/data). A release that does not load leaves the previous one serving.
 
-import { copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 import type { FetchHandler } from "@statewalker/httpeers-core";
 import { lookupPeer } from "@statewalker/httpeers-core";
@@ -35,6 +35,14 @@ export interface HostedApp {
 }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/**
+ * A database of a data directory under .cellb-data/: celld's flat `<Class>_<id>.sqlite`, or
+ * workerd's layout (`<namespace>/<id>.sqlite`, `<namespace>/metadata.sqlite`, a facet's
+ * `<id>.<n>.sqlite` or `<id>.facets`, a service's `kv/KVNamespace/<id>.sqlite`).
+ */
+const SEED_FILE = /^\.cellb-data\/(?:[\w~-][\w.~-]*\/){0,2}[\w~-][\w.~-]*\.(?:sqlite|facets)$/;
+/** A database file of a data directory, or SQLite's files beside one. */
+const DATABASE = /\.(?:sqlite(?:-journal|-wal|-shm)?|facets)$/;
 const MAX_BYTES = 64 * 1024 * 1024;
 const KEEP_RELEASES = 3;
 
@@ -112,13 +120,18 @@ export function createAppHost(opts: {
       throw new HttpError(400, "a name is lowercase letters, digits and dashes");
     await mayChange(name, by);
     const entries = Object.entries(files);
-    // The preview's data: databases right under .cellb-data/, nothing else there.
+    // The preview's data: a data directory's databases under .cellb-data/, laid out as CellB keeps
+    // them (workerd's `<namespace>/<id>.sqlite`, or celld's flat `<Class>_<id>.sqlite`), nothing
+    // else there.
     const seedFiles: string[] = [];
     for (const [path] of entries) {
       const rel = normalize(path).replace(/^\/+/, "");
       if (!rel.startsWith(".cellb-data/")) continue;
-      if (!/^\.cellb-data\/[^/]+\.sqlite$/.test(rel))
-        throw new HttpError(400, `${path}: .cellb-data/ holds <cell>.sqlite files only`);
+      if (!SEED_FILE.test(rel))
+        throw new HttpError(
+          400,
+          `${path}: .cellb-data/ holds a data directory's databases only (<cell>.sqlite, <namespace>/<id>.sqlite)`,
+        );
       seedFiles.push(rel);
     }
     if (!entries.some(([p]) => p === "/wrangler.json" || p === "/wrangler.jsonc"))
@@ -160,7 +173,8 @@ export function createAppHost(opts: {
     // it while the old one keeps serving, and the old folder goes only once the new one runs.
     const current = apps.get(name)?.meta.data ?? (await savedData(name));
     const currentDir = join(opts.dir, name, current);
-    const hasData = await readdir(currentDir)
+    // A database anywhere in it: workerd's layout keeps them in directories.
+    const hasData = await readdir(currentDir, { recursive: true })
       .then((names) => names.some((n) => n.endsWith(".sqlite")))
       .catch(() => false);
     let freshData: string | undefined;
@@ -169,14 +183,19 @@ export function createAppHost(opts: {
       const dir = join(opts.dir, name, freshData);
       try {
         await mkdir(dir, { recursive: true });
-        await cp(currentDir, dir, {
-          recursive: true,
-          filter: (src) => !/\.sqlite(-journal|-wal|-shm)?$/.test(src),
-        }).catch((err) => {
-          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-        });
-        for (const rel of seedFiles)
-          await copyFile(join(root, rel), join(dir, rel.slice(".cellb-data/".length)));
+        // Its other files (R2's objects and all), not its databases, nor the directories they
+        // leave empty: the seed's layout alone tells the storage format of the new data.
+        for (const rel of await readdir(currentDir, { recursive: true }).catch(() => [])) {
+          const from = join(currentDir, rel);
+          if (DATABASE.test(rel) || !(await stat(from)).isFile()) continue;
+          await mkdir(dirname(join(dir, rel)), { recursive: true });
+          await copyFile(from, join(dir, rel));
+        }
+        for (const rel of seedFiles) {
+          const to = join(dir, rel.slice(".cellb-data/".length));
+          await mkdir(dirname(to), { recursive: true });
+          await copyFile(join(root, rel), to);
+        }
       } catch (err) {
         await rm(dir, { recursive: true, force: true });
         await rm(root, { recursive: true, force: true });

@@ -135,9 +135,13 @@ export default {
 
   // The preview's data travels with a deploy (Ship with "the preview's data": .cellb-data/): a
   // new app starts from it; an existing one keeps its own unless replaceData.
+  // The Counter's database: `<script>-Counter/<id>.sqlite` in workerd's storage format (a new
+  // app's), `Counter_<id>.sqlite` in celld's.
   const dbOf = async (app: string) => {
     const dir = join(hubDir, "apps", app, "data");
-    const name = (await readdir(dir)).find((n) => n.startsWith("Counter") && n.endsWith(".sqlite"));
+    const name = (await readdir(dir, { recursive: true }))
+      .map((n) => n.split("\\").join("/"))
+      .find((n) => /^(?:[\w-]+-Counter\/|Counter_)[0-9a-f]{64}\.sqlite$/.test(n));
     if (!name) throw new Error(`no Counter database in ${dir}`);
     return { name, b64: (await readFile(join(dir, name))).toString("base64") };
   };
@@ -190,7 +194,7 @@ export default {
   expect("a broken data deploy", { status: failed.status, body: await failed.text() }, 422);
   if (!(await onHub(viewer, "/apps/counter2/")).body.includes("#5"))
     throw new Error("a failed data deploy changed the app or its data");
-  // Only <cell>.sqlite files right under .cellb-data/.
+  // Only a data directory's databases under .cellb-data/.
   expect(
     "a bad .cellb-data path",
     await deployAs("counter2", { "/.cellb-data/x.sqlite/y": db.b64 }),
