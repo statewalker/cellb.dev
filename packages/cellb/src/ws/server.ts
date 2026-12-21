@@ -1,5 +1,43 @@
-import { ServerWebSocket } from "@statewalker/webrun-http-browser/sw";
+import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
 import { checkClose, type Frame } from "./frames.js";
+
+/** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
+const NOT_ACCEPTED =
+  "You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.";
+
+/** The host's own `CloseEvent` (browsers), or none (Node 22). */
+const HostCloseEvent = (globalThis as unknown as { CloseEvent?: typeof WsCloseEvent }).CloseEvent;
+
+/** A `close` event as the ends dispatch it: the host's `CloseEvent` where there is one. */
+const newCloseEvent = (init: { code: number; reason: string; wasClean: boolean }): Event =>
+  HostCloseEvent ? new HostCloseEvent("close", init) : new WsCloseEvent("close", init);
+
+/** Lone surrogates replaced with U+FFFD: a WebIDL USVString. */
+const toUSVString = (s: string): string =>
+  (s as { toWellFormed?: () => string }).toWellFormed?.() ??
+  s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+
+/**
+ * The `CloseEvent` global of Worker code, as workerd's: `reason` is a USVString (lone surrogates
+ * become U+FFFD), and Node, which has no `CloseEvent`, gets one. The close events the sockets
+ * dispatch (the host's, or webrun's in Node) are instances of it.
+ */
+export const WorkersCloseEvent = (() => {
+  const Base = HostCloseEvent ?? WsCloseEvent;
+  class CloseEvent extends Base {
+    constructor(type: string, init: { code?: number; reason?: string; wasClean?: boolean } = {}) {
+      const reason = init.reason === undefined ? undefined : toUSVString(String(init.reason));
+      super(type, { ...init, reason });
+    }
+    static [Symbol.hasInstance](v: unknown): boolean {
+      return v instanceof Base || v instanceof WsCloseEvent;
+    }
+  }
+  return CloseEvent;
+})();
+
+type HandlerType = "open" | "message" | "close" | "error";
+type Handler = ((event: Event) => unknown) | object | null;
 
 /**
  * Server ends of this realm that a client may be waiting on, not yet closed: the accepted ones,
@@ -14,8 +52,12 @@ type QueueOf = { _queue: Frame[] };
  * Cloudflare Workers' server-side WebSocket (one end of a WebSocketPair), on
  * webrun-http-browser's `ServerWebSocket` and its frames, with workerd's semantics:
  *
- * - events only after `accept()` (frames that arrive earlier wait), and either end may `send()`
- *   before it (celld does; the frames wait in the port);
+ * - events only after `accept()` (frames that arrive earlier wait), and `send()` before it
+ *   throws a TypeError;
+ * - `send(Blob)` sends the Blob's bytes as a binary message, in order with the other sends;
+ * - the `onopen`/`onmessage`/`onclose`/`onerror` attributes are event handlers: `null` by
+ *   default, a non-object value set is `null`, and the handler runs where it was first set among
+ *   the listeners;
  * - `close()` with no code sends 1005 and waits for the echo however long; the codes Worker code
  *   may send are 1000 and 3000–4999; messages in flight when `close()` was called still arrive;
  * - the heartbeat watch starts with the client's first ping and keeps that period: a pair's ends
@@ -32,13 +74,19 @@ export class CfWebSocket extends ServerWebSocket {
   static readonly READY_STATE_CLOSED = 3;
   extensions: string | null = null;
   #attachment: unknown;
+  /** Sends waiting behind a Blob that is still being read, so that order is kept. */
+  #chain?: Promise<void>;
+  /** `close()` was called behind such sends: it goes out after them. */
+  #closeQueued = false;
+  #halfOpen = false;
+  /** Half-open: the peer's close frame came, this end has not replied yet. */
+  #peerClosed = false;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
     super(port, {
       watch: "first-ping",
       heartbeatPeriod: "first",
-      sendBeforeAccept: true,
       deliverWhileClosing: true,
       defaultCloseCode: 1005,
       closeTimeoutMs: Number.POSITIVE_INFINITY,
@@ -55,8 +103,14 @@ export class CfWebSocket extends ServerWebSocket {
   /** Accepted through ctx.acceptWebSocket() (hibernatable) rather than accept(). */
   hibernatable = false;
 
-  override accept(): void {
+  /**
+   * `accept({ allowHalfOpen: true })`: a close frame from the peer is not echoed. The end stays
+   * CLOSING after its `close` event, and its own `close()` then sends the reply (workerd's
+   * half-open mode; without it the reply is automatic, as `web_socket_auto_reply_to_close`).
+   */
+  override accept(options?: { allowHalfOpen?: boolean }): void {
     if (this.accepted) return;
+    this.#halfOpen = options?.allowHalfOpen === true;
     try {
       super.accept();
     } catch {
@@ -65,9 +119,81 @@ export class CfWebSocket extends ServerWebSocket {
     serverEnds.add(this);
   }
 
-  override send(data: string | ArrayBuffer | ArrayBufferView): void {
-    if (this.readyState !== 1) throw new TypeError("Can't call WebSocket send() after close().");
-    super.send(data);
+  /**
+   * As workerd: an end not accepted yet refuses to send (TypeError); a Blob is sent as a binary
+   * message of its bytes, counted in `bufferedAmount` at once and sent in the order of the
+   * `send()` calls around it.
+   */
+  override send(data: string | ArrayBuffer | ArrayBufferView | Blob): void {
+    if (this.readyState !== 1 || this.#closeQueued)
+      throw new TypeError("Can't call WebSocket send() after close().");
+    if (!this.accepted) throw new TypeError(NOT_ACCEPTED);
+    if (typeof Blob !== "undefined" && data instanceof Blob) {
+      const blob = data;
+      this._reserve(blob.size);
+      this.#enqueue(async () => this._sendData(await blob.arrayBuffer(), true));
+      return;
+    }
+    if (!this.#chain) {
+      super.send(data as string | ArrayBuffer | ArrayBufferView);
+      return;
+    }
+    // Behind a Blob still being read: copied now, as send() must not see later changes.
+    const payload = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer
+      : data instanceof ArrayBuffer
+        ? data.slice(0)
+        : String(data);
+    this.#enqueue(async () => this._sendData(payload));
+  }
+
+  override close(code?: number, reason?: string): void {
+    if (this.#peerClosed && this.readyState === 2) {
+      // Half-open: the peer's close event was dispatched; this is the reply, and the end is done.
+      this.checkClose(code, reason);
+      this.#peerClosed = false;
+      this._post({ t: "c", code: code ?? 1005, reason: reason ?? "" });
+      this._state = 3;
+      this._onClosed();
+      const port = this._port;
+      if (port) {
+        port.onmessage = null;
+        try {
+          port.close();
+        } catch {}
+      }
+      this._wakeDrainWaiters();
+      return;
+    }
+    if (!this.#chain || this.readyState !== 1) {
+      super.close(code, reason);
+      return;
+    }
+    // After the Blobs still being read, which were sent before it.
+    this.checkClose(code, reason);
+    this.#closeQueued = true;
+    this.#enqueue(async () => {
+      this.#closeQueued = false;
+      super.close(code, reason);
+    });
+  }
+
+  protected override _onCloseFrame(code: number, reason: string): void {
+    if (!this.#halfOpen || this.readyState !== 1) {
+      super._onCloseFrame(code, reason);
+      return;
+    }
+    this._state = 2;
+    this.#peerClosed = true;
+    this.dispatchEvent(newCloseEvent({ code, reason, wasClean: true }));
+  }
+
+  #enqueue(task: () => Promise<void>): void {
+    const run = (this.#chain ?? Promise.resolve()).then(task).catch(() => {});
+    this.#chain = run;
+    void run.then(() => {
+      if (this.#chain === run) this.#chain = undefined;
+    });
   }
 
   protected override checkClose(code: number | undefined, reason: string | undefined): void {
@@ -77,6 +203,66 @@ export class CfWebSocket extends ServerWebSocket {
   protected override _onClosed(): void {
     serverEnds.delete(this);
     super._onClosed();
+  }
+
+  /** The event handler attributes' values, and the listener each one was registered with. */
+  #handlers: Partial<Record<HandlerType, { value: Handler; listener?: (event: Event) => void }>> =
+    {};
+
+  #getHandler(type: HandlerType): Handler {
+    return this.#handlers[type]?.value ?? null;
+  }
+
+  /**
+   * HTML's event handler attributes: a non-object is `null`; the first non-null value adds a
+   * listener that calls whatever the attribute holds when the event comes (a non-callable object
+   * is kept, never called), so a later value keeps the first one's place; `null` removes it.
+   */
+  #setHandler(type: HandlerType, value: unknown): void {
+    const v = (typeof value === "object" && value !== null) || typeof value === "function";
+    const handler = v ? (value as Handler) : null;
+    const slot = this.#handlers[type];
+    if (handler === null) {
+      if (slot?.listener) this.removeEventListener(type, slot.listener);
+      delete this.#handlers[type];
+      return;
+    }
+    if (slot) {
+      slot.value = handler;
+      return;
+    }
+    const entry: { value: Handler; listener?: (event: Event) => void } = { value: handler };
+    entry.listener = (event) => {
+      const fn = entry.value;
+      if (typeof fn === "function") (fn as (event: Event) => unknown).call(this, event);
+    };
+    this.#handlers[type] = entry;
+    this.addEventListener(type, entry.listener);
+  }
+
+  get onopen(): Handler {
+    return this.#getHandler("open");
+  }
+  set onopen(value: Handler) {
+    this.#setHandler("open", value);
+  }
+  get onmessage(): Handler {
+    return this.#getHandler("message");
+  }
+  set onmessage(value: Handler) {
+    this.#setHandler("message", value);
+  }
+  get onclose(): Handler {
+    return this.#getHandler("close");
+  }
+  set onclose(value: Handler) {
+    this.#setHandler("close", value);
+  }
+  get onerror(): Handler {
+    return this.#getHandler("error");
+  }
+  set onerror(value: Handler) {
+    this.#setHandler("error", value);
   }
 
   serializeAttachment(v: unknown): void {
@@ -103,9 +289,38 @@ export class CfWebSocket extends ServerWebSocket {
 }
 
 /** The host's own WebSocket (Node's, or the browser's): the client sockets Worker code opens. */
+interface HostSocket {
+  readonly readyState: number;
+  get binaryType(): string;
+  set binaryType(value: string);
+  send(data: unknown): void;
+}
 const HostWebSocket = (
-  globalThis as { WebSocket?: new (url: string, p?: string | string[]) => object }
+  globalThis as { WebSocket?: new (url: string, p?: string | string[]) => HostSocket }
 ).WebSocket;
+
+/**
+ * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only
+ * "blob" and "arraybuffer", exactly (Node's also takes "BLOB"), and `send()` while CONNECTING
+ * throws workerd's TypeError, or, with `pedantic_wpt`, the host's InvalidStateError (the
+ * standard's).
+ */
+function workerdClientClass(pedantic: boolean) {
+  if (!HostWebSocket) return undefined;
+  const Host = HostWebSocket;
+  return class WebSocket extends Host {
+    override get binaryType(): string {
+      return super.binaryType;
+    }
+    override set binaryType(value: string) {
+      if (value === "blob" || value === "arraybuffer") super.binaryType = value;
+    }
+    override send(data: unknown): void {
+      if (!pedantic && this.readyState === 0) throw new TypeError(NOT_ACCEPTED);
+      super.send(data);
+    }
+  };
+}
 
 /**
  * The `WebSocket` global of Worker code. On workerd one class covers both ends of a
@@ -114,14 +329,15 @@ const HostWebSocket = (
  * `WebSocket.prototype.deserializeAttachment.call(ws)` and compares `readyState` with
  * `WebSocket.READY_STATE_OPEN`. So its prototype is the server end's (`CfWebSocket`), its
  * statics are workerd's, `instanceof` holds for both kinds, and `new WebSocket(url)` still opens
- * the host's client socket.
+ * the host's client socket (`workerdClientClass`). `pedantic`: the project's `pedantic_wpt`.
  */
-export const WorkersWebSocket = (() => {
+function workersWebSocketClass(pedantic: boolean) {
+  const Client = workerdClientClass(pedantic);
   function WebSocket(this: unknown, url: string, protocols?: string | string[]): object {
     if (!new.target)
       throw new TypeError("Failed to construct 'WebSocket': Please use the 'new' operator.");
-    if (!HostWebSocket) throw new Error("WebSocket clients are not available in this realm.");
-    return new HostWebSocket(url, protocols);
+    if (!Client) throw new Error("WebSocket clients are not available in this realm.");
+    return new Client(url, protocols);
   }
   WebSocket.prototype = CfWebSocket.prototype;
   const states = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 } as const;
@@ -140,7 +356,12 @@ export const WorkersWebSocket = (() => {
     readonly CLOSING: 2;
     readonly CLOSED: 3;
   };
-})();
+}
+
+/** The `WebSocket` global of Worker code (see `workersWebSocketClass`). */
+export const WorkersWebSocket = workersWebSocketClass(false);
+/** The `WebSocket` global of a project with the `pedantic_wpt` compatibility flag. */
+export const PedanticWorkersWebSocket = workersWebSocketClass(true);
 
 /** `new WebSocketPair()` → `{ 0: client, 1: server }`, entangled over a MessageChannel. */
 export class WebSocketPair {

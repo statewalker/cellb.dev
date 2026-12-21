@@ -42,21 +42,14 @@ export const differs: Record<string, string> = {
   "wd-actor-stub": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
-  "ws-details": CELLD("celld's WebSocket behaviour, where workerd's differs"),
-  wsclient: CELLD("celld's WebSocket behaviour, where workerd's differs"),
-  "wd-websocket-constructor-gaps": "the host's own WebSocket classes (as in docs/gaps.md)",
+  // Not a WebSocket difference: workerd serve with a wrangler.jsonc connects only to public
+  // addresses (its docs' cloudflare-compat.md), so its socket to the 127.0.0.1 reference server
+  // never opens and nothing is stored. CellB lets Worker code reach loopback (#388).
+  wsclient: "loopback: workerd serve refuses to connect to 127.0.0.1, CellB connects",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
   "wd-sql-cursor-close": CELLD(
     "celld's message for a DROP while a stepped cursor is open, which workerd's assertion does not match (statewalker/cellb.dev#338)",
   ),
   "wd-actor-cross-context-promise":
     "a settlement from another request runs during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
-  "wd-websocket-allow-half-open":
-    "readyState after a half-open close: CLOSED, as celld, not CLOSING (statewalker/cellb.dev#337)",
-  "wd-websocket-handlers": "the onX handler attributes (statewalker/cellb.dev#337)",
-  "wd-websocket-send-before-open":
-    "send() before accept() does not throw (statewalker/cellb.dev#337)",
-  "wd-websocket-send-before-open-legacy":
-    "send() before accept(), and InvalidStateError without pedantic_wpt (statewalker/cellb.dev#337)",
-  "wd-websocket-send-blob": "send(Blob) sends '[object Blob]' (statewalker/cellb.dev#337)",
 };

@@ -330,6 +330,9 @@ async function importWorkerCode(
     WebSocketPair: flags.includes("websocket_standard_binary_type")
       ? workersGlobals.StandardWebSocketPair
       : workersGlobals.WebSocketPair,
+    WebSocket: flags.includes("pedantic_wpt")
+      ? workersGlobals.PedanticWebSocket
+      : workersGlobals.WebSocket,
   };
   if ("site" in code) {
     workersHostRegistry({

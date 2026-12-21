@@ -79,12 +79,12 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             cause: e,
           });
         }
-        // A WebSocket answer to a request that did not ask for one fails (workerd, celld):
-        // the stub rejects and the server end sees an abnormal close.
+        // A WebSocket answer to a request that did not ask for one fails: the stub rejects with
+        // workerd's TypeError (celld's is an Error), and the server end sees an abnormal close.
         const ws = (res as { webSocket?: unknown }).webSocket;
         if (res.status === 101 && ws && req.headers.get("upgrade")?.toLowerCase() !== "websocket")
-          throw new Error(
-            "rejected: Error: a WebSocket response to a request without Upgrade: websocket",
+          throw new TypeError(
+            'Worker tried to return a WebSocket in a response to a request which did not contain the header "Upgrade: websocket".',
           );
         return res;
       });

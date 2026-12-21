@@ -59,6 +59,7 @@ Object.assign(globalThis, {
   Request: workersGlobals.CellsRequest,
   Response: workersGlobals.CellsResponse,
   WebSocket: workersGlobals.WebSocket,
+  CloseEvent: workersGlobals.CloseEvent,
   WebSocketPair: workersGlobals.WebSocketPair,
   WebSocketRequestResponsePair: workersGlobals.WebSocketRequestResponsePair,
 });

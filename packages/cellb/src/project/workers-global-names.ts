@@ -11,6 +11,7 @@ export const WORKERS_GLOBAL_NAMES = [
   "HTMLRewriter",
   "WebSocketRequestResponsePair",
   "WebSocket",
+  "CloseEvent",
 ] as const;
 
 /**

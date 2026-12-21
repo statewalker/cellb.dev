@@ -510,8 +510,10 @@ export function createProjectRuntime(
       sqlExtensions.push("sqlite_vec"); // vec0 virtual tables, as on celld
     else if (f === "nodejs_compat" || f === "nodejs_compat_v2")
       continue; // the host's bundler maps node:*
-    else if (f === "websocket_standard_binary_type")
-      continue; // the host picks the project's WebSocketPair
+    else if (f === "websocket_standard_binary_type" || f === "pedantic_wpt")
+      continue; // the host picks the project's WebSocketPair and WebSocket
+    else if (f === "web_socket_auto_reply_to_close")
+      continue; // the ends reply to a close frame unless accepted with allowHalfOpen
     else if (
       f === "nodejs_compat_populate_process_env" ||
       f === "nodejs_compat_do_not_populate_process_env"

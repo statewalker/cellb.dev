@@ -62,6 +62,12 @@ Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): Cell
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 
+WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
+`workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
+`onX` handlers, half-open closes, the client socket and `CloseEvent`). `wsclient` stays with celld:
+`workerd serve` refuses its client socket to the loopback reference server (see
+`workerd-serve-differs.ts`).
+
 A scenario may restart its runtime (a `{ restart: true }` step): `record-workerd-serve.ts` stops
 `workerd serve` and starts it again on the same data directory, and CellB's runners close the
 runtime and load the project again on the same cells (files in Node, the OPFS pool in Chromium).

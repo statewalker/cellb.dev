@@ -20,7 +20,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Cron triggers | supported | yes | yes | `cron` |
 | Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, CellB passes it) |
+| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, the last two judged by `workerd serve` |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
 | Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |
@@ -68,8 +68,13 @@ those transcripts, and that CellB matches:
   `R2 <op> (binding <NAME>): …`), with workerd's checks (a Queue takes any delay, KV refuses `"."`),
   message ids of 32 hex digits and `bytes` bodies as an `ArrayBuffer` in `queue()`
   ([KV](services/kv.md), [Queues](services/queues.md), [R2](services/r2.md)).
-- Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
-  refuses).
+- A `WebSocketPair` end refuses `send()` before `accept()` with a TypeError, as workerd does
+  (celld queues the frame), and a stub's `fetch()` answered with a WebSocket to a request without
+  `Upgrade: websocket` rejects with workerd's TypeError (celld's is an Error).
+- WebSockets otherwise follow workerd where celld differs: `send(Blob)` sends the Blob's bytes
+  (celld sends `"[object Blob]"`), the `onX` attributes are event handlers, `accept({
+  allowHalfOpen: true })` keeps an end CLOSING after the peer's close, and `send()` on a
+  `new WebSocket()` while CONNECTING throws TypeError (InvalidStateError with `pedantic_wpt`).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise (loaded Workers always get the
   latter). `webSocketMessage()` of a hibernatable socket always receives an `ArrayBuffer`.

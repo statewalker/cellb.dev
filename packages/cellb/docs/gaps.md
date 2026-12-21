@@ -12,8 +12,6 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 |---|---|
 | `wd-sql-default` | CellB and celld stop at the same assertion, `sql.ingest()`'s syntax error, which CellB words as celld does (`sql-ingest` agrees), but celld's report of it carries celld's own stack frames. |
 | `wd-actor-fetch-rejection` | No global `addEventListener('unhandledrejection')` in Node; celld's own `assert` rethrows its `rejected: … [at …]` error. |
-| `wd-websocket-hibernation` | The other way round: celld fails this workerd test with an error that reads "got" followed by an empty value; CellB passes it, as workerd does. |
-| `wd-websocket-constructor-gaps` | The host's own classes: Node's `WebSocket` takes `'BLOB'` as `'blob'`, and Chromium's `CloseEvent` keeps lone surrogates in a close reason. |
 | `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`, the props of `getDurableObjectClass(name, { props })`, and `facetUafRegression` (it needs `gc()`). celld fails most of them too (it refuses `allowExperimental` and stubs in `env`). |
 | `miniflare2-details-relative-url` | A stub's `fetch()` of a relative URL: celld passes it to the object, which fails on `new URL()`; CellB rejects at the stub, as workerd does. |
 
@@ -139,7 +137,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   name. A persistent stub does not cross to another node or into a loaded Worker's isolate.
 - **`global_fetch_strictly_public` is accepted, not enforced.** `fetch` from Worker code still
   reaches private and loopback addresses, as in local development, where the services a project
-  calls often run on the same machine.
+  calls often run on the same machine. So do `new WebSocket(url)` client sockets: `workerd serve`
+  with a wrangler configuration connects only to public addresses, so the `wsclient` scenario,
+  whose WebSocket server listens on `127.0.0.1`, stores a message on CellB and none on workerd.
 - **`version_metadata` names each load.** Every load of a project is a deploy of its own: a new
   random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` throws

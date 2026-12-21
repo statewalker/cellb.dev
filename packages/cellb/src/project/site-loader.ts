@@ -51,6 +51,7 @@ export function workersHostRegistry(entries: {
   HTMLRewriter: unknown;
   WebSocketRequestResponsePair?: unknown;
   WebSocket?: unknown;
+  CloseEvent?: unknown;
 }): void {
   const map = new Map<string, unknown>([
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],

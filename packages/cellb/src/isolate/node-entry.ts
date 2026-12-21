@@ -6,6 +6,7 @@ import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry
 import {
   CellsRequest,
   CellsResponse,
+  CloseEvent,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
@@ -56,6 +57,7 @@ registerHooks?.({
 Object.assign(globalThis, {
   Request: CellsRequest,
   Response: CellsResponse,
+  CloseEvent,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,

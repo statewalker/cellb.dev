@@ -66,6 +66,10 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "global_fetch_strictly_public",
   "assets_navigation_prefers_asset_serving",
   "assets_navigation_has_no_effect",
+  // The project's WebSocket: send() while CONNECTING throws the standard's InvalidStateError.
+  "pedantic_wpt",
+  // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
+  "web_socket_auto_reply_to_close",
 ] as const;
 
 export type BindingSupport =

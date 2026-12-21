@@ -338,12 +338,74 @@ describe("P07w a WebSocketPair's ends keep workerd's semantics", () => {
     expect((await closed).code).toBe(1005);
   });
 
-  it("either end may send before accept(); the frames wait for the other end", async () => {
+  it("an end sends only once accepted (TypeError before, as workerd); frames wait for the other end", async () => {
     const [client, server] = pair();
+    expect(() => server.send("too early")).toThrow(TypeError);
+    expect(() => client.send("too early")).toThrow(TypeError);
+    server.accept();
     server.send("early");
     const got = next<MessageEvent>(client, "message");
     client.accept();
     expect((await got).data).toBe("early");
+  });
+
+  it("send(Blob) sends its bytes, counted at once, in order with the other sends", async () => {
+    const [client, server] = pair();
+    client.binaryType = "arraybuffer";
+    client.accept();
+    server.accept();
+    const got: unknown[] = [];
+    const all = new Promise<void>((resolve) =>
+      client.addEventListener("message", (e) => {
+        got.push((e as MessageEvent).data);
+        if (got.length === 3) resolve();
+      }),
+    );
+    server.send("a");
+    server.send(new Blob(["bcd"]));
+    expect(server.bufferedAmount).toBe(4);
+    server.send("e");
+    server.close(1000, "done");
+    await all;
+    expect(got[0]).toBe("a");
+    expect(new TextDecoder().decode(got[1] as ArrayBuffer)).toBe("bcd");
+    expect(got[2]).toBe("e");
+  });
+
+  it("onX attributes are event handlers: null by default, kept at their first place", async () => {
+    const [client, server] = pair();
+    expect(server.onmessage).toBeNull();
+    server.onmessage = 2 as never;
+    expect(server.onmessage).toBeNull();
+    client.accept();
+    server.accept();
+    const order: string[] = [];
+    const done = new Promise<void>((resolve) => {
+      server.addEventListener("message", () => order.push("a"));
+      server.onmessage = () => order.push("wrong");
+      server.addEventListener("message", () => {
+        order.push("c");
+        resolve();
+      });
+      server.onmessage = (e: MessageEvent) => order.push(`b:${e.data}`);
+    });
+    client.send("hi");
+    await done;
+    expect(order).toEqual(["a", "b:hi", "c"]);
+  });
+
+  it("accept({ allowHalfOpen: true }) does not reply to a close: CLOSING until close()", async () => {
+    const [client, server] = pair();
+    client.accept({ allowHalfOpen: true });
+    server.accept();
+    const closed = next<CloseEvent>(client, "close");
+    const serverClosed = next<CloseEvent>(server, "close");
+    server.close(1000, "server closing");
+    expect(await closed).toMatchObject({ code: 1000, wasClean: true });
+    expect(client.readyState).toBe(2);
+    client.close(1000, "client reply");
+    expect(client.readyState).toBe(3);
+    expect(await serverClosed).toMatchObject({ code: 1000, reason: "client reply" });
   });
 
   it("Worker code may not send 1001; goAway() does, for the ends accepted here", async () => {
