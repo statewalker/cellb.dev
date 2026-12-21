@@ -442,10 +442,12 @@ describe("P08l a fleet node's bucket", () => {
 
 describe("P08l the threads of startProjectShards", () => {
   // An object's id routes it to its thread, and is computed in the format: the threads agree.
-  const writes = async (data: string, log: (m: string) => void) => {
+  // Each write makes an object of `newUniqueId()`, on a thread its random id picks: `until` keeps
+  // writing (64 writes at most) until what it waits for is there.
+  const writes = async (data: string, log: (m: string) => void, until = () => true) => {
     const app = await startProjectShards({ shards: 2, dir: PROJECT, data, log });
     try {
-      for (let i = 0; i < 4; i++)
+      for (let i = 0; i < 4 || (!until() && i < 64); i++)
         expect((await app.fetch(new Request("http://x/write"))).status).toBe(200);
     } finally {
       await app.close();
@@ -458,14 +460,15 @@ describe("P08l the threads of startProjectShards", () => {
     const data = temp();
     dataOf029("celld", join(data, "s0"));
     const log = vi.fn();
-    await writes(data, log);
+    const inS1 = () =>
+      existsSync(join(data, "s1")) &&
+      entries(join(data, "s1")).some((e) => /^SqlOnly_[0-9a-f]{64}\.sqlite$/.test(e));
+    await writes(data, log, inS1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log.mock.calls[0][0]).toContain(data);
     expect(workerdEntries(join(data, "s0"))).toEqual([]);
     expect(workerdEntries(join(data, "s1"))).toEqual([]);
-    expect(entries(join(data, "s1")).some((e) => /^SqlOnly_[0-9a-f]{64}\.sqlite$/.test(e))).toBe(
-      true,
-    );
+    expect(inS1()).toBe(true);
   }, 60_000);
 
   it("empty directories: workerd's in every thread, no warning", async () => {
