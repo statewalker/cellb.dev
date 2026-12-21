@@ -13,11 +13,24 @@ import {
 } from "@statewalker/webrun-rpc";
 import { cross, pipeTo, rpcPromise, STUB } from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
-import { byteEntries, presentHeaders } from "../ws/fetch-text.js";
+import {
+  byteEntries,
+  immutableHeaders,
+  isImmutableHeaders,
+  presentHeaders,
+} from "../ws/fetch-text.js";
 import type { Frame } from "../ws/frames.js";
 import { CellsResponse, CfWebSocket, takeClientEnd } from "../ws/server.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
-import { hostRequest, hostResponse, presentRequest, presentResponse } from "../ws/workers-fetch.js";
+import {
+  hasStatusText,
+  hostRequest,
+  hostResponse,
+  presentRequest,
+  presentResponse,
+  presentSentResponse,
+  withStatusText,
+} from "../ws/workers-fetch.js";
 
 /**
  * Isolation for loaded Workers (celld runs each in its own V8 isolate): the loaded code runs
@@ -141,11 +154,12 @@ export function isolatePort(
 /**
  * A fetch over a new port of `mux`; the URL rides in the meta (the HTTP/1.1 wire drops its scheme).
  * The wire carries the bytes the host holds; Worker code reads the answer as workerd's Response
- * (statewalker/cellb.dev#530).
+ * (statewalker/cellb.dev#530), its status text the reason phrase it was sent with, an empty one
+ * too (statewalker/cellb.dev#274).
  */
 async function fetchOver(mux: PortMux, meta: object, req: Request): Promise<Response> {
   const sent = hostRequest(req);
-  return presentResponse(
+  return presentSentResponse(
     await fetchOverDuplex(
       (input) =>
         (async function* () {
@@ -252,7 +266,7 @@ async function upgradeOver(mux: PortMux, meta: object, req: Request): Promise<Re
             ),
           );
         resolve(
-          presentResponse(
+          presentSentResponse(
             new Response(nullBody(head.status) ? null : head.body, {
               status: head.status,
               statusText: head.statusText,
@@ -387,8 +401,14 @@ class Bodies {
  * when read. Anything else is returned as it is.
  */
 function toWire(v: unknown, bodies: Bodies): unknown {
-  // The bytes the host holds, whichever class presents them (fetch-text.ts).
-  if (v instanceof NativeHeaders) return { [WIRE]: "headers", entries: byteEntries(v) };
+  // The bytes the host holds, whichever class presents them (fetch-text.ts); Headers Worker code
+  // cannot change stay so (workerd keeps their guard, statewalker/cellb.dev#274).
+  if (v instanceof NativeHeaders)
+    return {
+      [WIRE]: "headers",
+      entries: byteEntries(v),
+      ...(isImmutableHeaders(v) ? { immutable: true } : {}),
+    };
   if (v instanceof NativeReadableStream) return { [WIRE]: "stream", body: bodies.add(v) };
   if (v instanceof NativeResponse) {
     if ((v as { webSocket?: unknown }).webSocket)
@@ -396,12 +416,13 @@ function toWire(v: unknown, bodies: Bodies): unknown {
         "A WebSocket response cannot be passed in an RPC call; return it from fetch().",
         "DataCloneError",
       );
+    // As workerd serializes one: its status text if it has one (an empty one too), no URL.
     const res = hostResponse(v);
     return {
       [WIRE]: "response",
       status: res.status,
       statusText: res.statusText,
-      url: res.url,
+      ...(res.statusText === "" && hasStatusText(v) ? { emptyStatusText: true } : {}),
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
     };
@@ -461,8 +482,10 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
   const body = (id: number | null) => (id === null ? null : remoteBody(mux, id, release));
   switch (v[WIRE]) {
     // Worker code reads them as workerd's (statewalker/cellb.dev#530).
-    case "headers":
-      return presentHeaders(new Headers(v.entries));
+    case "headers": {
+      const headers = presentHeaders(new Headers(v.entries));
+      return v.immutable ? immutableHeaders(headers) : headers;
+    }
     case "stream":
       return body(v.body);
     case "response": {
@@ -485,8 +508,8 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
       }
-      if (v.url) Object.defineProperty(res, "url", { value: v.url, enumerable: true });
-      return presentResponse(res);
+      presentResponse(res);
+      return v.emptyStatusText ? withStatusText(res, "") : res;
     }
     case "request":
       return presentRequest(

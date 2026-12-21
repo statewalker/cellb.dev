@@ -14,7 +14,9 @@ import {
   holdsNonAscii,
   hostHeadersOf,
   hostReasonBytes,
+  immutableHeaders,
   inherits,
+  isImmutableHeaders,
   nonAscii,
   presentHeaders,
   presentsText,
@@ -29,6 +31,7 @@ import { CellsRequest } from "./upgrade.js";
 /** The host's own classes, as this module sees them (it is external to user bundles). */
 const HostRequest = globalThis.Request;
 const HostResponse = globalThis.Response;
+const HostHeaders = globalThis.Headers;
 const hostStatusText = Object.getOwnPropertyDescriptor(HostResponse.prototype, "statusText")
   ?.get as (this: Response) => string;
 
@@ -48,6 +51,121 @@ export function statusTextOf(res: Response): string {
 function statusBytesOf(res: Response): string {
   const text = statusTexts.get(res);
   return text === undefined ? hostStatusText.call(res) : hostReasonBytes(utf8Bytes(text));
+}
+
+/**
+ * Responses whose status text was set to "" (by Worker code, or by a server's status line): on
+ * workerd their `statusText` holds "" rather than none, so they cross a Worker boundary and reach
+ * a client with an empty reason phrase (`HTTP/1.1 404 `). A response whose status text is unset
+ * reads "" as well, and is sent with workerd's default reason phrase (`defaultStatusText`).
+ */
+const emptyStatusTexts = new WeakSet<Response>();
+
+/** Whether `res` has a status text of its own: workerd's `statusText` is not none. */
+export const hasStatusText = (res: Response): boolean =>
+  emptyStatusTexts.has(res) || statusTextOf(res) !== "";
+
+/** workerd's reason phrases for the statuses it knows (api/http.c++'s defaultStatusText). */
+const REASON_PHRASES: Record<number, string> = {
+  100: "Continue",
+  101: "Switching Protocols",
+  102: "Processing",
+  103: "Early Hints",
+  200: "OK",
+  201: "Created",
+  202: "Accepted",
+  203: "Non-Authoritative Information",
+  204: "No Content",
+  205: "Reset Content",
+  206: "Partial Content",
+  207: "Multi-Status",
+  208: "Already Reported",
+  226: "IM Used",
+  300: "Multiple Choices",
+  301: "Moved Permanently",
+  302: "Found",
+  303: "See Other",
+  304: "Not Modified",
+  305: "Use Proxy",
+  307: "Temporary Redirect",
+  308: "Permanent Redirect",
+  400: "Bad Request",
+  401: "Unauthorized",
+  402: "Payment Required",
+  403: "Forbidden",
+  404: "Not Found",
+  405: "Method Not Allowed",
+  406: "Not Acceptable",
+  407: "Proxy Authentication Required",
+  408: "Request Timeout",
+  409: "Conflict",
+  410: "Gone",
+  411: "Length Required",
+  412: "Precondition Failed",
+  413: "Payload Too Large",
+  414: "URI Too Long",
+  415: "Unsupported Media Type",
+  416: "Range Not Satisfiable",
+  417: "Expectation Failed",
+  418: "I'm a teapot",
+  421: "Misdirected Request",
+  422: "Unprocessable Entity",
+  423: "Locked",
+  424: "Failed Dependency",
+  426: "Upgrade Required",
+  428: "Precondition Required",
+  429: "Too Many Requests",
+  431: "Request Header Fields Too Large",
+  451: "Unavailable For Legal Reasons",
+  500: "Internal Server Error",
+  501: "Not Implemented",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+  505: "HTTP Version Not Supported",
+  506: "Variant Also Negotiates",
+  507: "Insufficient Storage",
+  508: "Loop Detected",
+  510: "Not Extended",
+  511: "Network Authentication Required",
+};
+
+/**
+ * The reason phrase workerd sends for `status` when the response has no status text of its own:
+ * its own for a status it knows, else the status's class (`299 Successful`, `599 Server Error`),
+ * else "" (`Response.error()`'s 0).
+ */
+export function defaultStatusText(status: number): string {
+  const known = REASON_PHRASES[status];
+  if (known !== undefined) return known;
+  if (status >= 200 && status < 300) return "Successful";
+  if (status >= 300 && status < 400) return "Redirection";
+  if (status >= 400 && status < 500) return "Client Error";
+  if (status >= 500 && status < 600) return "Server Error";
+  return "";
+}
+
+/**
+ * The reason phrase `res` crosses a Worker boundary and reaches a client with (workerd's
+ * `Response::getReasonPhrase()`): its status text, else the status's default.
+ */
+export const reasonPhrase = (res: Response): string =>
+  hasStatusText(res) ? statusTextOf(res) : defaultStatusText(res.status);
+
+/**
+ * Whether a status line carries `text` as it is, from one host to another: printable ASCII, not
+ * empty (a reader takes an empty reason phrase for none, and decodes other bytes its own way).
+ */
+export const lineCarries = (text: string): boolean => /^[\t\x20-\x7e]+$/.test(text);
+
+/**
+ * `res` with the status text `text` for Worker code, without a copy: what a link carried beside
+ * its status line (`lineCarries`), an empty one too.
+ */
+export function withStatusText<R extends Response>(res: R, text: string): R {
+  if (statusTextOf(res) !== text) statusTexts.set(res, text);
+  if (text === "") emptyStatusTexts.add(res);
+  return res;
 }
 
 /** RequestInit's members, read one by one from an init that is not a plain object (a Request). */
@@ -106,7 +224,10 @@ export class WorkersRequest extends CellsRequest {
   }
 
   override clone(): Request {
-    return presentRequest(super.clone());
+    const copy = presentRequest(super.clone());
+    // workerd's clone keeps the guard of the headers it copies.
+    if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
+    return copy;
   }
 }
 
@@ -120,7 +241,7 @@ type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
 function hostResponseInit(
   init: WorkersResponseInit | Response | null | undefined,
   pedantic: boolean,
-): { init: WorkersResponseInit; text?: string } {
+): { init: WorkersResponseInit; text?: string; empty?: boolean } {
   if (init === undefined || init === null) return { init: {} };
   if (init instanceof HostResponse) {
     const text = statusTexts.get(init);
@@ -132,6 +253,7 @@ function hostResponseInit(
         webSocket: (init as { webSocket?: CfWebSocket | null }).webSocket ?? null,
       },
       text,
+      empty: emptyStatusTexts.has(init),
     };
   }
   const given = init.statusText;
@@ -145,6 +267,7 @@ function hostResponseInit(
       webSocket: init.webSocket,
     },
     text: statusText === bytes ? undefined : utf8Text(bytes as string),
+    empty: bytes === "",
   };
 }
 
@@ -162,6 +285,7 @@ export class WorkersResponse extends CellsResponse {
     const host = hostResponseInit(init, pedantic === true);
     super(body, host.init);
     if (host.text !== undefined) statusTexts.set(this, host.text);
+    if (host.empty) emptyStatusTexts.add(this);
     // A browser's response keeps its headers as its own (CellsResponse): they present text too.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
     if (own?.value) presentHeaders(own.value as Headers);
@@ -182,12 +306,15 @@ export class WorkersResponse extends CellsResponse {
     Object.setPrototypeOf(copy, Object.getPrototypeOf(this));
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
-    for (const k of ["headers", "cf"]) {
+    if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
+    for (const k of ["headers", "cf", "url"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
       if (k === "headers") d.value = presentHeaders(copyHostHeaders(d.value as Headers));
       Object.defineProperty(copy, k, d);
     }
+    // workerd's clone keeps the guard of the headers it copies.
+    if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     return copy;
   }
 
@@ -207,21 +334,38 @@ export class WorkersResponse extends CellsResponse {
     const dict = from
       ? {
           status: from.status,
-          statusText: statusTextOf(from),
+          // A status text only if the response has one: unset stays unset (workerd's Maybe).
+          ...(hasStatusText(from) ? { statusText: statusTextOf(from) } : {}),
           webSocket: (from as { webSocket?: CfWebSocket | null }).webSocket ?? null,
         }
       : init;
     return new Self(json ?? "undefined", { ...dict, headers });
   }
 
+  /** workerd's `Response.redirect()`: its headers are immutable. */
   static override redirect(url: string | URL, status?: number): Response {
     // biome-ignore lint/complexity/noThisInStatic: the class called, and its parent's helper
-    return presentResponse(super.redirect(url, status), this);
+    const res = presentResponse(super.redirect(url, status), this);
+    immutableHeaders(res.headers);
+    return res;
   }
 
+  /**
+   * workerd's `Response.error()`: its headers are immutable only under `pedantic_wpt` (the host's
+   * always are: the response gets headers of its own, which Worker code may change).
+   */
   static override error(): Response {
-    // biome-ignore lint/complexity/noThisInStatic: the class called, and its parent's helper
-    return presentResponse(super.error(), this);
+    // biome-ignore lint/complexity/noThisInStatic: the class called (PedanticWorkersResponse too)
+    const Self = typeof this === "function" ? this : WorkersResponse;
+    const res = presentResponse(super.error(), Self);
+    if (Self.pedanticStatusText) immutableHeaders(res.headers);
+    else
+      Object.defineProperty(res, "headers", {
+        value: presentHeaders(new HostHeaders()),
+        configurable: true,
+        enumerable: true,
+      });
+    return res;
   }
 }
 
@@ -268,7 +412,35 @@ export function presentResponse<R extends Response>(
   }
   const own = Object.getOwnPropertyDescriptor(res, "headers");
   if (own?.value) presentHeaders(own.value as Headers);
+  if (received) {
+    // A server's status line set its status text, an empty one too; its headers are immutable,
+    // as workerd's `fetch()` gives them.
+    if (statusTextOf(res) === "") emptyStatusTexts.add(res);
+    immutableHeaders(res.headers);
+  }
   return res;
+}
+
+/**
+ * `res` as Worker code reads an answer a Worker sent from another realm (an isolate's, over a
+ * port): presented as workerd's, without a copy. It left with its reason phrase (`sentResponse`),
+ * so an empty one was set to "".
+ */
+export function presentSentResponse<R extends Response>(res: R): R {
+  presentResponse(res);
+  if (statusTextOf(res) === "" && !handsOver(res)) emptyStatusTexts.add(res);
+  return res;
+}
+
+/**
+ * `req` as a Worker receives it (an incoming request, a Durable Object's or an entrypoint's
+ * `fetch()`): workerd's Request, whose headers Worker code cannot change (a copy, `new
+ * Request(req)`, can).
+ */
+export function receivedRequest<R extends Request>(req: R): R {
+  presentRequest(req);
+  immutableHeaders(req.headers);
+  return req;
 }
 
 /** Whether `h` is a Headers whose values Worker code sees as text, holding one that is not ASCII. */
@@ -281,18 +453,26 @@ const textBeyondAscii = (h: Headers): boolean => presentsText(h) && holdsNonAsci
  */
 export function hostResponse(res: Response): Response {
   const presented = inherits(res, WorkersResponse.prototype);
-  const headers = res.headers;
   if (
     !statusTexts.has(res) &&
     !(presented && nonAscii(hostStatusText.call(res))) &&
-    !textBeyondAscii(headers)
+    !textBeyondAscii(res.headers)
   )
     return res;
+  return hostCopy(res, statusBytesOf(res));
+}
+
+/**
+ * A host Response with `res`'s status, headers (bytes), body, WebSocket, `cf` and URL; `res`
+ * itself if its body cannot move (its sender locked or read it).
+ */
+function hostCopy(res: Response, statusText: string): Response {
+  if (res.bodyUsed || res.body?.locked) return res;
   const webSocket = (res as { webSocket?: CfWebSocket | null }).webSocket ?? null;
   const out = new CellsResponse(webSocket ? null : res.body, {
     status: res.status,
-    statusText: statusBytesOf(res),
-    headers: copyHostHeaders(headers),
+    statusText,
+    headers: copyHostHeaders(res.headers),
     webSocket,
   });
   for (const k of ["cf", "url"]) {
@@ -301,7 +481,116 @@ export function hostResponse(res: Response): Response {
   }
   if (res.url && !Object.hasOwn(out, "url"))
     Object.defineProperty(out, "url", { value: res.url, enumerable: true });
+  if (statusText === "" && emptyStatusTexts.has(res)) emptyStatusTexts.add(out);
   return out;
+}
+
+/** Whether `res` hands over a WebSocket, or is `Response.error()`'s: neither is sent as a copy. */
+const handsOver = (res: Response): boolean =>
+  !!(res as { webSocket?: unknown }).webSocket || res.type === "error";
+
+/**
+ * `res` as it leaves a Worker for its client (workerd's `Response::send`): the host's bytes
+ * (`hostResponse`), its status text the reason phrase of the status line: the one Worker code
+ * set, else workerd's default for the status (`404 Not Found`, `299 Successful`). One set to ""
+ * stays "" (`wireReason` tells a server so).
+ */
+export function sentResponse(res: Response): Response {
+  const out = hostResponse(res);
+  if (handsOver(res) || hasStatusText(res)) return out;
+  const reason = defaultStatusText(res.status);
+  return reason === "" ? out : hostCopy(out, reason);
+}
+
+/**
+ * The reason phrase a server writes in `res`'s status line, as bytes (Node writes one character
+ * per byte): its status text, else workerd's default for the status, unless it was set to "".
+ */
+export function wireReason(res: Response): string {
+  const bytes = hostStatusText.call(res);
+  if (bytes !== "" && /^[\t\x20-\x7e\x80-\xff]*$/.test(bytes)) return bytes;
+  return emptyStatusTexts.has(res) ? "" : defaultStatusText(res.status);
+}
+
+/** `url` without its fragment, as a response's `url` gives it. */
+const withoutFragment = (url: string): string => {
+  const hash = url.indexOf("#");
+  return hash < 0 ? url : url.slice(0, hash);
+};
+
+/**
+ * `res` as the caller on the far side of a Worker boundary gets it (a service binding,
+ * `ctx.exports`, a Durable Object's stub, the Worker Loader, the assets binding): workerd sends it
+ * (`Response::send`) and the caller reads a new one (`makeHttpResponse`). Its status text is the
+ * reason phrase it was sent with (`reasonPhrase`), its URL the request's (`url`, without a
+ * fragment), it has no `cf`, and its headers are immutable to Worker code. Its body moves to it;
+ * a WebSocket handshake is handed over as it is.
+ */
+export function crossedResponse(res: Response, url?: string): Response {
+  if (handsOver(res)) return presentResponse(res);
+  const text = reasonPhrase(res);
+  if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url);
+  const bytes = utf8Bytes(text);
+  const statusText = hostReasonBytes(bytes);
+  const out = new CellsResponse(res.body, {
+    status: res.status,
+    statusText,
+    headers: copyHostHeaders(res.headers),
+  });
+  if (statusText !== bytes) statusTexts.set(out, text);
+  if (text === "") emptyStatusTexts.add(out);
+  if (url !== undefined)
+    Object.defineProperty(out, "url", {
+      value: withoutFragment(url),
+      enumerable: true,
+      configurable: true,
+    });
+  presentResponse(out);
+  immutableHeaders(out.headers);
+  return out;
+}
+
+/**
+ * `crossedResponse` for a response whose body cannot move to a copy (its sender locked or read
+ * it): the response itself, presented as the copy would be.
+ */
+function crossedInPlace(res: Response, text: string, url?: string): Response {
+  withStatusText(presentResponse(res), text);
+  if (url !== undefined)
+    Object.defineProperty(res, "url", {
+      value: withoutFragment(url),
+      enumerable: true,
+      configurable: true,
+    });
+  if (Object.getOwnPropertyDescriptor(res, "cf")?.configurable) delete (res as { cf?: unknown }).cf;
+  Object.defineProperty(res, "headers", {
+    value: immutableHeaders(presentHeaders(copyHostHeaders(res.headers))),
+    enumerable: true,
+    configurable: true,
+  });
+  return res;
+}
+
+/**
+ * A Request or Response as an RPC call or its result carries it (workerd serializes them, and
+ * the far side builds new ones): itself, unless Worker code could not change its headers there or
+ * it has a URL a new one would not have; then a copy, its body moved to it, whose headers Worker
+ * code may change.
+ */
+export function rpcCopy<T extends Request | Response>(v: T): T {
+  if (v instanceof HostRequest) {
+    if (!isImmutableHeaders(v.headers)) return v;
+    const copy = new WorkersRequest(v);
+    const cf = Object.getOwnPropertyDescriptor(v, "cf");
+    if (cf) Object.defineProperty(copy, "cf", cf);
+    return copy as T;
+  }
+  const res = v as Response;
+  if (handsOver(res) || (!isImmutableHeaders(res.headers) && res.url === "")) return v;
+  const copy: Response = new WorkersResponse(res.body, res);
+  const cf = Object.getOwnPropertyDescriptor(res, "cf");
+  if (cf) Object.defineProperty(copy, "cf", cf);
+  return copy as T;
 }
 
 /**
@@ -317,6 +606,21 @@ export function hostRequest(req: Request): Request {
     if (d) Object.defineProperty(out, k, d);
   }
   return out;
+}
+
+/**
+ * Worker code's `fetch()` on a Fetcher answered in this process (the assets binding): the request
+ * as the host's bytes, the answer as the caller on the far side of a Worker boundary gets it
+ * (`crossedResponse`).
+ */
+export function crossingFetch(base: (req: Request) => Promise<Response>): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new HostRequest(
+      input instanceof HostRequest ? hostRequest(input) : input,
+      hostRequestInit(init),
+    );
+    return crossedResponse(await base(req), req.url);
+  }) as typeof fetch;
 }
 
 /**

@@ -28,7 +28,7 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
@@ -864,7 +864,8 @@ export function createProjectRuntime(
     );
     if (config.assets.binding) env[config.assets.binding] = assets.binding;
     const workerFetch = runtime.fetch.bind(runtime);
-    runtime.fetch = (req) => assets.fetch(req, workerFetch);
+    // An asset leaves as workerd sends it: with its reason phrase (statewalker/cellb.dev#274).
+    runtime.fetch = async (req) => sentResponse(await assets.fetch(req, workerFetch));
   }
   for (const w of config.workflows ?? []) {
     const props = workflowProps.get(w.name);

@@ -12,7 +12,7 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
-import { presentRequest, WorkersResponse } from "../ws/workers-fetch.js";
+import { receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
@@ -1041,7 +1041,7 @@ function createFacets(
         if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
         return fn.apply(obj, args);
       }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(presentRequest(closingWith(req, h.closing)))),
+    fetch: (req) => h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());

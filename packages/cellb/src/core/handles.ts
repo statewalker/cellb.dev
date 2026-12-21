@@ -1,5 +1,5 @@
-import { WorkersHeaders } from "../ws/fetch-text.js";
-import { WorkersRequest } from "../ws/workers-fetch.js";
+import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
+import { crossedResponse, receivedRequest, rpcCopy, WorkersRequest } from "../ws/workers-fetch.js";
 import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
@@ -91,18 +91,18 @@ const NativeHeaders = globalThis.Headers;
 const NativeReadableStream = globalThis.ReadableStream;
 
 /**
- * A copy of `v` for a call in one realm, as workerd's RPC makes it: a Request, Response or
- * ReadableStream is passed itself (its body moves with it), Headers are copied, and anything
- * else is structured-cloned.
+ * A copy of `v` for a call in one realm, as workerd's RPC makes it: a ReadableStream is passed
+ * itself, a Request or Response too (its body moves with it) unless the far side would see it
+ * otherwise (`rpcCopy`: its headers there are not immutable, it has no URL), Headers are copied
+ * (an immutable one stays immutable), and anything else is structured-cloned.
  */
 export function copyInRealm(v: unknown): unknown {
-  if (v instanceof NativeHeaders) return new WorkersHeaders(v);
-  if (
-    v instanceof NativeRequest ||
-    v instanceof NativeResponse ||
-    v instanceof NativeReadableStream
-  )
-    return v;
+  if (v instanceof NativeHeaders) {
+    const copy = new WorkersHeaders(v);
+    return isImmutableHeaders(v) ? immutableHeaders(copy) : copy;
+  }
+  if (v instanceof NativeRequest || v instanceof NativeResponse) return rpcCopy(v);
+  if (v instanceof NativeReadableStream) return v;
   return structuredClone(v);
 }
 
@@ -283,8 +283,12 @@ export function asyncStub(
           // workerd's Request (statewalker/cellb.dev#530): headers of any text, and the
           // `Upgrade`, `Sec-WebSocket-*` and `Cookie` a browser drops from the copy carried over,
           // so a WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
-          return (input: RequestInfo | URL, init?: RequestInit) =>
-            fetch(new WorkersRequest(input as RequestInfo, init));
+          // The answer is the caller's, as workerd's Fetcher gives it (statewalker/cellb.dev#274).
+          return (input: RequestInfo | URL, init?: RequestInit) => {
+            const req = new WorkersRequest(input as RequestInfo, init);
+            const url = req.url;
+            return fetch(req).then((res) => crossedResponse(res, url));
+          };
         const method = (...args: unknown[]) =>
           rpcCall(
             () => call(String(prop), cross(args)),
@@ -361,7 +365,8 @@ function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown
  * A stub of a WorkerEntrypoint (or a default export object): a fresh instance per call,
  * as workerd creates one per request; `ctx.props` carries copied startup properties. Methods
  * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
- * Calls are checked as workerd checks them.
+ * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
+ * headers, as an incoming request's.
  */
 export function entrypointStub(
   target: unknown,
@@ -399,7 +404,9 @@ export function entrypointStub(
       if (typeof instance?.fetch !== "function")
         throw new Error("Handler does not export a fetch() function.");
       if (forwards) return instance.fetch(req, env, ctxOf());
-      return typeof target === "function" ? instance.fetch(req) : instance.fetch(req, env, ctxOf());
+      return typeof target === "function"
+        ? instance.fetch(receivedRequest(req))
+        : instance.fetch(receivedRequest(req), env, ctxOf());
     },
     true,
   );

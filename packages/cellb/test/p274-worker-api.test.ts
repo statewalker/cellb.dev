@@ -1,12 +1,29 @@
-// What crosses a Worker boundary, as `workerd serve` gives it (statewalker/cellb.dev#274):
-// `ctx.exports.default` is the default export's entrypoint, its RPC checked as workerd checks a
-// plain object's.
+// What crosses a Worker boundary, as `workerd serve` gives it (statewalker/cellb.dev#274; the
+// `worker-api-texts` scenario records workerd itself):
+//   - a response without a status text leaves with workerd's reason phrase (`Response::send`:
+//     `404 Not Found`, `299 Successful`, `599 Server Error`), and a caller on the far side of a
+//     boundary (ctx.exports, a Durable Object's stub, a service binding, the Worker Loader, the
+//     assets binding) reads that phrase; one set to "" stays "";
+//   - `ctx.exports.default` is the default export's entrypoint, its RPC checked as workerd checks
+//     a plain object's;
+//   - Worker code cannot change the headers of an incoming request or of a response it received
+//     (`TypeError: Can't modify immutable headers.`); copies of them it can.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadNodeProject, loadProject, nodeSqliteOpener, PRIVATE_NETWORK } from "../src/node.js";
+import { memoryObjectStore } from "../src/index.js";
+import {
+  loadNodeProject,
+  loadProject,
+  nodeSqliteOpener,
+  PRIVATE_NETWORK,
+  startFleetNode,
+} from "../src/node.js";
+import { defaultStatusText } from "../src/ws/workers-fetch.js";
 
 const CHILD = `export default {
   fetch(req) {
@@ -211,8 +228,53 @@ function project(): string {
   return dir;
 }
 
-afterAll(() => {
+/** A server answering `/r?status=<n>&reason=<text>` with that status line (an empty reason too). */
+let server: Server;
+let outside = "";
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://server");
+    // `connection: close`: a node hands the answer on with its headers, and ends it so.
+    res.writeHead(
+      Number(url.searchParams.get("status") ?? 200),
+      url.searchParams.get("reason") ?? "Fine",
+      { "x-a": "1", connection: "close" },
+    );
+    res.end("from the server");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  outside = `http://127.0.0.1:${(server.address() as AddressInfo).port}/r`;
+});
+afterAll(async () => {
+  await new Promise((r) => server.close(r));
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("P274 workerd's reason phrases", () => {
+  it("are workerd's for the statuses it knows, else the status's class", () => {
+    expect(
+      [100, 200, 204, 299, 306, 404, 418, 425, 451, 499, 500, 509, 599, 0, 600, 99].map(
+        defaultStatusText,
+      ),
+    ).toEqual([
+      "Continue",
+      "OK",
+      "No Content",
+      "Successful",
+      "Redirection",
+      "Not Found",
+      "I'm a teapot",
+      "Client Error",
+      "Unavailable For Legal Reasons",
+      "Client Error",
+      "Internal Server Error",
+      "Server Error",
+      "Server Error",
+      "",
+      "",
+      "",
+    ]);
+  });
 });
 
 type Loaded = { fetch(req: Request): Promise<Response>; close(): Promise<void> };
@@ -231,6 +293,9 @@ const loaders: [string, () => Promise<Loaded>][] = [
   ["loadProject", () => loadProject(project(), { network: PRIVATE_NETWORK })],
 ];
 
+const IMMUTABLE = ["immutable", "immutable", "immutable"];
+const MUTABLE = ["ok", "ok", "ok"];
+
 describe.each(loaders)("P274 what crosses a Worker boundary (%s)", (_name, load) => {
   let worker: Loaded;
   beforeAll(async () => {
@@ -238,12 +303,64 @@ describe.each(loaders)("P274 what crosses a Worker boundary (%s)", (_name, load)
   }, 60_000);
   afterAll(() => worker?.close());
   const get = (path: string) => worker.fetch(new Request(`http://worker${path}`));
+  const status = async (path: string) => {
+    const r = await get(path);
+    await r.arrayBuffer();
+    return [r.status, r.statusText];
+  };
+
+  it("a response without a status text leaves with workerd's reason phrase", async () => {
+    expect(await status("/reason?status=299")).toEqual([299, "Successful"]);
+    expect(await status("/reason?status=404")).toEqual([404, "Not Found"]);
+    expect(await status("/reason?status=599")).toEqual([599, "Server Error"]);
+    expect(await status("/reason?status=404&text=")).toEqual([404, ""]);
+    expect(await status("/reason?status=404&text=Gone")).toEqual([404, "Gone"]);
+    expect(await status("/nowhere")).toEqual([404, "Not Found"]);
+  });
+
+  it("a caller across a Worker boundary reads the reason phrase it was sent with", async () => {
+    const url = (q: string) => `http://x/reason${q}`;
+    const across = async (q: string) => (await get(`/across${q}`)).json();
+    const unset = await across("?status=299");
+    for (const via of ["loop", "default", "object", "service"])
+      expect([via, unset[via]]).toEqual([via, [299, "Successful", url("?status=299")]]);
+    expect(unset.loader.slice(0, 2)).toEqual([299, "Successful"]);
+    expect(unset.assets).toEqual([
+      [200, "OK", "http://x/a.txt"],
+      [404, "Not Found", "http://x/missing.txt"],
+    ]);
+    const empty = await across("?status=404&text=");
+    for (const via of ["loop", "default", "object", "service", "loader"])
+      expect([via, empty[via].slice(0, 2)]).toEqual([via, [404, ""]]);
+    const custom = await across("?status=404&text=Gone");
+    for (const via of ["loop", "default", "object", "service", "loader"])
+      expect([via, custom[via].slice(0, 2)]).toEqual([via, [404, "Gone"]]);
+  });
+
+  it("fetch() gives a server's reason phrase as it came, and hands it on so", async () => {
+    const t = (q: string) => encodeURIComponent(`${outside}${q}`);
+    expect(await (await get(`/outside?t=${t("?status=299")}`)).json()).toEqual([
+      299,
+      "Fine",
+      `${outside}?status=299`,
+      IMMUTABLE,
+    ]);
+    expect(await (await get(`/outside?t=${t("?status=404&reason=")}`)).json()).toEqual([
+      404,
+      "",
+      `${outside}?status=404&reason=`,
+      IMMUTABLE,
+    ]);
+    expect(await status(`/through?t=${t("?status=299")}`)).toEqual([299, "Fine"]);
+    expect(await status(`/through?t=${t("?status=404&reason=")}`)).toEqual([404, ""]);
+    expect(await status("/forward?status=299")).toEqual([299, "Successful"]);
+    expect(await status("/forward-loop?status=404&text=")).toEqual([404, ""]);
+  });
 
   it("ctx.exports.default is the default export's entrypoint, checked as workerd checks it", async () => {
-    const { fetch, ...calls } = await (await get("/exports")).json();
-    expect([fetch.ok[0], fetch.ok[2]]).toEqual([404, "answered"]);
-    expect(calls).toEqual({
+    expect(await (await get("/exports")).json()).toEqual({
       keys: ["default", "mid", "Loop", "Zeta", "Obj", "helper"],
+      fetch: { ok: [404, "Not Found", "answered"] },
       props: { ok: '{"a":1}' },
       greet: { ok: "hi a object function" },
       mid: { ok: "mid b" },
@@ -262,4 +379,74 @@ describe.each(loaders)("P274 what crosses a Worker boundary (%s)", (_name, load)
       },
     });
   });
+
+  it("Worker code cannot change the headers of what it received; copies it can", async () => {
+    const t = encodeURIComponent(`${outside}?status=200`);
+    expect(await (await get(`/immutable?t=${t}`)).json()).toEqual({
+      request: IMMUTABLE,
+      requestClone: IMMUTABLE,
+      requestCopy: MUTABLE,
+      objectRequest: IMMUTABLE,
+      loopRequest: IMMUTABLE,
+      object: IMMUTABLE,
+      loop: IMMUTABLE,
+      loopClone: IMMUTABLE,
+      loopCopy: MUTABLE,
+      service: IMMUTABLE,
+      loader: IMMUTABLE,
+      asset: IMMUTABLE,
+      outside: IMMUTABLE,
+      outsideCopy: MUTABLE,
+      redirect: IMMUTABLE,
+      error: MUTABLE,
+      local: MUTABLE,
+      rpcResponse: MUTABLE,
+      rpcHeaders: IMMUTABLE,
+      rpcLocalHeaders: MUTABLE,
+    });
+  });
+});
+
+/**
+ * The bytes a server answers to a raw HTTP/1.1 request (latin1: one character per byte), the
+ * connection closed by the server once it answered.
+ */
+function rawExchange(port: number, path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const socket = connect(port, "127.0.0.1", () =>
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: worker\r\nConnection: close\r\n\r\n`),
+    );
+    socket.on("data", (c: Buffer) => chunks.push(c));
+    socket.on("end", () => resolve(Buffer.concat(chunks).toString("latin1")));
+    socket.on("error", reject);
+  });
+}
+
+describe("P274 on the wire (cellb serve)", () => {
+  it("writes workerd's reason phrase in the status line, an empty one as empty", async () => {
+    const node = await startFleetNode({
+      dir: project(),
+      store: memoryObjectStore(),
+      node: "a".repeat(32),
+      listen: "127.0.0.1:0",
+      clusterKey: "k".repeat(64),
+      network: PRIVATE_NETWORK,
+    });
+    try {
+      const port = Number(new URL(node.url).port);
+      const line = async (path: string) => (await rawExchange(port, path)).split("\r\n")[0];
+      expect(await line("/reason?status=299")).toBe("HTTP/1.1 299 Successful");
+      expect(await line("/reason?status=599")).toBe("HTTP/1.1 599 Server Error");
+      expect(await line("/reason?status=404&text=")).toBe("HTTP/1.1 404 ");
+      expect(await line("/reason?status=404&text=Gone")).toBe("HTTP/1.1 404 Gone");
+      expect(await line("/forward?status=299")).toBe("HTTP/1.1 299 Successful");
+      expect(await line("/forward-loop?status=404&text=")).toBe("HTTP/1.1 404 ");
+      const t = (q: string) => encodeURIComponent(`${outside}${q}`);
+      expect(await line(`/through?t=${t("?status=299")}`)).toBe("HTTP/1.1 299 Fine");
+      expect(await line(`/through?t=${t("?status=404&reason=")}`)).toBe("HTTP/1.1 404 ");
+    } finally {
+      await node.close();
+    }
+  }, 60_000);
 });

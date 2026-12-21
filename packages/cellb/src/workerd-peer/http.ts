@@ -9,7 +9,7 @@
 import { cellSocket } from "../ws/cell-socket.js";
 import { byteEntries, hostReasonBytes, utf8Bytes, utf8Text } from "../ws/fetch-text.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
-import { hostResponse, presentResponse } from "../ws/workers-fetch.js";
+import { hostResponse, presentResponse, wireReason, withStatusText } from "../ws/workers-fetch.js";
 import { setPipeline } from "./rpc.js";
 import { ByteStream$Client, ByteStream$Server } from "./schema/capnp/compat/byte-stream.js";
 import {
@@ -327,13 +327,18 @@ export function fetchVia(http: HttpService$Client, req: Request): Promise<Respon
         const { stream, server } = byteStreamInto();
         results.body = new ByteStream$Client(server);
         answered = true;
+        // Its status text the reason phrase the peer sent, an empty one too (a workerd peer
+        // sends one for every response, statewalker/cellb.dev#274).
         resolve(
-          presentResponse(
-            new Response(nullBody ? null : empty ? "" : stream, {
-              status: r.statusCode,
-              statusText: r.statusText ? hostReasonBytes(utf8Bytes(r.statusText)) : undefined,
-              headers,
-            }),
+          withStatusText(
+            presentResponse(
+              new Response(nullBody ? null : empty ? "" : stream, {
+                status: r.statusCode,
+                statusText: hostReasonBytes(utf8Bytes(r.statusText)),
+                headers,
+              }),
+            ),
+            r.statusText,
           ),
         );
       },
@@ -440,7 +445,9 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
       const start = context.startResponse((p) => {
         const resp: HttpResponse = p._initResponse();
         resp.statusCode = res.status;
-        if (res.statusText) resp.statusText = utf8Text(res.statusText);
+        // Its reason phrase, as workerd sends one (statewalker/cellb.dev#274).
+        const reason = wireReason(res);
+        if (reason) resp.statusText = utf8Text(reason);
         writeHeaders(resp._initHeaders(out.length), out);
         if (res.body === null) resp.bodySize.fixed = 0n;
         else if (length !== null) resp.bodySize.fixed = BigInt(length);
