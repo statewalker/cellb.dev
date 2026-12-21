@@ -105,6 +105,18 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * cell of the class open. A store without it keeps them, and the migration reports it.
    */
   dropClass?(storageName: string): void;
+  /**
+   * A store laid out as `workerd serve --data-dir` (statewalker/cellb.dev#274): the cells of
+   * storage name `storage` are the objects of workerd's namespace `uniqueKey`, kept in its
+   * directory (adapters/workerd-data-dir.ts). The runtime places every namespace this way in
+   * workerd's format, before any of its cells opens. A store without it keeps its own names.
+   */
+  namespace?(storage: string, uniqueKey: string): void;
+  /**
+   * The `metadata.sqlite` of a namespace `namespace` placed (workerd's alarm index of it,
+   * `_cf_ALARM`), created if missing; undefined when this store keeps none for it.
+   */
+  openNamespaceMetadata?(storage: string): SyncSqlDriver | undefined;
 };
 
 /**

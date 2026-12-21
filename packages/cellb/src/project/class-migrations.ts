@@ -229,3 +229,63 @@ function dropAlarms(openSql: OpenCellSql, storage: string) {
     db?.close();
   }
 }
+
+/**
+ * The classes as `workerd serve` derives them from the config (cli/wrangler.rs `classes`), for
+ * workerd's storage format: nothing is recorded or deleted (statewalker/cellb.dev#274). Within a
+ * migration, in wrangler's order: deletes, renames, then new classes. A class keeps the key it
+ * was created with through renames; a class created under a key an earlier class used gets
+ * `<name>~<n>` and starts empty; a deleted class's objects stay where they are, unreachable. A
+ * bound class no migration created is keyed by its name (`<name>~<n>` if taken). workerd
+ * refuses to start on a migration it cannot apply; CellB reports it and applies none after it.
+ */
+export function workerdClassMigrations(
+  migrations: readonly ClassMigration[],
+  bound: readonly string[] = [],
+): ClassMigrationState {
+  const unsupported: string[] = [];
+  const classes = new Map<string, string>(); // class → key, in creation order
+  const used: string[] = [];
+  const key = (c: string) => {
+    let k = c;
+    for (let n = 1; used.includes(k); n++) k = `${c}~${n}`;
+    used.push(k);
+    return k;
+  };
+  for (const m of migrations) {
+    const next = new Map(classes);
+    const usedBefore = used.length;
+    try {
+      for (const c of m.deleted_classes ?? []) {
+        if (!next.has(c)) throw new Refused(`deleted class ${c} does not exist`);
+        next.delete(c);
+      }
+      for (const { from, to } of m.renamed_classes ?? []) {
+        if (!next.has(from)) throw new Refused(`renamed class ${from} does not exist`);
+        if (next.has(to)) throw new Refused(`renamed-to class ${to} already exists`);
+        // keeps its key and its place among the classes
+        const entries = [...next].map(([c, v]): [string, string] => [c === from ? to : c, v]);
+        replace(next, new Map(entries));
+      }
+      for (const c of [...(m.new_classes ?? []), ...(m.new_sqlite_classes ?? [])]) {
+        if (next.has(c)) throw new Refused(`new class ${c} already exists`);
+        next.set(c, key(c));
+      }
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      used.length = usedBefore;
+      unsupported.push(`migrations[${m.tag}]: ${e.message} (not applied, nor the tags after it)`);
+      break;
+    }
+    replace(classes, next);
+  }
+  const live = [...classes.keys()];
+  for (const c of bound) if (!classes.has(c)) classes.set(c, key(c));
+  return {
+    storageOf: (c) => classes.get(c),
+    live: () => live,
+    deletedBy: () => undefined,
+    taken: () => false,
+    unsupported,
+  };
+}

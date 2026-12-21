@@ -73,7 +73,9 @@ describe("P71 objects in workerd's format", () => {
     });
     await rt.close();
 
-    const file = readdirSync(dir).find((f) => f.includes("dca20044"));
+    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).find((f) =>
+      f.includes("dca20044"),
+    );
     expect(file).toBeDefined();
     const { db, rows } = tables(join(dir, file as string));
     // workerd's statements (util/sqlite-kv.c++, util/sqlite-metadata.c++), no celld tables.
@@ -127,7 +129,9 @@ describe("P71 objects in workerd's format", () => {
     const dir = mkdtempSync(join(tmpdir(), "p71-"));
     const { rt, stub } = setup(dir);
     const names = () => {
-      const file = readdirSync(dir).find((f) => f.endsWith(".sqlite"));
+      const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).find(
+        (f) => f.endsWith(".sqlite") && !f.endsWith("metadata.sqlite"),
+      );
       if (!file) return [];
       const { db, rows } = tables(join(dir, file));
       db.close();
@@ -188,7 +192,9 @@ describe("P71 objects in workerd's format", () => {
       `00000000-00000001-00000000-${zeros}`,
       `00000000-00000002-00000000-${zeros}`,
     ]);
-    const file = readdirSync(dir).find((f) => f.includes("dca20044"));
+    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).find((f) =>
+      f.includes("dca20044"),
+    );
     const { db } = tables(join(dir, file as string));
     // As a `workerd serve --data-dir` run of the same calls leaves it: _cf_METADATA alone, key 2 an
     // INTEGER.

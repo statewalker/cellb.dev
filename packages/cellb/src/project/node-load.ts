@@ -10,6 +10,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import { defaultStorageFormat } from "../core/object-tables.js";
 import type { WorkerModule } from "../core/runtime.js";
 import type { CellStorage } from "../ports.js";
 import {
@@ -115,6 +116,11 @@ export async function loadProject(
   return runBuilt(await readBuiltProject(reader, manifest), host);
 }
 
+/** The storage format `options` give a runtime (as runtime.ts resolves it). */
+function formatOf(options: NodeLoadProjectOptions): "celld" | "workerd" {
+  return options.format ?? options.bucket?.format ?? defaultStorageFormat();
+}
+
 /** What `options` become on Node: SQLite files and a FilesApi under `data`, or memory. */
 function nodeHost(
   options: NodeLoadProjectOptions,
@@ -124,7 +130,11 @@ function nodeHost(
     const data = resolve(options.data);
     // Handed over to another host (#199): its objects are written there now.
     assertNotHandedOver(data);
-    mkdirSync(join(data, "files"), { recursive: true });
+    if (formatOf(options) === "workerd") {
+      // As workerd serve's state directory (statewalker/cellb.dev#274): `cache/` is there from
+      // the start (the Cache API's), and CellB's `files/` only once something is kept in it.
+      mkdirSync(join(data, "cache"), { recursive: true });
+    } else mkdirSync(join(data, "files"), { recursive: true });
     files = new NodeFilesApi({ rootDir: join(data, "files") });
   } else files = new MemFilesApi();
   return {

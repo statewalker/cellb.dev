@@ -349,9 +349,23 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
+  // workerd's layout (a store that places namespaces): each namespace keeps its alarms in its
+  // own metadata.sqlite, as workerd serve does, and CellB keeps no index of its own.
+  const placed = new Set<string>();
+  const placing =
+    format === "workerd" && opts.openSql.namespace && opts.openSql.openNamespaceMetadata
+      ? opts.openSql
+      : undefined;
   const alarms = new AlarmScheduler({
     clock,
     openIndex: () => opts.openSql("__cellb/alarms"),
+    ...(placing
+      ? {
+          openNamespaceIndex: (storage: string) =>
+            placed.has(storage) ? placing.openNamespaceMetadata?.(storage) : undefined,
+          namespaces: () => placed,
+        }
+      : {}),
     fire: (e) => fireAlarm(e),
   });
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
@@ -379,7 +393,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     const hostFor = hostsByClass.get(e.className);
     if (!hostFor) return;
     // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
-    const host = hostFor(new DurableObjectId(e.idHex, wakeNames.get(e.cellKey)));
+    const host = hostFor(new DurableObjectId(e.idHex, e.name ?? wakeNames.get(e.cellKey)));
     try {
       await host.deliver(async (obj, state) => {
         // A wake (local timer, or an entry of the shared wake index) is a hint: the stored
@@ -492,7 +506,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           waitUntil,
           backup,
           onAlarmChange: (at) =>
-            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
+            alarms.set(
+              {
+                cellKey,
+                className: storage,
+                idHex: id.toString(),
+                ...(id.name === undefined ? {} : { name: id.name }),
+              },
+              at,
+            ),
           exports: exportsObj,
           exportName: className,
           classOf,
@@ -519,6 +541,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     hostsByClass.set(storage, hostFor);
     const nsKey =
       opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
+    // workerd's layout: the namespace's directory, before any of its cells opens.
+    if (placing && !placed.has(storage)) {
+      placing.namespace?.(storage, nsKey);
+      placed.add(storage);
+    }
     const namespace = new DurableObjectNamespace(nsKey, (id) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);

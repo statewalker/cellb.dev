@@ -7,6 +7,7 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
+import { defaultStorageFormat } from "../core/object-tables.js";
 import {
   type CellRuntime,
   type CellRuntimeOptions,
@@ -16,7 +17,7 @@ import {
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import { applyClassMigrations } from "./class-migrations.js";
+import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
   type BindingKind,
@@ -374,9 +375,16 @@ export function createProjectRuntime(
   const durableObjects: NonNullable<CellRuntimeOptions["durableObjects"]> = {};
   // Class migrations, applied once per tag and recorded with the project's data (#182).
   // `new_classes` are KV-backed on Cloudflare; SQLite here (a superset).
-  const classes = applyClassMigrations(host.openSql, config.migrations ?? [], {
-    bucket: !!host.storage,
-  });
+  // In workerd's format, as workerd serve derives them from the config, with nothing recorded.
+  const classes =
+    (host.format ?? host.storage?.format ?? defaultStorageFormat()) === "workerd"
+      ? workerdClassMigrations(
+          config.migrations ?? [],
+          (config.durable_objects?.bindings ?? []).map((b) => b.class_name),
+        )
+      : applyClassMigrations(host.openSql, config.migrations ?? [], {
+          bucket: !!host.storage,
+        });
   unsupported.push(...classes.unsupported);
   // wrangler's module rule types: the bundles apply CompiledWasm, Data and Text (module-rules.ts)
   for (const [i, r] of (config.rules ?? []).entries())
