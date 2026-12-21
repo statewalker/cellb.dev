@@ -57,6 +57,19 @@ const settle = async (clock: FakeClock) => {
     await new Promise((r) => setTimeout(r, 10));
   }
 };
+/**
+ * Lets the clock's due timers run until `holds()`: an alarm's work (the Schedule object, the
+ * Worker's handler, the next alarm) completes on the data directory's I/O, so a test that moves
+ * the clock on before it completes would plan the next alarm from the later time.
+ */
+const until = async (clock: FakeClock, holds: () => boolean, what: string) => {
+  for (const end = Date.now() + 10_000; Date.now() < end; ) {
+    await clock.advance(0);
+    if (holds()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`still waiting for ${what}`);
+};
 const runs = async (rt: { fetch(r: Request): Promise<Response> }) =>
   (await rt.fetch(new Request("http://w/"))).json();
 
@@ -94,6 +107,7 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
       { actor_name: "w", scheduled_time: BigInt(Date.parse("2026-01-01T00:01:00Z")) * 1_000_000n },
     ]);
     await clock.advance(60_000);
+    await until(clock, () => schedule(data).kv?.fired !== undefined, "the occurrence's end");
     expect(await runs(rt)).toEqual([{ cron: "* * * * *", at: "2026-01-01T00:01:00.000Z" }]);
     expect(schedule(data).kv).toEqual({
       name: "w",
@@ -108,11 +122,16 @@ describe("P07d cron triggers on workerd's cron service (workerd's format)", () =
     const clock = new FakeClock(Date.parse("2026-01-01T00:00:30Z"));
     const rt = await start(data, clock, ["0 * * * *"]);
     (globalThis as { failCron?: boolean }).failCron = true;
+    const retries = () => (schedule(data).kv?.owed as { retry?: number } | null)?.retry ?? 0;
     try {
+      await until(clock, () => schedule(data).alarm?.length === 1, "the schedule's alarm");
       await clock.advance(30_000 + 59 * 60_000); // 01:00:00
+      await until(clock, () => retries() === 1, "the first failure");
       await clock.advance(2_000);
+      await until(clock, () => retries() === 2, "the first retry");
       expect(await runs(rt)).toHaveLength(2);
       await clock.advance(4_000);
+      await until(clock, () => retries() === 3, "the second retry");
       const at = "2026-01-01T01:00:00.000Z";
       expect(await runs(rt)).toEqual([
         { cron: "0 * * * *", at },
