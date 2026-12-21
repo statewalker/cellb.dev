@@ -9,7 +9,7 @@
  * Platform-neutral: it reads through a `ProjectReader` (Node's fs, `fetch` of a URL, a FilesApi).
  */
 import type { FilesApi } from "@statewalker/webrun-files";
-import type { AssetFiles } from "../bindings/assets.js";
+import type { AssetFile, AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import type { ContainerEngine } from "../container.js";
@@ -48,6 +48,19 @@ export interface ProjectReader {
   bytes(path: string): Promise<Uint8Array | undefined>;
   /** The files under `dir`, as paths relative to it ("/a/b.html"); only where the source can list. */
   list?(dir: string): Promise<string[]>;
+  /** A file's modification time in ns since the epoch; only where the source keeps one. */
+  modified?(path: string): Promise<bigint | undefined>;
+}
+
+/** An asset as `reader` gives it: its bytes, with its mtime when the reader has one. */
+export async function readAsset(
+  reader: ProjectReader,
+  path: string,
+): Promise<AssetFile | undefined> {
+  const bytes = await reader.bytes(path);
+  if (!bytes) return undefined;
+  const modified = await reader.modified?.(path);
+  return modified === undefined ? bytes : { bytes, modified };
 }
 
 /** Where `loadProject` finds a project. */
@@ -153,9 +166,9 @@ export async function readBuiltProject(
   const assets: AssetFiles = new Map();
   await Promise.all(
     manifest.assets.map(async (p) => {
-      const bytes = await reader.bytes(`${BUILT_ASSETS}${p}`);
-      if (!bytes) throw new Error(`${BUILT_ASSETS}${p} is missing from the built folder`);
-      assets.set(p, bytes);
+      const file = await readAsset(reader, `${BUILT_ASSETS}${p}`);
+      if (!file) throw new Error(`${BUILT_ASSETS}${p} is missing from the built folder`);
+      assets.set(p, file);
     }),
   );
   return { config, code, assets };
@@ -173,6 +186,13 @@ export function filesApiReader(files: FilesApi, root = "/"): ProjectReader {
       const chunks: Uint8Array[] = [];
       for await (const c of files.read(full)) chunks.push(c);
       return concat(chunks);
+    },
+    async modified(path) {
+      const stats = await files.stats(at(path));
+      // FilesApi times are milliseconds.
+      return stats?.kind === "file" && Number.isFinite(stats.lastModified)
+        ? BigInt(Math.trunc(stats.lastModified)) * 1_000_000n
+        : undefined;
     },
     async list(dir) {
       const full = at(dir).replace(/\/+$/, "");

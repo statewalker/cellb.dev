@@ -449,10 +449,10 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/validate" }, { path: "/send" }, { waitMs: 3500 }, { path: "/log" }],
     mask: ["oldestMessageTimestamp"],
   },
-  // etag/version are celld dev-mode store generations; uploaded is a clock reading
+  // version is the MD5 of a random store version; uploaded is a clock reading
   "r2-details": {
     steps: [{ path: "/" }],
-    mask: ["etag", "httpEtag", "version", "uploaded"],
+    mask: ["version", "uploaded"],
     judge: "workerd-serve",
   },
   "worker-details": {
@@ -500,8 +500,6 @@ export const scenarios: Record<string, Scenario> = {
     steps: ["put", "head", "get", "range", "json", "list", "delete"].map((s) => ({
       path: `/${s}`,
     })),
-    // celld's ETag (dev mode: a store generation number, "16") is not R2's MD5: compared by type only.
-    mask: ["etag", "httpEtag"],
     judge: "workerd-serve",
   },
 };
@@ -837,15 +835,13 @@ export async function runScenario(target: Target, s: Scenario): Promise<Exchange
   return out;
 }
 
-/** Volatile header values (ETag digests, absolute Location) normalized like bodies. */
+/** Volatile header values (celld's ETag digests, absolute Location) normalized like bodies. */
 function normalizeHeader(name: string, value: string | null, origin: string): string | null {
   if (value === null) return null;
-  // An asset's ETag: celld's and CellB's hash the bytes (SHA-256), workerd's the path, size
-  // and modification time (`"<hash>-<size>-<mtime ns>"`, in hex): both strong, never compared.
-  if (name === "etag")
-    return /^(W\/)?"([0-9a-f]{64}|[0-9a-f]{1,16}-[0-9a-f]+-[0-9a-f]+)"$/.test(value)
-      ? "<etag>"
-      : `<etag:${value}>`;
+  // An asset's ETag is workerd's (`"<hash of path>-<size>-<mtime ns>"`, in hex), compared
+  // exactly: the targets give every asset one mtime (asset-times.ts). celld's, and CellB's for a
+  // file with no mtime (a built folder over HTTP), is the SHA-256 of the bytes: not compared.
+  if (name === "etag" && /^(W\/)?"[0-9a-f]{64}"$/.test(value)) return "<etag>";
   return value.split(origin).join("{origin}");
 }
 

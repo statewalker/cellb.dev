@@ -54,9 +54,12 @@ answers as workerd serve does: the ADR above is the reason. For scenarios that o
 `conformance/golden-workerd-serve/` ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 
 Static assets (`static-assets`, `assets-api`, `assets-force`, `assets-drop`) and R2 (`r2-api`,
-`r2-details`) are judged by `workerd serve` (`judge: "workerd-serve"`). An asset's ETag is
-compared by shape only (`<etag>`): workerd hashes a file's path, size and modification time,
-CellB its bytes.
+`r2-details`) are judged by `workerd serve` (`judge: "workerd-serve"`), ETags included. An
+asset's ETag is workerd's hash of the file's path, size and modification time, so every target
+gives each asset of a conformance project one mtime, 2026-01-01 (`conformance/asset-times.ts`:
+`record-workerd-serve.ts` sets it on its copy of the project, the Node and Chromium targets load
+the assets with it). An ETag that is a SHA-256 (celld's, and CellB's for a file without an mtime)
+is still compared by shape only (`<etag>`).
 
 Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): CellB runs workerd's own
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with

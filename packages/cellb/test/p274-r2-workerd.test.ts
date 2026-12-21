@@ -4,9 +4,11 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { type R2ObjectBody, r2Bucket, r2BucketOn } from "../src/bindings/r2.js";
 import { celldR2Backend } from "../src/bindings/r2-celld.js";
+import { r2BucketOverEngine, workerdR2 } from "../src/bindings/r2-workerd.js";
 import { filesApiObjectStore, memoryObjectStore } from "../src/bucket/object-store.js";
 
 const buckets = {
+  "workerd's engine (files)": () => r2BucketOverEngine(workerdR2(new MemFilesApi()), "b"),
   files: () => r2Bucket(new MemFilesApi(), "/r2/b", "B"),
   "celld bucket (memory)": () => r2BucketOn(celldR2Backend(memoryObjectStore(), "b"), "B"),
   "celld bucket (files)": () =>
@@ -55,7 +57,7 @@ for (const [name, make] of Object.entries(buckets))
           "You provided a MD5 checksum with value: 00000000000000000000000000000000\n" +
           "Actual MD5 was: 9dd4e461268c8034f5c8564e155c67a6 (10037)",
       );
-      expect(await message(B.put("s", "x", { sha256: "00" }))).toMatch(
+      expect(await message(B.put("s", "x", { sha256: "0".repeat(64) }))).toMatch(
         /^put: The SHA-256 checksum you specified did not match what we received\./,
       );
       expect(await message(B.put("big", "x", { customMetadata: { a: "b".repeat(8192) } }))).toBe(

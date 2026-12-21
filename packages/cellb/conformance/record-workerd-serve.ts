@@ -25,6 +25,7 @@ import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import workerdBinary from "workerd";
 import { startReferenceServer } from "../test/ws-reference-server.ts";
+import { setFixedTimes } from "./asset-times.ts";
 import { httpTarget } from "./http-target.ts";
 import { projectDir } from "./projects.ts";
 import { alignDocumentedDifferences, runScenario, scenarios } from "./scenarios.ts";
@@ -55,6 +56,8 @@ async function serve(source: string) {
   // From a copy: workerd's bundler writes .wrangler/ next to the config.
   const dir = mkdtempSync(join(tmpdir(), "workerd-project-"));
   cpSync(source, dir, { recursive: true });
+  // One mtime for every asset, as CellB's targets give them: ETags compare exactly.
+  setFixedTimes(dir);
   const data = mkdtempSync(join(tmpdir(), "workerd-serve-"));
   let proc = await start(dir, data);
   const server = {

@@ -48,14 +48,14 @@ export async function buildProject(
     : null;
   const assets = config.assets?.directory
     ? readAssetDirectory(resolve(dir, config.assets.directory))
-    : new Map<string, Uint8Array>();
+    : new Map<string, { bytes: Uint8Array; modified: bigint }>();
   // A fresh folder: files of an earlier build must not linger as assets.
   for (const name of [BUILD_MANIFEST, "wrangler.json", BUILT_WORKER, BUILT_ASSETS])
     rmSync(join(outDir, name), { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "wrangler.json"), `${JSON.stringify(builtConfig(config), null, 2)}\n`);
   if (code !== null) writeFileSync(join(outDir, BUILT_WORKER), code);
-  for (const [path, bytes] of assets) {
+  for (const [path, { bytes }] of assets) {
     const out = join(outDir, BUILT_ASSETS, path);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, bytes);

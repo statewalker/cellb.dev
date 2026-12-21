@@ -252,6 +252,7 @@ export interface ProjectBindings {
   workflows?: typeof import("../bindings/workflows.js");
   r2?: typeof import("../bindings/r2.js");
   r2Celld?: typeof import("../bindings/r2-celld.js");
+  r2Workerd?: typeof import("../bindings/r2-workerd.js");
   cron?: typeof import("../bindings/cron.js");
   assets?: typeof import("../bindings/assets.js");
   workerLoader?: typeof import("../bindings/worker-loader.js");
@@ -261,21 +262,23 @@ export interface ProjectBindings {
 export async function loadProjectBindings(config: WranglerConfig): Promise<ProjectBindings> {
   const when = <T>(cond: unknown, load: () => Promise<T>) =>
     cond ? load() : Promise.resolve(undefined);
-  const [kv, d1, queues, workflows, r2, r2Celld, cron, assets, workerLoader] = await Promise.all([
-    when(config.kv_namespaces?.length, () => import("../bindings/workerd-services.js")),
-    when(config.d1_databases?.length, () => import("../bindings/d1.js")),
-    when(
-      config.queues?.producers?.length || config.queues?.consumers?.length,
-      () => import("../bindings/workerd-services.js"),
-    ),
-    when(config.workflows?.length, () => import("../bindings/workflows.js")),
-    when(config.r2_buckets?.length, () => import("../bindings/r2.js")),
-    when(config.r2_buckets?.length, () => import("../bindings/r2-celld.js")),
-    when(config.triggers?.crons?.length, () => import("../bindings/cron.js")),
-    when(config.assets, () => import("../bindings/assets.js")),
-    when(config.worker_loaders?.length, () => import("../bindings/worker-loader.js")),
-  ]);
-  return { kv, d1, queues, workflows, r2, r2Celld, cron, assets, workerLoader };
+  const [kv, d1, queues, workflows, r2, r2Celld, r2Workerd, cron, assets, workerLoader] =
+    await Promise.all([
+      when(config.kv_namespaces?.length, () => import("../bindings/workerd-services.js")),
+      when(config.d1_databases?.length, () => import("../bindings/d1.js")),
+      when(
+        config.queues?.producers?.length || config.queues?.consumers?.length,
+        () => import("../bindings/workerd-services.js"),
+      ),
+      when(config.workflows?.length, () => import("../bindings/workflows.js")),
+      when(config.r2_buckets?.length, () => import("../bindings/r2.js")),
+      when(config.r2_buckets?.length, () => import("../bindings/r2-celld.js")),
+      when(config.r2_buckets?.length, () => import("../bindings/r2-workerd.js")),
+      when(config.triggers?.crons?.length, () => import("../bindings/cron.js")),
+      when(config.assets, () => import("../bindings/assets.js")),
+      when(config.worker_loaders?.length, () => import("../bindings/worker-loader.js")),
+    ]);
+  return { kv, d1, queues, workflows, r2, r2Celld, r2Workerd, cron, assets, workerLoader };
 }
 
 /** The loaded implementation of a binding the config declares, or an error saying how to load it. */
@@ -757,11 +760,19 @@ export function createProjectRuntime(
   // R2 objects live directly in the host's store, as celld keeps them in the fleet bucket.
   // With a celld fleet bucket, R2 objects live in it as celld keeps them; else in the FilesApi.
   for (const r2 of config.r2_buckets ?? []) {
-    const { r2Bucket, r2BucketOn } = binding(host, "r2", "r2_buckets");
-    const { celldR2Backend } = binding(host, "r2Celld", "r2_buckets");
-    env[r2.binding] = host.storage?.objects
-      ? r2BucketOn(celldR2Backend(host.storage.objects, r2.bucket_name), r2.binding)
-      : r2Bucket(host.files, `/r2/${r2.bucket_name}`, r2.binding);
+    // A celld fleet's bucket keeps celld's layout; otherwise the state is `workerd serve`'s
+    // (`<state>/r2/`, one store for every bucket, through workerd's own R2 engine).
+    if (host.storage?.objects) {
+      const { r2BucketOn } = binding(host, "r2", "r2_buckets");
+      const { celldR2Backend } = binding(host, "r2Celld", "r2_buckets");
+      env[r2.binding] = r2BucketOn(
+        celldR2Backend(host.storage.objects, r2.bucket_name),
+        r2.binding,
+      );
+    } else {
+      const { r2BucketOverEngine, workerdR2 } = binding(host, "r2Workerd", "r2_buckets");
+      env[r2.binding] = r2BucketOverEngine(workerdR2(host.files), r2.bucket_name);
+    }
   }
   // workerd's d1-api.ts client over workerd's D1 Worker's entrypoint (bindings/d1.ts), with the
   // props and env `workerd serve` gives it (cli/project.rs `d1_services`).

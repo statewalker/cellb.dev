@@ -2,7 +2,15 @@
  * `loadProject` on Node (`@statewalker/cellb/node`): one call that reads a project, built or
  * not, and runs it.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -246,6 +254,10 @@ function fsReader(dir: string): ProjectReader {
     async bytes(path) {
       const full = join(dir, path);
       return existsSync(full) ? new Uint8Array(readFileSync(full)) : undefined;
+    },
+    async modified(path) {
+      const full = join(dir, path);
+      return existsSync(full) ? statSync(full, { bigint: true }).mtimeNs : undefined;
     },
   };
 }

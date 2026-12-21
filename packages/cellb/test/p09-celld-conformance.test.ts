@@ -59,14 +59,26 @@ afterAll(() => {
 
 describe.concurrent("P09 celld examples on cellb (Node) vs recorded celld 0.6.3", () => {
   // The R2 projects once more with objects in celld's bucket layout (r2-celld.ts): the same
-  // answers whichever store R2 uses.
+  // answers whichever store R2 uses, but for the etags: celld's bucket gives its own (in dev
+  // mode a store generation), where workerd's engine gives the MD5s the recordings hold.
+  const celldEtags = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(celldEtags)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v).map(([k, x]) => [
+              k,
+              k === "etag" || k === "httpEtag" ? "<etag>" : celldEtags(x),
+            ]),
+          )
+        : v;
   for (const name of Object.keys(scenarios).filter((n) => n.startsWith("r2")))
     it(`${name} — R2 in celld's bucket layout`, async () => {
       const t = await target(name, memoryObjectStore());
       const transcript = await runScenario(t, scenarios[name]);
       const expected = golden(name);
-      expect(alignDocumentedDifferences(transcript, expected.transcript)).toEqual(
-        expected.transcript,
+      expect(celldEtags(alignDocumentedDifferences(transcript, expected.transcript))).toEqual(
+        celldEtags(expected.transcript),
       );
     }, 30_000);
   for (const name of Object.keys(scenarios)) {

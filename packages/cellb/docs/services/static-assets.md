@@ -35,7 +35,9 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
   compatibility flag `assets_navigation_prefers_asset_serving`, on from 2025-04-01); with rules,
   or without a Worker, it answers every miss.
 - A method other than `GET` and `HEAD` on an asset is a 405; a miss is a 404 with an empty body.
-- A file carries a strong ETag, `If-None-Match` (strong or weak) gives a 304, and `Cache-Control`
+- A file carries workerd's strong ETag, `"<hash of its path>-<size>-<mtime in ns>"` in hex (the
+  path hashed as Rust's `DefaultHasher` does, the mtime from the file on Node, from the FilesApi's
+  milliseconds in a browser), `If-None-Match` (strong or weak) gives a 304, and `Cache-Control`
   is `public, max-age=0, must-revalidate` unless the request has `Authorization` or `Range`. A
   `Range` request gets the whole file with status 200, as on workerd. `Content-Type` comes from
   the extension (`.md` is `text/markdown; charset=utf-8`); an unknown one gets none.
@@ -44,7 +46,7 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
 
 | Request | workerd serve | CellB |
 |---|---|---|
-| A file's `ETag` | a hash of the path, size and modification time | the SHA-256 of the bytes: a bundle has no modification times |
+| A file's `ETag` without a modification time (a `cellb build` folder loaded over HTTP) | — | the SHA-256 of the bytes |
 | A path with `/cdn-cgi\` | a redirect | not seen: a `Request`'s URL has its backslashes turned into slashes |
 
 ## How it is checked
