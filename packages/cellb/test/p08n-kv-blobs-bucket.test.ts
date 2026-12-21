@@ -10,10 +10,15 @@ import { loadProject, startFleetNode, startProjectShards } from "../src/node.js"
 
 // KV values over 64 KiB on a bucket, as a workerd cluster keeps them (workerd v1.20261217.1,
 // cli/project.rs `kv_services` when joining a cluster): kv.js's `BLOBS` is a `bucket` service of
-// path `kv`, the cluster's bucket below `services/kv/` (cluster.rs `services`), so a blob is the
-// object `services/kv/<namespace object id>/b/<64 hex>`, the value's bytes as they are, which
-// every node reads; `BLOB_CACHE` is the node's own disk `<state>/kv/blob-cache`; `CLUSTERED` is
-// true. cli/wrangler-test.rs `a_project_in_a_cluster_keeps_kv_blobs_in_the_bucket`.
+// path `kv`, the cluster's bucket below `services/kv/` (cluster.rs `services`, under the
+// cluster's own `v1/`), so a blob is the object `v1/services/kv/<namespace object id>/b/<64 hex>`,
+// the value's bytes as they are, which every node reads (where a real workerd node reads it:
+// e2e/p11s); `BLOB_CACHE` is the node's own disk `<state>/kv/blob-cache`; `CLUSTERED` is true.
+// cli/wrangler-test.rs `a_project_in_a_cluster_keeps_kv_blobs_in_the_bucket`. A celld fleet's
+// bucket keeps them below `services/kv/` (a `v1/` would make it read as workerd's layout).
+
+/** Where each bucket kind keeps KV's blobs. */
+const KV_BLOBS = { celld: "services/kv/", workerd: "v1/services/kv/" } as const;
 
 const temps: string[] = [];
 const temp = () => {
@@ -124,10 +129,10 @@ describe("P08n KV values over 64 KiB on a bucket", () => {
         await b?.close();
         await c?.close();
       }
-      // One object per value: `services/kv/<the namespace object's id>/b/<64 hex>`, its bytes.
-      const blobs = await store.list("services/kv/");
+      // One object per value: `<services>kv/<the namespace object's id>/b/<64 hex>`, its bytes.
+      const blobs = await store.list(KV_BLOBS[format]);
       expect(blobs).toHaveLength(1);
-      const [, , id, b_, name] = blobs[0].split("/");
+      const [id, b_, name] = blobs[0].slice(KV_BLOBS[format].length).split("/");
       expect(await namespaceObjectId(store, format)).toEqual([id]);
       expect([b_, name]).toEqual(["b", expect.stringMatching(/^[0-9a-f]{64}$/)]);
       const stored = await store.get(blobs[0]);
@@ -151,7 +156,7 @@ describe("P08n KV values over 64 KiB on a bucket", () => {
     } finally {
       await b.close();
     }
-    const blobs = await store.list("services/kv/");
+    const blobs = await store.list(KV_BLOBS.workerd);
     expect(blobs).toHaveLength(1);
     expect((await store.get(blobs[0]))!.body.byteLength).toBe(9 << 20);
   }, 60_000);
@@ -174,7 +179,7 @@ describe("P08n KV values over 64 KiB on a bucket", () => {
       await p.close();
     }
     expect(existsSync(join(data, "kv", "blobs"))).toBe(false);
-    const [blob] = await store.list("services/kv/");
+    const [blob] = await store.list(KV_BLOBS.workerd);
     // kv.js's cache: `c/<this process's generation>/<the blob's path>`.
     const cached = readdirSync(join(data, "kv", "blob-cache"), {
       recursive: true,
@@ -182,7 +187,7 @@ describe("P08n KV values over 64 KiB on a bucket", () => {
     })
       .filter((f) => /^c\/[0-9a-f]{16}\/[0-9a-f]{64}\/b\/[0-9a-f]{64}$/.test(f))
       .map((f) => f.split("/").slice(2).join("/"));
-    expect(cached).toEqual([blob.slice("services/kv/".length)]);
+    expect(cached).toEqual([blob.slice(KV_BLOBS.workerd.length)]);
   }, 60_000);
 
   it("workerd's cluster semantics: a node keeps what it read for the read's cacheTtl", async () => {

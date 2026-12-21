@@ -36,7 +36,7 @@ export function filesApiLtxLog(files: FilesApi, opts: FilesApiLtxLogOptions = {}
      * workerd's services' objects (KV's values over 64 KiB) beside the cells, below
      * `services/<path>/`: every runtime on the files reads them.
      */
-    services: store,
+    services: { store, prefix: "services/" },
     /** Whether the files hold the cell (any LTX file of it), from a listing of its directory. */
     async holds(cellKey: string) {
       const cell = `${root}/cells/${scopeOf(cellKey)}`;

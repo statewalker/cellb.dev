@@ -296,6 +296,13 @@ export interface CellBackup {
  * the members it has. The runtime owns it: `runtime.close()` takes the final backups first,
  * then calls `close()`.
  */
+/** A directory of a store, where workerd's `bucket` services keep their objects. */
+export interface ServicesBucket {
+  store: ObjectStore;
+  /** The directory: `services/`, or a workerd cluster's `v1/services/`. */
+  prefix: string;
+}
+
 export interface CellStorage {
   /** The objects' format this storage holds (celldBucket: celld, workerdBucket: workerd). */
   format?: "celld" | "workerd";
@@ -313,12 +320,13 @@ export interface CellStorage {
   /** Where R2 bindings keep their objects (a celld fleet bucket, in celld's layout). */
   objects?: ObjectStore;
   /**
-   * The bucket every node or thread of the storage reads, where workerd's services keep their
-   * objects, below `services/<path>/` as a workerd cluster's bucket holds them (`ClusterBucket`
-   * in workerd.capnp): KV's values over 64 KiB. A storage whose nodes own its cells
-   * (`ownership`) is a cluster's.
+   * Where workerd's `bucket` services keep their objects in the store every node or thread of
+   * the storage reads (`ClusterBucket` in workerd.capnp): the service of path `<path>` (KV's
+   * values over 64 KiB, `kv`) below `<prefix><path>/` of `store`. A workerd cluster's bucket
+   * holds them below `v1/services/` (cluster.rs `services`, under the cluster's own `v1/`). A
+   * storage whose nodes own its cells (`ownership`) is a cluster's.
    */
-  services?: ObjectStore;
+  services?: ServicesBucket;
   /**
    * Whether the storage holds the cell `cellKey`, written by any node: found from the storage's
    * own listing, neither opening nor claiming the cell (an open only to look would create it).

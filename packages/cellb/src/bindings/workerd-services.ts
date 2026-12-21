@@ -3,8 +3,8 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
-import type { ObjectStore } from "../bucket/object-store.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
+import type { ServicesBucket } from "../ports.js";
 import { RefusedRow } from "./celld-migration.js";
 import { ObjectStoreBucket } from "./cluster-bucket.js";
 import { putThroughService, statusTextOf, WorkerdKvNamespace } from "./kv-workerd.js";
@@ -205,9 +205,10 @@ export function workerdKv(opts: {
   files: FilesApi;
   /**
    * The bucket the nodes or threads that run the project share: values over 64 KiB are its
-   * objects `services/kv/<namespace object id>/b/<random>`, where workerd's cluster keeps them.
+   * objects `<prefix>kv/<namespace object id>/b/<random>`, where workerd's cluster keeps them
+   * (`v1/services/kv/…` in a workerd cluster's bucket).
    */
-  bucket?: ObjectStore;
+  bucket?: ServicesBucket;
   /** A cluster's (a fleet's) bucket: blobs cached on the node's disk, and `CLUSTERED`. */
   clustered?: boolean;
 }) {
@@ -219,7 +220,7 @@ export function workerdKv(opts: {
   // BLOB_CACHE and CLUSTERED.
   const env: Record<string, unknown> = {
     BLOBS: opts.bucket
-      ? bucketService(new ObjectStoreBucket(opts.bucket, "services/kv/"))
+      ? bucketService(new ObjectStoreBucket(opts.bucket.store, `${opts.bucket.prefix}kv/`))
       : diskService(opts.files, "/kv/blobs"),
   };
   if (opts.bucket && opts.clustered) {
