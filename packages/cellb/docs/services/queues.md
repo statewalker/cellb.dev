@@ -73,8 +73,27 @@ to celld's ceiling, 250.
 ## How it is checked
 
 celld's `queues` example and CellB's `queues-api` and `queues-details` projects, on Node and in
-Chromium. `e2e/p11f-celld-one-bucket.test.ts` moves a queue's data from celld to CellB and back.
+Chromium; the last two are judged by `workerd serve`'s recordings
+(`conformance/golden-workerd-serve/`), and `test/p08g-workerd-kv-queue-bindings.test.ts` checks the
+binding and the consumer's messages. `e2e/p11f-celld-one-bucket.test.ts` moves a queue's data from celld to CellB and back.
 
 ## What breaks
 
-Errors carry celld's messages, such as `QUEUE_ERROR: …`.
+The producer binding answers as `workerd serve`'s does (workerd's binding in front of its own
+queue service, `src/workerd/server/queues/queues.js`), writing to celld's queue cell
+(`src/bindings/queue-workerd.ts`):
+
+- any `delaySeconds` is taken (negative ones make a message due at once; there is no maximum);
+- refusals read as workerd's: `Queue send failed: Payload Too Large` (above 128 KB),
+  `Queue sendBatch failed: Payload Too Large` (above 100 messages or 256 KB), `TypeError: Message body
+  cannot be undefined`, `sendBatch() requires at least one message`, `Unsupported queue message
+  content type: yaml`, `Content Type "text" requires a value of type string, but received: number`;
+  from compatibility date 2026-03-12 (`queue_expose_error_codes`) a refusal reads `Unknown Internal
+  Error (15000)`, as workerd serve's service names no cause;
+- a JSON body JSON cannot hold (a function) is sent as the text `undefined`, and a batch holding it
+  then fails each delivery at once, as on workerd serve, until its attempts are spent;
+- `send()` of `bytes` detaches the buffer it sends (only a view of a whole buffer, so Node's pooled
+  `Buffer`s stay intact).
+
+In `queue()`, message ids are 32 hex digits and a `bytes` body is an `ArrayBuffer`, as workerd
+serve's queue service hands them over. celld's UUIDs stay what the queue cell stores.

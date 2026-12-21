@@ -1,6 +1,7 @@
 // @ts-expect-error — vendored JS (scripts/vendor-celld.mjs)
 import { queueService } from "../../vendor/celld/queues.js";
 import { deserialize, serialize } from "../v8/serialize.js";
+import { type QueueCellStub, queueCompat, WorkerdQueue } from "./queue-workerd.js";
 
 /**
  * Queues exactly as celld implements them: celld's own queue cell, producer binding and
@@ -146,6 +147,8 @@ export function celldQueues(opts: {
   runConsumer: (batch: unknown) => Promise<void>;
   /** Wrangler `compatibility_date` decides the default content type (json from 2024-03-18). */
   compatibilityDate?: string;
+  /** Wrangler `compatibility_flags` (`queues_json_messages`, `queue_expose_error_codes`, …). */
+  compatibilityFlags?: string[];
   /** Background work after the leasing alarm (the consumer runs outside the cell's event). */
   defer?: (work: Promise<unknown>) => void;
 }) {
@@ -173,20 +176,51 @@ export function celldQueues(opts: {
     makeQueue: (q: string, cellName: string, delay: number) => unknown;
     dispatchQueue: (name: string, incoming: J) => Promise<J>;
   };
+  const compat = queueCompat(opts.compatibilityDate, opts.compatibilityFlags);
   const deliver = async (queue: string, batchJson: string) => {
     const batch = JSON.parse(batchJson) as J;
+    // As workerd serve's queue service hands them to `queue()`: ids are 32 hex digits (celld's
+    // UUIDs without their dashes, mapped back for the settlement) and a bytes body is the
+    // ArrayBuffer its SQLite row reads as.
+    const ids = new Map<string, string>();
     const incoming = {
       queue,
-      messages: (batch.messages as J[]).map((m) => ({
-        id: m.id,
-        timestamp: m.timestampMs,
-        body: unb64(m.bodyBase64),
-        contentType: m.contentType,
-        attempts: m.attempts,
-      })),
+      messages: (batch.messages as J[]).map((m) => {
+        const id = String(m.id).replaceAll("-", "");
+        ids.set(id, m.id);
+        const body = unb64(m.bodyBase64);
+        return {
+          id,
+          timestamp: m.timestampMs,
+          body: m.contentType === "bytes" ? body.buffer : body,
+          contentType: m.contentType,
+          attempts: m.attempts,
+        };
+      }),
       metrics: batch.metrics ?? {},
     };
-    const result = await service.dispatchQueue("default", incoming);
+    const celldId = (id: unknown) => ids.get(String(id)) ?? id;
+    let result: J;
+    try {
+      result = await service.dispatchQueue("default", incoming);
+    } catch (e) {
+      // A batch that cannot be handed over (a body that does not decode) is a failed attempt,
+      // visible again at once, as in workerd serve's QueueShard.#start.
+      console.error(`queue "${queue}": delivery failed: ${e}`);
+      result = {
+        outcome: "exception",
+        error: String(e),
+        ackAll: false,
+        // Visible a batch timeout ago, so its next batch is due now: workerd serve retries such
+        // a batch at once, where the cell would wait a batch timeout.
+        retryBatch: {
+          retry: true,
+          delaySeconds: -(consumers[queue]?.maxBatchTimeoutMs ?? 0) / 1000,
+        },
+        explicitAcks: [],
+        retryMessages: [],
+      };
+    }
     const settlement = {
       leaseId: batch.leaseId,
       leases: batch.leases,
@@ -194,8 +228,8 @@ export function celldQueues(opts: {
       error: result.error,
       ackAll: result.ackAll,
       retryBatch: result.retryBatch,
-      explicitAcks: result.explicitAcks,
-      retryMessages: result.retryMessages,
+      explicitAcks: (result.explicitAcks as unknown[]).map(celldId),
+      retryMessages: (result.retryMessages as J[]).map((r) => ({ ...r, msgId: celldId(r.msgId) })),
     };
     // celld: a refused settlement leaves the lease to expire (and the messages to retry).
     await opts
@@ -258,7 +292,15 @@ export function celldQueues(opts: {
   }
   return {
     QueueCell,
-    /** The producer binding (celld: `__makeQueue(queue, cellName, deliveryDelay)`). */
-    producer: (queue: string, deliveryDelay = 0) => service.makeQueue(queue, queue, deliveryDelay),
+    /**
+     * The producer binding, as workerd serve's (queue-workerd.ts), writing to celld's queue cell
+     * (celld: `__makeQueue(queue, cellName, deliveryDelay)`, cell name = queue name).
+     */
+    producer: (queue: string, deliveryDelay = 0) =>
+      new WorkerdQueue(
+        () => opts.namespace().getByName(queue) as unknown as QueueCellStub,
+        compat,
+        deliveryDelay,
+      ),
   };
 }

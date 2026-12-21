@@ -448,6 +448,7 @@ export function createProjectRuntime(
       namespace: () => runtime.env[QUEUE_OBJECTS] as never,
       consumers: [...consumers.values()],
       compatibilityDate: config.compatibility_date,
+      compatibilityFlags: config.compatibility_flags,
       runConsumer: (batch) => queueDispatcher!.deliver(batch as never),
     });
     worker.__Queue = queues.QueueCell as never;
