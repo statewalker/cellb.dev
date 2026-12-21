@@ -199,7 +199,9 @@ const readBody = async (req: IncomingMessage, limit = Number.POSITIVE_INFINITY) 
 
 /** The cell a scope names, as a local stub of this runtime (undefined: not a class we host). */
 function stubFor(runtime: CellRuntime, scope: string, name: string | undefined): any {
-  const m = /^([^:]+):([0-9a-f]{64})$/.exec(scope);
+  // The id is the part after the last colon: a bundled service's storage name has colons of its
+  // own (`workerd-state:kv:KVNamespace`, core/workerd-state.ts).
+  const m = /^(.+):([0-9a-f]{64})$/.exec(scope);
   if (!m) return undefined;
   const binding = Object.entries(runtime.durableObjectBindings).find(
     ([, cls]) => cls === m[1],
