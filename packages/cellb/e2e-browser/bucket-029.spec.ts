@@ -118,17 +118,25 @@ for (const format of ["celld", "workerd"] as const)
     const { objects } = bucketOf029(`bucket-kv-queue-${format}.json`);
     const first = await run({ objects, node: "chromium-a", until: '"n":6' });
     expect(first.answer.entries).toEqual(ENTRIES);
-    expect(first.answer.big).toEqual({});
-    expect(first.answer.sizes).toEqual({ large: null, blob: null });
+    // The value over workerd KV's inline limit moved into the bucket (KV's blobs under
+    // `services/kv/`, as workerd's cluster keeps them), which every node reads.
+    const LARGE = { large: { bytes: 100_000, patterned: true, metadata: null, expiration: null } };
+    expect(first.answer.big).toEqual(LARGE);
+    expect(first.answer.sizes).toEqual({ large: 100_000, blob: null });
     expect(new Set(first.answer.got.map((m: unknown) => JSON.stringify(m)))).toEqual(
       new Set(MESSAGES.map((m) => JSON.stringify(m))),
     );
     expect(first.answer.n).toBe(MESSAGES.length);
-    // Values over workerd KV's inline limit stay in the old cell, with a warning.
-    expect(first.log.join("\n")).toMatch(/"kv-2"[\s\S]*"blob", "large"/);
-    // Another node, later: the same entries, and no message again (the move ran once).
+    // The value over celld's (1 MiB) was in 0.29's node's own files, which the bucket never held:
+    // it stays in the old cell, with a warning.
+    const said = first.log.join("\n");
+    expect(said).toMatch(/"kv-2": the key\(s\) "blob" stay[\s\S]*its value's file \S+ is gone/);
+    expect(said).not.toMatch(/"large"/);
+    // Another node, later: the same entries, the large value too, and no message again (the
+    // move ran once).
     const second = await run({ node: "chromium-b", until: '"n":1', tries: 10 });
     expect(second.answer.entries).toEqual(ENTRIES);
+    expect(second.answer.big).toEqual(LARGE);
     expect(second.answer.n).toBe(0);
   });
 

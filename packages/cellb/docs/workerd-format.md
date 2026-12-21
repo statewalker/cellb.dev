@@ -58,8 +58,10 @@ stays byte for byte `workerd serve`'s. What tells them apart:
   migration record). A store that holds only those, as one CellB 0.29 started but wrote no object
   to, is taken as celld's, 0.29's default, unless `CELLB_STORAGE_FORMAT` names one.
 - A bucket holds celld's fleet (`cells/`, `nodes/`, `wake/`) or workerd's cluster (`v1/`); `r2/`
-  is both formats'. A fleet node on a bucket that holds neither starts workerd's cluster, which
-  needs the cluster key (`--cluster-key`, `WORKERD_CLUSTER_KEY`), unless celld's format is named.
+  is both formats' (CellB 0.29 kept R2 there in either; a workerd cluster's R2 is now below
+  `v1/services/r2/`, where its `r2/` moves). A fleet node on a bucket that holds neither starts
+  workerd's cluster, which needs the cluster key (`--cluster-key`, `WORKERD_CLUSTER_KEY`), unless
+  celld's format is named.
 
 A `CellRouter` sees no data: its `format` is the one the shards keep (default: workerd's, unless
 `CELLB_STORAGE_FORMAT=celld`). A project's browser shards (`startProjectShards`,
@@ -132,14 +134,24 @@ the same bucket and prefix forms a cluster with CellB nodes in this format:
   upgrades and stub calls go to the owner, whichever runtime it is. Each call carries the name
   `idFromName()` was given, an empty one too (workerd 1.20261217.1), and the owner keeps it as
   `ctx.id.name` only if it hashes to the object's id.
+- **Services keep their objects where the cluster does**: workerd's `bucket` services are the
+  cluster's bucket below `v1/services/<path>/`, so KV's values over 64 KiB
+  (`v1/services/kv/<namespace object id>/b/<random>`) and R2's objects
+  (`v1/services/r2/<bucket>/<key>`, workerd's record in their metadata) are read by every node of
+  either runtime, as a workerd cluster wires KV and R2 when it joins (`kv_services`, `r2_services`:
+  [KV](services/kv.md), [R2](services/r2.md); `e2e/p11s-workerd-cluster-blobs.test.ts` shares one
+  bucket with a real workerd node).
 - **What CellB 0.29 kept apart moves in**: its D1 databases, KV namespaces and queues were objects
   of `<script>-__D1Database`, `<script>-__KvNamespace` and `<script>-__Queue`, which workerd does
-  not read. A CellB node moves them into workerd's (`D1Database`, `KVNamespace`, `QueueShard`)
-  when it opens the project, each through its object's owner ([KV](services/kv.md),
-  [Queues](services/queues.md), [D1](services/d1.md)). workerd nodes see that data once a CellB
-  node has moved it: a key a workerd node wrote first takes the moved value, and a database is not
-  moved into one a workerd node already gave tables. Upgrade a cluster's CellB nodes together: a
-  CellB 0.29 node goes on using the old objects.
+  not read, and its R2 objects were in celld's layout (`r2/<bucket>/<key>`). A CellB node moves
+  them into workerd's (`D1Database`, `KVNamespace`, `QueueShard`, `v1/services/r2/`) when it
+  opens the project, each through its object's owner (R2 through an object of CellB's own,
+  `CellbR2Move`, one per R2 bucket: [KV](services/kv.md), [Queues](services/queues.md),
+  [D1](services/d1.md), [R2](services/r2.md)). workerd nodes see that data once a CellB node has
+  moved it: a key a workerd node wrote first takes the moved value (an R2 object a workerd node
+  wrote first stays, and the old one is kept, with a warning), and a database is not moved into
+  one a workerd node already gave tables. Upgrade a cluster's CellB nodes together: a CellB 0.29
+  node goes on using the old objects.
 
 ```ts
 // Node: a CellB node in a workerd cluster.
@@ -221,6 +233,12 @@ Tests:
   until then, a workerd node fails a request for an object the new node owns.
 - **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
   functions and streams inside them are refused, as between CellB nodes.
+- **The services' own objects are not called between runtimes.** CellB names KV's, D1's and
+  Queues' objects as classes of the project's script (`workerd-state:kv:KVNamespace`), workerd as
+  classes of their own Workers (`KVNamespace` of `<script>-kv`): a CellB node's call to a
+  namespace a workerd node owns fails (`no clustered Durable Object class
+  "workerd-state:kv:KVNamespace" in "<script>"`) until the object moves to a CellB node, as it does
+  when its owner stops. Both read the same objects and blobs once they own them.
 - **The `ltx` browser storage** (the LTX VFS) is celld's LTX only ([cellb.dev#271](https://github.com/statewalker/cellb.dev/issues/271)); the
   other browser buckets (`opfs`, `idb`, `s3`, `store`) take `format: "workerd"`.
 - **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.

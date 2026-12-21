@@ -252,7 +252,7 @@ export interface WorkflowFetcher {
 // workerd's src/cloudflare/internal/workflows-api.ts (Apache-2.0), the binding a Worker sees.
 
 /** A Workflow instance (workflows-api.ts `InstanceImpl`). */
-class InstanceImpl {
+export class InstanceImpl {
   readonly #fetcher: WorkflowFetcher;
   readonly id: string;
   constructor(id: string, fetcher: WorkflowFetcher) {
@@ -286,7 +286,7 @@ class InstanceImpl {
 }
 
 /** A `workflows` binding (workflows-api.ts `WorkflowImpl`). */
-class WorkflowImpl extends WrappedBinding {
+export class WorkflowImpl extends WrappedBinding {
   readonly #fetcher: WorkflowFetcher;
   constructor(fetcher: WorkflowFetcher) {
     super(fetcher);
@@ -318,3 +318,7 @@ class WorkflowImpl extends WrappedBinding {
     return await this.#fetcher.deleteBatch({ instances: instanceIds });
   }
 }
+// Named explicitly: a host that bundles CellB with a minifier (a site's Vite build) renames
+// classes, and Worker code reads `constructor.name` (test/p274-minified-names).
+Object.defineProperty(InstanceImpl, "name", { value: "InstanceImpl" });
+Object.defineProperty(WorkflowImpl, "name", { value: "WorkflowImpl" });

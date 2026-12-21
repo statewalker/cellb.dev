@@ -4,6 +4,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import "../core/workerd-extensions.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-r2.mjs)
 import { r2Engine } from "../../vendor/workerd-r2/r2.js";
+import { presentHeaders, utf8Bytes } from "../ws/fetch-text.js";
 import {
   type Condition,
   conditionOf,
@@ -17,7 +18,7 @@ import {
   type StoredMeta,
   toBytes,
 } from "./r2.js";
-import { bucketService, LocalBucketStore } from "./r2-blobs.js";
+import { type BucketStore, bucketService, LocalBucketStore } from "./r2-blobs.js";
 import { migrateCellbR2Layout } from "./r2-migrate.js";
 
 /**
@@ -109,10 +110,20 @@ const once = (bytes: Uint8Array) =>
   });
 
 /** The engine and its store: `workerd serve`'s `<name>-r2` service and `<name>-blobs`. */
-export interface WorkerdR2 {
+export interface WorkerdR2<S extends BucketStore = LocalBucketStore> {
   /** A call of the engine for bucket `name`, as the binding makes it. */
   call(name: string, request: EngineRequest): Promise<Response>;
-  readonly store: LocalBucketStore;
+  readonly store: S;
+}
+
+/** workerd's R2 engine over `store`, its `BLOBS` (a `bucket` service of the store). */
+export function r2EngineOver<S extends BucketStore>(store: S): WorkerdR2<S> {
+  const env = { BLOBS: bucketService(store) };
+  const engine = r2Engine({ crypto: engineCrypto, FixedLengthStream }) as Engine;
+  return {
+    store,
+    call: (bucket, request) => engine.default.fetch(request, env, { props: { bucket } }),
+  };
 }
 
 const engines = new WeakMap<FilesApi, Map<string, WorkerdR2>>();
@@ -130,13 +141,7 @@ export function workerdR2(files: FilesApi, root = "/r2"): WorkerdR2 {
   }
   const found = byRoot.get(root);
   if (found) return found;
-  const store = new LocalBucketStore(files, root, undefined, migrateCellbR2Layout);
-  const env = { BLOBS: bucketService(store) };
-  const engine = r2Engine({ crypto: engineCrypto, FixedLengthStream }) as Engine;
-  const made: WorkerdR2 = {
-    store,
-    call: (bucket, request) => engine.default.fetch(request, env, { props: { bucket } }),
-  };
+  const made = r2EngineOver(new LocalBucketStore(files, root, undefined, migrateCellbR2Layout));
   byRoot.set(root, made);
   return made;
 }
@@ -327,11 +332,13 @@ function checkRangeNumber(what: string, label: string, v: number) {
  * An R2 binding of bucket `bucket` on `engine`: workerd's C++ R2Bucket, which builds each
  * request for the engine and parses its answer.
  */
-export function r2BucketOverEngine(engine: WorkerdR2, bucket: string) {
+export function r2BucketOverEngine(engine: WorkerdR2<BucketStore>, bucket: string) {
   const read = async (req: Record<string, unknown>) => {
-    const headers = new Headers({
-      "cf-r2-request": JSON.stringify({ version: 1, ...req }),
-    });
+    // The request's JSON in UTF-8, as the C++ binding sets it (a key may hold any character),
+    // and the header as workerd's Headers gives the engine's JS its text (workerd-headers.ts).
+    const headers = presentHeaders(
+      new Headers({ "cf-r2-request": utf8Bytes(JSON.stringify({ version: 1, ...req })) }),
+    );
     return answerOf(await engine.call(bucket, { method: "GET", headers, body: null }));
   };
   const write = async (req: Record<string, unknown>, value?: Uint8Array) => {
