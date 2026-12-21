@@ -1,6 +1,8 @@
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { setFixedTimes } from "../conformance/asset-times.ts";
 import { goldenDir } from "../conformance/scenarios.ts";
 import { buildProject } from "../src/project/build.ts";
 import { files as helloHono } from "../test/fixtures/hello-hono-sources.ts";
@@ -26,7 +28,7 @@ async function build(page: import("@playwright/test").Page, name: string, dir: s
   const project = `${name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const out = join(PUBLIC, project);
   built.push(out);
-  await buildProject(join(PKG, dir), out);
+  await buildProject(resolve(PKG, dir), out);
   const files: string[] = [];
   const walk = (d: string) => {
     for (const name of readdirSync(d)) {
@@ -49,7 +51,7 @@ async function build(page: import("@playwright/test").Page, name: string, dir: s
   return `/built/${project}/`;
 }
 
-type Run = { status: number; type: string | null; body: string }[];
+type Run = { status: number; type: string | null; etag: string | null; body: string }[];
 type Source = string | { sources: [string, string][]; compile?: "bundle" | "site" };
 async function load(page: import("@playwright/test").Page, source: Source, runs: string[][]) {
   await page.goto("/load-project/");
@@ -104,8 +106,14 @@ test("a fresh project's OPFS pool starts small and grows as its cells open", asy
 
 // Judged by the scenario's own golden (goldenDir: workerd serve's since assets-api moved to
 // workerd's router, which answers `/about/` with a 307 to `/about` where celld answers 299).
+// Built from a copy at the corpus's asset time, as workerd serve recorded it (asset-times.ts):
+// the folder's cellb.json keeps that time, so its ETags over HTTP are the recording's.
 test("a built project with assets answers as its scenario's judge does", async ({ page }) => {
-  const url = await build(page, "assets-api", "conformance/projects/assets-api");
+  const copy = mkdtempSync(join(tmpdir(), "assets-api-"));
+  built.push(copy);
+  cpSync(join(PKG, "conformance/projects/assets-api"), copy, { recursive: true });
+  setFixedTimes(copy);
+  const url = await build(page, "assets-api", copy);
   const golden = JSON.parse(
     readFileSync(join(PKG, `conformance/${goldenDir("assets-api")}/assets-api.json`), "utf8"),
   ).transcript.filter((s: { request?: string }) => s.request?.startsWith("GET "));
@@ -116,6 +124,7 @@ test("a built project with assets answers as its scenario's judge does", async (
   for (const [i, path] of paths.entries()) {
     const want = golden.find((s: { request: string }) => s.request === `GET ${path}`);
     expect(r.out[0][i].status, path).toBe(want.status);
+    expect(r.out[0][i].etag, path).toBe(want.headers.etag);
   }
 });
 

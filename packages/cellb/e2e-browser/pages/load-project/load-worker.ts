@@ -59,7 +59,7 @@ scope.addEventListener("message", async (e) => {
     network?: { allow?: string[]; deny?: string[] };
   };
   try {
-    const out: { status: number; type: string | null; body: string }[][] = [];
+    const out: { status: number; type: string | null; etag: string | null; body: string }[][] = [];
     let name = "";
     let unsupported: string[] = [];
     let exported: [string, string][] | undefined;
@@ -93,6 +93,7 @@ scope.addEventListener("message", async (e) => {
         responses.push({
           status: res.status,
           type: res.headers.get("content-type"),
+          etag: res.headers.get("etag"),
           body: await res.text(),
         });
       }
