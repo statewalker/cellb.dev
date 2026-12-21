@@ -62,7 +62,10 @@ serve --data-dir` holds, in its format:
 
 In a browser the databases keep the same paths in the OPFS pool and the blobs go to the host's
 FilesApi. Limits and refusals are the service's and binding's: keys up to 512 bytes, values up to
-25 MiB, metadata up to 1 KiB.
+25 MiB, metadata up to 1 KiB of its JSON's UTF-8. Metadata may hold any text: the binding sends it
+to the service in a header, as the UTF-8 of its JSON, and the service stores that text, as on
+`workerd serve`, whose headers carry any text so (a host's Headers take only Latin-1, so
+`src/bindings/workerd-headers.ts` carries the bytes between the two).
 
 This holds in both storage formats: celld's format keeps celld's layout for Durable Objects, D1
 and R2, but KV runs workerd's service there too.
@@ -81,7 +84,8 @@ run it once more in celld's, and `test/p73-workerd-serve-conformance.test.ts` ru
 `kv-details` in celld's against `workerd serve`'s recordings).
 `test/p08h-workerd-kv-queue-storage.test.ts` runs the same requests on `workerd serve --data-dir`
 and on CellB and compares what each stored: the same files at the same paths, the blobs byte for
-byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and rows.
+byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and rows, metadata
+beyond Latin-1 among them; and CellB reads what `workerd serve` stored as `workerd serve` does.
 `test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding's refusals and shapes, and
 `test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout data in each format.
 

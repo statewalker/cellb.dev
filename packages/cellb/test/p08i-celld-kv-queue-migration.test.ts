@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,6 +19,9 @@ interface Kv {
   list(): Promise<{ keys: { name: string; expiration?: number }[] }>;
 }
 
+/** Metadata beyond Latin-1, which a host's Headers cannot carry as text. */
+const UNICODE_META = '{"n":"€","city":"東京","e":"😀"}';
+
 const fileOf = (data: string, cellKey: string) =>
   join(data, `${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`);
 
@@ -32,6 +35,7 @@ function olderData(data: string, now: number) {
   put.run("big", null, "d-1", 200_000, "arrayBuffer", null, null);
   put.run("later", new TextEncoder().encode("x"), null, 1, "text", null, now + 3_600_000);
   put.run("expired", new TextEncoder().encode("x"), null, 1, "text", null, now - 1000);
+  put.run("unicode", new TextEncoder().encode("u"), null, 1, "text", UNICODE_META, null);
   kv.close();
   const blobDir = join(data, "files/kv-blobs", celldKvCell("ns").split("/")[1]);
   mkdirSync(blobDir, { recursive: true });
@@ -92,12 +96,16 @@ describe("P08i KV and queue data in celld's layout moves to workerd's services",
       const project = await loadProject(dir, { data, format });
       const KV = project.runtime.env.KV as Kv;
       expect(await KV.getWithMetadata("a")).toMatchObject({ value: "one", metadata: { m: 1 } });
+      expect(await KV.getWithMetadata("unicode")).toMatchObject({
+        value: "u",
+        metadata: JSON.parse(UNICODE_META),
+      });
       const big = new Uint8Array((await KV.get("big", "arrayBuffer")) as ArrayBuffer);
       expect(big.byteLength).toBe(200_000);
       expect(big[251]).toBe(0);
       expect(await KV.get("expired")).toBe(null);
       const listed = (await KV.list()).keys as { name: string; expiration?: number }[];
-      expect(listed.map((k) => k.name)).toEqual(["a", "big", "later"]);
+      expect(listed.map((k) => k.name)).toEqual(["a", "big", "later", "unicode"]);
       expect(listed[2].expiration).toBe(Math.ceil((now + 3_600_000) / 1000));
       const g = globalThis as unknown as Record<string, unknown[] | undefined>;
       for (let i = 0; i < 300 && (g[got]?.length ?? 0) < 2; i++)
@@ -106,6 +114,19 @@ describe("P08i KV and queue data in celld's layout moves to workerd's services",
       await project.runtime.close();
       // workerd serve's files hold them now; the old rows are gone.
       expect(existsSync(join(data, "kv/KVNamespace/metadata.sqlite"))).toBe(true);
+      // The metadata's text as workerd serve stores it: its UTF-8.
+      const nsFile = readdirSync(join(data, "kv/KVNamespace")).find((f) =>
+        /^[0-9a-f]{64}\.sqlite$/.test(f),
+      );
+      const moved = new DatabaseSync(join(data, "kv/KVNamespace", String(nsFile)), {
+        readOnly: true,
+      });
+      expect(
+        moved
+          .prepare("SELECT typeof(metadata) AS t, hex(metadata) AS h FROM entries WHERE key = ?")
+          .get("unicode"),
+      ).toEqual({ t: "text", h: Buffer.from(UNICODE_META).toString("hex").toUpperCase() });
+      moved.close();
       expect(existsSync(join(data, "queues/QueueShard"))).toBe(true);
       const oldKv = new DatabaseSync(fileOf(data, celldKvCell("ns")), { readOnly: true });
       expect(oldKv.prepare("SELECT COUNT(*) AS n FROM __kv").get()).toEqual({ n: 0 });
