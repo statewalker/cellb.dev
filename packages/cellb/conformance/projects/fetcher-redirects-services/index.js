@@ -6,7 +6,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 /**
  * The far side: `/to?status=&to=` answers that status (with `to` as its Location, if given),
  * `/chain?n=` redirects n times before it echoes, `/cf` echoes the request's `cf`, anything else
- * echoes what it received (its headers but the framing ones workerd's receiver adds).
+ * echoes what it received (its headers: the body's framing too, as the Fetcher sends it).
  */
 async function far(req, who) {
   const url = new URL(req.url);
@@ -24,7 +24,7 @@ async function far(req, who) {
     if (n > 0) return new Response(null, { status: 302, headers: { location: `/chain?n=${n - 1}` } });
   }
   const body = req.body === null ? null : await req.text();
-  const headers = [...req.headers].filter(([k]) => k !== "content-length" && k !== "transfer-encoding");
+  const headers = [...req.headers];
   return Response.json(
     { who, method: req.method, url: req.url, redirect: req.redirect, body, headers: Object.fromEntries(headers) },
     { headers: { "x-method": req.method } },
@@ -186,6 +186,35 @@ export class Hop extends WorkerEntrypoint {
   }
 }
 
+/**
+ * A loaded Worker given the service bindings: its fetch() through them follows the redirect, and
+ * the answer it reads has the URL it was redirected to and immutable headers.
+ */
+const LOADED = `export default {
+  async fetch(req, env) {
+    const out = {};
+    for (const [name, binding] of [["hop", env.HOP], ["self", env.SELF]]) {
+      const r = await binding.fetch("http://x/to?status=302&to=%2Fecho");
+      let headers = "mutable";
+      try {
+        r.headers.set("x-test", "1");
+      } catch (e) {
+        headers = e.message;
+      }
+      const manual = await binding.fetch("http://x/to?status=302&to=%2Fecho", { redirect: "manual" });
+      out[name] = {
+        status: r.status,
+        url: r.url,
+        redirected: r.redirected,
+        headers,
+        echoed: (await r.json()).url,
+        manual: [manual.status, manual.url, manual.redirected, await manual.text()],
+      };
+    }
+    return Response.json(out);
+  },
+};`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -197,6 +226,15 @@ export default {
       case "/pass":
         // An incoming request passed on: its redirect mode is workerd's for incoming requests.
         return env.HOP.fetch(req);
+      case "/loader": {
+        const loaded = env.LOADER.get("redirects", () => ({
+          compatibilityDate: "2026-01-01",
+          mainModule: "loaded.js",
+          modules: { "loaded.js": LOADED },
+          env: { HOP: env.HOP, SELF: env.SELF },
+        }));
+        return loaded.getEntrypoint().fetch("http://loaded/");
+      }
     }
     return far(req, "self");
   },

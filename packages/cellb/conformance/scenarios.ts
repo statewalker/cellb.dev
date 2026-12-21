@@ -726,7 +726,9 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "fetcher-redirects-services": {
-    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo"].map((path) => ({ path })),
+    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo", "/loader"].map(
+      (path) => ({ path }),
+    ),
     headers: ["location"],
     judge: "workerd",
   },

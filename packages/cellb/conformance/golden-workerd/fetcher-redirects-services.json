@@ -205,6 +205,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -224,6 +225,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -243,6 +245,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -279,6 +282,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -347,6 +351,7 @@
             "redirect": "manual",
             "body": "x",
             "headers": {
+              "content-length": "1",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -401,6 +406,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -419,6 +425,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -436,7 +443,9 @@
             "url": "http://x/echo",
             "redirect": "manual",
             "body": "bytes",
-            "headers": {}
+            "headers": {
+              "content-length": "5"
+            }
           }
         },
         "form307": {
@@ -453,6 +462,7 @@
             "redirect": "manual",
             "body": "a=1",
             "headers": {
+              "content-length": "3",
               "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
             }
           }
@@ -471,6 +481,7 @@
             "redirect": "manual",
             "body": "blob",
             "headers": {
+              "content-length": "4",
               "content-type": "x/y"
             }
           }
@@ -1120,8 +1131,20 @@
             "headers": {}
           }
         },
-        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
-        "clone": ["http://x/echo", true, "http://x/echo", true, false]
+        "caller": [
+          "POST",
+          true,
+          "follow",
+          "http://x/to?status=301&to=%2Fecho",
+          "http://x/echo"
+        ],
+        "clone": [
+          "http://x/echo",
+          true,
+          "http://x/echo",
+          true,
+          false
+        ]
       }
     },
     {
@@ -1328,6 +1351,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -1347,6 +1371,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -1366,6 +1391,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1402,6 +1428,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1470,6 +1497,7 @@
             "redirect": "manual",
             "body": "x",
             "headers": {
+              "content-length": "1",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1524,6 +1552,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1542,6 +1571,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1559,7 +1589,9 @@
             "url": "http://x/echo",
             "redirect": "manual",
             "body": "bytes",
-            "headers": {}
+            "headers": {
+              "content-length": "5"
+            }
           }
         },
         "form307": {
@@ -1576,6 +1608,7 @@
             "redirect": "manual",
             "body": "a=1",
             "headers": {
+              "content-length": "3",
               "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
             }
           }
@@ -1594,6 +1627,7 @@
             "redirect": "manual",
             "body": "blob",
             "headers": {
+              "content-length": "4",
               "content-type": "x/y"
             }
           }
@@ -2243,8 +2277,20 @@
             "headers": {}
           }
         },
-        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
-        "clone": ["http://x/echo", true, "http://x/echo", true, false]
+        "caller": [
+          "POST",
+          true,
+          "follow",
+          "http://x/to?status=301&to=%2Fecho",
+          "http://x/echo"
+        ],
+        "clone": [
+          "http://x/echo",
+          true,
+          "http://x/echo",
+          true,
+          false
+        ]
       }
     },
     {
@@ -2255,6 +2301,42 @@
       "status": 302,
       "contentType": "text/plain;charset=UTF-8",
       "body": "a redirect's body"
+    },
+    {
+      "request": "GET /loader",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hop": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "headers": "Can't modify immutable headers.",
+          "echoed": "http://x/echo",
+          "manual": [
+            302,
+            "http://x/to?status=302&to=%2Fecho",
+            false,
+            "a redirect's body"
+          ]
+        },
+        "self": {
+          "status": 200,
+          "url": "http://x/echo",
+          "redirected": true,
+          "headers": "Can't modify immutable headers.",
+          "echoed": "http://x/echo",
+          "manual": [
+            302,
+            "http://x/to?status=302&to=%2Fecho",
+            false,
+            "a redirect's body"
+          ]
+        }
+      }
     }
   ]
 }
