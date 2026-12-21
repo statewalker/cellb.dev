@@ -38,8 +38,10 @@ describe("P11h wake index hygiene", () => {
     const store = memoryObjectStore();
     const b = celldBucket(store, { node: "n1" });
     const cell = `workerd-state:queues:QueueShard/${"b".repeat(64)}`;
-    await b.durability.publishWake!(cell, { epoch: 1, sequence: 1, at: 1_800_000_000_000 });
-    expect(await b.durability.wakes!()).toEqual([
+    const { publishWake, wakes } = b.durability;
+    if (!publishWake || !wakes) throw new Error("celldBucket keeps a wake index");
+    await publishWake(cell, { epoch: 1, sequence: 1, at: 1_800_000_000_000 });
+    expect(await wakes()).toEqual([
       { cellKey: cell, className: "workerd-state:queues:QueueShard", at: 1_800_000_000_000 },
     ]);
     await b.close();
