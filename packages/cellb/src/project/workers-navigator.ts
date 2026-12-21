@@ -25,6 +25,9 @@ const beacons = new WeakMap<object, BeaconSender>();
 export function Navigator(): never {
   throw new TypeError("Illegal constructor");
 }
+// Named explicitly: a host that bundles CellB with a minifier (a site's Vite build) renames the
+// function, and Worker code reads `navigator.constructor.name` (test/p274-navigator-minified).
+Object.defineProperty(Navigator, "name", { value: "Navigator" });
 
 const prototype = {
   // Rest parameters: workerd's `sendBeacon.length` is 0, and a missing `url` is told apart.
