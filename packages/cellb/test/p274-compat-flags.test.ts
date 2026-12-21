@@ -1,13 +1,14 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { workerNetwork } from "../src/core/network.js";
 import { createProjectRuntime } from "../src/index.js";
-import { nodeSqliteOpener } from "../src/node.js";
+import { bundleWorkerForBrowser, nodeSqliteOpener } from "../src/node.js";
 import { compileCompatibilityFlags } from "../src/project/compatibility-flags.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
 import {
@@ -158,5 +159,28 @@ describe("P274 compatibility flags", () => {
       expect(p.unsupported).toEqual([]);
       await p.runtime.close();
     }
+  });
+
+  it("gives a browser bundle its host's navigator, else the realm's", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cellb-navigator-"));
+    writeFileSync(
+      join(dir, "index.js"),
+      "export const probe = () => [navigator?.userAgent, globalThis.navigator === navigator];",
+    );
+    const code = await bundleWorkerForBrowser(join(dir, "index.js"));
+    const g = globalThis as { __cellsGlobals?: object };
+    const before = g.__cellsGlobals;
+    const run = async (globals: object, n: number) => {
+      g.__cellsGlobals = globals; // what a browser host installs (browser-host.ts)
+      try {
+        const source = Buffer.from(`${code}\n// ${n}`).toString("base64");
+        return (await import(`data:text/javascript;base64,${source}`)).probe();
+      } finally {
+        g.__cellsGlobals = before;
+      }
+    };
+    const workerd = { navigator: { userAgent: "Cloudflare-Workers" }, Navigator: undefined };
+    expect(await run(workerd, 1)).toEqual(["Cloudflare-Workers", true]);
+    expect(await run({}, 2)).toEqual([navigator.userAgent, true]);
   });
 });

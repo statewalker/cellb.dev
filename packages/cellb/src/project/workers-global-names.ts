@@ -29,13 +29,14 @@ export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator"] as const;
 /**
  * Each writable global as a JS expression over the realm that runs the code, whose host gives its
  * Workers globals in `globalThis.__cellsGlobals` (browser-host.ts, node-load.ts): the host's
- * (undefined included), else the realm's.
+ * (undefined included), else the realm's. The realm is read through a parameter: in a bundle built
+ * with `writableGlobalDefines`, `globalThis.navigator` would be the bundle's object itself.
  */
 export const WRITABLE_GLOBAL_EXPRESSIONS: Record<(typeof WRITABLE_GLOBAL_NAMES)[number], string> =
   Object.fromEntries(
     WRITABLE_GLOBAL_NAMES.map((n) => [
       n,
-      `("${n}" in (globalThis.__cellsGlobals ?? {}) ? globalThis.__cellsGlobals.${n} : globalThis.${n})`,
+      `((realm) => ("${n}" in (realm.__cellsGlobals ?? {}) ? realm.__cellsGlobals.${n} : realm.${n}))(globalThis)`,
     ]),
   ) as Record<(typeof WRITABLE_GLOBAL_NAMES)[number], string>;
 
