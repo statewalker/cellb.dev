@@ -314,7 +314,7 @@ describe.skipIf(!CELLD)(
       it(
         `D1: a guestbook continues across runtimes (${driver})`,
         () =>
-          roundTrip(join(examples, "d1"), driver, {
+          roundTrip(join(ours, "d1-guestbook"), driver, {
             celld1: [['POST / {"name":"celld","message":"first"}', { id: 1, changes: 1 }]],
             cellb: [
               ["/count", { count: 1 }],
