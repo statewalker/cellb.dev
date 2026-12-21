@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { D1DatabaseObject, makeD1Binding } from "../src/bindings/d1.js";
+import { D1DatabaseObject, d1Fetcher, makeD1Binding } from "../src/bindings/d1.js";
 import { createCellRuntime, runInDurableObject } from "../src/index.js";
-import { simulatorFetcher } from "../src/miniflare-compat/simulator-fetcher.js";
 import { nodeSqliteOpener } from "../src/node.js";
 
 // D1 as `workerd serve` runs it (statewalker/cellb.dev#274): workerd's d1-api.ts client over
@@ -13,7 +12,7 @@ function setup() {
     openSql: nodeSqliteOpener(),
   });
   // biome-ignore lint/suspicious/noExplicitAny: the d1-api.ts client is untyped JS
-  const db = makeD1Binding({ fetcher: simulatorFetcher(rt.env.D1_OBJECTS as never, "db") }) as any;
+  const db = makeD1Binding({ fetcher: d1Fetcher(rt.env.D1_OBJECTS as never, "db") }) as any;
   return { db, rt };
 }
 

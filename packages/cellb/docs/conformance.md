@@ -54,7 +54,7 @@ Workflows are judged by `workerd serve` already (`judge: "workerd-serve"`): Cell
 engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 
-D1 is judged by `workerd serve` too: CellB runs workerd's own D1 object behind workerd's client, and
+D1 is judged by `workerd serve` too: CellB runs workerd's own D1 Worker (vendored) behind workerd's client, and
 `d1`, `d1-details` and `sql-ingest` (`sql.ingest()` exists only under the `experimental` flag) are
 compared with `conformance/golden-workerd-serve/`. A D1 bookmark's time is masked (`<time>-<count>`).
 

@@ -95,7 +95,7 @@ bugs would hide in the converter.
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 object (ported) and D1 client (vendored); the same layout as celld's and Miniflare's simulator |
+| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 Worker and D1 client (both vendored); the same layout as celld's and Miniflare's simulator, in celld's namespace (in workerd's storage format: workerd serve's, `D1Database`) |
 | KV | a cell `__KvNamespace:<id>`; values above 1 MiB in a FilesApi through celld's blob protocol | celld's `services/kv.js`, vendored unchanged apart from an added export |
 | Queues | a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |

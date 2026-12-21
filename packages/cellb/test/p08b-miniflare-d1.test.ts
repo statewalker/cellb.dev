@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { D1DatabaseObject } from "../src/bindings/d1.js";
+import { D1DatabaseObject, d1Fetcher } from "../src/bindings/d1.js";
 import { createCellRuntime } from "../src/index.js";
-import { simulatorFetcher } from "../src/miniflare-compat/simulator-fetcher.js";
 import { nodeSqliteOpener } from "../src/node.js";
 // @ts-expect-error — generated JS bundles (scripts/vendor-miniflare.mjs), no .d.ts
 import makeD1Binding from "../vendor/miniflare/d1-api.js";
@@ -16,7 +15,7 @@ function setup() {
     durableObjects: { D1_OBJECTS: { className: "D1DatabaseObject" } },
     openSql: nodeSqliteOpener(),
   });
-  return makeD1Binding({ fetcher: simulatorFetcher(rt.env.D1_OBJECTS as never, "db-main") });
+  return makeD1Binding({ fetcher: d1Fetcher(rt.env.D1_OBJECTS as never, "db-main") });
 }
 
 describe("P08b D1 = workerd's d1-api.ts client + workerd's D1 object", () => {

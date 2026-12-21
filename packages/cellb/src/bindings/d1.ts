@@ -1,252 +1,236 @@
 /**
- * D1 as `workerd serve` runs it: workerd's binding client (`cloudflare-internal:d1-api`,
- * vendored unchanged as `makeD1Binding`) over workerd's own D1 object, ported here from
- * workerd v1.20261217.1 `src/workerd/server/d1/d1.js` (Apache-2.0) with its fetch protocol
- * (POST /query and /execute) served by the object itself.
+ * D1 as `workerd serve` runs it (cli/project.rs `d1_services`): workerd's binding client
+ * (`cloudflare-internal:d1-api`, vendored unchanged as `makeD1Binding`) over workerd's own D1
+ * Worker (`/workerd/d1.js`, vendored unchanged from the release cellb records its conformance
+ * with: vendor/workerd-d1, scripts/vendor-workerd-d1.mjs):
  *
- * A database is one Durable Object (`getByName(database_id)` in the fleet-wide namespace
- * `cells:v1:d1:__D1Database`) whose SQLite database is the application's: the tables live in
- * the object's own database, as they did under Miniflare's simulator (which celld and earlier
- * CellB ran), so databases stored by either read as they were. Each call runs its statements in
- * one transaction (a failure rolls back all of them); the object refuses what a Durable Object
- * refuses (BEGIN, SAVEPOINT, ATTACH, TEMP objects), worded as workerd's SQLite errors
- * (`<message>: SQLITE_<code>`). There is one copy, the primary; a bookmark is the time and a
- * count, answered only to a call that sends one.
+ * - each database is one object of the engine's class `D1Database`, in the namespace whose
+ *   `uniqueKey` is `D1Database` (workerd's bundled Worker takes its class's name), named by the
+ *   database's id (`preview_database_id`, else `database_id`, else the binding's name): so in
+ *   workerd's storage format its id, and its place in a bucket, are workerd serve's;
+ * - a binding is the d1-api client over the engine's default entrypoint, with props
+ *   `{ database: <id> }` and env `{ DATABASE: <that namespace> }`.
+ *
+ * The tables are the object's own SQLite database, as under Miniflare's simulator (which celld
+ * and earlier CellB ran). The one thing added around the engine is what workerd's SQLite gives
+ * it and CellB's `ctx.storage.sql` words otherwise: the authorizer's refusals (BEGIN, SAVEPOINT,
+ * ATTACH, TEMP objects) and errors worded as workerd's (`<message>: SQLITE_<code>`).
  */
-import { DurableObject } from "../core/durable-object.js";
+// @ts-expect-error — vendored JS (scripts/vendor-workerd-d1.mjs)
+import { d1Engine } from "../../vendor/workerd-d1/d1.js";
+import { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
+import { entrypointStub } from "../core/handles.js";
 import { splitSqlStatements } from "../core/sql-split.js";
+import type { DurableObjectState } from "../core/state.js";
 import { makeD1Binding } from "../miniflare-compat/vendored.js";
 
 export { makeD1Binding };
 
-const BOOKMARK = "x-cf-d1-session-commit-token";
-const EXPORT = "PRAGMA miniflare_d1_export(?,?,?);";
+const engine = d1Engine({ DurableObject, WorkerEntrypoint }) as {
+  D1Database: new (ctx: DurableObjectState, env: unknown) => object;
+  default: typeof WorkerEntrypoint;
+};
 
-interface Query {
-  sql: string;
-  params?: unknown[];
-}
+/** The class name workerd's D1 namespace has, and so its `uniqueKey`. */
+export const D1_UNIQUE_KEY = "D1Database";
 
-// biome-ignore lint/suspicious/noExplicitAny: ctx.storage.sql, as workerd's d1.js uses it
-type Sql = any;
-
-const isExport = (queries: Query[]) =>
-  queries.length === 1 && queries[0].sql === EXPORT && (queries[0].params?.length ?? 0) >= 2;
-
-const hex = (n: number, width: number) => n.toString(16).padStart(width, "0");
-
-/** workerd's D1 object (d1.js `D1Database`), reached over fetch by the d1-api.ts client. */
-export class D1DatabaseObject extends DurableObject {
-  #calls = 0;
-
-  /**
-   * Runs `queries` in one transaction. Answers {results, bookmark}, or throws the first error;
-   * the bookmark only if `bookmarked`.
-   */
-  run(queries: Query[], bookmarked: boolean) {
-    const work = queries
-      .map((q) => [q, end(q.sql)] as const)
-      .filter(([, at]) => at)
-      .map(([q, at]) => [q, at] as [Query, number]);
-    if (work.length === 0) throw new Error("No SQL statements detected.");
-    const sql = this.ctx.storage.sql as Sql;
-    const results = this.ctx.storage.transactionSync(() =>
-      work.map(([q, at]) => statement(sql, q, at)),
-    );
-    const bookmark = bookmarked ? `${hex(Date.now(), 12)}-${hex(++this.#calls, 8)}` : undefined;
-    return { results, bookmark };
-  }
-
-  dump(noSchema: unknown, noData: unknown, ...tables: string[]): string[] {
-    const options = { noSchema: !!noSchema, noData: !!noData, tables };
-    return [...dumpSql(this.ctx.storage.sql as Sql, options)];
-  }
-
-  /** d1.js's entrypoint `fetch`, answered by the database's object itself. */
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    if (request.method !== "POST" || (path !== "/query" && path !== "/execute")) {
-      return Response.json({ error: "Not found" }, { status: 404 });
-    }
-    const rowsAndColumns = url.searchParams.get("resultsFormat") === "ROWS_AND_COLUMNS";
-    try {
-      const body = await request.json();
-      const queries = (Array.isArray(body) ? body : [body]) as Query[];
-      if (isExport(queries)) {
-        const dump = this.dump(...((queries[0].params ?? []) as [unknown, unknown]));
-        return Response.json([{ success: true, results: [dump], meta: {} }]);
-      }
-      const { results, bookmark } = this.run(queries, !!request.headers.get(BOOKMARK)?.trim());
-      const answers = results.map(({ columns, rows, meta }) => ({
-        success: true,
-        results: rowsAndColumns ? { columns, rows } : objects(columns, rows),
-        meta,
-      }));
-      return Response.json(answers, {
-        headers: bookmark ? { [BOOKMARK]: bookmark } : {},
-      });
-    } catch (e) {
-      return Response.json({ success: false, error: String((e as Error)?.message ?? e) });
-    }
-  }
-}
-
-// Ported from workers-sdk c46d179e, packages/miniflare/src/workers/d1/dumpSql.ts, as d1.js
-// ports it: SQLite's shell.c.in `.dump`, as `wrangler d1 export --local` expects.
-function* dumpSql(
-  db: Sql,
-  { noSchema, noData, tables: only }: { noSchema: boolean; noData: boolean; tables: string[] },
-): Generator<string> {
-  yield "PRAGMA defer_foreign_keys=TRUE;";
-  const filter = new Set(only);
-  const tables = db.exec(`
-    SELECT name, type, sql
-      FROM sqlite_schema AS o
-    WHERE (true) AND type=='table'
-      AND sql NOT NULL
-    ORDER BY tbl_name='sqlite_sequence', rowid;
-  `);
-  for (const { name: table, sql } of [...tables] as { name: string; sql: string }[]) {
-    if (filter.size > 0 && !filter.has(table)) continue;
-    if (table === "sqlite_sequence") {
-      if (!noSchema) yield "DELETE FROM sqlite_sequence;";
-    } else if (table.match(/^sqlite_stat./)) {
-      if (!noSchema) yield "ANALYZE sqlite_schema;";
-    } else if (sql.startsWith("CREATE VIRTUAL TABLE")) {
-      throw new Error("D1 Export error: cannot export databases with Virtual Tables (fts5)");
-    } else if (table.startsWith("_cf_") || table.startsWith("sqlite_")) {
-      continue;
-    } else if (!noSchema) {
-      yield sql.match(/CREATE TABLE ['"].*/)
-        ? `CREATE TABLE IF NOT EXISTS ${sql.substring(13)};`
-        : `${sql};`;
-    }
-    if (noData) continue;
-    const columns = [...db.exec(`PRAGMA table_info=${escapeId(table)}`)] as { name: string }[];
-    const names = columns.map((c) => escapeId(c.name)).join(",");
-    const select = `SELECT ${names} FROM ${escapeId(table)};`;
-    for (const row of db.exec(select).raw() as unknown[][]) {
-      const cells = row.map((cell) => {
-        if (cell === null) return "NULL";
-        if (typeof cell === "number") {
-          if (!Number.isFinite(cell)) return cell > 0 ? "9e999" : "-9e999";
-          return cell;
-        }
-        if (typeof cell === "string") return quote(cell);
-        const bytes = [...new Uint8Array(cell as ArrayBuffer)].map((b) =>
-          b.toString(16).padStart(2, "0"),
-        );
-        return `X'${bytes.join("")}'`;
-      });
-      yield `INSERT INTO ${escapeId(table)} (${names}) VALUES(${cells.join(",")});`;
-    }
-  }
-  if (noSchema) return;
-  const rest = db.exec(
-    "SELECT name, sql FROM sqlite_schema AS o WHERE (true) AND sql NOT NULL " +
-      "  AND type IN ('index', 'trigger', 'view') ORDER BY type COLLATE NOCASE",
-  );
-  for (const { name, sql } of rest as Iterable<{ name: string; sql: string }>) {
-    if (filter.size > 0 && !filter.has(name)) continue;
-    yield `${sql};`;
-  }
-}
-
-// shell.c.in's output_quoted_escaped_string.
-function quote(text: string): string {
-  let lf = false;
-  let cr = false;
-  let out = `'${text.replace(/'|(\n)|(\r)/g, (_, n, r) => {
-    if (n) {
-      lf = true;
-      return "\\n";
-    }
-    if (r) {
-      cr = true;
-      return "\\r";
-    }
-    return "''";
-  })}'`;
-  if (cr) out = `replace(${out},'\\r',char(13))`;
-  if (lf) out = `replace(${out},'\\n',char(10))`;
-  return out;
-}
-
-const escapeId = (id: string) => `"${id.replace(/"/g, '""')}"`;
+/** workerd's D1 Worker's default entrypoint (props `{ database }`, env `{ DATABASE }`). */
+export const D1Entrypoint = engine.default;
 
 /**
- * The end of the last statement in `text`. SQLite refuses trailing comments and semicolons,
- * and text that is only those; D1 does not.
+ * The `Fetcher` d1-api.ts gets in workerd serve: the D1 Worker's entrypoint with props
+ * `{ database }` and env `{ DATABASE: <the D1Database namespace> }`.
  */
-function end(text: string): number {
-  let last = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === "-" && text[i + 1] === "-") {
-      i = text.indexOf("\n", i);
-      if (i < 0) break;
-    } else if (c === "/" && text[i + 1] === "*") {
-      i = text.indexOf("*/", i + 2) + 1;
-      if (i === 0) break;
-    } else if ("'\"`[".includes(c)) {
-      i = text.indexOf(c === "[" ? "]" : c, i + 1);
-      if (i < 0) return text.length;
-      last = i + 1;
-    } else if (!/[\s;]/.test(c)) {
-      last = i + 1;
-    }
-  }
-  return last;
-}
-
-/** `text` up to `at`, the end of its last statement. */
-function statement(sql: Sql, { sql: text, params }: Query, at: number) {
-  const query = text.slice(0, at);
-  refuseAsWorkerd(query);
-  const size = sql.databaseSize;
-  const [total, lastRowId] = counters(sql);
-  const values = (params ?? []).map((p) => (Array.isArray(p) ? new Uint8Array(p).buffer : p));
-  let cursor: Sql;
-  let rows: unknown[][];
-  try {
-    cursor = sql.exec(query, ...values);
-    rows = Array.from(cursor.raw() as Iterable<unknown[]>, (row) =>
-      row.map((v) => (v instanceof ArrayBuffer ? [...new Uint8Array(v)] : v)),
-    );
-  } catch (e) {
-    throw new Error(workerdSqlMessage(e));
-  }
-  // As Miniflare counts: rows that triggers and cascades change count too.
-  const [total_, lastRowId_] = counters(sql);
-  const sizeAfter = sql.databaseSize;
-  return {
-    columns: cursor.columnNames as string[],
-    rows,
-    meta: {
-      served_by: "workerd",
-      served_by_primary: true,
-      total_attempts: 1,
-      // workerd's clock stands still while JavaScript runs.
-      timings: { sql_duration_ms: 0 },
-      duration: 0,
-      changes: total_ - total,
-      last_row_id: lastRowId_,
-      changed_db: total_ !== total || lastRowId_ !== lastRowId || sizeAfter !== size,
-      size_after: sizeAfter,
-      rows_read: cursor.rowsRead,
-      rows_written: cursor.rowsWritten,
-    },
+export function d1Fetcher(objects: unknown, database: string) {
+  return entrypointStub(D1Entrypoint, { DATABASE: objects }, { database }) as {
+    fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   };
 }
 
-const counters = (sql: Sql): [number, number] =>
-  sql.exec("SELECT total_changes(), last_insert_rowid()").raw().next().value;
+/**
+ * In the D1 object's env: the namespace of the objects CellB kept databases in before it ran
+ * workerd's D1 Worker in workerd's storage format (`cells:v1:d1:__D1Database`, celld's key), so a
+ * database stored there is moved in on its first open here (see `moveIn`).
+ */
+export const D1_LEGACY = "D1_LEGACY";
 
-const objects = (columns: string[], rows: unknown[][]) =>
-  rows.map((row) => Object.fromEntries(columns.map((c, i) => [c, row[i]])));
+/** workerd's D1 object (d1.js `D1Database`) over a `ctx.storage.sql` that answers as workerd's. */
+export class D1DatabaseObject extends engine.D1Database {
+  constructor(ctx: DurableObjectState, env: Record<string, unknown> | undefined) {
+    super(asWorkerdSql(ctx), env);
+    const legacy = env?.[D1_LEGACY] as LegacyNamespace | undefined;
+    if (legacy) void ctx.blockConcurrencyWhile(() => moveIn(ctx, legacy));
+  }
+}
 
-// --- workerd's SQLite refusals and error wording (src/workerd/api/sql.c++, util/sqlite.c++) ---
+/** A database's tables as `LegacyD1Object.moveOut` gives them. */
+export interface D1Tables {
+  /** sqlite_schema's rows of the application's objects, in creation order. */
+  schema: { type: string; name: string; tbl_name: string; sql: string }[];
+  /** Each table's columns and rows (ordinary and virtual tables, and sqlite_sequence). */
+  rows: Record<string, { columns: string[]; rows: unknown[][] }>;
+}
+type LegacyNamespace = {
+  getByName(name: string): { moveOut(): Promise<D1Tables | null>; moved(): Promise<void> };
+};
+
+const MOVED = "cellb:d1-moved-to-workerd-D1Database";
+const OWN = "name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
+
+/** True when `sql`'s database holds a table, view, index or trigger of the application's. */
+const hasOwnObjects = (sql: SqlLike) =>
+  sql.exec(`SELECT 1 FROM sqlite_schema WHERE ${OWN} LIMIT 1`).toArray().length > 0;
+type SqlLike = {
+  exec(
+    q: string,
+    ...v: unknown[]
+  ): { toArray(): Record<string, unknown>[]; raw(): Iterable<unknown[]>; columnNames: string[] };
+};
+
+/**
+ * The objects a database lived in before CellB ran workerd's D1 Worker in workerd's storage
+ * format: named by the same database id in celld's namespace (`cells:v1:d1:__D1Database`), the
+ * tables in the object's database. `moveOut` gives them to the new object once; the old object
+ * keeps them, marked moved, so an older CellB still reads them as they were then.
+ */
+export class LegacyD1Object extends DurableObject {
+  moveOut(): D1Tables | null {
+    const storage = this.ctx.storage;
+    const sql = storage.sql as unknown as SqlLike;
+    if (storage.kv.get(MOVED) !== undefined || !hasOwnObjects(sql)) return null;
+    const schema = sql
+      .exec(
+        `SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE ${OWN} AND sql IS NOT NULL ORDER BY rowid`,
+      )
+      .toArray() as D1Tables["schema"];
+    const shadow = shadowTables(schema);
+    const rows: D1Tables["rows"] = {};
+    const tables = schema
+      .filter((o) => o.type === "table" && !shadow.has(o.name))
+      .map((o) => o.name);
+    if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
+      tables.push("sqlite_sequence");
+    for (const t of tables) {
+      const cursor = sql.exec(`SELECT * FROM ${escapeId(t)}`);
+      rows[t] = { rows: [...cursor.raw()], columns: cursor.columnNames };
+    }
+    return { schema, rows };
+  }
+
+  moved(): void {
+    this.ctx.storage.kv.put(MOVED, Date.now());
+  }
+}
+
+/** The tables virtual tables keep their data in (`<vtab>_<suffix>`), which they create themselves. */
+function shadowTables(schema: D1Tables["schema"]): Set<string> {
+  const virtual = schema
+    .filter((o) => o.type === "table" && /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(o.sql))
+    .map((o) => `${o.name}_`);
+  return new Set(
+    schema
+      .filter((o) => o.type === "table" && virtual.some((v) => o.name.startsWith(v)))
+      .map((o) => o.name),
+  );
+}
+
+const escapeId = (id: string) => `"${id.replace(/"/g, '""')}"`;
+/** Per runtime (its legacy namespace): the databases asked already. */
+const checked = new WeakMap<LegacyNamespace, Set<string>>();
+
+/**
+ * Moves a database CellB stored before in `legacy` (same name) into this object, if this one
+ * holds none of the application's objects yet: tables first, their rows, then indexes, views and
+ * triggers (so triggers do not fire on the copy), in one transaction; then marks the old one
+ * moved. Asked once per runtime and database while this object has no tables.
+ */
+async function moveIn(ctx: DurableObjectState, legacy: LegacyNamespace): Promise<void> {
+  const name = ctx.id.name;
+  const sql = ctx.storage.sql as unknown as SqlLike;
+  const asked = checked.get(legacy) ?? new Set<string>();
+  checked.set(legacy, asked);
+  if (name === undefined || asked.has(name) || hasOwnObjects(sql)) return;
+  const old = legacy.getByName(name);
+  const tables = await old.moveOut();
+  asked.add(name);
+  if (!tables) return;
+  const shadow = shadowTables(tables.schema);
+  ctx.storage.transactionSync(() => {
+    for (const o of tables.schema) if (o.type === "table" && !shadow.has(o.name)) sql.exec(o.sql);
+    for (const [table, { columns, rows }] of Object.entries(tables.rows)) {
+      if (!rows.length) continue;
+      // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces that.
+      if (table === "sqlite_sequence") sql.exec("DELETE FROM sqlite_sequence");
+      const insert = `INSERT INTO ${escapeId(table)} (${columns.map(escapeId).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+      for (const row of rows) sql.exec(insert, ...row);
+    }
+    for (const o of tables.schema) if (o.type !== "table") sql.exec(o.sql);
+  });
+  await old.moved();
+}
+
+type Cursor = { raw(): Iterator<unknown[]> & Iterable<unknown[]> } & Record<string, unknown>;
+type Sql = { exec(query: string, ...values: unknown[]): Cursor } & Record<string, unknown>;
+
+/** `ctx` whose `storage.sql.exec` refuses and words failures as workerd's SQLite does. */
+function asWorkerdSql(ctx: DurableObjectState): DurableObjectState {
+  const storage = ctx.storage;
+  let sql: Sql | undefined;
+  const workerdSql = () =>
+    (sql ??= new Proxy(storage.sql as unknown as Sql, {
+      get(target, key) {
+        if (key !== "exec") {
+          const v = Reflect.get(target, key, target);
+          return typeof v === "function" ? v.bind(target) : v;
+        }
+        return (query: string, ...values: unknown[]) => {
+          refuseAsWorkerd(query);
+          return worded(() => cursorAsWorkerd(target.exec(query, ...values)));
+        };
+      },
+    }));
+  const s = new Proxy(storage, {
+    get(target, key) {
+      if (key === "sql") return workerdSql();
+      const v = Reflect.get(target, key, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  return new Proxy(ctx, {
+    get(target, key) {
+      if (key === "storage") return s;
+      const v = Reflect.get(target, key, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
+
+function worded<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    throw new Error(workerdSqlMessage(e));
+  }
+}
+
+/** A cursor whose rows, read as they come, fail worded as workerd's. */
+function cursorAsWorkerd(cursor: Cursor): Cursor {
+  return new Proxy(cursor, {
+    get(target, key) {
+      const v = Reflect.get(target, key, target);
+      if (key !== "raw" || typeof v !== "function")
+        return typeof v === "function" ? v.bind(target) : v;
+      return () => {
+        const it = worded(() => (v as () => Iterator<unknown[]>).call(target));
+        const wrapped: Iterator<unknown[]> & Iterable<unknown[]> = {
+          next: () => worded(() => it.next()),
+          [Symbol.iterator]: () => wrapped,
+        };
+        return wrapped;
+      };
+    },
+  });
+}
 
 /** sql.c++'s `SqlStorageRegulator::allowTransactions()`. */
 export const TRANSACTION_REFUSED =

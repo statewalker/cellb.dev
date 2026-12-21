@@ -7,7 +7,6 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
-import type { DurableObjectNamespace } from "../core/namespace.js";
 import {
   type CellRuntime,
   type CellRuntimeOptions,
@@ -16,7 +15,6 @@ import {
 } from "../core/runtime.js";
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
-import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
 import { systemClock } from "../ports.js";
 import { applyClassMigrations } from "./class-migrations.js";
 import {
@@ -50,7 +48,12 @@ export interface WranglerConfig {
     deleted_classes?: string[];
   }[];
   kv_namespaces?: { binding: string; id?: string }[];
-  d1_databases?: { binding: string; database_name?: string; database_id?: string }[];
+  d1_databases?: {
+    binding: string;
+    database_name?: string;
+    database_id?: string;
+    preview_database_id?: string;
+  }[];
   r2_buckets?: { binding: string; bucket_name: string }[];
   queues?: {
     producers?: { binding: string; queue: string; delivery_delay?: number }[];
@@ -306,6 +309,14 @@ export function loadTimeEnv(
 // Internal bindings carrying the runtime-supplied objects behind KV and D1.
 const KV_OBJECTS = "__CELLS_KV_OBJECTS";
 const D1_OBJECTS = "__CELLS_D1_OBJECTS";
+/** In workerd's format: the objects D1 databases were kept in before (bindings/d1.ts `moveIn`). */
+const D1_LEGACY_OBJECTS = "__CELLS_D1_LEGACY_OBJECTS";
+/**
+ * Where workerd's D1 objects are kept in workerd's format: the namespace workerd serve gives them
+ * (uniqueKey `D1Database`, bucket/workerd-format.ts `SERVICE_UNIQUE_KEYS`), apart from the
+ * objects CellB kept them in before (`__D1Database`, celld's key `cells:v1:d1:__D1Database`).
+ */
+const D1_WORKERD_STORAGE = "__D1Database_workerd";
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
 /** Prefix of the bindings of a Workflow's instances (the engine's, removed from the Worker's env). */
 const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS:";
@@ -432,9 +443,21 @@ export function createProjectRuntime(
     worker.__KvNamespace = kv.KvNamespaceCell as never;
     durableObjects[KV_OBJECTS] = { className: "__KvNamespace" };
   }
+  // D1: workerd's D1 Worker's objects, with the env it gives them (`DATABASE`; in workerd's
+  // format also the objects databases were kept in before, to move them in).
+  const d1Env: Record<string, unknown> = {};
   if (config.d1_databases?.length) {
-    worker.__D1Database = binding(host, "d1", "d1_databases").D1DatabaseObject;
-    durableObjects[D1_OBJECTS] = { className: "__D1Database" };
+    const d1 = binding(host, "d1", "d1_databases");
+    worker.__D1Database = d1.D1DatabaseObject;
+    if (host.format === "workerd") {
+      worker.__D1Legacy = d1.LegacyD1Object;
+      durableObjects[D1_OBJECTS] = {
+        className: "__D1Database",
+        storageName: D1_WORKERD_STORAGE,
+        env: d1Env,
+      };
+      durableObjects[D1_LEGACY_OBJECTS] = { className: "__D1Legacy", storageName: "__D1Database" };
+    } else durableObjects[D1_OBJECTS] = { className: "__D1Database", env: d1Env };
   }
   // Queues: every queue is a cell of a runtime-supplied class (as on celld).
   const consumers = new Map((config.queues?.consumers ?? []).map((c) => [c.queue, c]));
@@ -542,6 +565,9 @@ export function createProjectRuntime(
     namespaceKeys: {
       __KvNamespace: "cells:v1:kv:__KvNamespace",
       __D1Database: "cells:v1:d1:__D1Database",
+      // workerd's D1 namespace is its class's (`D1Database`) in workerd's format: its objects,
+      // their ids and their place in a bucket are workerd serve's.
+      [D1_WORKERD_STORAGE]: "D1Database",
       __Queue: "cells:v1:queue:__Queue",
     },
     storage: host.storage,
@@ -705,14 +731,22 @@ export function createProjectRuntime(
       ? r2BucketOn(celldR2Backend(host.storage.objects, r2.bucket_name), r2.binding)
       : r2Bucket(host.files, `/r2/${r2.bucket_name}`, r2.binding);
   }
-  // workerd's d1-api.ts client over workerd's D1 object (bindings/d1.ts), as workerd serve.
-  for (const d1 of config.d1_databases ?? [])
-    env[d1.binding] = binding(host, "d1", "d1_databases").makeD1Binding({
-      fetcher: simulatorFetcher(
-        env[D1_OBJECTS] as DurableObjectNamespace,
-        d1.database_id as string, // set by withResourceIds
-      ) as never,
+  // workerd's d1-api.ts client over workerd's D1 Worker's entrypoint (bindings/d1.ts), with the
+  // props and env `workerd serve` gives it (cli/project.rs `d1_services`).
+  if (config.d1_databases?.length) {
+    const { D1_LEGACY } = binding(host, "d1", "d1_databases");
+    d1Env.DATABASE = env[D1_OBJECTS];
+    if (env[D1_LEGACY_OBJECTS]) d1Env[D1_LEGACY] = env[D1_LEGACY_OBJECTS];
+    delete env[D1_LEGACY_OBJECTS];
+  }
+  for (const d1 of config.d1_databases ?? []) {
+    const { makeD1Binding, d1Fetcher } = binding(host, "d1", "d1_databases");
+    // workerd serve names a database by its `preview_database_id`, else its `database_id`.
+    const database = (host.format === "workerd" && d1.preview_database_id) || d1.database_id;
+    env[d1.binding] = makeD1Binding({
+      fetcher: d1Fetcher(d1Env.DATABASE, database as string) as never,
     });
+  }
   return { runtime, unsupported };
 }
 

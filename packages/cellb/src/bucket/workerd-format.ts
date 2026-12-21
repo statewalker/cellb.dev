@@ -60,7 +60,17 @@ function base64url(b: Uint8Array): string {
 }
 
 /** workerd's `uniqueKey` of a wrangler.json Durable Object class (workerd `cli/wrangler.rs`). */
-export const workerdUniqueKey = (script: string, className: string) => `${script}-${className}`;
+export const workerdUniqueKey = (script: string, className: string) =>
+  SERVICE_UNIQUE_KEYS[className] ?? `${script}-${className}`;
+
+/**
+ * The `uniqueKey`s of the objects of workerd's own services that CellB runs, by the name CellB
+ * stores them under: workerd's D1 Worker's `D1Database` (cli/project.rs, a bundled Worker's
+ * namespace is keyed by its class).
+ */
+export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
+  __D1Database_workerd: "D1Database",
+};
 
 /** A namespace's part of its objects' keys (workerd `namespace_hash`): the tenant is empty. */
 export async function workerdNamespaceHash(uniqueKey: string): Promise<string> {
