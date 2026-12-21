@@ -58,9 +58,10 @@ npx cellb build ./counter --out public/apps/counter
 ```
 
 The folder holds `wrangler.json`, `worker.js`, `assets/` and `cellb.json`, the manifest of the
-assets, since a static host cannot list a folder. Then, in a Dedicated Worker, the browser's
-`loadProject` loads that folder by URL. Its `data` defaults to the project's `name`, and code
-loaded through a Worker Loader runs in a Dedicated Worker of its own by default (`isolateScript`).
+assets, since a static host cannot list a folder, with their times in the sources, which their
+ETags hold as `workerd serve`'s do. Then, in a Dedicated Worker, the browser's `loadProject` loads
+that folder by URL. Its `data` defaults to the project's `name`, and code loaded through a Worker
+Loader runs in a Dedicated Worker of its own by default (`isolateScript`).
 
 ```ts
 import { loadProject } from "@statewalker/cellb/browser";

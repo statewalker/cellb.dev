@@ -50,16 +50,22 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
   is `public, max-age=0, must-revalidate` unless the request has `Authorization` or `Range`. A
   `Range` request gets the whole file with status 200, as on workerd. `Content-Type` comes from
   the extension (`.md` is `text/markdown; charset=utf-8`); an unknown one gets none.
+- A `cellb build` folder's assets keep their source files' times: `cellb.json` records each one's
+  mtime in ns (`modified`), and the folder's assets take it whatever reads them (HTTP, a FilesApi,
+  Node's disk) in place of the copy's own, so a folder gives the ETags `workerd serve` gives on
+  the project's sources, wherever it is served from.
 
 ## Where CellB differs from workerd serve
 
 | Request | workerd serve | CellB |
 |---|---|---|
-| A file's `ETag` without a modification time (a `cellb build` folder loaded over HTTP) | — | the SHA-256 of the bytes |
+| A file's `ETag` when CellB has no modification time for it (assets given as bytes alone; a folder an older `cellb build` wrote, with no times in its `cellb.json`, loaded over HTTP: rebuild it) | — | the SHA-256 of the bytes |
 | A raw request target with `/cdn-cgi\` (a client that sends it as is: `curl --path-as-is`; a browser turns it into `/cdn-cgi/` itself) | a 307 to the parsed URL | routed as the parsed URL at once: CellB's HTTP servers parse the target into a `Request`, whose URL has no backslashes left |
 
 ## How it is checked
 
 celld's `static-assets` example and CellB's `assets-api`, `assets-drop`, `assets-force` and
 `assets-routing` (`/cdn-cgi/`, navigations, the warnings in the host's log) projects are judged by `workerd serve`'s recordings (`judge: "workerd-serve"`), on Node and in
-Chromium; `test/p08c-assets.test.ts` covers the rest of the router.
+Chromium; `test/p08c-assets.test.ts` covers the rest of the router, and
+`test/p274-built-asset-etags.test.ts` a `cellb build` folder's ETags, over HTTP, from a FilesApi
+and from Node's disk, with the recordings replayed on folders built at the corpus's time.

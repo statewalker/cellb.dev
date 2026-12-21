@@ -133,8 +133,9 @@ npx cellb build ./counter --out public/apps/counter
 
 The folder holds `wrangler.json`, `worker.js` (`main` bundled for browsers, with nodejs_compat
 when the flags ask for it), `assets/` (the files of `assets.directory`) and `cellb.json`, the
-manifest that lists the assets, since a static host cannot list a folder. Any static host serves
-it; Node loads it too.
+manifest that lists the assets, since a static host cannot list a folder, with each one's
+modification time in the sources: an asset's ETag is the one `workerd serve` gives on the sources,
+wherever the folder is served from. Any static host serves it; Node loads it too.
 
 - `source`: Node takes a folder (built or not), a `file:` or `http(s):` URL of a built folder, or
   a FilesApi holding either; a browser takes the URL of a built folder or a FilesApi holding one,

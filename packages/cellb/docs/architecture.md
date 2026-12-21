@@ -83,7 +83,8 @@ options in `@statewalker/cellb/node` and `@statewalker/cellb/browser`, and retur
   isolate worker unless `isolateScript: false` is passed.
 - **`cellb build <project-dir> --out <dir>`** (or `buildProject` from `/node`) writes that folder
   on Node: `wrangler.json`, `worker.js` (`main` bundled for browsers), `assets/` and the
-  `cellb.json` manifest, so that any static host can serve it.
+  `cellb.json` manifest (the asset paths, and their source files' times, which their ETags hash
+  as `workerd serve`'s do), so that any static host can serve it.
 - **`compile`: a `"bundle"` or a `"site"` compiler.** A browser can also load a project's sources
   from a FilesApi when `loadProject` is given one: `bundleCompiler({ esbuild })` from
   `@statewalker/cellb/bundle` (one ES module, built by webrun-bundler on esbuild-wasm), or

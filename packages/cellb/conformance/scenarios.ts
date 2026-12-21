@@ -914,7 +914,7 @@ function normalizeHeader(name: string, value: string | null, origin: string): st
   if (value === null) return null;
   // An asset's ETag is workerd's (`"<hash of path>-<size>-<mtime ns>"`, in hex), compared
   // exactly: the targets give every asset one mtime (asset-times.ts). celld's, and CellB's for a
-  // file with no mtime (a built folder over HTTP), is the SHA-256 of the bytes: not compared.
+  // file with no mtime (an older build over HTTP), is the SHA-256 of the bytes: not compared.
   if (name === "etag" && /^(W\/)?"[0-9a-f]{64}"$/.test(value)) return "<etag>";
   return value.split(origin).join("{origin}");
 }
