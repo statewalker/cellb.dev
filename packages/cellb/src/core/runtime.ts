@@ -17,7 +17,8 @@ import {
 } from "../ports.js";
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
-import { type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { closingAnswer } from "../ws/body-length.js";
+import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -922,10 +923,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
       if (!handler)
-        return sentResponse(new Response("Worker has no fetch handler", { status: 500 }));
+        return sentResponse(new CellsResponse("Worker has no fetch handler", { status: 500 }));
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
-        return sentResponse(new Response("cellb: the runtime is closed", { status: 503 }));
+        return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then. Worker
       // code reads its headers as workerd decodes their bytes (statewalker/cellb.dev#530), and
       // cannot change them, as an incoming request's on workerd (statewalker/cellb.dev#274).
@@ -952,10 +953,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
           const r = await rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
-          // A non-Response fails the request, as on workerd (its log says why).
+          // A non-Response fails the request, as on workerd (its log says why), and so does
+          // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
             throw new TypeError(
               "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
+            );
+          if (r.type === "error")
+            throw new TypeError(
+              "Return value from serve handler must not be an error response (like Response.error())",
             );
           // What the host sends: the UTF-8 of the text Worker code set, and workerd's reason
           // phrase where it set none (`404 Not Found`), as workerd sends it.
@@ -969,12 +975,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
             )
           : await call();
       } catch (e) {
-        // workerd serve: the error is logged and the client gets a bare 500 (no content type);
-        // after passThroughOnException(), with no origin to pass the request to, an empty one.
+        // workerd serve: the error is logged and the client gets a bare 500 (no content type),
+        // its connection closed after it; after passThroughOnException(), with no origin to pass
+        // the request to, an empty one.
         reportUncaught(opts.scriptName ?? "worker", e);
         if (passThrough) return sentResponse(new Response(null, { status: 500 }));
-        return sentResponse(
-          new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
         );
       }
     },
