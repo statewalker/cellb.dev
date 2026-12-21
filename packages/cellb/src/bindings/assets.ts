@@ -99,14 +99,16 @@ export function sipHash13(bytes: Uint8Array): bigint {
 
 /**
  * workerd's ETag of the asset at `path` (services/assets/mod.rs `etag`): the hash of the path as
- * Rust's `str::hash` feeds it (its bytes, then 0xFF), the size and the mtime in ns, in hex.
+ * Rust's `str::hash` feeds it (its bytes, then 0xFF), the size and the mtime in ns, in hex. A
+ * time before 1970 is 0 there (`duration_since(UNIX_EPOCH)` fails, `map_or(0, …)`).
  */
 export function workerdAssetEtag(path: string, size: number, modified: bigint): string {
   const utf8 = new TextEncoder().encode(path);
   const fed = new Uint8Array(utf8.length + 1);
   fed.set(utf8);
   fed[utf8.length] = 0xff;
-  return `${sipHash13(fed).toString(16)}-${size.toString(16)}-${modified.toString(16)}`;
+  const nanos = modified < 0n ? 0n : modified;
+  return `${sipHash13(fed).toString(16)}-${size.toString(16)}-${nanos.toString(16)}`;
 }
 
 // ---------------------------------------------------------------------------------------------

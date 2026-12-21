@@ -36,6 +36,14 @@ describe("P274 asset ETags as workerd serve's", () => {
     );
   });
 
+  it("hashes a time before 1970 as 0, as workerd serve does (`duration_since(UNIX_EPOCH)` fails)", () => {
+    // workerd serve 1.20261217.1's answers for files dated 1969-12-31T23:59:59.999999999Z (one
+    // ns before the epoch), 1960-06-01T00:00:00.5Z and the epoch itself.
+    expect(workerdAssetEtag("/index.html", 13, -1n)).toBe("f11705f5580fc877-d-0");
+    expect(workerdAssetEtag("/old.txt", 1, -302_486_399_500_000_000n)).toBe("f32efc0859dae3e1-1-0");
+    expect(workerdAssetEtag("/epoch.txt", 1, 0n)).toBe("59ad2289dde0ef9e-1-0");
+  });
+
   it("is served for a file with an mtime; a file without one keeps the SHA-256 of its bytes", async () => {
     const a = createAssets(
       new Map<string, AssetFile>([
