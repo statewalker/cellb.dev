@@ -9,10 +9,10 @@
 // kept as it is. Only how it is reached changes, mechanically: workerd evaluates it as a Worker of
 // its own whose `cloudflare:workers` and `workerd:bundled` are that Worker's, so here it is
 // wrapped as a function a host calls with what those imports give (`kvService(cloudflareWorkers,
-// bundled)`, `queuesService(cloudflareWorkers, bundled)`). Its `import`s become the function's
-// head, its `export`s declarations the function returns. `unwrap()` undoes exactly that, and
-// test/p99-workerd-services-vendor.test.ts checks that it gives back the files whose SHA-256
-// PROVENANCE records.
+// bundled, Response)`, `queuesService(cloudflareWorkers, bundled)`). Its `import`s become the
+// function's head, its `export`s declarations the function returns. `unwrap()` undoes exactly
+// that, and test/p99-workerd-services-vendor.test.ts checks that it gives back the files whose
+// SHA-256 PROVENANCE records.
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,10 +28,14 @@ export const MODULES = {
     path: "src/workerd/server/kv/kv.js",
     file: "kv.js",
     fn: "kvService",
+    args: "cloudflareWorkers, bundled, Response",
     imports: `import { DurableObject } from 'cloudflare:workers';
 import bundled from 'workerd:bundled';
 `,
-    head: `export function kvService({ DurableObject }, bundled) {
+    // `Response`: workerd's, whose headers and status text carry any text as its UTF-8, where a
+    // host's refuses what is beyond Latin-1, as a value's metadata may be
+    // (src/bindings/workerd-headers.ts).
+    head: `export function kvService({ DurableObject }, bundled, Response = globalThis.Response) {
 `,
     exports: [
       [
@@ -166,9 +170,10 @@ ${lines.join("\n")}
 license Apache-2.0 (LICENSE, workerd's own)
 
 kv.js, queues.js and cron.js are those files, unchanged, wrapped by
-scripts/vendor-workerd-services.mjs as kvService(cloudflareWorkers, bundled),
+scripts/vendor-workerd-services.mjs as kvService(cloudflareWorkers, bundled, Response),
 queuesService(cloudflareWorkers, bundled) and cronService(cloudflareWorkers, bundled, Date):
-cron.js's Date is a parameter, so that its clock is the host's.
+kv.js's Response is a parameter, so that its responses carry text as workerd's do, and cron.js's
+Date, so that its clock is the host's.
 test/p99-workerd-services-vendor.test.ts unwraps them and checks the hashes above.
 `,
   );

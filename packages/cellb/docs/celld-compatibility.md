@@ -5,6 +5,10 @@ CellB answers the same requests the same way, and stores cells the same way, so 
 served by celld, then by CellB in Node or a browser, then by celld again. This page lists what is
 identical, how it is checked, and where the two still differ. The pinned celld version is 0.6.3.
 
+celld is deprecated: CellB's target is full compatibility with workerd, and where workerd and celld
+differ CellB follows workerd. So KV, Queues and Workflows run workerd's own engines, and their data
+no longer moves between celld and CellB ([below](#bindings-keep-cellds-storage)).
+
 ## Features at a glance
 
 | Feature | celld 0.6.3 | CellB, Node | CellB, browsers | How CellB is checked |
@@ -12,8 +16,8 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
 | Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes: celld's namespace cells behind workerd serve's service (in workerd's storage format, workerd serve's storage) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`, in both storage formats); namespaces cross celld ↔ CellB |
-| Queues | supported | yes: celld's queue cells behind workerd serve's service (in workerd's storage format, workerd serve's storage) | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`, in both storage formats); pending messages cross celld ↔ CellB |
+| KV | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
+| Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
 | D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
@@ -101,7 +105,7 @@ those transcripts, and that CellB matches:
 | Layer | celld | CellB |
 |---|---|---|
 | Object ids | namespace key `cells:v1:<len(script)>:<script>:<class>`; key = SHA-256(namespace key); id = HMAC(key, name)[0..16] ‖ HMAC(key, first half)[0..16] | the same bytes, computed synchronously |
-| Fleet-wide namespaces | KV, D1 and Queues use keys that do not depend on the script | the same (in workerd's storage format, KV and Queues use workerd serve's `KVNamespace` and `QueueShard`, which do not depend on the script either) |
+| Fleet-wide namespaces | KV, D1 and Queues use keys that do not depend on the script | the same for D1; KV and Queues use workerd serve's (`KVNamespace`, `QueueShard`), which do not depend on the script either |
 | Internal tables | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_FACETS`, `_cf_WAKE` and their triggers | the same DDL, plus CellB's own `_cf_LOG` (the changeset log's sequence) |
 | Stored values | V8 serialization, version 15 | a TypeScript V8 serializer, byte-identical to Node's on the tested corpus |
 | Logs | LTX v3, legacy LZ4 frames, header flag `NO_CHECKSUM`, rolling checksums 0 | the same; the header of a re-encoded celld file is byte-identical |
@@ -118,31 +122,21 @@ bugs would hide in the converter.
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| KV | a cell `__KvNamespace:<id>/0` (table `__kv`); values above 1 MiB in a FilesApi (the fleet bucket) through celld's blob protocol, under `kv-blobs/<cell id>/` | celld's `services/kv.js`, vendored unchanged apart from an added export, behind workerd serve's KV service (`kv.js`, vendored) and workerd's binding (in workerd's storage format: workerd serve's service and storage) |
 | D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 Worker and D1 client (both vendored); the same layout as celld's and Miniflare's simulator, in celld's namespace (in workerd's storage format: workerd serve's, `D1Database`) |
-| Queues | a cell `__Queue:<queue>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript, behind workerd serve's queue protocol, workerd's binding and workerd's consumer batch (in workerd's storage format: workerd serve's service and storage) |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
 
-`e2e/p11f-celld-one-bucket.test.ts` moves each binding's data celld → CellB → celld through one
-bucket. R2 objects written by `put` and by multipart upload cross both ways with their metadata;
-KV values and pending queue messages cross both ways with both the Node and the WebAssembly SQLite
-drivers, and a delayed message sent on either side is delivered by the other.
+`e2e/p11f-celld-one-bucket.test.ts` moves each of these bindings' data celld → CellB → celld
+through one bucket. R2 objects written by `put` and by multipart upload cross both ways with their
+metadata.
 
-KV and Queues answer as `workerd serve` does in both storage formats: in celld's, workerd serve's
-service and workerd's binding sit in front of celld's cells ([KV](services/kv.md),
-[Queues](services/queues.md)). In workerd's storage format they run workerd serve's own services
-and keep workerd serve's records at its paths under the data directory, and do not move between
-celld and CellB; KV and queue data an older CellB kept in celld's cells moves into them once, when
-the project first opens.
+KV, Queues and Workflows are the exceptions, since celld is deprecated: CellB runs workerd's own
+services, not celld's, in both storage formats, so a KV namespace, a queue and a Workflow instance
+keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory)
+and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
+celld's cells moves into workerd's services once, when the project first opens
+([KV](services/kv.md), [Queues](services/queues.md), [Workflows](services/workflows.md)).
 
-Workflows are the exception: CellB runs workerd's engine, not celld's, so a Workflow instance keeps
-workerd's records (an object of `miniflare-workflows-<name>`) and does not move between celld and
-CellB ([Workflows](services/workflows.md)).
-
-Without a fleet bucket, R2 keeps its objects in the project's FilesApi, and KV its values above
-1 MiB. Queues lease up to `max_concurrency` batches at once, celld's ceiling of 250 when it is
-unset (in workerd's storage format, as `workerd serve`: up to 8 batches a shard when it is unset,
-one when it is set).
+Without a fleet bucket, R2 keeps its objects in the project's FilesApi.
 
 Miniflare's simulators differ from celld in error
 messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1

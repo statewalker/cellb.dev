@@ -530,7 +530,7 @@ src/peer            celld's peer protocol, server and client (Node)
 src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
-vendor/             workerd's KV, Queues and Workflows services; celld's KV and Queues code; Miniflare's D1; html-rewriter-wasm
+vendor/             workerd's KV, Queues and Workflows services; Miniflare's D1; html-rewriter-wasm
 conformance/        celld examples, our projects, workerd's tests, recorded goldens
 test/               unit tests (vitest, Node)
 e2e/                tests against a real celld and RustFS (vitest; skipped without CELLD_BIN)
@@ -548,12 +548,11 @@ docs/               topic pages
   (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
-- **KV, Queues and Workflows run workerd's own services**, vendored unchanged
-  (`scripts/vendor-workerd-services.mjs`, `scripts/vendor-workerd-workflows.mjs`), so they answer
-  as `workerd serve` does. In celld's storage format KV and Queues keep celld's own namespace and
-  queue cells behind them (celld's JavaScript, vendored unchanged, `scripts/vendor-celld.mjs`), so
-  a KV namespace or a queue that celld wrote continues on CellB, and back; in workerd's they store
-  what `workerd serve --data-dir` stores, where it stores it.
+- **KV, Queues and Workflows run workerd's own services** in both storage formats, vendored
+  unchanged (`scripts/vendor-workerd-services.mjs`, `scripts/vendor-workerd-workflows.mjs`), so
+  they answer as `workerd serve` does, and KV and Queues store what `workerd serve --data-dir`
+  stores, where it stores it. celld is deprecated: their data does not move between celld and
+  CellB through a bucket.
 - **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
   P73 replays the real `workerd serve`, and each scenario where CellB still answers as celld did is
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
@@ -712,7 +711,7 @@ The `cellb` job runs `node scripts/pack-check.mjs` before any of these: it check
 ## License
 
 MIT. Vendored code keeps its own licence, named in each file's first line or a `LICENSE` beside it:
-`vendor/celld/` and `conformance/celld-examples/` are Apache-2.0 (celld), `vendor/workerd-services/` and
+`conformance/celld-examples/` are Apache-2.0 (celld), `vendor/workerd-services/` and
 `vendor/workerd-workflows/` are Apache-2.0 (workerd), `vendor/miniflare/` is
 MIT OR Apache-2.0 (Miniflare) and Apache-2.0 (workerd's D1 client), `vendor/html-rewriter-wasm/` is
 BSD-3-Clause, and `conformance/workerd-tests/` carry workerd's Apache-2.0.

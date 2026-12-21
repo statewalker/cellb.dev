@@ -70,9 +70,8 @@ describe.concurrent("P73 cellb in workerd's format vs recorded workerd serve", (
       () => check(),
       wait + 30_000,
     );
-    // KV and Queues answer as workerd serve's in celld's storage format too, where they keep
-    // celld's namespace and queue cells (bindings/celld-kv.ts, celld-queues.ts;
-    // statewalker/cellb.dev#274).
+    // KV and Queues answer as workerd serve's in celld's storage format too, which runs workerd
+    // serve's own services as well (statewalker/cellb.dev#274).
     if (!differs[name] && usesKvOrQueues(name))
       it(`${name} — KV and queues in celld's storage format`, () => check("celld"), wait + 30_000);
   }

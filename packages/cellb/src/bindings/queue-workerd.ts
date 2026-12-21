@@ -4,12 +4,11 @@ import { jsgInt, statusTextOf } from "./kv-workerd.js";
 /**
  * The Queue producer binding as workerd's (src/workerd/api/queue.c++): the requests it makes to
  * its service (`POST /message` with `X-Msg-Fmt` and `X-Msg-Delay-Secs`, `POST /batch` with the
- * bodies in base64, `GET /metrics`), with only the checks the binding itself makes; the service
- * refuses what is too large and stores the messages: workerd serve's own
- * (`vendor/workerd-services/queues.js`) in workerd's storage format, its protocol over celld's
- * queue cell in celld's (celld-queues.ts). A refusal reaches the Worker as
- * `Queue send failed: <statusText>`, or `<cause> (<code>)` under `queue_expose_error_codes`.
- * Below it, the consumer's side: the batch a `queue()` handler receives, in both formats.
+ * bodies in base64, `GET /metrics`), with only the checks the binding itself makes; the service,
+ * workerd serve's own (`vendor/workerd-services/queues.js`), refuses what is too large and stores
+ * the messages. A refusal reaches the Worker as `Queue send failed: <statusText>`, or
+ * `<cause> (<code>)` under `queue_expose_error_codes`. Below it, the consumer's side
+ * (queue.c++'s QueueEvent): the batch a `queue()` handler receives.
  */
 
 /** A service the binding sends its requests to (workerd's subrequest channel). */

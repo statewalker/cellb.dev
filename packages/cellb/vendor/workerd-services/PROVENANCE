@@ -9,7 +9,8 @@ sha256  ddf149bb963941677e9314ac250cfe847321546db18534e0535dbbe8b2a6fec2
 license Apache-2.0 (LICENSE, workerd's own)
 
 kv.js, queues.js and cron.js are those files, unchanged, wrapped by
-scripts/vendor-workerd-services.mjs as kvService(cloudflareWorkers, bundled),
+scripts/vendor-workerd-services.mjs as kvService(cloudflareWorkers, bundled, Response),
 queuesService(cloudflareWorkers, bundled) and cronService(cloudflareWorkers, bundled, Date):
-cron.js's Date is a parameter, so that its clock is the host's.
+kv.js's Response is a parameter, so that its responses carry text as workerd's do, and cron.js's
+Date, so that its clock is the host's.
 test/p99-workerd-services-vendor.test.ts unwraps them and checks the hashes above.

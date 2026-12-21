@@ -9,13 +9,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { loadProject } from "../src/project/node-load.js";
 
-// In workerd's storage format, KV and Queues store what `workerd serve --data-dir` stores, where
-// it stores it (celld's format keeps celld's cells: P08f, P08i, P11f): the same requests
-// (test/fixtures/workerd-storage) run on workerd serve and on CellB, each on a data directory of
-// its own, and what each left under `kv/` and `queues/` is compared. SQLite files are compared by
-// their schema (sqlite_master, in order), pragmas and rows, since their bytes vary with page
-// layout; blob files byte for byte. Values that are random or the clock's (message ids, blob
-// names, times) are normalized, their relations kept (a message's delay, the blob a row names).
+// KV and Queues store what `workerd serve --data-dir` stores, where it stores it: the same
+// requests (test/fixtures/workerd-storage) run on workerd serve and on CellB, each on a data
+// directory of its own, and what each left under `kv/` and `queues/` is compared. SQLite files
+// are compared by their schema (sqlite_master, in order), pragmas and rows, since their bytes
+// vary with page layout; blob files byte for byte. Values that are random or the clock's
+// (message ids, blob names, times) are normalized, their relations kept (a message's delay, the
+// blob a row names). And CellB reads back what workerd serve stored as workerd serve does.
 
 const fixture = join(__dirname, "fixtures/workerd-storage");
 const bin =
@@ -23,7 +23,7 @@ const bin =
     ? workerdBinary
     : (workerdBinary as unknown as { default: string }).default;
 const esbuild = createRequire(import.meta.url).resolve("esbuild/bin/esbuild");
-const STEPS = ["/kv", "/queue"];
+const STEPS = ["/kv", "/queue", "/read"];
 
 const freePort = () =>
   new Promise<number>((res) => {
@@ -78,12 +78,12 @@ async function onWorkerd(data: string): Promise<string[]> {
   }
 }
 
-/** Runs STEPS on CellB with `data` as its data directory; their answers. */
-async function onCellb(data: string): Promise<string[]> {
-  const project = await loadProject(fixture, { data, format: "workerd" });
+/** Runs `steps` on CellB with `data` as its data directory; their answers. */
+async function onCellb(data: string, steps = STEPS): Promise<string[]> {
+  const project = await loadProject(fixture, { data });
   try {
     const answers = [];
-    for (const step of STEPS)
+    for (const step of steps)
       answers.push(await (await project.fetch(new Request(`http://x${step}`))).text());
     return answers;
   } finally {
@@ -187,6 +187,17 @@ describe("P08h KV and Queues store as workerd serve stores", () => {
       return { ...rest, oldest: typeof oldestMessageTimestamp };
     };
     expect(metrics(cellbAnswers[1])).toEqual(metrics(workerdAnswers[1]));
+    expect(cellbAnswers[2]).toBe(workerdAnswers[2]);
+  });
+
+  it("reads what workerd serve stored, as workerd serve reads it", async () => {
+    const copy = mkdtempSync(join(tmpdir(), "p08h-copy-"));
+    try {
+      cpSync(workerdData, copy, { recursive: true });
+      expect(await onCellb(copy, ["/read"])).toEqual([workerdAnswers[2]]);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
   });
 
   it("writes the same files, at the same paths", () => {

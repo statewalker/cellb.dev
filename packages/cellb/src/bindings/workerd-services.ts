@@ -6,19 +6,19 @@ import { queuesService } from "../../vendor/workerd-services/queues.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
 import { WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
+import { ServiceResponse, serviceRequest } from "./workerd-headers.js";
 
 /**
- * KV and Queues as `workerd serve` runs them, in workerd's storage format: workerd's own services
- * (`/workerd/kv.js` and `/workerd/queues.js`, vendored unchanged from the release cellb records
- * its conformance with) on a cellb host, wired as cli/project.rs wires a project's
- * `kv_namespaces` and `queues` (in celld's format celld-kv.ts and celld-queues.ts keep celld's
- * cells behind the same bindings):
+ * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
+ * `/workerd/queues.js`, vendored unchanged from the release cellb records its conformance with)
+ * on a cellb host, wired as cli/project.rs wires a project's `kv_namespaces` and `queues`:
  *
  * - KV is the Worker `<name>-kv`: its Durable Object class `KVNamespace` (uniqueKey
  *   `KVNamespace`, SQLite) is bound as `SHARD`, one object per namespace by `idFromName`, stored
  *   in the state directory's `kv/`; values over 64 KiB are blobs in its `BLOBS`, the writable disk
  *   `kv/blobs/`. A `kv_namespaces` binding is workerd's KV binding over that Worker with props
- *   `{"namespace": <id, else the binding name>}`.
+ *   `{"namespace": <id, else the binding name>}`. Between the two, headers and status texts carry
+ *   their text as UTF-8, as workerd's do (workerd-headers.ts): a value's metadata may hold any.
  * - Queues are the Worker `<name>-queues`: its class `QueueShard` (uniqueKey `QueueShard`) is
  *   `SHARD`, stored in `queues/`; `CONSUMERS` is each consumed queue's settings, and `worker` the
  *   service binding whose `queue()` handler receives their batches. A producer is workerd's
@@ -144,14 +144,14 @@ const ctxWith = (props: unknown) =>
 /** The KV service of a project with `kv_namespaces` (cli/project.rs's `kv_services`). */
 export function workerdKv(opts: { files: FilesApi }) {
   const bundled = bundledProcess();
-  const engine = kvService({ DurableObject }, bundled) as Engine & {
+  const engine = kvService({ DurableObject }, bundled, ServiceResponse) as Engine & {
     KVNamespace: new (ctx: unknown, env: unknown) => unknown;
   };
   // The service's env: SHARD, once the host has its namespace, and BLOBS.
   const env: Record<string, unknown> = { BLOBS: diskService(opts.files, "/kv/blobs") };
   const gate = readyGate();
   const fetcher = (namespace: string): Fetcher => ({
-    fetch: (request) => engine.default.fetch(request, env, ctxWith({ namespace })),
+    fetch: (request) => engine.default.fetch(serviceRequest(request), env, ctxWith({ namespace })),
   });
   return {
     KVNamespace: engine.KVNamespace,
