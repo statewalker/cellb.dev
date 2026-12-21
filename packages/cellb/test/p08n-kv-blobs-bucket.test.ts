@@ -190,6 +190,37 @@ describe("P08n KV values over 64 KiB on a bucket", () => {
     expect(cached).toEqual([blob.slice(KV_BLOBS.workerd.length)]);
   }, 60_000);
 
+  for (const format of ["celld", "workerd"] as const)
+    it(`a ${format === "celld" ? "celld fleet" : "workerd cluster"} node's data directory: its blob cache is there, as a workerd node's disk (not its memory)`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const dir = project();
+      const store = memoryObjectStore();
+      const data = temp();
+      const a = await startFleetNode({
+        dir,
+        store,
+        listen: "127.0.0.1:0",
+        format,
+        data,
+        ...(format === "workerd" ? { clusterKey: KEY } : {}),
+      });
+      try {
+        await ok(fetch(`${a.url}/put?key=big&n=100000`));
+        expect(JSON.parse(await ok(fetch(`${a.url}/get?key=big`)))).toEqual(written(100_000));
+      } finally {
+        await a.close();
+      }
+      const [blob] = await store.list(KV_BLOBS[format]);
+      const cached = readdirSync(join(data, "kv", "blob-cache"), {
+        recursive: true,
+        encoding: "utf8",
+      })
+        .filter((f) => /^c\/[0-9a-f]{16}\/[0-9a-f]{64}\/b\/[0-9a-f]{64}$/.test(f))
+        .map((f) => f.split("/").slice(2).join("/"));
+      expect(cached).toEqual([blob.slice(KV_BLOBS[format].length)]);
+      expect(existsSync(join(data, "kv", "blobs"))).toBe(false);
+    }, 60_000);
+
   it("workerd's cluster semantics: a node keeps what it read for the read's cacheTtl", async () => {
     vi.stubEnv("CELLB_STORAGE_FORMAT", "");
     const dir = project();

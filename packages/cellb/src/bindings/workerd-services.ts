@@ -30,8 +30,10 @@ export { RETRY_MOVE_MS } from "./ready-gate.js";
  *   `{"namespace": <id, else the binding name>}`. Between the two, headers and status texts carry
  *   their text as UTF-8, as workerd's do (workerd-headers.ts): a value's metadata may hold any.
  *   On a bucket several nodes share, as in a workerd cluster (`kv_services` when joining), `BLOBS`
- *   is the bucket's `services/kv/` (a `bucket` service of path `kv`, cluster-bucket.ts), which
- *   every node reads, `BLOB_CACHE` the node's disk `kv/blob-cache/`, and `CLUSTERED` true.
+ *   is a `bucket` service of path `kv` (cluster-bucket.ts) in the bucket's services directory
+ *   (`CellStorage.services`: `v1/services/kv/` in a workerd cluster's bucket, `services/kv/` in a
+ *   celld fleet's), which every node reads, `BLOB_CACHE` the node's disk `kv/blob-cache/`, and
+ *   `CLUSTERED` true.
  * - Queues are the Worker `<name>-queues`: its class `QueueShard` (uniqueKey `QueueShard`) is
  *   `SHARD`, stored in `queues/`; `CONSUMERS` is each consumed queue's settings, and `worker` the
  *   service binding whose `queue()` handler receives their batches. A producer is workerd's
