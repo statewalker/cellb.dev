@@ -519,14 +519,24 @@ export async function loadNodeProject(
   return { ...project, config };
 }
 
-/** Reads an assets directory into "/path" → bytes (what `celld deploy` uploads). */
-export function readAssetDirectory(root: string): Map<string, Uint8Array> {
-  const files = new Map<string, Uint8Array>();
+/**
+ * Reads an assets directory into "/path" → bytes and mtime (what `celld deploy` uploads; the
+ * mtime, to the nanosecond, is what workerd's ETag hashes).
+ */
+export function readAssetDirectory(
+  root: string,
+): Map<string, { bytes: Uint8Array; modified: bigint }> {
+  const files = new Map<string, { bytes: Uint8Array; modified: bigint }>();
   const walk = (dir: string, prefix: string) => {
     for (const name of readdirSync(dir)) {
       const full = join(dir, name);
-      if (statSync(full).isDirectory()) walk(full, `${prefix}${name}/`);
-      else files.set(`${prefix}${name}`, new Uint8Array(readFileSync(full)));
+      const stats = statSync(full, { bigint: true });
+      if (stats.isDirectory()) walk(full, `${prefix}${name}/`);
+      else
+        files.set(`${prefix}${name}`, {
+          bytes: new Uint8Array(readFileSync(full)),
+          modified: stats.mtimeNs,
+        });
     }
   };
   walk(root, "/");

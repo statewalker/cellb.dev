@@ -15,8 +15,8 @@ import { bytesToHex } from "@noble/hashes/utils.js";
  *   `! name` unset, `:placeholder`/`*` values), `.assetsignore` (always `_headers`,
  *   `_redirects` and `.assetsignore` itself), `html_handling` and `base_path`;
  * - a method other than GET and HEAD on an asset → 405; nothing → 404 with an empty body;
- * - an asset: strong ETag (here the SHA-256 of its bytes; workerd hashes the path, size and
- *   mtime), If-None-Match (also weak) → 304, `Cache-Control: public, max-age=0, must-revalidate`
+ * - an asset: strong ETag, workerd's (`<SipHash-1-3 of the path>-<size>-<mtime in ns>`, in hex;
+ *   the SHA-256 of the bytes for a file whose source has no mtime), If-None-Match (also weak) → 304, `Cache-Control: public, max-age=0, must-revalidate`
  *   unless the request has `Authorization` or `Range`, a `Range` answered with the whole file
  *   (status 200), Content-Type by extension (none for an unknown one).
  *
@@ -41,8 +41,72 @@ export interface AssetsOptions {
   warn?: (message: string) => void;
 }
 
-/** File path ("/about.html") → bytes. */
-export type AssetFiles = Map<string, Uint8Array>;
+/**
+ * An asset: its bytes, with its modification time (ns since the epoch) when its source has one,
+ * as workerd's ETag hashes it.
+ */
+export type AssetFile = Uint8Array | { bytes: Uint8Array; modified: bigint };
+
+/** File path ("/about.html") → the file. */
+export type AssetFiles = Map<string, AssetFile>;
+
+/** An asset's bytes. */
+export const assetBytes = (f: AssetFile): Uint8Array =>
+  ArrayBuffer.isView(f) ? (f as Uint8Array) : f.bytes;
+
+const U64 = (1n << 64n) - 1n;
+const rotl = (x: bigint, b: bigint) => ((x << b) | (x >> (64n - b))) & U64;
+
+/** Rust's `DefaultHasher` (SipHash-1-3, keys 0) of `bytes`. */
+export function sipHash13(bytes: Uint8Array): bigint {
+  let v0 = 0x736f6d6570736575n;
+  let v1 = 0x646f72616e646f6dn;
+  let v2 = 0x6c7967656e657261n;
+  let v3 = 0x7465646279746573n;
+  const round = () => {
+    v0 = (v0 + v1) & U64;
+    v1 = rotl(v1, 13n) ^ v0;
+    v0 = rotl(v0, 32n);
+    v2 = (v2 + v3) & U64;
+    v3 = rotl(v3, 16n) ^ v2;
+    v0 = (v0 + v3) & U64;
+    v3 = rotl(v3, 21n) ^ v0;
+    v2 = (v2 + v1) & U64;
+    v1 = rotl(v1, 17n) ^ v2;
+    v2 = rotl(v2, 32n);
+  };
+  const n = bytes.length;
+  const end = n - (n % 8);
+  for (let i = 0; i < end; i += 8) {
+    let m = 0n;
+    for (let j = 7; j >= 0; j--) m = (m << 8n) | BigInt(bytes[i + j]);
+    v3 ^= m;
+    round();
+    v0 ^= m;
+  }
+  let b = BigInt(n & 0xff) << 56n;
+  for (let j = n - 1; j >= end; j--) b |= BigInt(bytes[j]) << BigInt(8 * (j - end));
+  v3 ^= b;
+  round();
+  v0 ^= b;
+  v2 ^= 0xffn;
+  round();
+  round();
+  round();
+  return (v0 ^ v1 ^ v2 ^ v3) & U64;
+}
+
+/**
+ * workerd's ETag of the asset at `path` (services/assets/mod.rs `etag`): the hash of the path as
+ * Rust's `str::hash` feeds it (its bytes, then 0xFF), the size and the mtime in ns, in hex.
+ */
+export function workerdAssetEtag(path: string, size: number, modified: bigint): string {
+  const utf8 = new TextEncoder().encode(path);
+  const fed = new Uint8Array(utf8.length + 1);
+  fed.set(utf8);
+  fed[utf8.length] = 0xff;
+  return `${sipHash13(fed).toString(16)}-${size.toString(16)}-${modified.toString(16)}`;
+}
 
 // ---------------------------------------------------------------------------------------------
 // serve.rs: Content-Type by extension
@@ -947,7 +1011,14 @@ export function createAssets(
   options: AssetsOptions = {},
 ) {
   const warn = options.warn ?? (() => {});
-  const text = (path: string) => (files.has(path) ? decoder.decode(files.get(path)) : undefined);
+  const bytesOf = (path: string) => {
+    const f = files.get(path);
+    return f === undefined ? undefined : assetBytes(f);
+  };
+  const text = (path: string) => {
+    const bytes = bytesOf(path);
+    return bytes === undefined ? undefined : decoder.decode(bytes);
+  };
   let userRules: RegExp[] = [];
   let assetRules: RegExp[] = [];
   let ahead = false;
@@ -979,7 +1050,10 @@ export function createAssets(
   const etagOf = (path: string) => {
     let e = etags.get(path);
     if (!e) {
-      e = sha256Hex(files.get(path)!).then((hex) => `"${hex}"`);
+      const f = files.get(path) as AssetFile;
+      e = ArrayBuffer.isView(f)
+        ? sha256Hex(f as Uint8Array).then((hex) => `"${hex}"`)
+        : Promise.resolve(`"${workerdAssetEtag(path, f.bytes.byteLength, f.modified)}"`);
       etags.set(path, e);
     }
     return e;
@@ -1031,7 +1105,7 @@ export function createAssets(
   };
 
   const serve = async (req: Request, url: URL, asset: Asset): Promise<Response> => {
-    const bytes = files.get(asset.path)!;
+    const bytes = bytesOf(asset.path) as Uint8Array;
     const etag = await etagOf(asset.path);
     const head: Header[] = [["ETag", etag]];
     const type = contentType(asset.path);

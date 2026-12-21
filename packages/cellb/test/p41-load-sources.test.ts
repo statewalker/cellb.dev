@@ -11,6 +11,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { assetBytes } from "../src/bindings/assets.js";
 import { hasNodeCompat, readSourceProject } from "../src/project/source-project.js";
 import { files as helloHono } from "./fixtures/hello-hono-sources.js";
 
@@ -69,7 +70,8 @@ async function compiled(files: FilesApi): Promise<{ files: MemFilesApi; code: st
   const wrangler = { ...rest, main: "worker.js" } as typeof config;
   if (config.assets) wrangler.assets = { ...config.assets, directory: "public" };
   await result.write("/wrangler.json", [enc.encode(JSON.stringify(wrangler))]);
-  for (const [path, bytes] of project.assets ?? []) await result.write(`/public${path}`, [bytes]);
+  for (const [path, file] of project.assets ?? [])
+    await result.write(`/public${path}`, [assetBytes(file)]);
   return { files: result, code };
 }
 
@@ -78,9 +80,12 @@ describe("readSourceProject", () => {
     const project = await readSourceProject(await inMemory(ASSETS));
     expect(project?.config.name).toBe("assets-api");
     expect([...(project?.assets?.keys() ?? [])].sort()).toContain("/index.html");
-    expect(project?.assets?.get("/about.html")).toEqual(
+    const about = project?.assets?.get("/about.html");
+    expect(about && assetBytes(about)).toEqual(
       new Uint8Array(readFileSync(join(ASSETS, "public/about.html"))),
     );
+    // With the FilesApi's mtime (ms), which workerd's ETag hashes in ns.
+    expect(typeof (about as { modified?: bigint }).modified).toBe("bigint");
   });
 
   test("assets.directory as Node resolves it: '.', './public/'", async () => {

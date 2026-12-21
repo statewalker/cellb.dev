@@ -80,7 +80,7 @@ export async function runProject(job: {
   config: WranglerConfig;
   code: BrowserProjectOptions["code"];
   isolateScript?: URL;
-  assets: [string, string][];
+  assets: [string, string, string?][];
   wsServer?: string;
   logs: string[];
   /**
@@ -116,7 +116,10 @@ export async function runProject(job: {
     : await (sqlite3InitModule as any)({ print() {}, printErr() {} });
   const run = `${job.name}-${Date.now().toString(36)}`;
   const assetFiles = new Map(
-    job.assets.map(([p, b64]) => [p, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))] as const),
+    job.assets.map(([p, b64, mtime]) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      return [p, mtime === undefined ? bytes : { bytes, modified: BigInt(mtime) }] as const;
+    }),
   );
   const b = job.bucket;
   // Started again by a scenario's `restart` step: on the same OPFS pool and files.
