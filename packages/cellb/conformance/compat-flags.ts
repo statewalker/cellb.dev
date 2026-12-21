@@ -164,6 +164,24 @@ export function renderFlagTableModule(
     "export const COMPATIBILITY_FLAG_ORDINALS =",
     `  "${flags.map((f) => f.ordinal).join(" ")}";`,
     "",
+    "/**",
+    " * The flags CellB behaves as with on, observably, whatever a project's date and flags (the",
+    ' * `differs` entries `as: "enabled"` of conformance/compat-flags.ts): `createProjectRuntime`',
+    " * reports each one a project's date leaves off.",
+    " */",
+    "export const ALWAYS_ON_FLAGS =",
+    `  "${flags
+      .filter((f) => STATUS[f.enable]?.status === "differs" && STATUS[f.enable]?.as === "enabled")
+      .map((f) => f.enable)
+      .join(" ")}";`,
+    "",
+    "/** Those of them that are Node.js modules: CellB gives them under nodejs_compat only. */",
+    "export const NODE_MODULE_FLAGS =",
+    `  "${flags
+      .filter((f) => STATUS[f.enable] === NODE_MODULE)
+      .map((f) => f.enable)
+      .join(" ")}";`,
+    "",
   ].join("\n");
 }
 

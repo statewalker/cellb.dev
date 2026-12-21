@@ -36,6 +36,7 @@ import {
 } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
+  alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
@@ -704,6 +705,13 @@ export function createProjectRuntime(
     unsupported.push(
       `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
     );
+  // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
+  // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.
+  if (config.compatibility_date)
+    for (const off of alwaysOnFlagsOffByDate(config.compatibility_date, config.compatibility_flags))
+      unsupported.push(
+        `compatibility_date: ${off.flag} is off until ${off.from}${off.with ? ` (implied by ${off.with})` : ""}, but CellB behaves as with it on`,
+      );
 
   const runtime = createCellRuntime({
     worker,

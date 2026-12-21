@@ -95,9 +95,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([Browser Run](services/browser-run.md)), queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, the
   compatibility flags it does not honour (workerd's names; the
-  [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each)
-  and a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), and the bindings of Cloudflare's services CellB does not
+  [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
+  a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
+  refuses to start with), each flag CellB always behaves as on that the project's date leaves
+  off but a later date turns on (`compatibility_date: <flag> is off until <date>, but CellB
+  behaves as with it on`, below), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
@@ -109,7 +111,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
-  matrix says, for each, what a Worker can tell and whether a new project can. Code loaded by a
+  matrix says, for each, what a Worker can tell and whether a new project can. `unsupported`
+  names each such flag (the matrix's `differs` as enabled, its Node.js modules under
+  nodejs_compat only) that the project's date leaves off, with the first date that turns it on
+  (`(implied by <flag>)` when another flag does, as nodejs_compat implies the Node.js modules):
+  about a dozen for a project dated 2026-01-01, and three for a new one (2026-12-17), from flags
+  dated after the release. A flag no date turns on (an experimental one, or one workerd has not
+  dated yet) is not named: it differs for every project; nor is a project without a date
+  (`workerd serve` refuses one). Code loaded by a
   Worker Loader gets the project-wide behaviour whatever its own `compatibilityFlags`
   ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules

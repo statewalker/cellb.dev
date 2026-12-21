@@ -3,17 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
+import { createProjectRuntime } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 import {
+  alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
   compileCompatibilityFlags,
 } from "../src/project/compatibility-flags.js";
 import { nodeSpecifierOf, workerdImportMeta } from "../src/project/import-meta.js";
 import { cloudflareGlobalOf } from "../src/project/wrangler.js";
 
-// statewalker/cellb.dev#274: how a Worker sees its own flags (`Cloudflare.compatibilityFlags`)
-// and its modules' `import.meta`. The compat-cloudflare-flags* and compat-import-meta* scenarios
-// compare the same with workerd serve.
+// statewalker/cellb.dev#274: how a Worker sees its own flags (`Cloudflare.compatibilityFlags`),
+// its modules' `import.meta`, and what CellB reports of a date it cannot honour. The
+// compat-cloudflare-flags* and compat-import-meta* scenarios compare the same with workerd serve.
 
 const golden = (name: string) =>
   JSON.parse(
@@ -176,3 +178,70 @@ describe("import.meta", () => {
   }, 30_000);
 });
 
+describe("a date CellB cannot honour", () => {
+  it("names each flag CellB behaves as on that the date leaves off", () => {
+    expect(alwaysOnFlagsOffByDate("2026-01-21", ["nodejs_compat"])).toContainEqual({
+      flag: "text_decoder_replace_surrogates",
+      from: "2026-02-24",
+    });
+    expect(alwaysOnFlagsOffByDate("2024-01-01", ["nodejs_compat"])).toContainEqual({
+      flag: "nodejs_zlib",
+      from: "2024-09-23",
+      with: "nodejs_compat",
+    });
+    // Off by the project's flags, not its date: its disable name is reported itself.
+    const named = alwaysOnFlagsOffByDate("2022-01-01", ["url_original"]);
+    expect(named.map((f) => f.flag)).not.toContain("url_standard");
+    expect(alwaysOnFlagsOffByDate("2022-01-01", []).map((f) => f.flag)).toContain("url_standard");
+    // Without nodejs_compat, the Node.js modules it would bring are not there to differ; the
+    // globals nodejs_compat implies are.
+    const early = alwaysOnFlagsOffByDate("2024-01-01", []);
+    expect(early.map((f) => f.flag)).not.toContain("nodejs_zlib");
+    expect(early).toContainEqual({
+      flag: "enable_global_performance_classes",
+      from: "2026-08-04",
+      with: "nodejs_compat",
+    });
+    // A flag a later date turns on through another one.
+    expect(alwaysOnFlagsOffByDate("2025-08-01", ["nodejs_compat"])).toContainEqual({
+      flag: "enable_nodejs_http_server_modules",
+      from: "2025-09-01",
+      with: "enable_nodejs_http_modules",
+    });
+    // A new project: what the release's later flags turn on, and nothing no date does.
+    const fresh = alwaysOnFlagsOffByDate("2026-12-17", []);
+    expect(fresh).toContainEqual({ flag: "webcrypto_ed25519_spec_verify", from: "2027-01-12" });
+    expect(fresh.map((f) => f.flag)).not.toContain("fetch_invalid_response_type_error");
+  });
+
+  it("reports them in createProjectRuntime(...).unsupported", async () => {
+    const p = createProjectRuntime(
+      { compatibility_date: "2026-02-23", compatibility_flags: ["url_original"] },
+      { default: {} },
+      { openSql: nodeSqliteOpener(), files: new MemFilesApi() },
+    );
+    try {
+      expect(p.unsupported).toContain("compatibility_flags: url_original");
+      expect(p.unsupported).toContain(
+        "compatibility_date: text_decoder_replace_surrogates is off until 2026-02-24, but CellB behaves as with it on",
+      );
+      expect(p.unsupported.filter((u) => u.includes("url_standard"))).toEqual([]);
+    } finally {
+      await p.runtime.close();
+    }
+    // A project without a date (workerd serve refuses one) is not told about each flag.
+    const undated = createProjectRuntime(
+      {},
+      { default: {} },
+      {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+      },
+    );
+    try {
+      expect(undated.unsupported).toEqual([]);
+    } finally {
+      await undated.runtime.close();
+    }
+  });
+});

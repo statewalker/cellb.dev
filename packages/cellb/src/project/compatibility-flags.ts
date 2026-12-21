@@ -13,8 +13,10 @@
  * A project without a date compiles as one with the oldest date.
  */
 import {
+  ALWAYS_ON_FLAGS,
   COMPATIBILITY_FLAG_ORDINALS,
   COMPATIBILITY_FLAG_TABLE,
+  NODE_MODULE_FLAGS,
 } from "./compatibility-flag-table.js";
 
 /** One flag of the table. */
@@ -126,3 +128,66 @@ export function compatibilityFlagsObject(
   return Object.freeze(flags);
 }
 
+/** A flag CellB behaves as with on that a Worker's date leaves off (`alwaysOnFlagsOffByDate`). */
+export interface FlagOffByDate {
+  /** Its enable name. */
+  flag: string;
+  /** The first compatibility date it is on from, for the Worker's flags. */
+  from: string;
+  /** The flag that turns it on from `from` (`$impliedByAfterDate`), when its own date does not. */
+  with?: string;
+}
+
+let alwaysOn: Set<string> | undefined;
+let nodeModules: Set<string> | undefined;
+let flagDates: string[] | undefined;
+
+/**
+ * The flags CellB behaves as with on whatever the date and flags (`ALWAYS_ON_FLAGS`: the
+ * compatibility matrix's `differs` as enabled; its Node.js modules only under nodejs_compat or
+ * nodejs_compat_v2) that `date` leaves off but a later date turns on for a Worker with `flags`,
+ * in workerd's code order, each with the first such date: its enable date, or the date a flag
+ * the Worker has (or one that date turns on) implies it from. A flag no date turns on is not one
+ * (one only naming it turns on, or one off by the Worker's flags: its disable name is reported as
+ * a flag CellB does not honour).
+ */
+export function alwaysOnFlagsOffByDate(
+  date: string,
+  flags: readonly string[] | undefined,
+): FlagOffByDate[] {
+  const table = compatibilityFlagTable();
+  alwaysOn ??= new Set(ALWAYS_ON_FLAGS.split(" ").filter(Boolean));
+  nodeModules ??= new Set(NODE_MODULE_FLAGS.split(" ").filter(Boolean));
+  flagDates ??= [
+    ...new Set(
+      table.flatMap((f) => [
+        ...(f.date !== undefined && f.date !== "*" ? [f.date] : []),
+        ...f.impliedBy.map((rule) => rule.date),
+      ]),
+    ),
+  ].sort();
+  const now = compileCompatibilityFlags(date, flags);
+  const nodeCompat = now.has("nodejs_compat") || now.has("nodejs_compat_v2");
+  const cellbOn = (f: CompatibilityFlagInfo) =>
+    alwaysOn?.has(f.enable) && (nodeCompat || !nodeModules?.has(f.enable));
+  const pending = new Set(table.filter((f) => cellbOn(f) && !now.has(f.enable)));
+  const from = new Map<CompatibilityFlagInfo, FlagOffByDate>();
+  for (const day of flagDates) {
+    if (!pending.size) break;
+    if (day <= date) continue;
+    // Uncached: these dates are not the Worker's.
+    const on = compileCompatibilityFlags(day, flags, table);
+    for (const f of pending) {
+      if (!on.has(f.enable)) continue;
+      pending.delete(f);
+      const byDate = f.date !== undefined && f.date <= day;
+      const by = byDate
+        ? undefined
+        : f.impliedBy
+            .find((rule) => rule.date <= day && rule.flags.some((b) => on.has(b)))
+            ?.flags.find((b) => on.has(b));
+      from.set(f, { flag: f.enable, from: day, ...(by !== undefined && { with: by }) });
+    }
+  }
+  return table.flatMap((f) => from.get(f) ?? []);
+}
