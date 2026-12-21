@@ -28,6 +28,7 @@ import {
 } from "./fetch-text.js";
 import { CellsResponse, type CfWebSocket } from "./server.js";
 import { CellsRequest } from "./upgrade.js";
+import { tunneledAbort } from "./workers-abort.js";
 
 /** The host's own classes, as this module sees them (it is external to user bundles). */
 const HostRequest = globalThis.Request;
@@ -213,6 +214,7 @@ export const hostRedirectOf = (req: Request): RequestRedirect => hostRedirect.ca
  * redirect back rather than following it (statewalker/cellb.dev#532).
  */
 export function incomingRequest<R extends Request>(req: R): R {
+  givenSignals.set(req, null);
   return withRedirectMode(req, "manual");
 }
 
@@ -296,28 +298,68 @@ const streamed = (body: unknown): boolean =>
 const rewindable = new WeakSet<Request>();
 
 /**
- * The redirect mode and rewindable body a request made from `input` and `init` has, read before
- * the host's constructor takes the input's body: workerd's Request constructor.
+ * The AbortSignal of each request made here, as workerd's Request holds the one it was given:
+ * `null` for none (and for an incoming request, whose signal never aborts on workerd). A host
+ * Request made elsewhere follows its own (`givenSignalOf`).
+ */
+const givenSignals = new WeakMap<Request, AbortSignal | null>();
+
+/** The signal a Fetcher's call on `req` follows, none if nothing can cancel it. */
+export const givenSignalOf = (req: Request): AbortSignal | undefined => {
+  const given = givenSignals.get(req);
+  return given === undefined ? req.signal : (given ?? undefined);
+};
+
+/**
+ * The URLs Worker code reads on requests whose URL holds credentials, which workerd's Request
+ * takes and a host's refuses: the host's holds the URL without them, as a Fetcher sends it.
+ */
+const credentialedUrls = new WeakMap<Request, string>();
+
+/** `input`'s URL if it holds credentials (`http://user:pass@host/`), else undefined. */
+function credentialedUrl(input: RequestInfo | URL): string | undefined {
+  if (input instanceof HostRequest) return credentialedUrls.get(input);
+  const href = String(input);
+  if (!href.includes("@") || !URL.canParse(href)) return undefined;
+  const url = new URL(href);
+  return url.username || url.password ? url.href : undefined;
+}
+
+/** `url` without its credentials, as the host's Request takes it. */
+function withoutCredentials(url: string): string {
+  const u = new URL(url);
+  u.username = "";
+  u.password = "";
+  return u.href;
+}
+
+/**
+ * The redirect mode, rewindable body and signal a request made from `input` and `init` has, read
+ * before the host's constructor takes the input's body: workerd's Request constructor.
  */
 function requestTraits(
   input: RequestInfo | URL,
   init: RequestInit | null | undefined,
   hostInit: RequestInit | undefined,
-): { mode: RequestRedirect; rewinds: boolean } {
+): { mode: RequestRedirect; rewinds: boolean; signal: AbortSignal | null } {
   const from = input instanceof HostRequest ? input : undefined;
   const fromMode = (): RequestRedirect => (from ? redirectModeOf(from) : "follow");
   const fromRewinds = (): boolean => !from || from.body === null || rewindable.has(from);
+  const fromSignal = (): AbortSignal | null => (from ? (givenSignalOf(from) ?? null) : null);
   if (init === undefined || init === null || typeof init !== "object")
-    return { mode: fromMode(), rewinds: fromRewinds() };
+    return { mode: fromMode(), rewinds: fromRewinds(), signal: fromSignal() };
   if (init instanceof HostRequest)
     return {
       mode: redirectModeOf(init),
       rewinds: init.body === null || rewindable.has(init),
+      signal: givenSignalOf(init) ?? null,
     };
   const body = hostInit?.body;
+  const signal = init.signal;
   return {
     mode: hostInit?.redirect ?? fromMode(),
     rewinds: body === undefined ? fromRewinds() : !streamed(body),
+    signal: signal === undefined ? fromSignal() : signal,
   };
 }
 
@@ -332,14 +374,27 @@ export class WorkersRequest extends CellsRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
     const accepts = (new.target as typeof WorkersRequest | undefined)?.acceptsRedirectError;
     const hostInit = hostRequestInit(init, accepts === true);
-    const { mode, rewinds } = requestTraits(input, init, hostInit);
-    super(input, hostInit);
+    const { mode, rewinds, signal } = requestTraits(input, init, hostInit);
+    const credentialed = credentialedUrl(input);
+    super(
+      credentialed !== undefined && !(input instanceof HostRequest)
+        ? withoutCredentials(credentialed)
+        : input,
+      hostInit,
+    );
     if (mode !== hostRedirect.call(this)) redirectModes.set(this, mode);
     if (rewinds && this.body !== null) rewindable.add(this);
+    givenSignals.set(this, signal);
+    if (credentialed !== undefined) credentialedUrls.set(this, credentialed);
   }
 
   override get headers(): Headers {
     return presentHeaders(super.headers);
+  }
+
+  /** workerd's: with the credentials it was given (`http://user:pass@host/`). */
+  override get url(): string {
+    return credentialedUrls.get(this) ?? super.url;
   }
 
   /** workerd's: "follow", "manual" (an incoming request's), or "error". */
@@ -352,6 +407,9 @@ export class WorkersRequest extends CellsRequest {
     const mode = redirectModes.get(this);
     if (mode !== undefined) redirectModes.set(copy, mode);
     if (rewindable.has(this)) rewindable.add(copy);
+    givenSignals.set(copy, givenSignals.get(this) ?? null);
+    const url = credentialedUrls.get(this);
+    if (url !== undefined) credentialedUrls.set(copy, url);
     // workerd's clone keeps the guard of the headers it copies.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     return copy;
@@ -644,6 +702,213 @@ export function wireReason(res: Response): string {
   return emptyStatusTexts.has(res) ? "" : defaultStatusText(res.status);
 }
 
+/**
+ * The header names kj's HttpHeaders index (its own, capnp's `CommonHeaderName`, workerd's
+ * `HeaderIdBundle`): an empty value of one reads as none, so it does not cross a Fetcher, while
+ * any other header crosses with an empty value (statewalker/cellb.dev#532's follow-ups).
+ */
+const INDEXED_HEADERS = new Set([
+  "accept",
+  "accept-charset",
+  "accept-encoding",
+  "accept-language",
+  "accept-ranges",
+  "access-control-allow-origin",
+  "age",
+  "allow",
+  "authorization",
+  "cache-control",
+  "cf-cache-namespace",
+  "cf-cache-status",
+  "cf-kv-metadata",
+  "cf-queues-error-cause",
+  "cf-queues-error-code",
+  "cf-r2-error",
+  "cf-r2-metadata-size",
+  "cf-r2-request",
+  "cf-ray",
+  "connection",
+  "content-disposition",
+  "content-encoding",
+  "content-language",
+  "content-length",
+  "content-location",
+  "content-range",
+  "content-type",
+  "cookie",
+  "date",
+  "etag",
+  "expect",
+  "expires",
+  "from",
+  "host",
+  "if-match",
+  "if-modified-since",
+  "if-none-match",
+  "if-range",
+  "if-unmodified-since",
+  "keep-alive",
+  "last-modified",
+  "link",
+  "location",
+  "max-forwards",
+  "origin",
+  "pragma",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "range",
+  "referer",
+  "refresh",
+  "retry-after",
+  "sec-websocket-accept",
+  "sec-websocket-extensions",
+  "sec-websocket-key",
+  "sec-websocket-protocol",
+  "sec-websocket-version",
+  "server",
+  "set-cookie",
+  "strict-transport-security",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "user-agent",
+  "vary",
+  "via",
+  "www-authenticate",
+]);
+
+/** Whether a header crosses a Fetcher: not an empty value of an indexed name (kj's HttpHeaders). */
+const crosses = ([name, value]: [string, string]): boolean =>
+  value !== "" || !INDEXED_HEADERS.has(name);
+
+/** `h`'s bytes as they cross a Fetcher, in a host Headers: no empty value of an indexed name. */
+function crossingHeaders(h: Headers): Headers {
+  const entries = byteEntries(h);
+  return entries.every(crosses)
+    ? copyHostHeaders(h)
+    : new HostHeaders(entries.filter(crosses) as [string, string][]);
+}
+
+/**
+ * `req` as a Fetcher sends it, its headers `headers` (bytes) as they cross (`crossingHeaders`) and
+ * its body framed as kj frames it: `content-length` for a buffer of `length` bytes (none with no
+ * body), `transfer-encoding: chunked` for a stream (`length` null), unless it gives either. They
+ * are its own `headers` (as `withHeaders` sets them), which a browser keeps; `req` is the sent one.
+ */
+function framedRequest<R extends Request>(req: R, headers: Headers, length: number | null): R {
+  const entries = byteEntries(headers).filter(crosses);
+  const sent = new HostHeaders(entries as [string, string][]);
+  if (req.body !== null && !sent.has("content-length") && !sent.has("transfer-encoding")) {
+    if (length === null) sent.set("transfer-encoding", "chunked");
+    else sent.set("content-length", String(length));
+  }
+  const current = req.headers;
+  const same = (a: [string, string][], b: [string, string][]) =>
+    a.length === b.length && a.every(([k, v], i) => k === b[i][0] && v === b[i][1]);
+  if (same(byteEntries(current), byteEntries(sent))) return req;
+  if (presentsText(current)) presentHeaders(sent);
+  Object.defineProperty(req, "headers", { value: sent, configurable: true, enumerable: true });
+  return req;
+}
+
+/**
+ * `body` as a Fetcher's answer gives it to a caller whose request had `signal`: once the signal
+ * aborts, a read fails as workerd's does (`tunneledAbort`) and `body` is cancelled; a body read to
+ * its end before is not touched. A byte stream, as the host's and workerd's bodies are (BYOB
+ * readers work); chunks are copied, since enqueueing into one detaches their buffers.
+ */
+function abortableBody(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> {
+  const source = body.getReader();
+  let onAbort = (): void => {};
+  const settle = () => signal.removeEventListener("abort", onAbort);
+  return new ReadableStream({
+    type: "bytes",
+    start(c) {
+      onAbort = () => {
+        const reason = tunneledAbort(signal);
+        try {
+          c.error(reason);
+        } catch {}
+        void source.cancel(reason).catch(() => {});
+      };
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    },
+    async pull(c) {
+      for (;;) {
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await source.read();
+        } catch (e) {
+          settle();
+          if (!signal.aborted) c.error(e);
+          return;
+        }
+        if (signal.aborted) return;
+        if (chunk.done) {
+          settle();
+          c.close();
+          c.byobRequest?.respond(0);
+          return;
+        }
+        const view = chunk.value as ArrayBufferView;
+        if (!view.byteLength) continue; // a byte stream takes no empty chunk
+        c.enqueue(new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice());
+        return;
+      }
+    },
+    cancel(reason) {
+      settle();
+      return source.cancel(reason);
+    },
+  }) as ReadableStream<Uint8Array>;
+}
+
+/** The answers of Fetchers (`fetchThrough`): a URL and a redirect of their own, as workerd's. */
+const fetcherAnswers = new WeakSet<Response>();
+
+/** Whether `res` is a Fetcher's answer, whose `url` and `redirected` it carries as it crosses. */
+export const isFetcherAnswer = (res: Response): boolean => fetcherAnswers.has(res);
+
+/** Cancels the body of an answer nobody reads. */
+const discard = (res: Response): void => {
+  res.body?.cancel().catch(() => {});
+};
+
+/**
+ * `answer` as workerd's Fetcher waits for it under the request's signal (`maybeCancelWrap`): once
+ * the signal aborts, the wait fails as workerd's does (`tunneledAbort`), and an answer coming
+ * after is discarded.
+ */
+function whileWaiting(
+  answer: Promise<Response>,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  if (!signal) return answer;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(tunneledAbort(signal));
+      answer.then(discard, () => {});
+    };
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    answer.then(
+      (res) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(res);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
 /** `url` without its fragment, as a response's `url` gives it. */
 const withoutFragment = (url: string): string => {
   const hash = url.indexOf("#");
@@ -656,14 +921,17 @@ const withoutFragment = (url: string): string => {
  * (`Response::send`) and the caller reads a new one (`makeHttpResponse`). Its status text is the
  * reason phrase it was sent with (`reasonPhrase`), its URL the request's (`url`, without a
  * fragment), `redirected` whether the caller's fetch followed a redirect to it, it has no `cf`,
- * and its headers are immutable to Worker code. Its body moves to it, none for a HEAD request
- * (`method`); a WebSocket handshake is handed over as it is.
+ * and its headers are immutable to Worker code, without the empty values kj does not keep
+ * (`crossingHeaders`). Its body moves to it, none for a HEAD request (`method`), and reading it
+ * fails once the caller's `signal` aborts (`abortableBody`); a WebSocket handshake is handed over
+ * as it is.
  */
 export function crossedResponse(
   res: Response,
   url?: string,
   redirected = false,
   method?: string,
+  signal?: AbortSignal,
 ): Response {
   if (handsOver(res)) return presentResponse(res);
   const text = reasonPhrase(res);
@@ -675,10 +943,10 @@ export function crossedResponse(
     body.cancel().catch(() => {});
     body = null;
   }
-  const out = new CellsResponse(body, {
+  const out = new CellsResponse(body && signal ? abortableBody(body, signal) : body, {
     status: res.status,
     statusText,
-    headers: copyHostHeaders(res.headers),
+    headers: crossingHeaders(res.headers),
   });
   if (statusText !== bytes) statusTexts.set(out, text);
   if (text === "") emptyStatusTexts.add(out);
@@ -815,15 +1083,26 @@ const MAX_REDIRECT_COUNT = 20;
 const ONE_TIME_BODY =
   "A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.";
 
-/** Reads `body` to its end (workerd pumps a redirect's body to a null stream before it follows). */
-async function drain(body: ReadableStream<Uint8Array> | null): Promise<void> {
-  if (!body || body.locked) return;
-  const reader = body.getReader();
-  try {
-    while (!(await reader.read()).done);
-  } finally {
-    reader.releaseLock();
+/**
+ * Reads `body` to its end (workerd pumps a redirect's body to a null stream before it follows);
+ * `signal` aborting cancels it, and the drain fails as workerd's (`tunneledAbort`).
+ */
+async function drain(
+  body: ReadableStream<Uint8Array> | null,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (body && !body.locked) {
+    const reader = body.getReader();
+    const onAbort = () => void reader.cancel().catch(() => {});
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      while (!signal?.aborted && !(await reader.read()).done);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      reader.releaseLock();
+    }
   }
+  if (signal?.aborted) throw tunneledAbort(signal);
 }
 
 /** The URL standard's special schemes, whose hosts are domains or addresses. */
@@ -865,16 +1144,19 @@ function withCf(req: Request, cf: unknown): Request {
 
 /**
  * Worker code's `fetch()` through a Fetcher (`ctx.exports`, a service binding, a Durable Object's
- * stub, the assets binding, the Worker Loader's entrypoints): workerd's `fetchImplNoOutputLock`
- * over `send`, which delivers one request to the far side. The request is workerd's Request,
- * its `cf` carried, sent as the far side reads an incoming one (without its fragment, redirect
- * mode "manual"), and the answer is the caller's (`crossedResponse`). A redirect the far side
+ * stub, the assets binding, a container's port, the Worker Loader's entrypoints): workerd's
+ * `fetchImplNoOutputLock` over `send`, which delivers one request to the far side. The request is
+ * workerd's Request, its `cf` carried, sent as the far side reads an incoming one (without its
+ * credentials and fragment, redirect mode "manual", the headers kj keeps, its body framed:
+ * `framedRequest`), and the answer is the caller's (`crossedResponse`). A redirect the far side
  * answers (301, 302, 303, 307, 308 with a Location) is followed through the same Fetcher, as the
  * request's mode asks (statewalker/cellb.dev#532): "manual" hands it back, "error" refuses it,
  * "follow" drains its body and sends the request again to the Location, resolved against the last
  * URL, at most 20 times; a 303 (or a 301 or 302 after a POST) turns it into a GET without a body,
  * any other one sends its body again, which a stream cannot be; a redirect to another origin drops
  * `Authorization`. The answer's `url` is the last URL, `redirected` whether one was followed.
+ * The request's signal, aborted before the call, rejects it with its reason; aborting later fails
+ * the wait, a redirect's drain and reading the answer's body as workerd's (`tunneledAbort`).
  */
 export async function fetchThrough(
   input: RequestInfo | URL,
@@ -884,82 +1166,144 @@ export async function fetchThrough(
 ): Promise<Response> {
   const Self = policy.redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
   let req: Request = new Self(input as RequestInfo, init);
+  const signal = givenSignalOf(req);
+  if (signal?.aborted) throw signal.reason;
   const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
   const mode = redirectModeOf(req);
   const urls = [req.url];
-  // The far side reads the URL without its fragment.
+  // The far side reads the URL without its credentials and fragment.
   if (sentUrl(req.url) !== req.url) req = new Self(sentUrl(req.url), req);
-  const signal = req.signal;
-  // A body a redirect may send again: its copy, kept until the answer needs none.
-  let replay = mode === "follow" && req.body !== null && rewindable.has(req) ? req.clone() : null;
+  // A buffer's bytes, read once: they give its length, and a redirect may send them again.
   let bytes: ArrayBuffer | null = null;
   let hasBody = req.body !== null;
-  try {
-    for (;;) {
-      // The caller's signal cancels nothing: an aborted caller still gets the answer, as from a
-      // stub's fetch() without a redirect (cells-link.ts).
-      const res = await send(withCf(incomingRequest(req), cf));
-      const status = res.status;
-      if (!REDIRECT_STATUSES.has(status) || mode === "manual")
-        return crossedResponse(res, urls.at(-1), urls.length > 1, req.method);
-      if (mode === "error") {
-        res.body?.cancel().catch(() => {});
-        throw new TypeError('Received a redirect response with redirect mode set to "error".');
-      }
-      // An empty Location is none: workerd's headers drop it.
-      const location = hostGet(res.headers, "location");
-      if (!location) return crossedResponse(res, urls.at(-1), urls.length > 1, req.method);
-      await drain(res.body);
-      const base = urls.at(-1) as string;
-      const next = redirectTarget(utf8Text(location), base);
-      if (!next) throw new TypeError("Invalid Location header; unable to follow redirect.");
-      if (urls.length - 1 >= MAX_REDIRECT_COUNT)
-        throw new TypeError(`Too many redirects.${urls.join(", ")}`);
-      const headers = copyHostHeaders(req.headers);
-      if (policy.stripAuthorization !== false && new URL(base).origin !== next.origin)
-        headers.delete("authorization");
-      urls.push(next.href);
-      if (status !== 303 && hasBody && !replay) throw new TypeError(ONE_TIME_BODY);
-      let method = req.method;
-      let body: ArrayBuffer | null = null;
-      if (
-        ((status === 301 || status === 302) && method === "POST") ||
-        (status === 303 && method !== "HEAD")
-      ) {
-        method = "GET";
-        hasBody = false;
-        replay?.body?.cancel().catch(() => {});
-        replay = null;
-      } else if (hasBody && replay) body = bytes ??= await replay.arrayBuffer();
-      req = new Self(sentUrl(next.href), {
-        method,
-        headers,
-        body,
-        signal,
-        cache: req.cache,
-        redirect: "manual",
-      });
-    }
-  } finally {
-    if (replay && !replay.bodyUsed) replay.body?.cancel().catch(() => {});
+  if (hasBody && rewindable.has(req)) {
+    bytes = await req.arrayBuffer();
+    req = new Self(req, { body: bytes });
   }
+  let headers = copyHostHeaders(req.headers);
+  for (;;) {
+    // Aborted once the call began: as workerd's wait fails (its own check comes first only).
+    if (signal?.aborted) throw tunneledAbort(signal);
+    const sent = framedRequest(incomingRequest(req), headers, bytes ? bytes.byteLength : null);
+    const res = await whileWaiting(send(withCf(sent, cf)), signal);
+    const status = res.status;
+    const answer = () => {
+      const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal);
+      fetcherAnswers.add(out);
+      return out;
+    };
+    if (!REDIRECT_STATUSES.has(status) || mode === "manual") return answer();
+    if (mode === "error") {
+      discard(res);
+      throw new TypeError('Received a redirect response with redirect mode set to "error".');
+    }
+    // An empty Location is none: workerd's headers drop it.
+    const location = hostGet(res.headers, "location");
+    if (!location) return answer();
+    await drain(res.body, signal);
+    const base = urls.at(-1) as string;
+    const next = redirectTarget(utf8Text(location), base);
+    if (!next) throw new TypeError("Invalid Location header; unable to follow redirect.");
+    if (urls.length - 1 >= MAX_REDIRECT_COUNT)
+      throw new TypeError(`Too many redirects.${urls.join(", ")}`);
+    headers = copyHostHeaders(headers);
+    if (policy.stripAuthorization !== false && new URL(base).origin !== next.origin)
+      headers.delete("authorization");
+    urls.push(next.href);
+    if (status !== 303 && hasBody && !bytes) throw new TypeError(ONE_TIME_BODY);
+    let method = req.method;
+    if (
+      ((status === 301 || status === 302) && method === "POST") ||
+      (status === 303 && method !== "HEAD")
+    ) {
+      method = "GET";
+      hasBody = false;
+      bytes = null;
+    }
+    req = new Self(sentUrl(next.href), {
+      method,
+      headers,
+      body: bytes,
+      cache: req.cache,
+      redirect: "manual",
+    });
+  }
+}
+
+/** Whether the host is Node, whose `fetch()` (undici's) hands a 3xx back under "manual". */
+const ON_NODE =
+  (globalThis as { process?: { release?: { name?: string } } }).process?.release?.name === "node";
+
+/**
+ * The host init a Worker's `fetch(input, init)` sends with: `init` as the host takes it
+ * (`hostRequestInit`), and on Node the redirect mode Worker code reads on `input` when the host
+ * would read another: a request the Worker received is "manual" on workerd, so passing it on
+ * hands a redirect back (statewalker/cellb.dev#532). A browser's "manual" is an opaque answer.
+ */
+function hostFetchInit(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  acceptsRedirectError: boolean,
+): RequestInit | undefined {
+  const out = hostRequestInit(init, acceptsRedirectError);
+  if (!ON_NODE || !(input instanceof HostRequest) || out?.redirect !== undefined) return out;
+  const mode = redirectModeOf(input);
+  return mode === hostRedirect.call(input) ? out : { ...out, redirect: mode };
+}
+
+/** The headers the host's own fetch sends for `req` (not the ones Worker code reads). */
+const hostRequestHeaders = Object.getOwnPropertyDescriptor(HostRequest.prototype, "headers")
+  ?.get as (this: Request) => Headers;
+
+/**
+ * `input` and `init` as the host's fetch takes them: without `transfer-encoding`, which kj reads
+ * as the body's framing and undici refuses (a request that crossed a Fetcher with a stream body
+ * carries one, `framedRequest`, and a copy of it too).
+ */
+function unframed(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): [RequestInfo | URL, RequestInit | undefined] {
+  const framed =
+    init?.headers !== undefined
+      ? new HostHeaders(init.headers).has("transfer-encoding")
+      : input instanceof HostRequest && hostRequestHeaders.call(input).has("transfer-encoding");
+  if (!framed) return [input, init];
+  const req = new CellsRequest(input as RequestInfo, init);
+  const headers = new HostHeaders(hostRequestHeaders.call(req));
+  headers.delete("transfer-encoding");
+  return [withCf(new CellsRequest(req, { headers }), (init as { cf?: unknown } | undefined)?.cf), undefined];
 }
 
 /**
  * Worker code's `fetch()` over `base` (the host's, or a Fetcher's): headers of any text sent as
- * their UTF-8, `redirect` checked as workerd's Request checks it (the project's `policy`), and
- * the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads one).
- * Wrapping twice changes nothing.
+ * their UTF-8, `redirect` checked as workerd's Request checks it (the project's `policy`) and
+ * kept for a request the Worker received (`hostFetchInit`), a URL's credentials not sent but kept
+ * in the answer's `url` (as workerd's Request holds them), no `transfer-encoding` (`unframed`),
+ * and the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads
+ * one). Wrapping twice changes nothing.
  */
 export function workersFetch(base: typeof fetch, policy?: RedirectPolicy): typeof fetch {
   const acceptsRedirectError = policy?.redirectError === true;
-  return (async (input: RequestInfo | URL, init?: RequestInit) =>
-    presentResponse(
-      await base(
-        input instanceof HostRequest ? hostRequest(input) : input,
-        hostRequestInit(init, acceptsRedirectError),
-      ),
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const credentialed = credentialedUrl(input);
+    const sent =
+      input instanceof HostRequest
+        ? hostRequest(input)
+        : credentialed === undefined
+          ? input
+          : withoutCredentials(credentialed);
+    const res = presentResponse(
+      await base(...unframed(sent, hostFetchInit(input, init, acceptsRedirectError))),
       WorkersResponse,
       true,
-    )) as typeof fetch;
+    );
+    if (credentialed !== undefined && !res.redirected)
+      Object.defineProperty(res, "url", {
+        value: withoutFragment(credentialed),
+        enumerable: true,
+        configurable: true,
+      });
+    return res;
+  }) as typeof fetch;
 }

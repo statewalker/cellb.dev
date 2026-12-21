@@ -739,6 +739,27 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // What crosses a Fetcher besides its redirects: the request's AbortSignal, header values that
+  // are empty, a request body's framing, credentials in a URL; AbortSignal's own texts.
+  "fetcher-crossing": {
+    steps: [
+      ...["hop", "default", "object"].flatMap((via) =>
+        [`/case/abort?via=${via}`, `/case/cross?via=${via}`].map((path) => ({ path })),
+      ),
+      ...["/case/reasons?via=hop", "/case/abort-assets", "/case/requests", "/case/texts"].map(
+        (path) => ({ path }),
+      ),
+    ],
+    judge: "workerd-serve",
+  },
+  // A stream whose length workerd knows crosses a Fetcher with a `content-length`.
+  "fetcher-crossing-lengths": {
+    project: "fetcher-crossing",
+    steps: [{ path: "/case/lengths?via=hop" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a stream whose length workerd knows (blob.stream(), a Response's body made from a buffer) crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB knows the length of a buffer body only (docs/gaps.md)",
+  },
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {

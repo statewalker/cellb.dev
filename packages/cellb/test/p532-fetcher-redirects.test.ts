@@ -1,4 +1,6 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
@@ -6,7 +8,12 @@ import { describe, expect, it } from "vitest";
 import { asyncStub, entrypointStub } from "../src/core/handles.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
-import { incomingRequest, redirectPolicyOf } from "../src/ws/workers-fetch.js";
+import {
+  incomingRequest,
+  redirectPolicyOf,
+  WorkersRequest,
+  workersFetch,
+} from "../src/ws/workers-fetch.js";
 
 // statewalker/cellb.dev#532: a Fetcher's fetch() follows the redirects the far side answers, as
 // workerd's fetchImplNoOutputLock does (api/http.c++), once, in the caller's Fetcher: the far side
@@ -97,7 +104,9 @@ describe("P532 a Fetcher follows redirects, as workerd's", () => {
     expect(seen).toContain("drained before: true");
   });
 
-  it("still follows for a caller that aborted, as a stub's fetch() answers one (P04)", async () => {
+  // workerd's wait for the answer is cancelled by the signal (maybeCancelWrap): the caller gets the
+  // reason as it crosses back (a copy), and no second hop is sent (P04).
+  it("rejects for a caller that aborted while it waited, and follows no further", async () => {
     const controller = new AbortController();
     const seen: string[] = [];
     const stub = entrypointStub(
@@ -109,13 +118,14 @@ describe("P532 a Fetcher follows redirects, as workerd's", () => {
       {},
       {},
     );
-    const res: Response = await stub.fetch("http://x/to", { signal: controller.signal });
-    expect([res.status, res.url, await res.text()]).toEqual([
-      200,
-      "http://x/echo",
-      "GET http://x/echo",
-    ]);
-    expect(seen).toHaveLength(2);
+    const e = await stub.fetch("http://x/to", { signal: controller.signal }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(e).toBeInstanceOf(Error);
+    expect(e).not.toBe(controller.signal.reason);
+    expect((e as Error).message).toBe("stop here");
+    expect(seen).toHaveLength(1);
   });
 
   it("refuses a redirect mode workerd refuses, as a rejection", async () => {
@@ -268,4 +278,83 @@ describe("P532 a Fetcher follows redirects, as workerd's", () => {
       await runtime.close();
     }
   }, 30_000);
+});
+
+// A Worker's global fetch() on Node (undici): what workerd's fetch() over the internet service does
+// with a request the Worker received, a URL's credentials, and a body's framing.
+describe("P532 a Worker's global fetch(), as workerd's", () => {
+  async function origin(
+    answer: (req: IncomingMessage, body: string) => [number, Record<string, string>, string],
+  ) {
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const [status, headers, text] = answer(req, body);
+        res.writeHead(status, headers).end(text);
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
+  }
+
+  it("hands back the redirect a request that arrived gets (statewalker/cellb.dev#532)", async () => {
+    const o = await origin((req) =>
+      req.url === "/to" ? [302, { location: "/echo" }, "moved"] : [200, {}, "echo"],
+    );
+    try {
+      const fetchOf = workersFetch(globalThis.fetch);
+      const arrived = incomingRequest(new WorkersRequest(`${o.url}/to`));
+      const res = await fetchOf(arrived);
+      expect([res.status, res.redirected, await res.text()]).toEqual([302, false, "moved"]);
+      // A copy keeps "manual"; one asked otherwise follows.
+      expect((await fetchOf(new WorkersRequest(`${o.url}/to`, arrived))).status).toBe(302);
+      const followed = await fetchOf(arrived, { redirect: "follow" });
+      expect([followed.status, followed.redirected]).toEqual([200, true]);
+      expect((await fetchOf(`${o.url}/to`)).status).toBe(200);
+    } finally {
+      o.close();
+    }
+  });
+
+  it("sends a URL's credentials nowhere, and keeps them in the answer's url", async () => {
+    const o = await origin((req) => [200, {}, `${req.url} ${req.headers.authorization ?? "none"}`]);
+    try {
+      const fetchOf = workersFetch(globalThis.fetch);
+      const url = `${o.url.replace("//", "//u:p@")}/creds`;
+      for (const input of [url, new URL(url), new WorkersRequest(url), `${url}#f`]) {
+        const res = await fetchOf(input);
+        expect([res.url, await res.text()]).toEqual([url, "/creds none"]);
+      }
+    } finally {
+      o.close();
+    }
+  });
+
+  it("forwards a request that crossed a Fetcher with a stream body", async () => {
+    const o = await origin((req, body) => [200, {}, `${req.headers["transfer-encoding"]} ${body}`]);
+    try {
+      const fetchOf = workersFetch(globalThis.fetch);
+      const stub = entrypointStub(
+        { fetch: (req: Request) => fetchOf(new WorkersRequest(`${o.url}/up`, req)) },
+        {},
+        {},
+      );
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("abc"));
+          c.close();
+        },
+      });
+      const res: Response = await stub.fetch("http://x/", {
+        method: "POST",
+        body,
+        duplex: "half",
+      } as RequestInit);
+      expect(await res.text()).toBe("chunked abc");
+    } finally {
+      o.close();
+    }
+  });
 });

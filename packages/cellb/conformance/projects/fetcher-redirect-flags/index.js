@@ -17,7 +17,7 @@ async function far(req, who) {
     return new Response(body, { status, headers });
   }
   const body = req.body === null ? null : await req.text();
-  const headers = [...req.headers].filter(([k]) => k !== "content-length" && k !== "transfer-encoding");
+  const headers = [...req.headers];
   return Response.json({
     who,
     method: req.method,

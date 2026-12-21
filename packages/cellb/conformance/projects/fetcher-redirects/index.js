@@ -7,7 +7,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 /**
  * The far side: `/to?status=&to=` answers that status (with `to` as its Location, if given),
  * `/chain?n=` redirects n times before it echoes, `/cf` echoes the request's `cf`, anything else
- * echoes what it received (its headers but the framing ones workerd's receiver adds).
+ * echoes what it received (its headers: the body's framing too, as the Fetcher sends it).
  */
 async function far(req, who) {
   const url = new URL(req.url);
@@ -25,7 +25,7 @@ async function far(req, who) {
     if (n > 0) return new Response(null, { status: 302, headers: { location: `/chain?n=${n - 1}` } });
   }
   const body = req.body === null ? null : await req.text();
-  const headers = [...req.headers].filter(([k]) => k !== "content-length" && k !== "transfer-encoding");
+  const headers = [...req.headers];
   return Response.json(
     { who, method: req.method, url: req.url, redirect: req.redirect, body, headers: Object.fromEntries(headers) },
     { headers: { "x-method": req.method } },

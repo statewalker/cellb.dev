@@ -71,8 +71,8 @@ export function httpEndpoint(
   const target = id.name !== undefined ? `name:${id.name}` : `id:${id}`;
   const base = { [H.binding]: binding, [H.target]: target };
   return {
-    // Not the caller's abort signal: an aborted caller does not cancel a local object's
-    // fetch() either (the object answers, nobody reads), so neither does a remote one.
+    // Not the caller's abort signal: an aborted caller stops waiting (fetchThrough, as workerd's
+    // Fetcher), and a local object's fetch() runs on (its answer discarded), so a remote one's too.
     fetch: (req) => {
       // `Cookie` does not survive a rebuilt Request in a browser: it travels as H.cookie.
       const cookie = req.headers.get("cookie");
