@@ -10,6 +10,7 @@
  * `utf8Text`), and the service's JS sees them as workerd's JS would, through `serviceRequest` and
  * `ServiceResponse`.
  */
+import { noteInitLength } from "../ws/body-length.js";
 import { checkStatusText, hostHeadersOf, presentHeaders, utf8Bytes } from "../ws/fetch-text.js";
 
 export { utf8Bytes, utf8Text } from "../ws/fetch-text.js";
@@ -22,7 +23,9 @@ export function serviceRequest(request: Request): Request {
 /**
  * workerd's Response, as a service's JS constructs it: its headers and status text carried as
  * their UTF-8, the status text refused only for a control character other than a tab. The
- * binding's port reads the bytes (`statusText` gives them, as its headers do).
+ * binding's port reads the bytes (`statusText` gives them, as its headers do). Its body keeps
+ * the length it was made with: workerd sends the answer with it, and the binding's stream (a KV
+ * value's, `get(key, "stream")`) knows it (kv.c++'s `tryGetLength`; statewalker/cellb.dev#548).
  */
 export class ServiceResponse extends Response {
   readonly #statusText: string | undefined;
@@ -39,6 +42,7 @@ export class ServiceResponse extends Response {
       },
     );
     this.#statusText = statusText === undefined ? undefined : utf8Bytes(statusText);
+    noteInitLength(this.body, body);
   }
 
   override get statusText(): string {

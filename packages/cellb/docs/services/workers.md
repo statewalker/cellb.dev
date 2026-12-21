@@ -36,8 +36,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   ([cellb.dev#535](https://github.com/statewalker/cellb.dev/issues/535),
   [#536](https://github.com/statewalker/cellb.dev/issues/536)). A body of known length (bytes,
   text, a Blob, a FormData, a `FixedLengthStream`'s, a `fetch()` answer received with a
-  `Content-Length`) goes with `Content-Length`, any other chunked (close-delimited to an HTTP/1.0
-  client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
+  `Content-Length`, an R2 object's `body`, a KV value's `get(key, "stream")`) goes with
+  `Content-Length`, any other chunked (close-delimited to an HTTP/1.0 client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
   announces its body's length unless it is 0, or keeps the Worker's own `Content-Length`. The
   Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
   `Transfer-Encoding` are not sent, nor a `Date` the Worker did not set. A client that asked to

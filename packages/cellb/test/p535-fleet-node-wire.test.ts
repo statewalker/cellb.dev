@@ -1070,3 +1070,126 @@ const w :Workerd.Worker = (
     60_000,
   );
 });
+
+describe("P548 R2 and KV bodies keep their length on the wire", () => {
+  // workerd frames an R2 object's body and a KV value's stream with `Content-Length`: both come
+  // from a service's answer whose length workerd knows (R2GetBodyStream::tryGetLength, kv.c++).
+  // The judge runs the project as `workerd serve` runs a wrangler.jsonc, with its local R2 and KV.
+  const STORED = `export default {
+  async fetch(req, env) {
+    const text = "stored body\\n";
+    switch (new URL(req.url).pathname) {
+      case "/r2":
+        await env.BUCKET.put("k", text);
+        return new Response((await env.BUCKET.get("k")).body);
+      case "/r2-range":
+        await env.BUCKET.put("k", text);
+        return new Response((await env.BUCKET.get("k", { range: { offset: 7, length: 4 } })).body);
+      case "/r2-empty":
+        await env.BUCKET.put("e", "");
+        return new Response((await env.BUCKET.get("e")).body);
+      case "/kv":
+        await env.KV.put("k", text);
+        return new Response(await env.KV.get("k", "stream"));
+      case "/kv-big":
+        await env.KV.put("big", "x".repeat(100000));
+        return new Response(await env.KV.get("big", "stream"));
+    }
+    return new Response("not found\\n", { status: 404 });
+  },
+};
+`;
+  const stored = () => {
+    const dir = mkdtempSync(join(tmpdir(), "p548-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "index.js"), STORED);
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "stored",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        r2_buckets: [{ binding: "BUCKET", bucket_name: "b" }],
+        kv_namespaces: [{ binding: "KV", id: "kv" }],
+      }),
+    );
+    return dir;
+  };
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", () => startWrangler(stored())],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: stored(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  const storedCases: Case[] = [
+    ...answerKinds("/r2", length(12, "stored body\n"), headOnly("content-length: 12")),
+    ...answerKinds("/r2-range", length(4, "body"), headOnly("content-length: 4")),
+    ...answerKinds("/r2-empty", length(0, ""), headOnly()),
+    ...answerKinds("/kv", length(12, "stored body\n"), headOnly("content-length: 12")),
+    ...answerKinds(
+      "/kv-big",
+      length(100000, "x".repeat(100000)),
+      headOnly("content-length: 100000"),
+    ),
+  ];
+  for (const [name, start] of targets)
+    describe(name, () => {
+      let target: { port: number; close(): Promise<unknown> };
+      beforeAll(async () => {
+        target = await start();
+      }, 60_000);
+      afterAll(() => target?.close());
+      it.each(storedCases.map((c) => [c.name, c] as const))("%s", async (_, c) => {
+        expect(await check(target.port, c)).toEqual(expected(c));
+      });
+    });
+});
+
+/** `workerd serve --experimental` of the wrangler project in `dir`, its state in a directory of its own. */
+async function startWrangler(dir: string): Promise<{ port: number; close(): Promise<void> }> {
+  const port = await freePort();
+  const data = mkdtempSync(join(tmpdir(), "p535-state-"));
+  temps.push(data);
+  const proc: ChildProcess = spawn(
+    bin,
+    [
+      "serve",
+      "--experimental",
+      join(dir, "wrangler.jsonc"),
+      "-s",
+      `http=127.0.0.1:${port}`,
+      "--data-dir",
+      data,
+    ],
+    { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  proc.stdout?.on("data", (b: Buffer) => (output += b));
+  proc.stderr?.on("data", (b: Buffer) => (output += b));
+  for (let i = 0; !output.includes("Listening on"); i++) {
+    if (i > 600 || proc.exitCode !== null) throw new Error(`workerd did not start: ${output}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return {
+    port,
+    close: async () => {
+      const exited = new Promise((r) => proc.once("exit", r));
+      proc.kill("SIGKILL");
+      await exited;
+    },
+  };
+}
