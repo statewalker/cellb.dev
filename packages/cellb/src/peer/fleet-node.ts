@@ -7,6 +7,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import type { ObjectStore } from "../bucket/object-store.js";
@@ -65,9 +66,11 @@ export interface FleetNodeOptions {
   /** The node lease (default 10 s, celld's). */
   leaseTtlMs?: number;
   /**
-   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy) and
-   * the log-tier segments this node holds for celld leaders (default: a directory of its own under
-   * the OS temp dir). Give one on a disk that survives a restart.
+   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy), the
+   * log-tier segments this node holds for celld leaders (default: a directory of its own under
+   * the OS temp dir), and the cache of the KV values over 64 KiB it read or wrote (`kv/blob-cache/`,
+   * as a workerd cluster node's state directory holds it; default: memory, at most 1 GiB, workerd's
+   * `kv.js` limit). Give one on a disk that survives a restart.
    */
   data?: string;
   /** On close, how long requests in flight may take to finish (default 5 s). */
@@ -156,6 +159,14 @@ function nodeTelemetry(o: FleetNodeOptions, node: string, store: ObjectStore) {
   });
 }
 
+/**
+ * A node's state directory, as a workerd cluster node's `<state>`: what workerd's services keep
+ * on the node's own disk (KV's blob cache, `kv/blob-cache/`). Without a data directory, the
+ * node's memory (its `files`).
+ */
+const stateFilesOf = (data: string | undefined) =>
+  data ? { stateFiles: new NodeFilesApi({ rootDir: resolve(data) }) } : {};
+
 const hostPort = (s: string, what: string): [string, number] => {
   const i = s.lastIndexOf(":");
   const port = Number(s.slice(i + 1));
@@ -237,6 +248,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers: celldPeers({ store, node }),
     containers: o.containers,
@@ -433,6 +445,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers,
     containers: o.containers,

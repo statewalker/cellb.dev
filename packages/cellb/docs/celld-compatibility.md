@@ -143,8 +143,9 @@ metadata.
 
 KV, Queues and Workflows are the exceptions, since celld is deprecated: CellB runs workerd's own
 services, not celld's, in both storage formats, so a KV namespace, a queue and a Workflow instance
-keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory)
-and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
+keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory;
+on a fleet's bucket, KV's values over 64 KiB below `services/kv/`, as a workerd cluster keeps them in
+its own) and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
 celld's cells moves into workerd's services once, when the project first opens, from a data
 directory, from a fleet's bucket, where each old cell's owner moves it, or from an LTX store,
 row by row: what workerd's services cannot take stays in the old cell, named in a warning
@@ -153,7 +154,9 @@ CellB node must not join a celld fleet whose KV namespaces or queues celld nodes
 can take their cells it moves them, and celld nodes then read them empty; while a celld node holds
 one, the CellB node's own calls to that namespace or queue fail.
 
-Without a fleet bucket, R2 keeps its objects in the project's FilesApi.
+Without a celld fleet's bucket, R2 runs on workerd's engine: in the project's state directory, or
+in a workerd cluster's bucket below `v1/services/r2/`, where CellB 0.29's `r2/<bucket>/` moves
+([R2](services/r2.md)).
 
 Miniflare's simulators differ from celld in error
 messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1
