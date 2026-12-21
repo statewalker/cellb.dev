@@ -10,7 +10,14 @@ import "./suppressed-error.js";
 
 export { cellsCaches as caches } from "../bindings/cache.js";
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
-export { gatedTimerCallback } from "../core/critical-sections.js";
+export {
+  gatedClearInterval,
+  gatedClearTimer,
+  gatedSetInterval,
+  gatedSetTimeout,
+  gatedTimerCallback,
+  gatedWithResolvers,
+} from "../core/critical-sections.js";
 export {
   CellsResponse,
   PedanticWorkersWebSocket as PedanticWebSocket,
@@ -19,5 +26,6 @@ export {
   WebSocketRequestResponsePair,
   WorkersCloseEvent as CloseEvent,
   WorkersWebSocket as WebSocket,
+  webSocketPairClass,
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";

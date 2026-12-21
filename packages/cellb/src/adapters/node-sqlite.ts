@@ -19,16 +19,11 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
-import {
-  isPathComponent,
-  moveLegacyDatabases,
-  openAlarmTable,
-  removeDatabase,
-  WorkerdDataLayout,
-} from "./workerd-data-dir.js";
+import { isPathComponent, moveLegacyDatabases, WorkerdDataLayout } from "./workerd-data-dir.js";
 
 const { DatabaseSync } = requireNodeSqlite();
 
@@ -471,13 +466,25 @@ export function nodeSqliteOpener(
             // alarms into the namespace's metadata.sqlite, its class record goes.
             const former = [storage, ...(o.formerStorages ?? [])];
             const moved = moveLegacyDatabases(layout, storage, former);
-            moveLegacyAlarms(layout, storage, moved, former);
-            removeLegacyRecord(dir as string);
+            const open = (path: string) => new NodeSqliteDriver(join(layout.root, path), {});
+            moveLegacyAlarms(
+              layout.inner,
+              storage,
+              moved,
+              open,
+              () => openAlarmTable(open(layout.inner.metadataPath(storage) as string)),
+              former,
+            );
+            removeLegacyRecord(layout.inner.files);
             return true;
           },
           openNamespaceMetadata(storage: string) {
             const path = layout.metadataPath(storage);
             return path ? openAlarmTable(new NodeSqliteDriver(path, {})) : undefined;
+          },
+          deleteFacet(cellKey: string) {
+            const remove = layout.facetDeleter(cellKey);
+            return remove && (() => void remove());
           },
         }
       : {}),
@@ -502,93 +509,4 @@ export function nodeSqliteOpener(
       for (const f of readdirSync(dir)) if (ours.test(f)) rmSync(join(dir, f), { force: true });
     },
   });
-}
-
-/** CellB's own alarm index before workerd's layout (`__cellb/alarms`, flat). */
-const LEGACY_ALARMS = "__cellb_alarms.sqlite";
-/** CellB's record of applied class migrations, which workerd's format no longer keeps. */
-const LEGACY_RECORD = "__cellb_migrations.sqlite";
-
-/**
- * The alarms CellB's own index held for storage `storage` move into its namespace's
- * metadata.sqlite (`_cf_ALARM`), with the name the moved objects recorded (`_cf_METADATA` key
- * 0x63656c6c, which workerd's format no longer writes); the index goes once it is empty.
- */
-function moveLegacyAlarms(
-  layout: WorkerdDataLayout,
-  storage: string,
-  moved: string[],
-  former: readonly string[] = [storage],
-) {
-  const meta = layout.metadataPath(storage);
-  if (!meta) return;
-  // Opening the namespace's metadata.sqlite creates it, as workerd does at start.
-  const target = openAlarmTable(new NodeSqliteDriver(meta, {}));
-  try {
-    const file = join(layout.root, LEGACY_ALARMS);
-    if (existsSync(file)) {
-      const index = new NodeSqliteDriver(file, {});
-      let left = 0;
-      try {
-        const has = index.exec(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alarms'",
-          [],
-        ).rows.length;
-        if (has) {
-          const named = index
-            .exec("PRAGMA table_info(alarms)", [])
-            .rows.some((r) => r[1] === "name");
-          const among = `class_name IN (${former.map(() => "?").join(", ")})`;
-          const rows = index.exec(
-            `SELECT id_hex, at, ${named ? "name" : "NULL"} FROM alarms WHERE ${among}`,
-            [...former],
-          ).rows;
-          for (const [id, at, name] of rows)
-            target.exec(
-              "INSERT INTO _cf_ALARM VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time, actor_name = COALESCE(excluded.actor_name, _cf_ALARM.actor_name)",
-              [String(id), BigInt(Math.trunc(Number(at))) * 1_000_000n, name ?? null],
-            );
-          index.exec(`DELETE FROM alarms WHERE ${among}`, [...former]);
-          left = Number(index.exec("SELECT count(*) FROM alarms", []).rows[0][0]);
-        }
-      } finally {
-        index.close();
-      }
-      if (!left) removeDatabase(file);
-    }
-    for (const key of moved) {
-      const [, id, ...facets] = key.split("/");
-      if (facets.length) continue;
-      const db = new NodeSqliteDriver(layout.databasePath(key) as string, {});
-      try {
-        const has = db.exec(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_METADATA'",
-          [],
-        ).rows.length;
-        if (!has) continue;
-        const name = db.exec("SELECT value FROM _cf_METADATA WHERE key = ?", [LEGACY_NAME_KEY])
-          .rows[0]?.[0];
-        if (name == null) continue;
-        // workerd keeps the name with the alarm only (`_cf_ALARM.actor_name`).
-        target.exec(
-          "UPDATE _cf_ALARM SET actor_name = ? WHERE actor_id = ? AND actor_name IS NULL",
-          [new TextDecoder().decode(name as Uint8Array), id],
-        );
-        db.exec("DELETE FROM _cf_METADATA WHERE key = ?", [LEGACY_NAME_KEY]);
-      } finally {
-        db.close();
-      }
-    }
-  } finally {
-    target.close();
-  }
-}
-
-/** The `_cf_METADATA` key CellB recorded an object's name under before (`"cell"`). */
-const LEGACY_NAME_KEY = 0x63656c6c;
-
-/** CellB's class-migration record: workerd's format derives its class keys from the config. */
-function removeLegacyRecord(dir: string) {
-  const file = join(dir, LEGACY_RECORD);
-  if (existsSync(file)) removeDatabase(file);
 }

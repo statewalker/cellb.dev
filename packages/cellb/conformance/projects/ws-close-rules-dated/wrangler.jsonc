@@ -1,0 +1,6 @@
+{
+  // From 2026-03-03 websocket_close_reason_byte_limit is on: reasons up to 123 bytes.
+  "name": "ws-close-rules-dated",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01"
+}

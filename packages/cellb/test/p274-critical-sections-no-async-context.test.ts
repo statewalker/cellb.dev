@@ -1,21 +1,39 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// cellb in a browser without AsyncContext (Chromium): no AsyncLocalStorage either. What runs
-// synchronously inside a section's callback, or an event's handler, is still known, which is
-// what wd-actor-block-concurrency-timer and wd-sql's testCursorCloseInOtherDurableObject need.
+// cellb in a browser without AsyncContext, and with no async frames in its stacks either (other
+// engines than V8): no AsyncLocalStorage. What runs synchronously inside an event's handler or a
+// section's callback is still known (the synchronous window), which is what
+// wd-actor-block-concurrency-timer and wd-sql's testCursorCloseInOtherDurableObject need.
 async function withoutAsyncContext() {
   const proc = process as { getBuiltinModule?: (id: string) => unknown };
   const original = proc.getBuiltinModule;
   vi.spyOn(proc, "getBuiltinModule").mockImplementation((id: string) =>
     id === "node:async_hooks" ? undefined : original?.call(process, id),
   );
+  // Stacks without async frames while the module probes them.
+  const RealError = Error;
+  vi.stubGlobal(
+    "Error",
+    class extends RealError {
+      override get stack() {
+        return "";
+      }
+    },
+  );
   vi.resetModules();
-  const ac = await import("../src/core/async-context.js");
-  expect(ac.asyncSlot("probe")).toBeUndefined();
-  return await import("../src/core/critical-sections.js");
+  try {
+    const ac = await import("../src/core/async-context.js");
+    expect(ac.asyncSlot("probe")).toBeUndefined();
+    const cs = await import("../src/core/critical-sections.js");
+    await tick(5); // the probe settles
+    return { ...cs, syncSlot: ac.syncSlot };
+  } finally {
+    vi.unstubAllGlobals();
+  }
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.resetModules();
 });
 
@@ -23,17 +41,19 @@ const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("critical sections without async context", () => {
   it("holds a timer set outside a section until it ends, and fires the section's own", async () => {
-    const { CriticalSections } = await withoutAsyncContext();
-    const sections = new CriticalSections({} as never);
+    const { CriticalSections, gatedSetTimeout, syncSlot } = await withoutAsyncContext();
+    const storage = {};
+    const sections = new CriticalSections(storage as never);
     const events: string[] = [];
-    // Set in the event before the section opened: outside it.
-    const outer = sections.gate(() => events.push("outer"));
-    setTimeout(outer, 10);
-    await sections.run(async () => {
-      // Set in the section's callback, synchronously: the section's own.
-      await new Promise<void>((resolve) => setTimeout(sections.gate(resolve), 50));
-      events.push("critical section");
+    // The object's event handler, run synchronously (storage.ts's current object).
+    const done = syncSlot("cellb.object").run(storage, () => {
+      gatedSetTimeout(() => events.push("outer"), 10);
+      return sections.run(async () => {
+        await new Promise<void>((resolve) => gatedSetTimeout(resolve, 50));
+        events.push("critical section");
+      });
     });
+    await done;
     await tick(5);
     expect(events).toEqual(["critical section", "outer"]);
   });
@@ -66,23 +86,25 @@ describe("syncSlot", () => {
   });
 });
 
-describe("scheduler in browser bundles and sites", () => {
-  it("gates scheduler.wait() through the realm's gated timer callback", async () => {
+describe("scheduler of a site's modules", () => {
+  it("waits through the host's gated setTimeout", async () => {
     const { SCHEDULER_EXPRESSION } = await import("../src/project/scheduler.js");
     const g = globalThis as Record<string, unknown>;
     const gated: unknown[] = [];
-    g.__cellsGatedTimer = (cb: () => void) => {
-      gated.push(cb);
-      return cb;
+    const before = g.__cellsGlobals;
+    g.__cellsGlobals = {
+      gatedSetTimeout: (cb: () => void, ms: number) => {
+        gated.push(cb);
+        return setTimeout(cb, ms);
+      },
     };
     try {
-      const scheduler = new Function(`return ${SCHEDULER_EXPRESSION};`)();
-      await scheduler.wait(1);
+      await new Function(`return ${SCHEDULER_EXPRESSION};`)().wait(1);
       expect(gated).toHaveLength(1);
     } finally {
-      delete g.__cellsGatedTimer;
+      g.__cellsGlobals = before;
     }
-    // Without one (a realm with no Durable Objects): a plain timer.
+    // Without a host (a realm with no Durable Objects): the realm's timer.
     await new Function(`return ${SCHEDULER_EXPRESSION};`)().wait(1);
   });
 });

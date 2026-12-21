@@ -31,18 +31,21 @@ async function sourceFiles(sources: [string, string][]) {
 scope.addEventListener("message", async (e) => {
   if (!e.ports[0]) return; // not a job (the page's answers about sites)
   const reply = (v: unknown) => (e.ports[0] as MessagePort).postMessage(v);
-  const { url, sources, compile, data, runs, importCells, overwrite, exportCells } = e.data as {
-    url?: string;
-    sources?: [string, string][];
-    compile?: "bundle" | "site";
-    data: string;
-    runs: string[][];
-    /** Cells to import (#199) before the first run's first request: `[name, base64]`. */
-    importCells?: [string, string][];
-    overwrite?: boolean;
-    /** Export the cells after the last run (#199), as `[name, base64]`. */
-    exportCells?: boolean;
-  };
+  const { url, sources, compile, data, runs, importCells, overwrite, exportCells, format } =
+    e.data as {
+      url?: string;
+      sources?: [string, string][];
+      compile?: "bundle" | "site";
+      data: string;
+      runs: string[][];
+      /** Cells to import (#199) before the first run's first request: `[name, base64]`. */
+      importCells?: [string, string][];
+      overwrite?: boolean;
+      /** Export the cells after the last run (#199), as `[name, base64]`. */
+      exportCells?: boolean;
+      /** The objects' storage format (workerd's: the pool laid out as workerd serve's data dir). */
+      format?: "celld" | "workerd";
+    };
   try {
     const out: { status: number; type: string | null; body: string }[][] = [];
     let name = "";
@@ -66,8 +69,9 @@ scope.addEventListener("message", async (e) => {
             data,
             compile: compile ? await compiler(compile) : undefined,
             importCells: cells,
+            format,
           })
-        : await loadProject(url as string, { data, importCells: cells });
+        : await loadProject(url as string, { data, importCells: cells, format });
       name = project.config.name ?? "";
       unsupported = project.unsupported;
       const responses = [];

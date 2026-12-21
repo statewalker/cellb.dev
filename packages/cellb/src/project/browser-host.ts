@@ -38,6 +38,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   type WranglerConfig,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 export { populatesProcessEnv, processEnvOf };
@@ -304,7 +305,6 @@ async function importWorkerCode(
   code: BrowserProjectOptions["code"],
   scope: WorkerScope,
 ): Promise<WorkerModule> {
-  const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   if (nodeCompat) {
     installNodeGlobals();
@@ -329,15 +329,14 @@ async function importWorkerCode(
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
     Response: workersGlobals.CellsResponse,
-    WebSocketPair: flags.includes("websocket_standard_binary_type")
-      ? workersGlobals.StandardWebSocketPair
-      : workersGlobals.WebSocketPair,
-    WebSocket: flags.includes("pedantic_wpt")
+    WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    WebSocket: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
   };
-  // `scheduler` (SCHEDULER_EXPRESSION) of the bundle or the site's modules gates its timers here.
-  (globalThis as Record<string, unknown>).__cellsGatedTimer = workersGlobals.gatedTimerCallback;
+  // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
+  // gated setTimeout.
+  (globalThis as Record<string, unknown>).__cellsGlobals = globals;
   if ("site" in code) {
     workersHostRegistry({
       workersModule,

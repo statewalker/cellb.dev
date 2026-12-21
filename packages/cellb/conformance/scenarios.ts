@@ -524,6 +524,21 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // The base classes' constructor checks, as JSG gives them (statewalker/cellb.dev#274).
+  "entrypoint-construct": {
+    steps: [{ path: "/stateless" }, { path: "/durable-object" }],
+    judge: "workerd-serve",
+  },
+  // close() codes and reasons by compatibility date and flags (statewalker/cellb.dev#274).
+  "ws-close-rules": { steps: [{ path: "/codes" }, { path: "/reasons" }], judge: "workerd-serve" },
+  "ws-close-rules-dated": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
+  "ws-close-rules-pedantic": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
   "kv-values": { steps: [{ path: "/write" }, { path: "/read" }] },
   "alarm-retry": { steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }] },
   "r2-api": {
@@ -619,12 +634,11 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   },
   "wd-websocket-buffered-amount": { judge: "workerd-serve" },
   "wd-actor-cross-context-promise": {
-    knownGap:
-      "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
-  },
-  "wd-actor-block-concurrency-timer": {
     judge: "workerd-serve",
+    browserGap:
+      "settlementWaitsForACriticalSectionToEnd: telling a settlement from another request needs async context, which a browser lacks (statewalker/cellb.dev#339)",
   },
+  "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },
   "wd-websocket-send-before-open-legacy": { judge: "workerd-serve" },

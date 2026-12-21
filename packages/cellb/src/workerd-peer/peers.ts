@@ -23,6 +23,7 @@ import * as $ from "capnp-es";
 import { type ObjectEndpoint, runInDurableObject } from "../core/namespace.js";
 import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
+import { currentSpanContext, type SpanContext, withRemoteParent } from "../telemetry/tracer.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { fetchVia, httpService } from "./http.js";
 import { type Client, PromisedCap, type RpcConnection, RpcError } from "./rpc.js";
@@ -34,6 +35,8 @@ import {
   JsRpcTarget$Client,
   JsRpcTarget$Server,
   type JsRpcTarget$Server$Target,
+  type SpanContext as SpanContextStruct,
+  type WorkerdBootstrap_StartEvent$Params,
   WorkerdBootstrap$Client,
   WorkerdBootstrap$Server,
   WorkerdDebugPort$Client,
@@ -46,6 +49,43 @@ export interface WorkerdCluster {
   locate(cellKey: string): Promise<{ node: string; address: string } | undefined>;
   nodeAddress(node: string): Promise<string | undefined>;
   advertise(address: string): Promise<void>;
+}
+
+/**
+ * The caller's span as `startEvent.userSpanContext` (workerd's `SubrequestMetadata::userSpanParent`
+ * across cluster peers): the target's spans continue its trace (statewalker/cellb.dev#515). A
+ * trace id's hex is `high` then `low`, as workerd's TraceId prints it.
+ */
+export function writeUserSpanContext(
+  p: WorkerdBootstrap_StartEvent$Params,
+  span: SpanContext | undefined,
+): void {
+  if (!span || !/^[0-9a-f]{32}$/.test(span.traceId)) return;
+  const c = p._initUserSpanContext();
+  const id = c._initTraceId();
+  id.high = BigInt(`0x${span.traceId.slice(0, 16)}`);
+  id.low = BigInt(`0x${span.traceId.slice(16)}`);
+  if (/^[0-9a-f]{16}$/.test(span.spanId) && !/^0+$/.test(span.spanId))
+    c.info.spanId = BigInt(`0x${span.spanId}`);
+  else c.info.empty = true;
+  c._initTraceFlags()._initValue().set = span.flags & 0xff;
+}
+
+/** The caller's span a peer's `startEvent` carries, if it carries one (a zero trace id is none). */
+export function readUserSpanContext(
+  p: WorkerdBootstrap_StartEvent$Params,
+): SpanContext | undefined {
+  if (!p._hasUserSpanContext()) return undefined;
+  const c: SpanContextStruct = p.userSpanContext;
+  if (!c._hasTraceId()) return undefined;
+  const hex = (v: bigint) => v.toString(16).padStart(16, "0");
+  const traceId = hex(c.traceId.high) + hex(c.traceId.low);
+  if (/^0+$/.test(traceId)) return undefined;
+  const spanId = c.info._isSpanId ? hex(c.info.spanId) : "";
+  const value = c._hasTraceFlags() ? c.traceFlags.value : undefined;
+  // No sampling decision upstream: as workerd, the trace is sampled.
+  const flags = value?._isSet ? value.set : 1;
+  return { traceId, spanId, flags };
 }
 
 const notImplemented = (what: string) => async () => {
@@ -128,7 +168,7 @@ export function workerdPeers(
       } catch (e) {
         throw new DurableObjectRoutingError(cellKey, { cause: e });
       }
-      const dispatcher = () =>
+      const dispatcher = (span = currentSpanContext()) =>
         port
           .getActor((p) => {
             p.service = service;
@@ -140,6 +180,7 @@ export function workerdPeers(
           .getActor()
           .startEvent((p) => {
             p.forwardedBy = bucket.node;
+            writeUserSpanContext(p, span);
           })
           .getDispatcher();
       const ep: ObjectEndpoint = {
@@ -275,7 +316,10 @@ export function workerdDebugPort(
     const cellKey = `${className}/${actorId}`;
     return new WorkerdBootstrap$Client(
       new WorkerdBootstrap$Server({
-        async startEvent(_p, results) {
+        async startEvent(p, results) {
+          // The caller's span on the other node: the object's spans continue its trace.
+          const parent = readUserSpanContext(p);
+          const traced = <R>(fn: () => R): R => withRemoteParent(parent, fn);
           results.dispatcher = new EventDispatcher$Client(
             new EventDispatcher$Server({
               async getHttpService(_q, r) {
@@ -284,7 +328,7 @@ export function workerdDebugPort(
                     const stub = stubOf(runtime, className, actorId, actorName);
                     if (!stub) throw new RpcError(`no class ${className} here`);
                     try {
-                      return await stub.fetch(req);
+                      return await traced(() => stub.fetch(req));
                     } catch (e) {
                       throw asRpcError(cellKey, e);
                     }
@@ -310,9 +354,11 @@ export function workerdDebugPort(
                   dbg(`method ${method}, ${args.length} args`);
                   let value: unknown;
                   try {
-                    value = op._isCallWithArgs
-                      ? await stub[method](...args)
-                      : await (stub as unknown as Record<string, unknown>)[method];
+                    value = await traced(() =>
+                      op._isCallWithArgs
+                        ? stub[method](...args)
+                        : (stub as unknown as Record<string, unknown>)[method],
+                    );
                   } catch (e) {
                     throw asRpcError(cellKey, e);
                   }

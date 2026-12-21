@@ -200,16 +200,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **An OPFS fleet bucket has one writer at a time.** Its conditional writes are checked first and
   written afterwards, so two tabs using it at once can both win.
 - **`Set-Cookie` cannot reach a page** through a ServiceWorker, and a browser `Response` drops it.
-- **A promise settled from another request runs during `blockConcurrencyWhile()`.** workerd
-  queues its continuation behind the input lock; JavaScript runs a native promise's reactions as
-  soon as it is resolved (`wd-actor-cross-context-promise`, statewalker/cellb.dev#339). Timers do
-  wait: a `scheduler.wait()` set outside the open sections resolves once they end, and sibling
-  sections run one after another (statewalker/cellb.dev#346). Both need async context. In
-  Chromium (no `AsyncContext`) CellB knows only what runs synchronously: a timer set in an event's
-  handler before its first `await` waits for the sections opened after it, one set in a section's
-  callback before its first `await` is that section's, any other timer fires as set, and sections
-  run as called. A SQL cursor of another object is refused the same way, within the synchronous
-  part of an event.
+- **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
+  workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
+  (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set
+  outside the open sections fires once they end (statewalker/cellb.dev#518), and, with
+  `handle_cross_request_promise_resolution`, a `Promise.withResolvers()` promise settled from
+  another request settles once they end (`wd-actor-cross-context-promise`,
+  statewalker/cellb.dev#339). Telling where code comes from needs async context: Node has it; a
+  browser has none (Chromium has no `AsyncContext`), so there CellB reads the `node:async_hooks`
+  polyfill's frames (nodejs_compat) and V8's async stack traces instead, which tell sections and
+  timers apart but not another request's settlement (still settled at once in Chromium), and, in
+  any browser, what runs synchronously inside an event's handler or a section's callback (up to
+  its first `await`: a timer set there, a SQL cursor of another object refused there); code whose
+  origin none of these shows runs as called. A native promise's own resolvers (`new
+  Promise(executor)`, an `async` function) settle at once everywhere: JavaScript runs their
+  reactions when they are resolved, and only workerd's isolate can queue them in another context.
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
   does not, and what celld does there is not recorded.
 - **Some celld examples are not run.** These are `python` (Pyodide Python Workers, which CellB refuses:

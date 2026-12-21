@@ -195,11 +195,25 @@ facets, D1, KV and the alarm indexes (`test/p08j-workerd-serve-data-dir.test.ts`
 the same bytes: what either side draws at random or reads from the clock (R2's blob names and
 versions, queue message ids and times, alarm times taken from `Date.now()`); files written after
 other histories (a database that was vacuumed, or written by another SQLite version) hold the same
-rows in other pages. Not laid out yet: the cron and Workflows engines' own state (CellB keeps cron
-in `__cellb_cron.sqlite`), the Cache API's entries (kept in memory), and workerd's cluster layout
-(`do/<uniqueKey>/`, `.cluster`). In a browser the OPFS pool keeps its own flat names.
+rows in other pages. Not laid out yet: the cron engine's own state (workerd serve's cron.js keeps
+each schedule as a `Schedule` object in `cron/Schedule/`, its alarm the next occurrence; CellB
+keeps its own `__cellb_cron.sqlite`), the Cache API's entries (kept in memory), and workerd's
+cluster layout (`do/<uniqueKey>/`, `.cluster`). Workflows' instances are objects of their
+namespace in `workflows/`.
 
-A data directory an earlier CellB wrote (`<Class>_<id>.sqlite` for each object, facets as
+`ctx.facets.delete(name)` removes the facet's database and its facets' (deepest first, each WAL
+before its database) and keeps their entries in `<id>.facets`, as workerd's `deleteFacet` does: a
+facet of that name made again gets its number back, and a facet deleted before it ever ran is
+numbered then.
+
+In a browser, in workerd's format, the OPFS pool holds the same tree under the same names
+(`<uniqueKey>/<id>.sqlite`, `<id>.facets`, `metadata.sqlite`, …): the pool names files by path,
+and the facet tree index is written through the pool's VFS. Its databases keep a rollback journal
+(`journal_mode=PERSIST`, the pool has no shared memory for WAL): the same rows and pages, the
+header's journal bytes 1 where Node's say WAL. `exportCells()` and `importCells` carry the tree to
+and from `exportCellFiles`/`importCellFiles` (`e2e-browser/cell-move.spec.ts`).
+
+A data directory (or an OPFS pool) an earlier CellB wrote (`<Class>_<id>.sqlite` for each object, facets as
 `<Class>_<id>_facets_<segment>.sqlite`, alarms in `__cellb_alarms.sqlite`, class keys in
 `__cellb_migrations.sqlite`, the name in `_cf_METADATA` key `0x63656c6c`, R2 in `files/r2/`) is
 moved on its first open: files renamed (a file already at its new place wins), alarms and names

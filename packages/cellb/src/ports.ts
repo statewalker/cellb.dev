@@ -132,6 +132,14 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    */
   openNamespaceMetadata?(storage: string): SyncSqlDriver | undefined;
   /**
+   * Deletes the stored facet `cellKey` (`<root>/facets/<name>…`) of a placed namespace with the
+   * facets beneath it, as workerd's `ctx.facets.delete` does: their databases removed, their
+   * numbers kept in the root's `<id>.facets`. Answers what deletes them, to call with none of
+   * their databases open; undefined when the store keeps no such layout for the cell (the caller
+   * empties the facet instead).
+   */
+  deleteFacet?(cellKey: string): (() => void) | undefined;
+  /**
    * Whether the store holds a database for `cellKey`, without opening (and so creating) it:
    * how a project finds data an older layout left (celld's KV and queue cells). A store
    * without it is taken to hold none.

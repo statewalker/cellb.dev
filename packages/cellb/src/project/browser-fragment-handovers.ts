@@ -74,6 +74,7 @@ export function shardOfCellFile(name: string, shards: number): number {
     const n = Number(own[1]);
     return n < shards ? n : 0;
   }
-  const id = /(?:^|_)([0-9a-f]{64})(?=[_.])/.exec(name);
+  // `<storage>_<id>…` (celld's names) or `<uniqueKey>/<id>.…` (workerd's layout).
+  const id = /(?:^|[_/])([0-9a-f]{64})(?=[_.])/.exec(name);
   return id ? shardOf(id[1], shards) : 0;
 }
