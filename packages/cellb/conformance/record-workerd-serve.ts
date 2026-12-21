@@ -117,7 +117,7 @@ const version = (await new Promise<string>((res) => {
   const p = spawn(bin, ["--version"]);
   let s = "";
   p.stdout.on("data", (b) => (s += b));
-  p.on("exit", () => res(s.trim()));
+  p.on("exit", () => res(s.trim().split("\n")[0]));
 })) as string;
 
 const summary = { agree: [] as string[], differ: [] as string[], skipped: [] as string[] };

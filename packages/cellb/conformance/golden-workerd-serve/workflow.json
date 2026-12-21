@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-12-07",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "GET /create?url=http://unresolved.invalid/text/3",

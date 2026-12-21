@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "GET /?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",

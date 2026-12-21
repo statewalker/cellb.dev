@@ -1,12 +1,12 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "GET /session",
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "bookmark": "01a2324abe64-00000002",
+        "bookmark": "01a29627d540-00000002",
         "writeMeta": {
           "changes": 1,
           "primary": true
