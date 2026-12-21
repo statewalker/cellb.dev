@@ -167,9 +167,9 @@ describe("P05a one router, several shard workers over MessagePorts", () => {
     alive = false; // e.g. the Web Lock of shard 2 is no longer held by that holder
     const r = await res;
     // The Worker's fetch ran in another shard; its stub call into shard 2 threw
-    // ShardOwnerLostError, which the Worker surfaces as a 500 (as on Cloudflare).
-    expect(r.status).toBe(500);
-    expect(await r.text()).toMatch(/Owner of cell shard 2 was lost/);
+    // ShardOwnerLostError, which fails the request with a bare 500 (as on workerd serve; the
+    // shard's log names the error).
+    expect([r.status, await r.text()]).toEqual([500, "Internal Server Error"]);
     expect(Date.now() - t0).toBeLessThan(1_000);
     expect(router.attachedShards).not.toContain(2);
   });

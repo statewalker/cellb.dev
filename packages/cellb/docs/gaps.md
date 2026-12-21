@@ -11,9 +11,7 @@ from the celld golden, and turns red when it stops differing ([Conformance](conf
 | Scenario | What differs |
 |---|---|
 | `wd-sql-default` | CellB and celld stop at the same assertion, `sql.ingest()`'s syntax error, which CellB words as celld does (`sql-ingest` agrees), but celld's report of it carries celld's own stack frames. |
-| `wd-actor-fetch-rejection` | No global `addEventListener('unhandledrejection')` in Node; celld's own `assert` rethrows its `rejected: … [at …]` error. |
 | `wd-worker-loader-gaps` | Exports of workerd's Worker Loader test that CellB or celld does not pass. CellB: `WorkerCode.compatibilityFlags`, the props of `getDurableObjectClass(name, { props })`, and `facetUafRegression` (it needs `gc()`). celld fails most of them too (it refuses `allowExperimental` and stubs in `env`). |
-| `miniflare2-details-relative-url` | A stub's `fetch()` of a relative URL: celld passes it to the object, which fails on `new URL()`; CellB rejects at the stub, as workerd does. |
 
 ## Stubs pass by reference, as on workerd, except between nodes
 

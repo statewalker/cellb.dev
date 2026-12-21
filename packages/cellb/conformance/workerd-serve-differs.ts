@@ -12,21 +12,6 @@ export const differs: Record<string, string> = {
   d1: CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
   "d1-details": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
   "sql-ingest": CELLD("celld's D1 (Miniflare's simulator) where workerd serve has its own D1"),
-  "do-ids": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "storage-details": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "worker-details": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "miniflare2-details": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "miniflare2-details-relative-url": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
   "wd-sql": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
@@ -34,12 +19,6 @@ export const differs: Record<string, string> = {
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
   "wd-actor-block-concurrency-timer": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "wd-actor-fetch-rejection": CELLD(
-    "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
-  ),
-  "wd-actor-stub": CELLD(
     "celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs",
   ),
   // Not a WebSocket difference: workerd serve with a wrangler.jsonc connects only to public

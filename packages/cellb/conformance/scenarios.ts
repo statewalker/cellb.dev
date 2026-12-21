@@ -425,13 +425,17 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
   },
   "d1-details": { steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }] },
-  "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"] },
+  "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
+    judge: "workerd-serve",
   },
   "sql-ingest": { steps: [{ path: "/" }] },
-  "miniflare2-details": { steps: ["/storage", "/stub"].map((path) => ({ path })) },
+  "miniflare2-details": {
+    steps: ["/storage", "/stub"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
   "queues-details": {
     judge: "workerd-serve",
     steps: [{ path: "/validate" }, { path: "/send" }, { waitMs: 3500 }, { path: "/log" }],
@@ -450,6 +454,7 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["location", "set-cookie", "x-multi"],
     // stack frames point into each engine's own bundle
     textMask: [[" \\[at [^\\]]*\\]", ""]],
+    judge: "workerd-serve",
   },
   // Calls and property reads on a stub call's pending result (promise pipelining).
   "worker-details-pipeline": {
@@ -552,10 +557,8 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },
-  "wd-actor-fetch-rejection": {
-    knownGap:
-      "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
-  },
+  "wd-actor-fetch-rejection": { judge: "workerd-serve" },
+  "wd-actor-stub": { judge: "workerd-serve" },
   // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282).
   // celld cuts the transferred stream ("disconnected prematurely") before any cancel reason
   // arrives, where workerd delivers it. Neither workerd recorder runs a project with services, so
@@ -630,8 +633,7 @@ scenarios["wd-sql-cursor-close"] = {
 scenarios["miniflare2-details-relative-url"] = {
   project: "miniflare2-details",
   steps: [{ path: "/stub-relative" }],
-  knownGap:
-    "a stub's fetch() of a relative URL: celld passes it to the object and rejects with its stack frames in the message; cellb rejects at the stub, as workerd",
+  judge: "workerd-serve",
 };
 scenarios["wd-sql-default"] = {
   project: "wd-sql",

@@ -96,10 +96,20 @@ export class ObjectClosedError extends Error {
 }
 
 export class BrokenObjectError extends Error {
-  constructor(cause: unknown, reason = "its storage failed to commit durably") {
+  /**
+   * The object's own code broke it (its blockConcurrencyWhile() callback threw): a caller's
+   * stub gets that error itself, as on workerd.
+   */
+  readonly byCode: boolean;
+  constructor(
+    cause: unknown,
+    reason = "its storage failed to commit durably",
+    opts?: { byCode?: boolean },
+  ) {
     const detail = cause instanceof Error ? `: ${cause.message}` : "";
     super(`Durable Object reset because ${reason}${detail}`, { cause });
     this.name = "BrokenObjectError";
+    this.byCode = opts?.byCode ?? false;
   }
 }
 
@@ -135,11 +145,19 @@ export class ObjectHost {
   #seq = 0;
   broken = false;
   #brokenCause: unknown;
+  #brokenByCode = false;
 
   /** blockConcurrencyWhile() rejected (CF: the object is reset; queued events fail). */
-  #breakOn(e: unknown): void {
+  #breakOn(e: unknown, byCode = false): void {
     this.broken = true;
     this.#brokenCause = e;
+    this.#brokenByCode = byCode;
+  }
+
+  #initFailed(): BrokenObjectError {
+    return new BrokenObjectError(this.#brokenCause, "its initialization failed", {
+      byCode: this.#brokenByCode,
+    });
   }
 
   constructor(opts: {
@@ -251,9 +269,12 @@ export class ObjectHost {
     this.#kv = kv;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
     if (opts.onAlarmChange) storage.onAlarmChange = opts.onAlarmChange;
+    // workerd refuses setAlarm() to a class without an alarm() handler (its constructor too).
+    storage.hasAlarmHandler = () =>
+      typeof (this.#instance ?? opts.cls.prototype)?.alarm === "function";
     storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
     const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
-      this.#breakOn(e),
+      this.#breakOn(e, true),
     );
     this.state = state;
     state.attachDispatcher((fn) => this.deliver(fn));
@@ -433,14 +454,12 @@ export class ObjectHost {
     // A broken host reports why it broke even once it is closed: a host retired because its
     // cell is owned by another node fails its queued events with that cause, so the runtime
     // sends each of them to the owner instead of failing it as closed.
-    if (this.broken)
-      return Promise.reject(new BrokenObjectError(this.#brokenCause, "its initialization failed"));
+    if (this.broken) return Promise.reject(this.#initFailed());
     if (this.#closed)
       return Promise.reject(new ObjectClosedError(this.cellKey, { notStarted: true }));
     return new Promise<T>((resolve, reject) => {
       this.#queue.push(() => {
-        if (this.broken)
-          return reject(new BrokenObjectError(this.#brokenCause, "its initialization failed"));
+        if (this.broken) return reject(this.#initFailed());
         if (this.#closed) return reject(new ObjectClosedError(this.cellKey, { notStarted: true }));
         let started: Promise<T>;
         this.#active++;

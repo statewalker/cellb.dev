@@ -9,7 +9,14 @@
  * handler instead: Node calls `unhandledRejection` listeners in the async context of the
  * rejected promise, so the scope is found there.
  *
- * Browsers need none of this: a Worker runs in a worker of its own there.
+ * The scope also holds the Worker's global event target (workerd's `addEventListener` on the
+ * global scope, workers-globals.ts): an unhandled rejection is dispatched there first as an
+ * `unhandledrejection` event, and reaches the handler only when no listener called
+ * `preventDefault()`, as workerd logs it only then; a rejection handled later is dispatched as
+ * `rejectionhandled`.
+ *
+ * Browsers need none of this: a Worker runs in a worker of its own there, whose global scope
+ * dispatches both events itself.
  */
 
 /** Receives a Worker's unhandled rejection. */
@@ -31,24 +38,58 @@ type NodeProcess = {
 
 const KEY = Symbol.for("cellb.workerRejections");
 
+/** What a scope routes a rejection to: the Worker's global events, then its handler. */
+export interface RejectionStore {
+  handler: RejectionHandler;
+  /** The Worker's global scope as an event target (`addEventListener` of Worker code). */
+  events: EventTarget;
+}
+
+/** workerd's PromiseRejectionEvent: cancelable, with the promise and its reason. */
+class PromiseRejectionEvent extends Event {
+  readonly promise: Promise<unknown>;
+  readonly reason: unknown;
+  constructor(type: string, init: { promise: Promise<unknown>; reason: unknown }) {
+    super(type, { cancelable: true });
+    this.promise = init.promise;
+    this.reason = init.reason;
+  }
+}
+
 /** The scope store, installed once per process (its `process.emit` hook routes by it). */
-function install(): Als<RejectionHandler> | undefined {
+function install(): Als<RejectionStore> | undefined {
   const g = globalThis as { process?: NodeProcess } & Record<symbol, unknown>;
-  if (g[KEY]) return g[KEY] as Als<RejectionHandler>;
+  if (g[KEY]) return g[KEY] as Als<RejectionStore>;
   const proc = g.process;
   const hooks = proc?.getBuiltinModule?.("node:async_hooks") as
     | { AsyncLocalStorage: new <T>() => Als<T> }
     | undefined;
   if (!proc || !hooks) return undefined;
-  const scope = new hooks.AsyncLocalStorage<RejectionHandler>();
+  const scope = new hooks.AsyncLocalStorage<RejectionStore>();
+  // The Workers' rejections reported so far: one handled later is the same Worker's affair.
+  const reported = new WeakMap<Promise<unknown>, { store: RejectionStore; reason: unknown }>();
   const emit = proc.emit;
   // `unhandledRejection` is emitted, not dispatched another way: a Worker's goes to its runtime
   // and no further; everything else reaches the process's listeners as before.
   proc.emit = function (this: unknown, event: string | symbol, ...args: unknown[]) {
     if (event === "unhandledRejection") {
-      const handler = scope.getStore();
-      if (handler) {
-        handler(args[0], args[1] as Promise<unknown>);
+      const store = scope.getStore();
+      if (store) {
+        const [reason, promise] = args as [unknown, Promise<unknown>];
+        reported.set(promise, { store, reason });
+        const ev = new PromiseRejectionEvent("unhandledrejection", { promise, reason });
+        store.events.dispatchEvent(ev);
+        if (!ev.defaultPrevented) store.handler(reason, promise);
+        return true;
+      }
+    }
+    if (event === "rejectionHandled") {
+      const promise = args[0] as Promise<unknown>;
+      const r = reported.get(promise);
+      if (r) {
+        reported.delete(promise);
+        const ev = new PromiseRejectionEvent("rejectionhandled", { promise, reason: r.reason });
+        r.store.events.dispatchEvent(ev);
         return true;
       }
     }
@@ -68,8 +109,36 @@ export function reportToStderr(name: string): RejectionHandler {
   };
 }
 
-/** A scope routing unhandled rejections to `handler` (on Node; elsewhere `fn` runs as is). */
-export function rejectionScope(handler: RejectionHandler): RejectionScope {
+/**
+ * An exception that failed a Worker's request, as workerd serve logs it ("Uncaught …"): one
+ * line on the host's stderr, outside the Worker's own console (Node; elsewhere the console's).
+ */
+export function reportUncaught(name: string, error: unknown): void {
+  const err = error as { stack?: string };
+  const text = `[cellb] ${name}: Uncaught ${typeof err?.stack === "string" ? err.stack : String(error)}\n`;
+  const out = (globalThis as { process?: NodeProcess }).process?.stderr;
+  if (out) out.write(text);
+  else console.error(text.trimEnd());
+}
+
+/**
+ * A scope routing unhandled rejections to `events` (the Worker's global event target), then
+ * to `handler` (on Node; elsewhere `fn` runs as is).
+ */
+export function rejectionScope(
+  handler: RejectionHandler,
+  events: EventTarget = new EventTarget(),
+): RejectionScope {
   const scope = install();
-  return scope ? (fn) => scope.run(handler, fn) : (fn) => fn();
+  const store: RejectionStore = { handler, events };
+  return scope ? (fn) => scope.run(store, fn) : (fn) => fn();
+}
+
+/**
+ * The global event target of the Worker whose event runs now (Node), else undefined: what
+ * Worker code's `addEventListener` reaches (workers-globals.ts reads it through the same key).
+ */
+export function currentWorkerEvents(): EventTarget | undefined {
+  const g = globalThis as Record<symbol, unknown>;
+  return (g[KEY] as Als<RejectionStore> | undefined)?.getStore()?.events;
 }

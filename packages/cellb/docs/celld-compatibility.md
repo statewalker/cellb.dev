@@ -36,10 +36,14 @@ A project that runs on celld (`wrangler.jsonc` plus its `main`) loads unchanged 
 compares transcripts and user logs ([Conformance](conformance.md)). Behaviours that only show in
 those transcripts, and that CellB matches:
 
-- An uncaught error answers `500`, `content-type: application/json`, body
-  `Worker failed: rejected: <name>: <message>`. A handler returning something other than a
-  `Response` is sent as its text with status 200.
-- An inbound request has `request.cf` set to `{}`.
+- An uncaught error answers as workerd serve does: `500`, no `content-type`, body
+  `Internal Server Error`, with `Uncaught <stack>` on stderr (celld answers
+  `Worker failed: rejected: <name>: <message>` as JSON). After `ctx.passThroughOnException()` the
+  500 has no body. A handler returning something other than a `Response` fails with workerd's
+  `TypeError: Incorrect type for Promise: the Promise did not resolve to 'Response'.` (celld sends
+  it as text with status 200).
+- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }`, as workerd serve gives a
+  local client (celld: `{}`).
 - Non-JS imports follow wrangler's module rules: `import mod from "./add.wasm"` (or
   `./add.wasm?module`) is a compiled `WebAssembly.Module`, as workerd's `CompiledWasm`; `.bin` is an
   `ArrayBuffer` (`Data`); `.txt`, `.html` and `.sql` are strings (`Text`, a BOM kept). The project's
@@ -56,11 +60,18 @@ those transcripts, and that CellB matches:
 - A promise the Worker leaves rejected concerns the Worker, not the host. celld ignores it and
   workerd logs it. On Node, where the Worker shares the host's process, CellB sends it to
   `onUnhandledRejection` (default: one line on stderr, outside the Worker's console) instead of the
-  process's `unhandledRejection` listeners.
-- A Durable Object `stub.fetch()` whose handler throws rejects with `rejected: <name>: <message>`; RPC
-  errors keep their name, message and own properties such as `code`.
-- SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
-  prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
+  process's `unhandledRejection` listeners. As in workerd, the Worker's global
+  `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
+  browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
+- Errors crossing a Durable Object stub (`fetch()` and RPC) cross as workerd's V8 serialization
+  carries them: the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any
+  other becomes an `Error`, with the message and `cause` kept and own properties such as `code`
+  dropped (celld wraps a fetch handler's error as `rejected: <name>: <message>`). A missing RPC
+  method is workerd's `The RPC receiver does not implement the method "<name>".`
+- SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
+  `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
+  `sql.exec()` with several statements returns the last statement's cursor, as workerd.
+  `sql.ingest()` keeps celld's `not authorized`.
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
   celld. There is no Durable Object bookmark API, as on celld.
 - KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:

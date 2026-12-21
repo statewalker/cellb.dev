@@ -10,6 +10,7 @@ import {
   type Lease,
 } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
+import { captureUncaught } from "./helpers.js";
 import { MemoryLeases } from "./memory-lease.js";
 
 // Found by the hybrid celld + cellb cluster prototype (statewalker/cellb.dev#208): requests
@@ -142,12 +143,14 @@ describe("P10j concurrent requests for a cell another node owns", () => {
       const errors: string[] = [];
       const ns: number[] = [];
       let stop = false;
+      // A failed request is a bare 500 (workerd serve's); the runtime's log says why.
+      const log = captureUncaught();
       const client = async () => {
         while (!stop) {
           const r = await b.fetch(new Request("http://app/"));
           const text = await r.text();
           if (r.status === 200) ns.push(JSON.parse(text).n);
-          else errors.push(text);
+          else errors.push(`${r.status} ${text}`);
           await new Promise((res) => setTimeout(res, 2));
         }
       };
@@ -157,8 +160,11 @@ describe("P10j concurrent requests for a cell another node owns", () => {
       await new Promise((r) => setTimeout(r, 300));
       stop = true;
       await Promise.all(clients);
+      log.stop();
       // Before the lease runs out: only "the owner is unreachable" errors. Afterwards B owns it.
-      expect(errors.filter((e) => !/owner is currently unreachable/.test(e))).toEqual([]);
+      expect(errors.filter((e) => e !== "500 Internal Server Error")).toEqual([]);
+      expect(log.lines.length).toBe(errors.length);
+      expect(log.lines.filter((e) => !/owner is currently unreachable/.test(e))).toEqual([]);
       expect(ns.length).toBeGreaterThan(0);
       expect(new Set(ns).size).toBe(ns.length);
       expect(Math.min(...ns)).toBe(2);

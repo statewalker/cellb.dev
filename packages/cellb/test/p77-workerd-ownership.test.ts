@@ -37,6 +37,7 @@ class Notes extends DurableObject {
   async arm(at: number) {
     await this.ctx.storage.setAlarm(at);
   }
+  async alarm() {}
 }
 type Stub = Parameters<typeof runInDurableObject>[0] & {
   add(t: string): Promise<number>;

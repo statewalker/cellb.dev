@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**42 of 74** scenarios `workerd serve` records get the same answers from CellB.
+**65 of 74** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -18,23 +18,23 @@ those are judged by workerd through Miniflare, or by celld.
 | Feature | Scenarios | Recorded by workerd serve | Alike | Differ | Not recordable |
 |---|---|---|---|---|---|
 | Workflows | 4 | 4 | 4 | 0 | 0 |
-| Queues | 3 | 3 | 1 | 2 | 0 |
-| KV | 5 | 5 | 4 | 1 | 0 |
+| Queues | 3 | 3 | 3 | 0 | 0 |
+| KV | 5 | 5 | 5 | 0 | 0 |
 | D1 | 3 | 3 | 0 | 3 | 0 |
-| R2 | 4 | 4 | 2 | 2 | 0 |
-| Static assets | 4 | 4 | 0 | 4 | 0 |
+| R2 | 4 | 4 | 4 | 0 | 0 |
+| Static assets | 4 | 4 | 4 | 0 | 0 |
 | Cron triggers | 1 | 1 | 1 | 0 | 0 |
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 2 | 3 | 0 |
-| WebSockets, hibernation | 12 | 12 | 4 | 8 | 0 |
+| WebSockets, hibernation | 12 | 12 | 11 | 1 | 0 |
 | Durable Object facets | 2 | 0 | 0 | 0 | 2 |
 | Dynamic Workers (Worker Loader) | 7 | 0 | 0 | 0 | 7 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
-| Durable Objects / cells | 13 | 12 | 4 | 8 | 1 |
-| Workers (stateless handlers) | 5 | 5 | 4 | 1 | 0 |
+| Durable Objects / cells | 13 | 12 | 10 | 2 | 1 |
+| Workers (stateless handlers) | 5 | 5 | 5 | 0 | 0 |
 
 ## By scenario
 
@@ -45,10 +45,10 @@ those are judged by workerd through Miniflare, or by celld.
 | Workflows | `workflow-engine` | alike | workerd serve |
 | Workflows | `workflow-restart` | alike | workerd serve |
 | Queues | `queues` | alike | celld 0.6.3 |
-| Queues | `queues-api` | differs: cellb follows celld's queue code where workerd serve has its own queues | celld 0.6.3 |
-| Queues | `queues-details` | differs: cellb follows celld's queue code where workerd serve has its own queues | celld 0.6.3 |
+| Queues | `queues-api` | alike | workerd serve |
+| Queues | `queues-details` | alike | workerd serve |
 | KV | `kv` | alike | celld 0.6.3 |
-| KV | `kv-details` | differs: cellb follows celld's KV code where workerd serve has its own KV | celld 0.6.3 |
+| KV | `kv-details` | alike | workerd serve |
 | KV | `kv-values` | alike | celld 0.6.3 |
 | KV | `wd-actor-kv` | alike | celld 0.6.3 |
 | KV | `wd-sync-kv` | alike | celld 0.6.3 |
@@ -57,12 +57,12 @@ those are judged by workerd through Miniflare, or by celld.
 | D1 | `sql-ingest` | differs: cellb follows celld's D1 (Miniflare's simulator) where workerd serve has its own D1 | celld 0.6.3 |
 | R2 | `r2` | alike | celld 0.6.3 |
 | R2 | `r2-advanced` | alike | celld 0.6.3 |
-| R2 | `r2-details` | differs: cellb follows celld's R2 where workerd serve has its own | celld 0.6.3 |
-| R2 | `r2-api` | differs: cellb follows celld's R2 where workerd serve has its own | celld 0.6.3 |
-| Static assets | `static-assets` | differs: cellb follows celld's static assets where workerd serve has its own | celld 0.6.3 |
-| Static assets | `assets-api` | differs: cellb follows celld's static assets where workerd serve has its own | celld 0.6.3 |
-| Static assets | `assets-force` | differs: cellb follows celld's static assets where workerd serve has its own | celld 0.6.3 |
-| Static assets | `assets-drop` | differs: cellb follows celld's static assets where workerd serve has its own | celld 0.6.3 |
+| R2 | `r2-details` | alike | workerd serve |
+| R2 | `r2-api` | alike | workerd serve |
+| Static assets | `static-assets` | alike | workerd serve |
+| Static assets | `assets-api` | alike | workerd serve |
+| Static assets | `assets-force` | alike | workerd serve |
+| Static assets | `assets-drop` | alike | workerd serve |
 | Cron triggers | `cron` | alike | celld 0.6.3 |
 | Durable Object alarms | `alarm` | alike | celld 0.6.3 |
 | Durable Object alarms | `alarm-retry` | alike | celld 0.6.3 |
@@ -77,17 +77,17 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Object SQL storage | `wd-sql-resizable-arraybuffer` | alike | celld 0.6.3 |
 | Durable Object SQL storage | `wd-sql-restrict-names` | alike | celld 0.6.3 |
 | WebSockets, hibernation | `wsecho` | alike | celld 0.6.3 |
-| WebSockets, hibernation | `wsclient` | differs: cellb follows celld's WebSocket behaviour, where workerd's differs | celld 0.6.3 |
-| WebSockets, hibernation | `ws-details` | differs: cellb follows celld's WebSocket behaviour, where workerd's differs | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-constructor-gaps` | differs: the host's own WebSocket classes (as in docs/gaps.md) | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-allow-half-open` | differs: readyState after a half-open close: CLOSED, as celld, not CLOSING (statewalker/cellb.dev#337) | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-buffered-amount` | alike | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-constructor` | alike | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-handlers` | differs: the onX handler attributes (statewalker/cellb.dev#337) | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-hibernation` | alike | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-send-before-open` | differs: send() before accept() does not throw (statewalker/cellb.dev#337) | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-send-before-open-legacy` | differs: send() before accept(), and InvalidStateError without pedantic_wpt (statewalker/cellb.dev#337) | celld 0.6.3 |
-| WebSockets, hibernation | `wd-websocket-send-blob` | differs: send(Blob) sends '[object Blob]' (statewalker/cellb.dev#337) | celld 0.6.3 |
+| WebSockets, hibernation | `wsclient` | differs: loopback: workerd serve refuses to connect to 127.0.0.1, CellB connects | celld 0.6.3 |
+| WebSockets, hibernation | `ws-details` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-constructor-gaps` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-allow-half-open` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-buffered-amount` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-constructor` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-handlers` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-hibernation` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-send-before-open` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-send-before-open-legacy` | alike | workerd serve |
+| WebSockets, hibernation | `wd-websocket-send-blob` | alike | workerd serve |
 | Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
 | Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
 | Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
@@ -116,18 +116,18 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Objects / cells | `counter` | alike | celld 0.6.3 |
 | Durable Objects / cells | `async` | alike | celld 0.6.3 |
 | Durable Objects / cells | `runtime-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
-| Durable Objects / cells | `do-ids` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
-| Durable Objects / cells | `storage-details` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
-| Durable Objects / cells | `miniflare2-details` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
-| Durable Objects / cells | `miniflare2-details-relative-url` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
+| Durable Objects / cells | `do-ids` | alike | workerd serve |
+| Durable Objects / cells | `storage-details` | alike | workerd serve |
+| Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
+| Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
 | Durable Objects / cells | `wd-actor-block-concurrency-depth` | alike | celld 0.6.3 |
 | Durable Objects / cells | `wd-actor-block-concurrency-timer` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
 | Durable Objects / cells | `wd-actor-cross-context-promise` | differs: a settlement from another request runs during blockConcurrencyWhile() (statewalker/cellb.dev#339) | celld 0.6.3 |
-| Durable Objects / cells | `wd-actor-fetch-rejection` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
-| Durable Objects / cells | `wd-actor-stub` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
+| Durable Objects / cells | `wd-actor-fetch-rejection` | alike | workerd serve |
+| Durable Objects / cells | `wd-actor-stub` | alike | workerd serve |
 | Durable Objects / cells | `wd-durable-object-offpeak-hint` | alike | celld 0.6.3 |
 | Workers (stateless handlers) | `hello` | alike | celld 0.6.3 |
 | Workers (stateless handlers) | `webapi` | alike | celld 0.6.3 |
 | Workers (stateless handlers) | `router` | alike | celld 0.6.3 |
 | Workers (stateless handlers) | `body` | alike | celld 0.6.3 |
-| Workers (stateless handlers) | `worker-details` | differs: cellb follows celld's wording and behaviour of the Workers and Durable Object APIs, where workerd's differs | celld 0.6.3 |
+| Workers (stateless handlers) | `worker-details` | alike | workerd serve |
