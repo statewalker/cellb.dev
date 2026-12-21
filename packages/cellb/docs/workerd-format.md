@@ -157,13 +157,14 @@ Tests:
 
 ## What differs from workerd
 
-- **Behaviour, not storage.** In the workerd format CellB still answers as celld where celld and
-  workerd disagree (error wording, D1, static assets, R2); KV and Queues run workerd's own
-  services ([KV](services/kv.md), [Queues](services/queues.md)), and Workflows workerd's own
-  engine.
+- **Behaviour.** In both formats CellB answers as `workerd serve` does: D1, R2, KV, Queues, cron
+  and Workflows run workerd's own engines in this format ([KV](services/kv.md),
+  [Queues](services/queues.md)), and static assets workerd's router.
   `test/p73-workerd-serve-conformance.test.ts` runs every scenario that `workerd serve` can run
-  against its recording (`conformance/record-workerd-serve.ts`): 33 of 60 agree, and the rest are
-  pinned there with their reasons ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
+  against its recording (`conformance/record-workerd-serve.ts`); the few that still differ are
+  pinned in `conformance/workerd-serve-differs.ts` with their reasons, and
+  [the matrix](workerd-matrix.md) lists them
+  ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)).
 - **A new node is unknown to workerd until its next listing** of node records (once a lease round):
   until then, a workerd node fails a request for an object the new node owns.
 - **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
