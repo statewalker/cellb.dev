@@ -43,6 +43,8 @@ interface ShardInit {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
@@ -101,6 +103,7 @@ export function serveProjectShard(opts: {
           assetFiles: init.assetFiles,
           ai: init.ai,
           browser: init.browser,
+          network: init.network,
           bucket: init.bucket,
           sqlite3: await sqlite3(),
           pool: init.pool,
@@ -135,6 +138,7 @@ export function serveProjectShard(opts: {
         assetFiles: init.assetFiles,
         ai: init.ai,
         browser: init.browser,
+        network: init.network,
         bucket: init.bucket,
         sqlite3: await sqlite3(),
         pool: init.pool,
@@ -245,6 +249,8 @@ export async function startProjectShards(opts: {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   /**
@@ -301,6 +307,7 @@ export async function startProjectShards(opts: {
             assetFiles: opts.assetFiles,
             ai: opts.ai,
             browser: opts.browser,
+            network: opts.network,
             bucket: buckets[i],
             pool: `${opts.name}-${i}`,
             filesDir: `${opts.name}-files-${i}`,

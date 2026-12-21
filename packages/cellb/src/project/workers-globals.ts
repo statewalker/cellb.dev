@@ -5,13 +5,14 @@
  * EXTERNAL module (workers-globals-module.ts): if it were bundled, the injected `Response` would
  * also replace the `Response` that CellsResponse itself extends.
  */
-import { pedanticWpt, standardBinaryType } from "cellb:compat";
+import { network, pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
   gatedTimerCallback,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
   WebSocket as WorkersWebSocket,
+  workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
@@ -23,8 +24,16 @@ export {
   WebSocketRequestResponsePair,
 } from "cellb:ws";
 
-/** The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. */
-export const WebSocket = pedanticWpt ? PedanticWebSocket : WorkersWebSocket;
+/**
+ * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client
+ * sockets reach the addresses the bundle's internet service allows ("cellb:compat"'s `network`,
+ * core/network.ts; by default public ones only).
+ */
+export const WebSocket = network
+  ? workersWebSocketWithin(network, pedanticWpt)
+  : pedanticWpt
+    ? PedanticWebSocket
+    : WorkersWebSocket;
 
 /** The project's `websocket_standard_binary_type` flag ("cellb:compat", one per bundle). */
 export const WebSocketPair = standardBinaryType ? StandardWebSocketPair : LegacyWebSocketPair;

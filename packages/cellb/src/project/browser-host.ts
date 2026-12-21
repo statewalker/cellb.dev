@@ -15,6 +15,13 @@ import { filesApiObjectStore, type ObjectStore } from "../bucket/object-store.js
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import {
+  guardedFetch,
+  hostFetch,
+  type NetworkOptions,
+  type WorkerNetwork,
+  workerNetwork,
+} from "../core/network.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
@@ -25,6 +32,7 @@ import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { browserModuleLoader } from "./browser-modules.js";
+import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
@@ -195,6 +203,13 @@ export interface BrowserProjectOptions {
   browser?: BrowserRunOptions;
   /** The container engine for the project's `containers` (e.g. Wasmer, from @statewalker/cellb-containers). */
   containers?: ContainerEngine;
+  /**
+   * The addresses Worker code's global `fetch()`, `connect()` and `new WebSocket(url)` may reach
+   * (workerd's internet service): by default public ones only, as `workerd serve`; `{ allow:
+   * ["public", "private"] }` (`PRIVATE_NETWORK`) adds loopback and private addresses. A tab
+   * knows the addresses of IP literals and `localhost` only; other names pass.
+   */
+  network?: NetworkOptions;
 }
 
 /** An OPFS directory beside a pool, recording its databases' sessions (workerdBucket). */
@@ -301,6 +316,7 @@ async function importWorkerCode(
   config: WranglerConfig,
   code: BrowserProjectOptions["code"],
   scope: WorkerScope,
+  internet: { network: WorkerNetwork; fetch: typeof fetch },
 ): Promise<WorkerModule> {
   const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
@@ -330,10 +346,14 @@ async function importWorkerCode(
     WebSocketPair: flags.includes("websocket_standard_binary_type")
       ? workersGlobals.StandardWebSocketPair
       : workersGlobals.WebSocketPair,
-    WebSocket: flags.includes("pedantic_wpt")
-      ? workersGlobals.PedanticWebSocket
-      : workersGlobals.WebSocket,
+    WebSocket: workersGlobals.workersWebSocketWithin(
+      internet.network,
+      flags.includes("pedantic_wpt"),
+    ),
+    fetch: internet.fetch,
   };
+  // cloudflare:sockets' connect() of this realm's Worker code.
+  (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
   if ("site" in code) {
     workersHostRegistry({
       workersModule,
@@ -375,7 +395,13 @@ async function importWorkerCode(
  */
 export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const scope = workerScope(loadTimeEnv(opts.config, opts.ai));
-  const module = await importWorkerCode(opts.config, opts.code, scope);
+  // Worker code's internet service: public addresses only unless the host opens more.
+  const network = workerNetwork(opts.network);
+  const workerFetch = guardedFetch(hostFetch, network);
+  const module = await importWorkerCode(opts.config, opts.code, scope, {
+    network,
+    fetch: workerFetch,
+  });
   const site = "site" in opts.code ? opts.code.site : undefined;
   // With an IndexedDB bucket, cells live in memory and in the bucket's logs (no OPFS pool).
   const openSql =
@@ -477,6 +503,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     ai: opts.ai,
     browser: opts.browser,
     containers: opts.containers,
+    workerFetch,
   });
   scope.bind(runtime);
   const serving = cluster ? await cluster.serve(runtime) : undefined;

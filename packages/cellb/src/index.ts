@@ -29,6 +29,7 @@ export {
   type DurableObjectStub,
   runInDurableObject,
 } from "./core/namespace.js";
+export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
 export {
   BrokenObjectError,
   CellOwnedElsewhereError,

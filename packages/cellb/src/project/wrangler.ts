@@ -8,6 +8,13 @@ import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import {
+  guardedFetch,
+  hostFetch,
+  NETWORK_OPTIONS,
+  type NetworkOptions,
+  workerNetwork,
+} from "../core/network.js";
+import {
   type CellRuntime,
   type CellRuntimeOptions,
   createCellRuntime,
@@ -236,6 +243,18 @@ export interface ProjectHost
    * #192), asked per call; without it such bindings are reported.
    */
   services?: ServiceResolver;
+  /**
+   * Worker code's global `fetch` (the internet service, core/network.ts), built by the host:
+   * loaded Workers whose `globalOutbound` is not set reach the internet through it, as a Worker
+   * Loader's code shares workerd's internet service. Default: the realm's `fetch`, public
+   * addresses only.
+   */
+  workerFetch?: typeof fetch;
+  /**
+   * The addresses Worker code may reach (core/network.ts): what a host that bundles the code
+   * itself (Node) gives its `fetch` and `WebSocket`. Default: public addresses only.
+   */
+  network?: NetworkOptions;
 }
 
 /**
@@ -561,7 +580,7 @@ export function createProjectRuntime(
     else if (f === "allow_irrevocable_stub_storage")
       continue; // ctx.exports stubs are stored either way; ctx.restore() is not provided
     else if (f === "global_fetch_strictly_public")
-      continue; // accepted, not enforced: fetch reaches private addresses, as in local development
+      continue; // the default: Worker code reaches public addresses only (core/network.ts)
     else if (
       f === "assets_navigation_prefers_asset_serving" ||
       f === "assets_navigation_has_no_effect"
@@ -667,6 +686,11 @@ export function createProjectRuntime(
       await isolated.close?.();
     };
   }
+  // Loaded code without a `globalOutbound` of its own reaches the internet as the project does.
+  const internet = {
+    fetch: host.workerFetch ?? guardedFetch(hostFetch, workerNetwork(host.network)),
+    [NETWORK_OPTIONS]: host.network,
+  };
   for (const l of config.worker_loaders ?? []) {
     // support.worker_loaders is host.loadModules' presence (host-support.ts)
     if (!support.worker_loaders.supported || !host.loadModules) {
@@ -675,8 +699,8 @@ export function createProjectRuntime(
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
     env[l.binding] = host.isolatedModules
-      ? workerLoader(host.isolatedModules) // facets of loaded code run in the isolate as well
-      : workerLoader(host.loadModules);
+      ? workerLoader(withInternet(host.isolatedModules, internet)) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet));
   }
   // Cron Triggers (validated at load time like `celld deploy` does).
   const crons = config.triggers?.crons ?? [];
@@ -926,4 +950,20 @@ function migrateCelldData(
   });
   kv?.waitFor(run);
   queues?.waitFor(run);
+}
+
+/**
+ * A Worker Loader whose loaded code, when its `globalOutbound` is not set, reaches the internet
+ * through `internet` (the project's own internet service, core/network.ts). Keeps the loader's
+ * own methods (`warm`, `close`).
+ */
+function withInternet(load: ModuleLoader, internet: { fetch: typeof fetch }): ModuleLoader {
+  const wrapped: ModuleLoader = (id, code, logs, signal) =>
+    load(
+      id,
+      code.globalOutbound === undefined ? { ...code, globalOutbound: internet } : code,
+      logs,
+      signal,
+    );
+  return Object.assign(wrapped, load);
 }

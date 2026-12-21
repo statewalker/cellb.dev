@@ -52,6 +52,8 @@ export function workersHostRegistry(entries: {
   WebSocketRequestResponsePair?: unknown;
   WebSocket?: unknown;
   CloseEvent?: unknown;
+  /** Worker code's global `fetch` (the internet service, core/network.ts). */
+  fetch?: unknown;
 }): void {
   const map = new Map<string, unknown>([
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],

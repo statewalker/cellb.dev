@@ -35,7 +35,9 @@ import {
   urlReader,
 } from "./built-project.js";
 import { assertNotHandedOver } from "./cell-files.js";
+import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import { loadNodeProject, nodeIsolatedLoader, nodeModuleLoader } from "./node-project.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
@@ -156,6 +158,8 @@ function nodeHost(
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
     closeGraceMs: options.closeGraceMs,
+    network: options.network,
+    workerFetch: nodeWorkerFetch(options.network),
     // Facets of loaded code (in their isolates) keep their files here too (#438).
     ...(options.data ? { dataDir: resolve(options.data) } : {}),
   };
@@ -177,6 +181,7 @@ async function runBuilt(
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
+  (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
   g.__cellsGlobals = {
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
@@ -184,9 +189,11 @@ async function runBuilt(
     WebSocketPair: flags.includes("websocket_standard_binary_type")
       ? workersGlobals.StandardWebSocketPair
       : workersGlobals.WebSocketPair,
-    WebSocket: flags.includes("pedantic_wpt")
-      ? workersGlobals.PedanticWebSocket
-      : workersGlobals.WebSocket,
+    WebSocket: workersGlobals.workersWebSocketWithin(
+      nodeWorkerNetwork(host.network),
+      flags.includes("pedantic_wpt"),
+    ),
+    fetch: host.workerFetch ?? nodeWorkerFetch(host.network),
   };
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);

@@ -135,6 +135,7 @@ async function run(
     hibernateAfterMs: options.hibernateAfterMs,
     closeGraceMs: options.closeGraceMs,
     isolateScript,
+    network: options.network,
   });
   const { runtime } = project;
   return {

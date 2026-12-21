@@ -184,6 +184,7 @@ export function serveFragmentShard(opts: {
       assetFiles: msg.assetFiles,
       ai: msg.ai,
       browser: msg.browser,
+      network: msg.network,
       sqlite3: await sqlite3(),
       // Its own namespace: a pool and a files directory of its own, in every shard.
       pool: `${FRAGMENTS_STORAGE}-${msg.id}-shard-${init.shard}`,

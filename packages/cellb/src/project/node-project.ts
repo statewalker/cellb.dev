@@ -30,6 +30,7 @@ import {
   wasmModulesOf,
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
+import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
@@ -39,6 +40,7 @@ import * as workersClasses from "./cloudflare-workers.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
+import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import { ownModule } from "./own-module.js";
 import {
   countPrepared,
@@ -210,6 +212,8 @@ export async function bundleWorker(
      * are a view of the real process with this `env`), instead of the real one.
      */
     processEnv?: Record<string, string>;
+    /** The addresses the bundle's `fetch` and `WebSocket` may reach (core/network.ts; default: public ones). */
+    network?: NetworkOptions;
   } = {},
 ): Promise<WorkerModule> {
   // A process of the bundle's own: the real one, but for `env`.
@@ -230,12 +234,16 @@ export async function bundleWorker(
     g.__cellsWorkerScopes ??= {};
     (g.__cellsWorkerScopes as Record<string, unknown>)[scopeKey] = opts.scope;
   }
-  // Loaded code gets a bundle-local `fetch` (globalOutbound policy)…
-  const outboundKey = outbound ? `o${Math.random().toString(36).slice(2)}` : "";
-  if (outbound) {
+  // The bundle's own `fetch` (loaded code's globalOutbound, else the internet service: public
+  // addresses only unless the host opens more) and its WebSocket clients' internet service…
+  const outboundKey = `o${Math.random().toString(36).slice(2)}`;
+  {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
-    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = outbound;
+    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] =
+      outbound ?? nodeWorkerFetch(opts.network);
+    g.__cellsNetworks ??= {};
+    (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
   }
   // …and a bundle-local `console` that also feeds its Tail Workers.
   const consoleKey = logs ? `c${Math.random().toString(36).slice(2)}` : "";
@@ -305,7 +313,7 @@ export async function bundleWorker(
       ownModule(import.meta.dirname, "workers-globals"),
       ...(processKey ? ["cellb:process-global"] : []),
       ...(logs ? ["cellb:console"] : []),
-      ...(outbound ? ["cellb:fetch"] : []),
+      "cellb:fetch",
     ],
     plugins: [
       {
@@ -367,7 +375,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt};`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -390,7 +398,16 @@ export async function bundleWorker(
             path: ownModule(import.meta.dirname, "cloudflare-email"),
             external: true,
           }));
+          // The bundle's own `connect()`: within its internet service.
           b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
+            path: "sockets",
+            namespace: "cells-sockets",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "cells-sockets" }, () => ({
+            contents: `import { connectWithin } from "cellb:sockets"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]);`,
+            loader: "js",
+          }));
+          b.onResolve({ filter: /^cellb:sockets$/ }, () => ({
             path: ownModule(import.meta.dirname, "cloudflare-sockets"),
             external: true,
           }));
@@ -456,8 +473,13 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   // `env` and `exports` of the loaded code's `cloudflare:workers` are its own (WorkerCode.env).
   const env = code.env ?? {};
   const scope = workerScope(env);
+  // The project's internet service, when the loader gave its own as the default globalOutbound.
+  const network = (
+    code.globalOutbound as { [NETWORK_OPTIONS]?: NetworkOptions } | null | undefined
+  )?.[NETWORK_OPTIONS];
   const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
     scope,
+    network,
   })) as Record<string, unknown>;
   scope.bind({ env, exports: ctxExports(module, env) });
   return module;
@@ -504,6 +526,7 @@ export async function loadNodeProject(
         pedanticWpt,
         scope,
         rules: config.rules,
+        network: host.network,
         ...(ownEnv ? { processEnv: textVars } : {}),
       })
     : ({ default: {} } as WorkerModule);
@@ -517,6 +540,7 @@ export async function loadNodeProject(
     isolatedModules: nodeIsolatedLoader(() => host.storage, dataDir),
     assetFiles,
     ...host,
+    workerFetch: host.workerFetch ?? nodeWorkerFetch(host.network),
   });
   scope.bind(project.runtime);
   return { ...project, config };

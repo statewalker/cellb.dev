@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { build } from "esbuild";
+import type { NetworkOptions } from "../core/network.js";
 import { serveFilesApi } from "../ltx/files-rpc.js";
 import type { RemoteRuntime } from "../transport/cells-http.js";
 import { connectRuntime } from "../transport/port.js";
@@ -41,6 +42,8 @@ export interface NodeProjectShardsOptions {
    * files, so a later run may use another thread count.
    */
   files?: FilesApi;
+  /** The addresses the Worker's fetch(), connect() and WebSocket may reach (public by default). */
+  network?: NetworkOptions;
 }
 
 export interface NodeProjectShards {
@@ -119,6 +122,7 @@ export async function startProjectShards(
           shards: opts.shards,
           dir: opts.dir,
           data: opts.data && join(opts.data, `s${i}`),
+          network: opts.network,
         },
       }),
   );

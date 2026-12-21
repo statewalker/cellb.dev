@@ -198,6 +198,9 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/" },
     ],
     wsServer: true,
+    // workerd serve's internet service refuses 127.0.0.1 (the reference server), as CellB's
+    // does by default: the socket never opens and nothing is stored. celld connects.
+    judge: "workerd-serve",
   },
   cron: {
     steps: [{ path: "/" }, { waitMs: 65_000 }],

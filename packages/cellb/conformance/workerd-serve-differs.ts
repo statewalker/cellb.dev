@@ -7,10 +7,6 @@ export const differs: Record<string, string> = {
   // statewalker/cellb.dev#274: what keeps sql-test.js's `default` from passing as on workerd serve.
   "wd-sql-default":
     "workerd's SQLite is patched to pass JSON subtypes through subqueries (patches/sqlite/0005-legacy-subquery-subtypes.patch) and limits compound SELECTs to 5 terms (sqlite3_limit), neither of which node:sqlite can do; workerd serve itself stops at `gc()` (ReferenceError), which the fetch rejection carries",
-  // Not a WebSocket difference: workerd serve with a wrangler.jsonc connects only to public
-  // addresses (its docs' cloudflare-compat.md), so its socket to the 127.0.0.1 reference server
-  // never opens and nothing is stored. CellB lets Worker code reach loopback (#388).
-  wsclient: "loopback: workerd serve refuses to connect to 127.0.0.1, CellB connects",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
   "wd-actor-cross-context-promise":
     "a promise settled from another request runs its continuation during blockConcurrencyWhile(): JavaScript runs a native promise's reactions when it is resolved, and only workerd's isolate can queue them behind the input lock (statewalker/cellb.dev#339)",

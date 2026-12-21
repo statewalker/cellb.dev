@@ -12,6 +12,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { filesApiLtxLog } from "../adapters/files-ltx.js";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import type { NetworkOptions } from "../core/network.js";
 import { shardOf } from "../core/shard.js";
 import { rpcFilesClient } from "../ltx/files-rpc.js";
 import { linkOverPort, serveRuntime } from "../transport/port.js";
@@ -31,11 +32,12 @@ if (import.meta.filename.endsWith(".ts"))
       }`)}`,
   );
 
-const { shard, shards, dir, data } = workerData as {
+const { shard, shards, dir, data, network } = workerData as {
   shard: number;
   shards: number;
   dir: string;
   data?: string;
+  network?: NetworkOptions;
 };
 
 interface Wiring {
@@ -61,6 +63,7 @@ parent.once("message", async (m: Wiring) => {
       files = new NodeFilesApi({ rootDir: join(data, "files") });
     }
     const { runtime } = await loadNodeProject(dir, {
+      network,
       // With the main thread's FilesApi, its log is the cells' truth: they are restored into
       // temporary files at each run. A cell file kept in `data` from an earlier run (another
       // thread count) could be older than the log, and without a lease the object host would
