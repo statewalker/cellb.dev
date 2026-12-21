@@ -10,6 +10,7 @@ import {
   crossRequestPromises,
   network,
   pedanticWpt,
+  scopeCaches,
   standardBinaryType,
 } from "cellb:compat";
 import {
@@ -23,12 +24,14 @@ import {
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
+  workerCaches,
   workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
+  Cache,
+  CacheStorage,
   CloseEvent,
-  caches,
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
@@ -43,6 +46,13 @@ const NativePromise = globalThis.Promise;
  * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase.
  */
 export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
+
+/**
+ * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, which its scope binds to its
+ * runtime's cache service ("cellb:compat"'s `scopeCaches`), its matches of its `Response`; code
+ * without a scope has no cache (`No Cache was configured`).
+ */
+export const caches = workerCaches(scopeCaches, Response);
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client

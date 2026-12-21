@@ -700,8 +700,6 @@ const cases = {
     // Compressed with gzip when stored (the size is the compressed one), decompressed when matched.
     await put("gzip", { "Content-Encoding": "gzip" });
     await put("gzipLonger", { "Content-Encoding": "gzip" }, "a".repeat(1000) + "b".repeat(1000));
-    await put("gzipEmpty", { "Content-Encoding": "gzip" }, "");
-    await put("gzipNull", { "Content-Encoding": "gzip" }, null);
     // Only `gzip` and `br`, exactly, are encodings a body is compressed with.
     await put("gzipUpper", { "Content-Encoding": "GZIP" });
     await put("gzipList", { "Content-Encoding": "gzip, identity" });
@@ -718,6 +716,18 @@ const cases = {
     // A matched response stays compressed when it is put again.
     await settle(async () => c.put(`${u}/gzipAgain`, await c.match(`${u}/gzip`)));
     out.gzipAgain = await settle(async () => describe(await c.match(`${u}/gzipAgain`)));
+    return out;
+  },
+
+  // A body of no bytes is stored as none, which then does not decompress.
+  async "encoding-empty"(c, u) {
+    const out = {};
+    for (const [name, body] of Object.entries({ gzipEmpty: "", gzipNull: null })) {
+      const key = `${u}/${name}`;
+      const headers = { ...HOUR, "Content-Encoding": "gzip" };
+      out[`${name} put`] = await settle(() => c.put(key, new Response(body, { headers })));
+      out[name] = await settle(async () => describe(await c.match(key)));
+    }
     return out;
   },
 

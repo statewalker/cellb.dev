@@ -721,11 +721,21 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/encoding" }, { path: "/limits" }],
     judge: "workerd-serve",
   },
+  // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
+  "cache-api-gzip-empty": {
+    project: "cache-api",
+    steps: [{ path: "/encoding-empty" }],
+    judge: "workerd-serve",
+    browserGap:
+      "Chromium's Response.text() rejects with its own `TypeError: Failed to fetch` when the body's stream errors, where workerd rejects with the stream's error (`Gzip compressed stream ended prematurely.`) (docs/gaps.md)",
+  },
   // A body put with `Content-Encoding: br` is stored compressed with Brotli.
   "cache-api-brotli": {
     project: "cache-api",
     steps: [{ path: "/brotli" }],
     judge: "workerd-serve",
+    browserGap:
+      "Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md)",
   },
 };
 

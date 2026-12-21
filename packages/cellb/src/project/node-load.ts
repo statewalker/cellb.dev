@@ -226,13 +226,16 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
+  const Response = webSocketFlagsOf(config).pedanticWpt
+    ? workersGlobals.PedanticWorkersResponse
+    : workersGlobals.WorkersResponse;
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
     Request: workersGlobals.WorkersRequest,
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.caches, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),

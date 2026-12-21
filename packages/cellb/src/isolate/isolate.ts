@@ -189,7 +189,7 @@ export function serveIsolate(
           );
         }) as typeof fetch;
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
-      scope.bind({ env, exports }); // read while the module is evaluated
+      scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
       exports = ctxExports(module, env);
       scope.bind({ env, exports });

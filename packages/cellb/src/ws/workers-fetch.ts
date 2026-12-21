@@ -211,12 +211,31 @@ export function hostRequestInit(init?: RequestInit | null): RequestInit | undefi
 }
 
 /**
+ * The `cf` a Request was made with, as workerd keeps it (cloned through JSON): what the Cache API
+ * reads its `cacheKey` from.
+ */
+const requestCfs = new WeakMap<Request, unknown>();
+
+/** The `cf` of `req`: the one it was made with, else its own (an incoming request's). */
+export const requestCf = (req: Request): unknown =>
+  requestCfs.has(req) ? requestCfs.get(req) : (req as { cf?: unknown }).cf;
+
+/**
  * workerd's `Request`: its headers are the text Worker code set (kept as UTF-8, as the host
  * holds bytes), and any host Request is one (`instanceof Request`).
  */
 export class WorkersRequest extends CellsRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
     super(input, hostRequestInit(init));
+    // The init's `cf`, else the input Request's, as workerd's constructor takes it.
+    const given = (init as { cf?: unknown } | null | undefined)?.cf;
+    const cf = given ?? (input instanceof HostRequest ? requestCf(input) : undefined);
+    if (cf !== undefined && cf !== null)
+      try {
+        requestCfs.set(this, JSON.parse(JSON.stringify(cf)));
+      } catch {
+        // One that is no JSON is not a cache key either.
+      }
   }
 
   override get headers(): Headers {
@@ -225,13 +244,64 @@ export class WorkersRequest extends CellsRequest {
 
   override clone(): Request {
     const copy = presentRequest(super.clone());
+    if (requestCfs.has(this)) requestCfs.set(copy, requestCfs.get(this));
     // workerd's clone keeps the guard of the headers it copies.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     return copy;
   }
 }
 
-type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
+type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null; encodeBody?: string };
+
+/**
+ * Responses made with `encodeBody: "manual"`: their body is sent as it is, already encoded as
+ * their `Content-Encoding` says (workerd's `BodyEncoding::MANUAL`).
+ */
+const manualBodies = new WeakSet<Response>();
+
+/** Whether `res` is sent without encoding its body as its `Content-Encoding` says. */
+export const encodesBodyManually = (res: Response): boolean => manualBodies.has(res);
+
+/**
+ * The length of each response's body that was known when the response was made (a body that is
+ * no stream), as workerd's `Body::tryGetLength` knows it: what it sends as `Content-Length`.
+ */
+const bodyLengths = new WeakMap<Response, number>();
+
+/** The length of `res`'s body, if it was known when `res` was made. */
+export const knownBodyLength = (res: Response): number | undefined => bodyLengths.get(res);
+
+/** `res`, whose body is known to be `length` bytes long (a response read with its length). */
+export function withKnownBodyLength<R extends Response>(res: R, length: number): R {
+  bodyLengths.set(res, length);
+  return res;
+}
+
+/** The UTF-8 length of `text`, a lone surrogate as the three bytes U+FFFD takes. */
+function utf8Length(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+      n += 4;
+      i++;
+    } else n += 3;
+  }
+  return n;
+}
+
+/** The length of a body given to a Response, if it is no stream. */
+function lengthOfBody(body: unknown): number | undefined {
+  if (typeof body === "string") return utf8Length(body);
+  if (typeof body === "number" || typeof body === "boolean" || typeof body === "bigint")
+    return utf8Length(`${body}`);
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return body.byteLength;
+  if (typeof Blob === "function" && body instanceof Blob) return body.size;
+  if (body instanceof URLSearchParams) return utf8Length(body.toString());
+  return undefined;
+}
 
 /**
  * A ResponseInit (or a Response, whose status, status text, headers and WebSocket workerd
@@ -241,7 +311,7 @@ type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
 function hostResponseInit(
   init: WorkersResponseInit | Response | null | undefined,
   pedantic: boolean,
-): { init: WorkersResponseInit; text?: string; empty?: boolean } {
+): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean } {
   if (init === undefined || init === null) return { init: {} };
   if (init instanceof HostResponse) {
     const text = statusTexts.get(init);
@@ -254,11 +324,19 @@ function hostResponseInit(
       },
       text,
       empty: emptyStatusTexts.has(init),
+      manual: manualBodies.has(init),
     };
   }
   const given = init.statusText;
   const bytes = given === undefined ? undefined : utf8Bytes(checkStatusText(`${given}`, pedantic));
   const statusText = bytes === undefined ? undefined : hostReasonBytes(bytes);
+  let manual = false;
+  if (init.encodeBody !== undefined) {
+    const encodeBody = `${init.encodeBody}`;
+    if (encodeBody === "manual") manual = true;
+    else if (encodeBody !== "automatic")
+      throw new TypeError(`encodeBody: unexpected value: ${encodeBody}`);
+  }
   return {
     init: {
       status: init.status,
@@ -268,6 +346,7 @@ function hostResponseInit(
     },
     text: statusText === bytes ? undefined : utf8Text(bytes as string),
     empty: bytes === "",
+    manual,
   };
 }
 
@@ -283,9 +362,12 @@ export class WorkersResponse extends CellsResponse {
   constructor(body?: BodyInit | null, init?: WorkersResponseInit | Response) {
     const pedantic = (new.target as typeof WorkersResponse | undefined)?.pedanticStatusText;
     const host = hostResponseInit(init, pedantic === true);
+    const length = body === undefined || body === null ? undefined : lengthOfBody(body);
     super(body, host.init);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
+    if (host.manual) manualBodies.add(this);
+    if (length !== undefined && this.body !== null) bodyLengths.set(this, length);
     // A browser's response keeps its headers as its own (CellsResponse): they present text too.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
     if (own?.value) presentHeaders(own.value as Headers);
@@ -307,6 +389,9 @@ export class WorkersResponse extends CellsResponse {
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
     if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
+    if (manualBodies.has(this)) manualBodies.add(copy);
+    const length = bodyLengths.get(this);
+    if (length !== undefined) bodyLengths.set(copy, length);
     for (const k of ["headers", "cf", "url"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
@@ -337,6 +422,7 @@ export class WorkersResponse extends CellsResponse {
           // A status text only if the response has one: unset stays unset (workerd's Maybe).
           ...(hasStatusText(from) ? { statusText: statusTextOf(from) } : {}),
           webSocket: (from as { webSocket?: CfWebSocket | null }).webSocket ?? null,
+          encodeBody: manualBodies.has(from) ? "manual" : "automatic",
         }
       : init;
     return new Self(json ?? "undefined", { ...dict, headers });

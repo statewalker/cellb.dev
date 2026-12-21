@@ -1,6 +1,15 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import workerdBinary from "workerd";
+import { validCacheUrl } from "../src/bindings/cache.js";
 import {
   CacheDirectory,
   entryName,
@@ -14,6 +23,14 @@ import {
   parseRecord,
   recordHead,
 } from "../src/bindings/cache-directory.js";
+import { buildProject, loadProject } from "../src/node.js";
+import {
+  encodesBodyManually,
+  knownBodyLength,
+  requestCf,
+  WorkersRequest,
+  WorkersResponse,
+} from "../src/ws/workers-fetch.js";
 
 // The Cache API as `workerd serve` keeps it (statewalker/cellb.dev#534): workerd's `cache`
 // service (server/services/cache.rs), the backend its `caches` speak to. These are workerd's own
@@ -437,6 +454,365 @@ describe("workerd's cache service over a FilesApi", () => {
     expect(await text((await cache.get(URL_KEY))?.body ?? null)).toBe("d");
     expect(await text((await cache.get(named))?.body ?? null)).toBe("n");
   });
+});
+
+// =======================================================================================
+// The API (bindings/cache.ts), and where a project keeps its entries
+
+describe("what the Cache API reads of its keys, Requests and Responses", () => {
+  it("takes as keys the URLs kj's parser takes for a proxy request", () => {
+    // As workerd serve answered (the scenario cache-api's /keys): a scheme, `//`, an authority
+    // of host characters without user info, and a fragment only after the path.
+    const valid = [
+      "file:///x",
+      "foo://bar/",
+      "foo://bar?x#y",
+      "http://[::1]/",
+      "http://a/%zz",
+      "http://a/ä",
+      "ws://a/",
+      "http://a/#a b",
+      "http://:@a/",
+      "https://a/?q=ä",
+      "http://a:8080/",
+      "http://1.2.3.4/",
+      "http://a_b/",
+      "http://a/|",
+      "http://a/{}",
+      "http://a/^",
+    ];
+    const invalid = ["foo:bar", "http://user@a/", "about:blank", "data:,x", "blob:http://a/b"];
+    for (const url of valid) expect([url, validCacheUrl(new URL(url).href)]).toEqual([url, true]);
+    for (const url of invalid)
+      expect([url, validCacheUrl(new URL(url).href)]).toEqual([url, false]);
+    // kj's: a fragment right after the authority is none of the path's.
+    expect(validCacheUrl("foo://bar#x")).toBe(false);
+  });
+
+  it("a Request keeps the cf it was made with, cloned as JSON", () => {
+    const cf = { cacheKey: "custom", nested: { n: 1 } };
+    const req = new WorkersRequest("https://example.com/", { cf } as RequestInit);
+    cf.cacheKey = "changed";
+    expect(requestCf(req)).toEqual({ cacheKey: "custom", nested: { n: 1 } });
+    expect(requestCf(req.clone())).toEqual({ cacheKey: "custom", nested: { n: 1 } });
+    expect(requestCf(new WorkersRequest(req))).toEqual({ cacheKey: "custom", nested: { n: 1 } });
+    const other = new WorkersRequest(req, { cf: { cacheKey: "other" } } as RequestInit);
+    expect(requestCf(other)).toEqual({ cacheKey: "other" });
+    expect(requestCf(new WorkersRequest("https://example.com/"))).toBeUndefined();
+  });
+
+  it("a Response keeps its encodeBody, and the length of a body that is no stream", () => {
+    const manual = new WorkersResponse("x", { encodeBody: "manual" } as ResponseInit);
+    expect(encodesBodyManually(manual)).toBe(true);
+    expect(encodesBodyManually(manual.clone())).toBe(true);
+    expect(encodesBodyManually(new WorkersResponse("y", manual))).toBe(true);
+    expect(encodesBodyManually(WorkersResponse.json(1, manual))).toBe(true);
+    const automatic = new WorkersResponse("x", { encodeBody: "automatic" } as ResponseInit);
+    expect(encodesBodyManually(automatic)).toBe(false);
+    expect(
+      () => new WorkersResponse("x", { encodeBody: "gzip" } as unknown as ResponseInit),
+    ).toThrow(new TypeError("encodeBody: unexpected value: gzip"));
+    expect(knownBodyLength(new WorkersResponse("héllo \u{1f600} \ud800"))).toBe(15);
+    expect(knownBodyLength(new WorkersResponse(new Uint8Array(5)))).toBe(5);
+    expect(knownBodyLength(new WorkersResponse(new Blob(["abc"])))).toBe(3);
+    expect(knownBodyLength(new WorkersResponse(new URLSearchParams("a=b c")))).toBe(5);
+    expect(knownBodyLength(new WorkersResponse("abc").clone())).toBe(3);
+    expect(knownBodyLength(new WorkersResponse(new Response("abc").body))).toBeUndefined();
+    expect(knownBodyLength(new WorkersResponse(null))).toBeUndefined();
+  });
+});
+
+const temps: string[] = [];
+const temp = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(d);
+  return d;
+};
+afterAll(() => {
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+/**
+ * A Worker that puts, matches and deletes `?key=` in `caches.default`, or in `?cache=`'s cache;
+ * `/loaded` asks the same of code a Worker Loader runs.
+ */
+const CACHE_WORKER = `export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const name = url.searchParams.get("cache");
+    const cache = name === null ? caches.default : await caches.open(name);
+    const key = "https://example.com/" + (url.searchParams.get("key") ?? "k");
+    const encoding = url.searchParams.get("encoding");
+    switch (url.pathname) {
+      case "/put": {
+        const headers = { "Cache-Control": "max-age=600" };
+        if (encoding) headers["Content-Encoding"] = encoding;
+        await cache.put(key, new Response(url.searchParams.get("body") ?? "body", { headers }));
+        return new Response("stored");
+      }
+      case "/match": {
+        const r = await cache.match(key);
+        if (!r) return new Response("miss");
+        return new Response(r.headers.get("cf-cache-status") + " " + r.headers.get("content-length") + " " + (await r.text()));
+      }
+      case "/delete":
+        return new Response(String(await cache.delete(key)));
+      case "/loaded": {
+        const code = "export default { async fetch() { try { await caches.default.match('https://example.com/'); return new Response('no error'); } catch (e) { return new Response(e.name + ': ' + e.message); } } };";
+        const w = env.LOADER.get("w", () => ({ compatibilityDate: "2026-01-01", mainModule: "m.js", modules: { "m.js": code } }));
+        return w.getEntrypoint().fetch("http://w/");
+      }
+    }
+    return new Response("no such path", { status: 404 });
+  },
+};
+`;
+const CACHE_CONFIG = {
+  name: "cache-api",
+  main: "index.js",
+  compatibility_date: "2026-01-01",
+  worker_loaders: [{ binding: "LOADER" }],
+};
+
+/** A project folder of CACHE_WORKER (`loaders`: with its Worker Loader binding). */
+function cacheProject(loaders = true): string {
+  const dir = temp("p534-project-");
+  const { worker_loaders, ...config } = CACHE_CONFIG;
+  writeFileSync(
+    join(dir, "wrangler.jsonc"),
+    JSON.stringify(loaders ? { ...config, worker_loaders } : config, null, 2),
+  );
+  writeFileSync(join(dir, "index.js"), CACHE_WORKER);
+  return dir;
+}
+
+type Project = Awaited<ReturnType<typeof loadProject>>;
+const ask = async (project: Project, path: string) =>
+  (await project.fetch(new Request(`http://x${path}`))).text();
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const KEY = "https://example.com/k";
+
+describe("caches in a project", () => {
+  it("keeps entries in memory without a data directory", async () => {
+    const dir = cacheProject();
+    const project = await loadProject(dir);
+    try {
+      expect(await ask(project, "/match")).toBe("miss");
+      expect(await ask(project, "/put?body=one")).toBe("stored");
+      expect(await ask(project, "/match")).toBe("HIT 3 one");
+      // A named cache is apart from the default one, and from the other named ones.
+      expect(await ask(project, "/match?cache=n")).toBe("miss");
+      expect(await ask(project, "/put?cache=n&body=named")).toBe("stored");
+      expect(await ask(project, "/match?cache=n")).toBe("HIT 5 named");
+      expect(await ask(project, "/match?cache=m")).toBe("miss");
+      expect(await ask(project, "/match")).toBe("HIT 3 one");
+      // Compressed as it is stored, decompressed as it is read.
+      expect(await ask(project, "/put?key=z&encoding=gzip&body=zipped")).toBe("stored");
+      expect(await ask(project, "/match?key=z")).toMatch(/^HIT \d+ zipped$/);
+      expect(await ask(project, "/delete")).toBe("true");
+      expect(await ask(project, "/delete")).toBe("false");
+      expect(await ask(project, "/match")).toBe("miss");
+    } finally {
+      await project.close();
+    }
+    const again = await loadProject(dir);
+    try {
+      expect(await ask(again, "/match?cache=n")).toBe("miss");
+    } finally {
+      await again.close();
+    }
+  });
+
+  it("keeps entries in <data>/cache as workerd serve does, across a reload", async () => {
+    const dir = cacheProject();
+    const data = temp("p534-data-");
+    const first = await loadProject(dir, { data, format: "workerd" });
+    try {
+      expect(await ask(first, "/put?body=kept")).toBe("stored");
+      expect(await ask(first, "/put?cache=n&body=named")).toBe("stored");
+    } finally {
+      await first.close();
+    }
+    const entry = readFileSync(join(data, "cache", "default", sha256(KEY)), "latin1");
+    expect(entry).toMatch(/^\d{13}\r\nHTTP\/1\.1 200 OK\r\n/);
+    expect(entry.endsWith("\r\n\r\nkept")).toBe(true);
+    expect(existsSync(join(data, "cache", sha256("n"), sha256(KEY)))).toBe(true);
+    expect(existsSync(join(data, "files", "cache"))).toBe(false);
+    const second = await loadProject(dir, { data, format: "workerd" });
+    try {
+      expect(await ask(second, "/match")).toBe("HIT 4 kept");
+      expect(await ask(second, "/match?cache=n")).toBe("HIT 5 named");
+    } finally {
+      await second.close();
+    }
+  });
+
+  it("in celld's storage format, in the project's files (<data>/files/cache)", async () => {
+    const dir = cacheProject();
+    const data = temp("p534-celld-");
+    const first = await loadProject(dir, { data, format: "celld" });
+    try {
+      expect(await ask(first, "/put?body=kept")).toBe("stored");
+    } finally {
+      await first.close();
+    }
+    expect(existsSync(join(data, "files", "cache", "default", sha256(KEY)))).toBe(true);
+    expect(existsSync(join(data, "cache"))).toBe(false);
+    const second = await loadProject(dir, { data, format: "celld" });
+    try {
+      expect(await ask(second, "/match")).toBe("HIT 4 kept");
+    } finally {
+      await second.close();
+    }
+  });
+
+  it("works in a cellb build folder", async () => {
+    const src = cacheProject(false);
+    const out = join(temp("p534-built-"), "out");
+    await buildProject(src, out);
+    const project = await loadProject(out);
+    try {
+      expect(await ask(project, "/put?body=built")).toBe("stored");
+      expect(await ask(project, "/match")).toBe("HIT 5 built");
+    } finally {
+      await project.close();
+    }
+  });
+
+  it("has none for code a Worker Loader runs", async () => {
+    const project = await loadProject(cacheProject());
+    try {
+      expect(await ask(project, "/loaded")).toBe("Error: No Cache was configured");
+    } finally {
+      await project.close();
+    }
+  });
+});
+
+// The same data directory, on the real `workerd serve` and on CellB: each reads the entries the
+// other put (an entry's file is its expiry, then the response as HTTP/1.1, then its body as it
+// was put, compressed as its Content-Encoding says).
+const bin =
+  typeof workerdBinary === "string"
+    ? workerdBinary
+    : (workerdBinary as unknown as { default: string }).default;
+const esbuild = (() => {
+  try {
+    const r = createRequire(createRequire(import.meta.url).resolve("esbuild"));
+    return r.resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`);
+  } catch {
+    return undefined;
+  }
+})();
+const freePort = () =>
+  new Promise<number>((res) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => res(port));
+    });
+  });
+
+/** Asks `workerd serve` (its state in `data`) each path in turn; answers the bodies. */
+async function onWorkerd(dir: string, data: string, paths: string[]): Promise<string[]> {
+  const port = await freePort();
+  const proc: ChildProcess = spawn(
+    bin,
+    [
+      "serve",
+      "--experimental",
+      join(dir, "wrangler.jsonc"),
+      "-s",
+      `http=127.0.0.1:${port}`,
+      "--data-dir",
+      data,
+    ],
+    {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, WORKERD_ESBUILD: esbuild },
+    },
+  );
+  let output = "";
+  await new Promise<void>((res, rej) => {
+    const on = (b: Buffer) => {
+      output += b;
+      if (output.includes("Listening on")) res();
+    };
+    proc.stdout?.on("data", on);
+    proc.stderr?.on("data", on);
+    proc.on("exit", (code) => rej(new Error(`workerd exited (${code}): ${output}`)));
+    setTimeout(() => rej(new Error(`workerd did not start: ${output}`)), 30_000);
+  });
+  proc.removeAllListeners("exit");
+  try {
+    const answers = [];
+    for (const path of paths)
+      answers.push(await (await fetch(`http://127.0.0.1:${port}${path}`)).text());
+    return answers;
+  } finally {
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    await exited;
+  }
+}
+
+describe.skipIf(!existsSync(bin))("caches between CellB and workerd serve", () => {
+  it("each reads what the other put in one data directory", async () => {
+    const dir = cacheProject(false);
+    const data = temp("p534-shared-");
+    const cellb = await loadProject(dir, { data, format: "workerd" });
+    try {
+      for (const path of [
+        "/put?key=a&body=from-cellb",
+        "/put?key=g&encoding=gzip&body=zipped-by-cellb",
+        "/put?key=b&encoding=br&body=brotli-by-cellb",
+        "/put?key=a&cache=n&body=named-by-cellb",
+      ])
+        expect(await ask(cellb, path)).toBe("stored");
+    } finally {
+      await cellb.close();
+    }
+    const fromCellb = readdirSync(join(data, "cache", "default")).sort();
+    expect(
+      await onWorkerd(dir, data, [
+        "/match?key=a",
+        "/match?key=g",
+        "/match?key=b",
+        "/match?key=a&cache=n",
+        "/put?key=w&body=from-workerd",
+        "/put?key=wg&encoding=gzip&body=zipped-by-workerd",
+        "/put?key=w&cache=n&body=named-by-workerd",
+        "/delete?key=a",
+      ]),
+    ).toEqual([
+      "HIT 10 from-cellb",
+      expect.stringMatching(/^HIT \d+ zipped-by-cellb$/),
+      expect.stringMatching(/^HIT \d+ brotli-by-cellb$/),
+      "HIT 14 named-by-cellb",
+      "stored",
+      "stored",
+      "stored",
+      "true",
+    ]);
+    // What workerd serve put is where CellB put its own.
+    expect(readdirSync(join(data, "cache", "default")).sort()).toEqual(
+      [
+        ...fromCellb.filter((f) => f !== sha256("https://example.com/a")),
+        sha256("https://example.com/w"),
+        sha256("https://example.com/wg"),
+      ].sort(),
+    );
+    const again = await loadProject(dir, { data, format: "workerd" });
+    try {
+      expect(await ask(again, "/match?key=w")).toBe("HIT 12 from-workerd");
+      expect(await ask(again, "/match?key=wg")).toMatch(/^HIT \d+ zipped-by-workerd$/);
+      expect(await ask(again, "/match?key=w&cache=n")).toBe("HIT 16 named-by-workerd");
+      expect(await ask(again, "/match?key=a")).toBe("miss");
+      expect(await ask(again, "/match?key=a&cache=n")).toBe("HIT 14 named-by-cellb");
+    } finally {
+      await again.close();
+    }
+  }, 120_000);
 });
 
 async function listAll(files: FilesApi): Promise<string[]> {

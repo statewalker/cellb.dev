@@ -17,26 +17,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "br"
-              ],
-              [
-                "content-length",
-                "24"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "br"],
+              ["content-length", "24"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli "

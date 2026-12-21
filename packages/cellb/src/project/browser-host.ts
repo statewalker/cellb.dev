@@ -418,13 +418,16 @@ async function importWorkerCode(
     // a site's modules.
     installAsyncContext();
   }
+  const Response = webSocketFlagsOf(config).pedanticWpt
+    ? workersGlobals.PedanticWorkersResponse
+    : workersGlobals.WorkersResponse;
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
     Request: workersGlobals.WorkersRequest,
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.caches, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,

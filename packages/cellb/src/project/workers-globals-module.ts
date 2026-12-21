@@ -8,7 +8,12 @@ import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
 
-export { cellsCaches as caches } from "../bindings/cache.js";
+export {
+  Cache,
+  CacheStorage,
+  unconfiguredCaches as caches,
+  workerCaches,
+} from "../bindings/cache.js";
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
   gatedClearInterval,

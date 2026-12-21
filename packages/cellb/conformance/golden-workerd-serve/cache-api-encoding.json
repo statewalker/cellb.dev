@@ -17,26 +17,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "gzip"
-              ],
-              [
-                "content-length",
-                "34"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "34"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"
@@ -53,49 +38,14 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "gzip"
-              ],
-              [
-                "content-length",
-                "37"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "37"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-          }
-        },
-        "gzipEmpty put": {
-          "resolved": "undefined"
-        },
-        "gzipEmpty": {
-          "rejected": {
-            "name": "TypeError",
-            "message": "Gzip compressed stream ended prematurely.",
-            "type": "TypeError"
-          }
-        },
-        "gzipNull put": {
-          "resolved": "undefined"
-        },
-        "gzipNull": {
-          "rejected": {
-            "name": "TypeError",
-            "message": "Gzip compressed stream ended prematurely.",
-            "type": "TypeError"
           }
         },
         "gzipUpper put": {
@@ -109,26 +59,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "GZIP"
-              ],
-              [
-                "content-length",
-                "14"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "GZIP"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"
@@ -145,26 +80,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "gzip, identity"
-              ],
-              [
-                "content-length",
-                "14"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip, identity"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"
@@ -181,26 +101,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "deflate"
-              ],
-              [
-                "content-length",
-                "14"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "deflate"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"
@@ -217,26 +122,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "identity"
-              ],
-              [
-                "content-length",
-                "14"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "identity"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"
@@ -254,22 +144,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "gzip"
-              ],
-              [
-                "content-length",
-                "32"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "32"]
             ],
             "bodyNull": false,
             "body": "hello manual"
@@ -283,26 +161,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-encoding",
-                "gzip"
-              ],
-              [
-                "content-length",
-                "34"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "34"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "hello encoding"

@@ -113,26 +113,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "x-key",
-              "value"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -146,26 +131,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "x-key",
-              "value"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -186,48 +156,21 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "two"
         },
         "binary": {
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "5"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "5"]
           ],
-          "bytes": [
-            0,
-            1,
-            2,
-            255,
-            128
-          ]
+          "bytes": [0, 1, 2, 255, 128]
         },
         "stream": {
           "resolved": "undefined"
@@ -239,18 +182,9 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"]
           ],
           "bodyNull": false,
           "body": "abcd"
@@ -262,18 +196,9 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "0"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"]
           ],
           "bodyNull": false,
           "body": ""
@@ -285,22 +210,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "0"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": ""
@@ -312,18 +225,9 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "0"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"]
           ],
           "bodyNull": true,
           "body": ""
@@ -335,26 +239,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "x-key",
-              "value"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -367,22 +256,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "1"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "x"
@@ -394,22 +271,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "1"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "x"
@@ -421,22 +286,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "1"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "x"
@@ -448,22 +301,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "1"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
             ],
             "bodyNull": false,
             "body": "x"
@@ -475,22 +316,10 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=3600"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "0"
-              ],
-              [
-                "location",
-                "/x"
-              ]
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "0"],
+              ["location", "/x"]
             ],
             "bodyNull": false,
             "body": ""
@@ -504,34 +333,13 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "age",
-              "5"
-            ],
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "content-type",
-              "text/html"
-            ],
-            [
-              "x-a",
-              "2"
-            ],
-            [
-              "x-b",
-              "1, 3"
-            ]
+            ["age", "5"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/html"],
+            ["x-a", "2"],
+            ["x-b", "1, 3"]
           ],
           "bodyNull": false,
           "body": "x"
@@ -697,22 +505,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "old"
@@ -737,26 +533,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -815,30 +596,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "must-revalidate"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "must-revalidate"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -861,26 +624,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -897,30 +645,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "public, max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "public, max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -949,26 +679,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -985,26 +700,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1021,30 +721,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1061,30 +743,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "public"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "public"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1101,30 +765,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1153,26 +799,11 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1201,34 +832,13 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ],
-              [
-                "pragma",
-                "no-cache"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["pragma", "no-cache"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1257,30 +867,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age="
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age="],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1297,30 +889,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=\"60\""
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age=\"60\""],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1337,30 +911,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "Max-Age = 60 , foo"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "Max-Age = 60 , foo"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1383,34 +939,13 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ],
-              [
-                "vary",
-                "Accept-Encoding"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["vary", "Accept-Encoding"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1427,34 +962,13 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ],
-              [
-                "x-hop",
-                "1"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["x-hop", "1"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1471,30 +985,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1511,30 +1007,12 @@
             "url": "",
             "redirected": false,
             "headers": [
-              [
-                "cache-control",
-                "max-age=60"
-              ],
-              [
-                "cf-cache-status",
-                "HIT"
-              ],
-              [
-                "content-length",
-                "4"
-              ],
-              [
-                "content-type",
-                "text/plain;charset=UTF-8"
-              ],
-              [
-                "date",
-                "Tue, 13 Sep 2022 12:00:00 GMT"
-              ],
-              [
-                "expires",
-                "Tue, 13 Sep 2022 12:01:00 GMT"
-              ]
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
             ],
             "bodyNull": false,
             "body": "body"
@@ -1549,22 +1027,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1576,22 +1042,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1604,22 +1058,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "immutable"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "immutable"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1632,22 +1074,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "s-maxage=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "s-maxage=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1659,26 +1089,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "date",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 11:43:20 GMT"
-            ]
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+            ["last-modified", "Tue, 13 Sep 2022 11:43:20 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1694,30 +1109,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "immutable"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "date",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ],
-            [
-              "expires",
-              "Tue, 13 Sep 2022 12:01:00 GMT"
-            ]
+            ["cache-control", "immutable"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+            ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1729,26 +1126,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "date",
-              "yesterday"
-            ]
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "yesterday"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1760,26 +1142,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "age",
-              "30"
-            ],
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["age", "30"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1792,26 +1159,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "age",
-              "x"
-            ],
-            [
-              "cache-control",
-              "max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["age", "x"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -1824,22 +1176,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "public, max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "public, max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "a"
@@ -1851,22 +1191,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "s-maxage=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "s-maxage=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "a"
@@ -1878,22 +1206,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "must-revalidate, max-age=60"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "must-revalidate, max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "a"
@@ -1918,26 +1234,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -1949,26 +1250,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -1980,26 +1266,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2011,30 +1282,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2046,30 +1299,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2081,30 +1316,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2116,26 +1333,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2147,26 +1349,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2178,26 +1365,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2209,30 +1381,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2244,30 +1398,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2279,26 +1415,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2310,26 +1431,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2341,26 +1447,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2372,26 +1463,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"thing\""
-            ],
-            [
-              "last-modified",
-              "Tue, 13 Sep 2022 12:00:00 GMT"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
           ],
           "bodyNull": true,
           "body": ""
@@ -2403,22 +1479,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -2430,22 +1494,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "etag",
-              "W/\"w\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["etag", "W/\"w\""]
           ],
           "bodyNull": true,
           "body": ""
@@ -2464,30 +1516,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-range",
-              "bytes 2-4/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-range", "bytes 2-4/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "234"
@@ -2499,30 +1533,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-range",
-              "bytes 7-9/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-range", "bytes 7-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "789"
@@ -2534,30 +1550,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "5"
-            ],
-            [
-              "content-range",
-              "bytes 5-9/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "5"],
+            ["content-range", "bytes 5-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "56789"
@@ -2569,26 +1567,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "282"
-            ],
-            [
-              "content-type",
-              "multipart/byteranges; boundary=workerd-boundary-<random>"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "282"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-3/10\r\n\r\n123\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 5-6/10\r\n\r\n56\r\n--workerd-boundary-<random>--"
@@ -2600,26 +1583,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "287"
-            ],
-            [
-              "content-type",
-              "multipart/byteranges; boundary=workerd-boundary-<random>"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "287"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-5/10\r\n\r\n12345\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 3-7/10\r\n\r\n34567\r\n--workerd-boundary-<random>--"
@@ -2631,26 +1599,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -2662,26 +1615,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "0123456789"
@@ -2693,26 +1631,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "0123456789"
@@ -2724,26 +1647,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "0123456789"
@@ -2755,30 +1663,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "content-range",
-              "bytes 2-2/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-range", "bytes 2-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "2"
@@ -2790,26 +1680,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -2821,26 +1696,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -2852,26 +1712,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "0123456789"
@@ -2883,30 +1728,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "2"
-            ],
-            [
-              "content-range",
-              "bytes 1-2/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 1-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "12"
@@ -2918,26 +1745,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "280"
-            ],
-            [
-              "content-type",
-              "multipart/byteranges; boundary=workerd-boundary-<random>"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "280"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-2/10\r\n\r\n12\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 4-4/10\r\n\r\n4\r\n--workerd-boundary-<random>--"
@@ -2949,26 +1761,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -2980,26 +1777,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3011,26 +1793,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3042,26 +1809,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3073,30 +1825,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "2"
-            ],
-            [
-              "content-range",
-              "bytes 8-9/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 8-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "89"
@@ -3108,26 +1842,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3139,26 +1858,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3170,26 +1874,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3201,26 +1890,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3232,22 +1906,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": true,
           "body": ""
@@ -3259,26 +1921,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": ""
@@ -3290,30 +1937,12 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "2"
-            ],
-            [
-              "content-range",
-              "bytes 1-2/10"
-            ],
-            [
-              "content-type",
-              "text/plain"
-            ],
-            [
-              "etag",
-              "\"e\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 1-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
           ],
           "bodyNull": false,
           "body": "12"
@@ -3325,22 +1954,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "226"
-            ],
-            [
-              "content-type",
-              "multipart/byteranges; boundary=workerd-boundary-<random>"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "226"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"]
           ],
           "bodyNull": false,
           "body": "--workerd-boundary-<random>\r\nContent-Range: bytes 0-0/4\r\n\r\n0\r\n--workerd-boundary-<random>\r\nContent-Range: bytes 2-3/4\r\n\r\n23\r\n--workerd-boundary-<random>--"
@@ -3352,22 +1969,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-range",
-              "bytes */0"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */0"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": ""
@@ -3379,22 +1984,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "0"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": ""
@@ -3415,22 +2008,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -3442,22 +2023,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "4"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "body"
@@ -4029,14 +2598,7 @@
           "keys",
           "constructor"
         ],
-        "cachesProto": [
-          "open",
-          "delete",
-          "match",
-          "has",
-          "keys",
-          "constructor"
-        ],
+        "cachesProto": ["open", "delete", "match", "has", "keys", "constructor"],
         "cacheGlobal": "function",
         "cacheStorageGlobal": "function",
         "newCache": {
@@ -4054,11 +2616,7 @@
           "message": "Illegal constructor",
           "type": "TypeError"
         },
-        "instances": [
-          true,
-          true,
-          true
-        ],
+        "instances": [true, true, true],
         "defaultOwn": {
           "writable": false,
           "enumerable": true,
@@ -4066,9 +2624,7 @@
           "get": "undefined",
           "value": "object"
         },
-        "cachesKeys": [
-          "default"
-        ],
+        "cachesKeys": ["default"],
         "cacheKeys": [],
         "match": {
           "writable": true,
@@ -4091,42 +2647,11 @@
           "get": "undefined",
           "value": "string"
         },
-        "tagValue": [
-          "Cache",
-          "CacheStorage"
-        ],
-        "lengths": [
-          0,
-          0,
-          0,
-          0,
-          0,
-          0
-        ],
-        "names": [
-          "match",
-          "put",
-          "delete",
-          "open",
-          "matchAll"
-        ],
-        "forInCache": [
-          "add",
-          "addAll",
-          "delete",
-          "match",
-          "put",
-          "matchAll",
-          "keys"
-        ],
-        "forInCaches": [
-          "default",
-          "open",
-          "delete",
-          "match",
-          "has",
-          "keys"
-        ],
+        "tagValue": ["Cache", "CacheStorage"],
+        "lengths": [0, 0, 0, 0, 0, 0],
+        "names": ["match", "put", "delete", "open", "matchAll"],
+        "forInCache": ["add", "addAll", "delete", "match", "put", "matchAll", "keys"],
+        "forInCaches": ["default", "open", "delete", "match", "has", "keys"],
         "json": "{\"default\":{}}",
         "defaultAssign": {
           "name": "TypeError",

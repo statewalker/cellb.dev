@@ -60,26 +60,11 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "15"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ],
-            [
-              "etag",
-              "\"p\""
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "15"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["etag", "\"p\""]
           ],
           "bodyNull": false,
           "body": "kept in default"
@@ -91,22 +76,10 @@
           "url": "",
           "redirected": false,
           "headers": [
-            [
-              "cache-control",
-              "max-age=3600"
-            ],
-            [
-              "cf-cache-status",
-              "HIT"
-            ],
-            [
-              "content-length",
-              "13"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "13"],
+            ["content-type", "text/plain;charset=UTF-8"]
           ],
           "bodyNull": false,
           "body": "kept in named"
