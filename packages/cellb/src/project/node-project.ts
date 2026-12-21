@@ -201,6 +201,7 @@ export async function bundleWorker(
   opts: {
     nodeCompat?: boolean;
     standardBinaryType?: boolean;
+    pedanticWpt?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -366,7 +367,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType};`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt};`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -482,6 +483,7 @@ export async function loadNodeProject(
   const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   const standardBinaryType = flags.includes("websocket_standard_binary_type");
+  const pedanticWpt = flags.includes("pedantic_wpt");
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
   const scope = workerScope(loadTimeEnv(config, host.ai));
@@ -499,6 +501,7 @@ export async function loadNodeProject(
     ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
         nodeCompat,
         standardBinaryType,
+        pedanticWpt,
         scope,
         rules: config.rules,
         ...(ownEnv ? { processEnv: textVars } : {}),
