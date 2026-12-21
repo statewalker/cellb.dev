@@ -1131,20 +1131,8 @@
             "headers": {}
           }
         },
-        "caller": [
-          "POST",
-          true,
-          "follow",
-          "http://x/to?status=301&to=%2Fecho",
-          "http://x/echo"
-        ],
-        "clone": [
-          "http://x/echo",
-          true,
-          "http://x/echo",
-          true,
-          false
-        ]
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
       }
     },
     {
@@ -2277,20 +2265,8 @@
             "headers": {}
           }
         },
-        "caller": [
-          "POST",
-          true,
-          "follow",
-          "http://x/to?status=301&to=%2Fecho",
-          "http://x/echo"
-        ],
-        "clone": [
-          "http://x/echo",
-          true,
-          "http://x/echo",
-          true,
-          false
-        ]
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
       }
     },
     {
@@ -2316,12 +2292,7 @@
           "redirected": true,
           "headers": "Can't modify immutable headers.",
           "echoed": "http://x/echo",
-          "manual": [
-            302,
-            "http://x/to?status=302&to=%2Fecho",
-            false,
-            "a redirect's body"
-          ]
+          "manual": [302, "http://x/to?status=302&to=%2Fecho", false, "a redirect's body"]
         },
         "self": {
           "status": 200,
@@ -2329,12 +2300,7 @@
           "redirected": true,
           "headers": "Can't modify immutable headers.",
           "echoed": "http://x/echo",
-          "manual": [
-            302,
-            "http://x/to?status=302&to=%2Fecho",
-            false,
-            "a redirect's body"
-          ]
+          "manual": [302, "http://x/to?status=302&to=%2Fecho", false, "a redirect's body"]
         }
       }
     }

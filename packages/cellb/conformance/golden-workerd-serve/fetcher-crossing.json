@@ -16,15 +16,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": true,
@@ -37,15 +31,9 @@
             "ctor": "Object",
             "error": false,
             "dom": false,
-            "own": [
-              "a"
-            ],
+            "own": ["a"],
             "text": "[object Object]",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": true,
@@ -57,11 +45,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": true,
@@ -74,11 +58,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": true,
@@ -88,16 +68,9 @@
             "message": "mine",
             "error": true,
             "dom": false,
-            "own": [
-              "name",
-              "extra"
-            ],
+            "own": ["name", "extra"],
             "text": "MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": true,
@@ -120,15 +93,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": false,
@@ -140,11 +107,7 @@
             "dom": false,
             "own": [],
             "text": "Error: why",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "object": {
             "same": false,
@@ -156,11 +119,7 @@
             "dom": false,
             "own": [],
             "text": "Error: #<Object>",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": false,
@@ -172,11 +131,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": false,
@@ -189,11 +144,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": false,
@@ -205,11 +156,7 @@
             "dom": false,
             "own": [],
             "text": "Error: MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": false,
@@ -221,11 +168,7 @@
             "dom": false,
             "own": [],
             "text": "Error: 42",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "nul": {
             "same": false,
@@ -237,11 +180,7 @@
             "dom": false,
             "own": [],
             "text": "Error: null",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           }
         },
         "timeoutWaiting": {
@@ -253,15 +192,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "timeoutBefore": {
           "same": true,
@@ -272,15 +205,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "staticAbort": {
           "same": true,
@@ -291,15 +218,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "requestSignal": {
           "same": true,
@@ -315,15 +236,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "secondHopString": {
           "same": false,
@@ -335,11 +250,7 @@
           "dom": false,
           "own": [],
           "text": "Error: hop reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "drain": {
           "same": false,
@@ -350,15 +261,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "drainString": {
           "same": false,
@@ -370,11 +275,7 @@
           "dom": false,
           "own": [],
           "text": "Error: drain reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBody": {
           "same": false,
@@ -385,15 +286,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "lateBodyString": {
           "same": false,
@@ -405,11 +300,7 @@
           "dom": false,
           "own": [],
           "text": "Error: late reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBodyError": {
           "same": false,
@@ -421,11 +312,7 @@
           "dom": false,
           "own": [],
           "text": "RangeError: late error",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "readyBody": {
           "same": false,
@@ -436,15 +323,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "control": {
           "resolved": 200,
@@ -461,62 +342,19 @@
         "requestHeaders": {
           "side": "hop",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
         },
         "requestHeadersPost": {
           "side": "hop",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
         },
-        "responseHeaders": [
-          [
-            "x-empty",
-            ""
-          ],
-          [
-            "x-full",
-            "1"
-          ]
-        ],
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
         "responseLength": [
-          [
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
-          ],
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
           "abc"
         ],
-        "responseStream": [
-          [],
-          "stream"
-        ],
+        "responseStream": [[], "stream"],
         "frames": {
           "get": {
             "ok": {
@@ -737,15 +575,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": true,
@@ -758,15 +590,9 @@
             "ctor": "Object",
             "error": false,
             "dom": false,
-            "own": [
-              "a"
-            ],
+            "own": ["a"],
             "text": "[object Object]",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": true,
@@ -778,11 +604,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": true,
@@ -795,11 +617,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": true,
@@ -809,16 +627,9 @@
             "message": "mine",
             "error": true,
             "dom": false,
-            "own": [
-              "name",
-              "extra"
-            ],
+            "own": ["name", "extra"],
             "text": "MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": true,
@@ -841,15 +652,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": false,
@@ -861,11 +666,7 @@
             "dom": false,
             "own": [],
             "text": "Error: why",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "object": {
             "same": false,
@@ -877,11 +678,7 @@
             "dom": false,
             "own": [],
             "text": "Error: #<Object>",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": false,
@@ -893,11 +690,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": false,
@@ -910,11 +703,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": false,
@@ -926,11 +715,7 @@
             "dom": false,
             "own": [],
             "text": "Error: MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": false,
@@ -942,11 +727,7 @@
             "dom": false,
             "own": [],
             "text": "Error: 42",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "nul": {
             "same": false,
@@ -958,11 +739,7 @@
             "dom": false,
             "own": [],
             "text": "Error: null",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           }
         },
         "timeoutWaiting": {
@@ -974,15 +751,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "timeoutBefore": {
           "same": true,
@@ -993,15 +764,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "staticAbort": {
           "same": true,
@@ -1012,15 +777,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "requestSignal": {
           "same": true,
@@ -1036,15 +795,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "secondHopString": {
           "same": false,
@@ -1056,11 +809,7 @@
           "dom": false,
           "own": [],
           "text": "Error: hop reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "drain": {
           "same": false,
@@ -1071,15 +820,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "drainString": {
           "same": false,
@@ -1091,11 +834,7 @@
           "dom": false,
           "own": [],
           "text": "Error: drain reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBody": {
           "same": false,
@@ -1106,15 +845,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "lateBodyString": {
           "same": false,
@@ -1126,11 +859,7 @@
           "dom": false,
           "own": [],
           "text": "Error: late reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBodyError": {
           "same": false,
@@ -1142,11 +871,7 @@
           "dom": false,
           "own": [],
           "text": "RangeError: late error",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "readyBody": {
           "same": false,
@@ -1157,15 +882,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "control": {
           "resolved": 200,
@@ -1182,62 +901,19 @@
         "requestHeaders": {
           "side": "default",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
         },
         "requestHeadersPost": {
           "side": "default",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
         },
-        "responseHeaders": [
-          [
-            "x-empty",
-            ""
-          ],
-          [
-            "x-full",
-            "1"
-          ]
-        ],
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
         "responseLength": [
-          [
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
-          ],
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
           "abc"
         ],
-        "responseStream": [
-          [],
-          "stream"
-        ],
+        "responseStream": [[], "stream"],
         "frames": {
           "get": {
             "ok": {
@@ -1458,15 +1134,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": true,
@@ -1479,15 +1149,9 @@
             "ctor": "Object",
             "error": false,
             "dom": false,
-            "own": [
-              "a"
-            ],
+            "own": ["a"],
             "text": "[object Object]",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": true,
@@ -1499,11 +1163,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": true,
@@ -1516,11 +1176,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": true,
@@ -1530,16 +1186,9 @@
             "message": "mine",
             "error": true,
             "dom": false,
-            "own": [
-              "name",
-              "extra"
-            ],
+            "own": ["name", "extra"],
             "text": "MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": true,
@@ -1562,15 +1211,9 @@
             "code": 20,
             "error": true,
             "dom": true,
-            "own": [
-              "retryable"
-            ],
+            "own": ["retryable"],
             "text": "AbortError: The operation was aborted",
-            "flags": [
-              true,
-              null,
-              null
-            ]
+            "flags": [true, null, null]
           },
           "string": {
             "same": false,
@@ -1582,11 +1225,7 @@
             "dom": false,
             "own": [],
             "text": "Error: why",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "object": {
             "same": false,
@@ -1598,11 +1237,7 @@
             "dom": false,
             "own": [],
             "text": "Error: #<Object>",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "error": {
             "same": false,
@@ -1614,11 +1249,7 @@
             "dom": false,
             "own": [],
             "text": "RangeError: boom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "dom": {
             "same": false,
@@ -1631,11 +1262,7 @@
             "dom": true,
             "own": [],
             "text": "SyntaxError: custom",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "custom": {
             "same": false,
@@ -1647,11 +1274,7 @@
             "dom": false,
             "own": [],
             "text": "Error: MyError: mine",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "number": {
             "same": false,
@@ -1663,11 +1286,7 @@
             "dom": false,
             "own": [],
             "text": "Error: 42",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           },
           "nul": {
             "same": false,
@@ -1679,11 +1298,7 @@
             "dom": false,
             "own": [],
             "text": "Error: null",
-            "flags": [
-              null,
-              null,
-              null
-            ]
+            "flags": [null, null, null]
           }
         },
         "timeoutWaiting": {
@@ -1695,15 +1310,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "timeoutBefore": {
           "same": true,
@@ -1714,15 +1323,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "staticAbort": {
           "same": true,
@@ -1733,15 +1336,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "requestSignal": {
           "same": true,
@@ -1757,15 +1354,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "secondHopString": {
           "same": false,
@@ -1777,11 +1368,7 @@
           "dom": false,
           "own": [],
           "text": "Error: hop reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "drain": {
           "same": false,
@@ -1792,15 +1379,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "drainString": {
           "same": false,
@@ -1812,11 +1393,7 @@
           "dom": false,
           "own": [],
           "text": "Error: drain reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBody": {
           "same": false,
@@ -1827,15 +1404,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "lateBodyString": {
           "same": false,
@@ -1847,11 +1418,7 @@
           "dom": false,
           "own": [],
           "text": "Error: late reason",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "lateBodyError": {
           "same": false,
@@ -1863,11 +1430,7 @@
           "dom": false,
           "own": [],
           "text": "RangeError: late error",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "readyBody": {
           "same": false,
@@ -1878,15 +1441,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "control": {
           "resolved": 200,
@@ -1903,62 +1460,19 @@
         "requestHeaders": {
           "side": "object",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
         },
         "requestHeadersPost": {
           "side": "object",
           "url": "http://x/headers",
-          "headers": [
-            [
-              "content-length",
-              "1"
-            ],
-            [
-              "x-empty",
-              ""
-            ],
-            [
-              "x-forwarded-for",
-              ""
-            ]
-          ]
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
         },
-        "responseHeaders": [
-          [
-            "x-empty",
-            ""
-          ],
-          [
-            "x-full",
-            "1"
-          ]
-        ],
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
         "responseLength": [
-          [
-            [
-              "content-length",
-              "3"
-            ],
-            [
-              "content-type",
-              "text/plain;charset=UTF-8"
-            ]
-          ],
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
           "abc"
         ],
-        "responseStream": [
-          [],
-          "stream"
-        ],
+        "responseStream": [[], "stream"],
         "frames": {
           "get": {
             "ok": {
@@ -2179,11 +1693,7 @@
           "dom": false,
           "own": [],
           "text": "Error: [object Array]",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "instance": {
           "same": false,
@@ -2195,11 +1705,7 @@
           "dom": false,
           "own": [],
           "text": "Error: #<Thing>",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "nullProto": {
           "same": false,
@@ -2211,11 +1717,7 @@
           "dom": false,
           "own": [],
           "text": "Error: [object Object]",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "date": {
           "same": false,
@@ -2227,11 +1729,7 @@
           "dom": false,
           "own": [],
           "text": "Error: [object Date]",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "boolean": {
           "same": false,
@@ -2243,11 +1741,7 @@
           "dom": false,
           "own": [],
           "text": "Error: true",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "bigint": {
           "same": false,
@@ -2259,11 +1753,7 @@
           "dom": false,
           "own": [],
           "text": "Error: 10",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "emptyMessage": {
           "same": false,
@@ -2275,11 +1765,7 @@
           "dom": false,
           "own": [],
           "text": "RangeError",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "emptyName": {
           "same": false,
@@ -2291,11 +1777,7 @@
           "dom": false,
           "own": [],
           "text": "Error: nameless",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "errorLike": {
           "same": false,
@@ -2307,11 +1789,7 @@
           "dom": false,
           "own": [],
           "text": "Error: #<Object>",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "tagged": {
           "same": false,
@@ -2323,11 +1801,7 @@
           "dom": false,
           "own": [],
           "text": "Error: #<Object>",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "ownToString": {
           "same": false,
@@ -2339,11 +1813,7 @@
           "dom": false,
           "own": [],
           "text": "Error: [object Object]",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "typeErrorText": {
           "same": false,
@@ -2355,11 +1825,7 @@
           "dom": false,
           "own": [],
           "text": "Error: TypeError: tricky",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "typeError": {
           "same": false,
@@ -2371,11 +1837,7 @@
           "dom": false,
           "own": [],
           "text": "TypeError: typed",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "aggregate": {
           "same": false,
@@ -2387,11 +1849,7 @@
           "dom": false,
           "own": [],
           "text": "AggregateError: agg",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "syntax": {
           "same": false,
@@ -2403,11 +1861,7 @@
           "dom": false,
           "own": [],
           "text": "SyntaxError: syn",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "uri": {
           "same": false,
@@ -2419,11 +1873,7 @@
           "dom": false,
           "own": [],
           "text": "URIError: uri",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "evalError": {
           "same": false,
@@ -2435,11 +1885,7 @@
           "dom": false,
           "own": [],
           "text": "EvalError: ev",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "reference": {
           "same": false,
@@ -2451,11 +1897,7 @@
           "dom": false,
           "own": [],
           "text": "ReferenceError: ref",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "userAbort": {
           "same": false,
@@ -2468,11 +1910,7 @@
           "dom": true,
           "own": [],
           "text": "AbortError: user abort",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "userTimeout": {
           "same": false,
@@ -2485,11 +1923,7 @@
           "dom": true,
           "own": [],
           "text": "TimeoutError: user timeout",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "emptyDom": {
           "same": false,
@@ -2502,11 +1936,7 @@
           "dom": true,
           "own": [],
           "text": "Error",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "retryable": {
           "same": false,
@@ -2516,15 +1946,9 @@
           "message": "r",
           "error": true,
           "dom": false,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "Error: r",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "overloaded": {
           "same": false,
@@ -2534,15 +1958,9 @@
           "message": "o",
           "error": true,
           "dom": false,
-          "own": [
-            "overloaded"
-          ],
+          "own": ["overloaded"],
           "text": "Error: o",
-          "flags": [
-            null,
-            true,
-            null
-          ]
+          "flags": [null, true, null]
         },
         "retryableObject": {
           "same": false,
@@ -2552,15 +1970,9 @@
           "message": "#<Object>",
           "error": true,
           "dom": false,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "Error: #<Object>",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "defaultOfAnother": {
           "same": false,
@@ -2573,11 +1985,7 @@
           "dom": true,
           "own": [],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "longName": {
           "same": false,
@@ -2589,11 +1997,7 @@
           "dom": false,
           "own": [],
           "text": "Error",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         }
       }
     },
@@ -2611,15 +2015,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "string": {
           "same": true,
@@ -2632,15 +2030,9 @@
           "ctor": "Object",
           "error": false,
           "dom": false,
-          "own": [
-            "a"
-          ],
+          "own": ["a"],
           "text": "[object Object]",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "error": {
           "same": true,
@@ -2652,11 +2044,7 @@
           "dom": false,
           "own": [],
           "text": "RangeError: boom",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "dom": {
           "same": true,
@@ -2669,11 +2057,7 @@
           "dom": true,
           "own": [],
           "text": "SyntaxError: custom",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "custom": {
           "same": true,
@@ -2683,16 +2067,9 @@
           "message": "mine",
           "error": true,
           "dom": false,
-          "own": [
-            "name",
-            "extra"
-          ],
+          "own": ["name", "extra"],
           "text": "MyError: mine",
-          "flags": [
-            null,
-            null,
-            null
-          ]
+          "flags": [null, null, null]
         },
         "number": {
           "same": true,
@@ -2735,15 +2112,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "undefinedReason": {
           "type": "object",
@@ -2753,15 +2124,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "nullReason": {
           "type": "object",
@@ -2775,15 +2140,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "staticUndefined": {
           "type": "object",
@@ -2793,15 +2152,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "timeout": {
           "type": "object",
@@ -2811,15 +2164,9 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "any": {
           "type": "object",
@@ -2829,15 +2176,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "throwIfAborted": {
           "same": true,
@@ -2848,15 +2189,9 @@
           "code": 20,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "AbortError: The operation was aborted",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "throwIfTimedOut": {
           "same": true,
@@ -2867,17 +2202,27 @@
           "code": 23,
           "error": true,
           "dom": true,
-          "own": [
-            "retryable"
-          ],
+          "own": ["retryable"],
           "text": "TimeoutError: The operation was aborted due to timeout",
-          "flags": [
-            true,
-            null,
-            null
-          ]
+          "flags": [true, null, null]
         },
         "same": true
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=responseBody",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "responseBody": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "3",
+            "te": null,
+            "length": 3
+          }
+        }
       }
     }
   ]

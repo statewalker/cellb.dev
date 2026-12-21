@@ -798,19 +798,23 @@ export const scenarios: Record<string, Scenario> = {
       ...["hop", "default", "object"].flatMap((via) =>
         [`/case/abort?via=${via}`, `/case/cross?via=${via}`].map((path) => ({ path })),
       ),
-      ...["/case/reasons?via=hop", "/case/abort-assets", "/case/requests", "/case/texts"].map(
-        (path) => ({ path }),
-      ),
+      ...[
+        "/case/reasons?via=hop",
+        "/case/abort-assets",
+        "/case/requests",
+        "/case/texts",
+        "/case/lengths?via=hop&body=responseBody",
+      ].map((path) => ({ path })),
     ],
     judge: "workerd-serve",
   },
-  // A stream whose length workerd knows crosses a Fetcher with a `content-length`.
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
   "fetcher-crossing-lengths": {
     project: "fetcher-crossing",
-    steps: [{ path: "/case/lengths?via=hop" }],
+    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
     judge: "workerd-serve",
     knownGap:
-      "a stream whose length workerd knows (blob.stream(), a Response's body made from a buffer) crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB knows the length of a buffer body only (docs/gaps.md)",
+      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).

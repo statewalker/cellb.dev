@@ -2,7 +2,7 @@
   "workerd": "workerd 2026-12-17",
   "transcript": [
     {
-      "request": "GET /case/lengths?via=hop",
+      "request": "GET /case/lengths?via=hop&body=blobStream",
       "status": 200,
       "contentType": "application/json",
       "body": {
@@ -13,15 +13,6 @@
             "cl": "4",
             "te": null,
             "length": 4
-          }
-        },
-        "responseBody": {
-          "ok": {
-            "method": "POST",
-            "nullBody": false,
-            "cl": "3",
-            "te": null,
-            "length": 3
           }
         }
       }

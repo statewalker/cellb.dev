@@ -868,9 +868,18 @@ function crossingHeaders(h: Headers): Headers {
 }
 
 /**
+ * The length of a stream body where workerd knows it (`tryGetLength`: a body made of bytes, text
+ * or a Blob, an answer received with a length; body-length.ts), else null.
+ */
+function knownStreamLength(body: ReadableStream | null): number | null {
+  const length = body ? bodyLength(body) : undefined;
+  return length !== undefined && length >= 0 ? length : null;
+}
+
+/**
  * `req` as a Fetcher sends it, its headers `headers` (bytes) as they cross (`crossingHeaders`) and
- * its body framed as kj frames it: `content-length` for a buffer of `length` bytes (none with no
- * body), `transfer-encoding: chunked` for a stream (`length` null), unless it gives either. They
+ * its body framed as kj frames it: `content-length` for a body of `length` bytes (none with no
+ * body), `transfer-encoding: chunked` for one of unknown length (null), unless it gives either. They
  * are its own `headers` (as `withHeaders` sets them), which a browser keeps; `req` is the sent one.
  */
 function framedRequest<R extends Request>(req: R, headers: Headers, length: number | null): R {
@@ -1280,7 +1289,8 @@ export async function fetchThrough(
   for (;;) {
     // Aborted once the call began: as workerd's wait fails (its own check comes first only).
     if (signal?.aborted) throw tunneledAbort(signal);
-    const sent = framedRequest(incomingRequest(req), headers, bytes ? bytes.byteLength : null);
+    const length = bytes ? bytes.byteLength : knownStreamLength(req.body);
+    const sent = framedRequest(incomingRequest(req), headers, length);
     const res = await whileWaiting(send(withCf(sent, cf)), signal);
     const status = res.status;
     const answer = () => {

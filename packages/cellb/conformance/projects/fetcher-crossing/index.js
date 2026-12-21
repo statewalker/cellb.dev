@@ -345,16 +345,18 @@ async function crossing(send) {
  * Streams whose length workerd knows (a Blob's, a Response's made from a buffer): the far side
  * reads a `content-length` for them.
  */
-async function lengths(send) {
+/** Stream bodies whose length workerd knows, as they cross: `which`, a body's name, or both. */
+async function lengths(send, which) {
   const json = async (p) => (await p).json();
-  return {
-    blobStream: await settled(
-      json(send("http://x/frame", { method: "POST", body: new Blob(["blob"]).stream() })),
-    ),
-    responseBody: await settled(
-      json(send("http://x/frame", { method: "POST", body: new Response("xyz").body })),
-    ),
+  const bodies = {
+    blobStream: () => new Blob(["blob"]).stream(),
+    responseBody: () => new Response("xyz").body,
   };
+  const out = {};
+  for (const [name, body] of Object.entries(bodies))
+    if (!which || which === name)
+      out[name] = await settled(json(send("http://x/frame", { method: "POST", body: body() })));
+  return out;
 }
 
 /** More reasons, as a Fetcher's call that waits rejects with them. */
@@ -487,7 +489,7 @@ export default {
       case "/case/cross":
         return Response.json(await crossing(send));
       case "/case/lengths":
-        return Response.json(await lengths(send));
+        return Response.json(await lengths(send, url.searchParams.get("body")));
       case "/case/reasons":
         return Response.json(await reasons(send));
       case "/case/requests":

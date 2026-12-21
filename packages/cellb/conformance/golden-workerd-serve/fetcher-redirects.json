@@ -1131,20 +1131,8 @@
             "headers": {}
           }
         },
-        "caller": [
-          "POST",
-          true,
-          "follow",
-          "http://x/to?status=301&to=%2Fecho",
-          "http://x/echo"
-        ],
-        "clone": [
-          "http://x/echo",
-          true,
-          "http://x/echo",
-          true,
-          false
-        ]
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
       }
     },
     {
@@ -2277,20 +2265,8 @@
             "headers": {}
           }
         },
-        "caller": [
-          "POST",
-          true,
-          "follow",
-          "http://x/to?status=301&to=%2Fecho",
-          "http://x/echo"
-        ],
-        "clone": [
-          "http://x/echo",
-          true,
-          "http://x/echo",
-          true,
-          false
-        ]
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
       }
     },
     {
@@ -3423,20 +3399,8 @@
             "headers": {}
           }
         },
-        "caller": [
-          "POST",
-          true,
-          "follow",
-          "http://x/to?status=301&to=%2Fecho",
-          "http://x/echo"
-        ],
-        "clone": [
-          "http://x/echo",
-          true,
-          "http://x/echo",
-          true,
-          false
-        ]
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
       }
     },
     {
