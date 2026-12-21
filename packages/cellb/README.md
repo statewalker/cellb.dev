@@ -522,7 +522,7 @@ src/peer            celld's peer protocol, server and client (Node)
 src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
-vendor/             celld's KV and Queues code; workerd's Workflows engine; Miniflare's D1; html-rewriter-wasm
+vendor/             workerd's KV, Queues and Workflows services; Miniflare's D1; html-rewriter-wasm
 conformance/        celld examples, our projects, workerd's tests, recorded goldens
 test/               unit tests (vitest, Node)
 e2e/                tests against a real celld and RustFS (vitest; skipped without CELLD_BIN)
@@ -540,9 +540,10 @@ docs/               topic pages
   (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
-- **KV and Queues run celld's own JavaScript**, vendored unchanged, so a queue or KV namespace
-  written by celld continues on CellB, and back. **Workflows run workerd's own engine**, vendored
-  unchanged (`scripts/vendor-workerd-workflows.mjs`), so they answer as `workerd serve` does.
+- **KV, Queues and Workflows run workerd's own services**, vendored unchanged
+  (`scripts/vendor-workerd-services.mjs`, `scripts/vendor-workerd-workflows.mjs`), so they answer
+  as `workerd serve` does, and KV and Queues store what `workerd serve --data-dir` stores, where it
+  stores it.
 - **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
   P73 replays the real `workerd serve`, and each scenario where CellB still answers as celld did is
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
@@ -701,6 +702,7 @@ The `cellb` job runs `node scripts/pack-check.mjs` before any of these: it check
 ## License
 
 MIT. Vendored code keeps its own licence, named in each file's first line or a `LICENSE` beside it:
-`vendor/celld/` and `conformance/celld-examples/` are Apache-2.0 (celld), `vendor/miniflare/` is
+`conformance/celld-examples/` are Apache-2.0 (celld), `vendor/workerd-services/` and
+`vendor/workerd-workflows/` are Apache-2.0 (workerd), `vendor/miniflare/` is
 MIT OR Apache-2.0 (Miniflare) and Apache-2.0 (workerd's D1 client), `vendor/html-rewriter-wasm/` is
 BSD-3-Clause, and `conformance/workerd-tests/` carry workerd's Apache-2.0.
