@@ -53,12 +53,22 @@ async function build(page: import("@playwright/test").Page, name: string, dir: s
 
 type Run = { status: number; type: string | null; etag: string | null; body: string }[];
 type Source = string | { sources: [string, string][]; compile?: "bundle" | "site" };
-async function load(page: import("@playwright/test").Page, source: Source, runs: string[][]) {
+async function load(
+  page: import("@playwright/test").Page,
+  source: Source,
+  runs: string[][],
+  options: { format?: "celld" | "workerd" } = {},
+) {
   await page.goto("/load-project/");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
   const data = `load-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const job = typeof source === "string" ? { url: source } : source;
-  const r = await page.evaluate((a) => (window as any).__loadProject(a), { ...job, data, runs });
+  const r = await page.evaluate((a) => (window as any).__loadProject(a), {
+    ...job,
+    ...options,
+    data,
+    runs,
+  });
   expect(r.ok, r.error).toBe(true);
   return { ...r, data } as { name: string; unsupported: string[]; out: Run[]; data: string };
 }
@@ -167,6 +177,30 @@ test("a loaded Worker that replaces postMessage and location keeps answering fro
       { n: 2, href: "https://example.test/" },
     ],
   });
+});
+
+test("an exception a loaded Worker's timer throws stays in its isolate, which lives on", async ({
+  page,
+}) => {
+  const url = await build(page, "isolate-uncaught", "e2e-browser/projects/isolate-uncaught");
+  const r = await load(page, url, [["/"]]);
+  expect(r.out[0][0].status).toBe(200);
+  expect(JSON.parse(r.out[0][0].body)).toEqual({ first: "1", second: "2" });
+});
+
+test("a deleted facet of a loaded class starts empty again, in workerd's storage format", async ({
+  page,
+}) => {
+  const url = await build(
+    page,
+    "isolate-facet-delete",
+    "e2e-browser/projects/isolate-facet-delete",
+  );
+  for (const format of ["workerd", "celld"] as const) {
+    const r = await load(page, url, [["/"]], { format });
+    expect(r.out[0][0].status, format).toBe(200);
+    expect(JSON.parse(r.out[0][0].body), format).toEqual([1, 2, 1]);
+  }
 });
 
 test("an import() in code a loaded Worker builds with Function resolves against its modules", async ({
