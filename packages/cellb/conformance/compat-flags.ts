@@ -227,7 +227,7 @@ const EVAL = differsAs(
 );
 const NODE_EOL = differs(
   false,
-  "CellB removes nothing: Node.js modules are Node 22's own on Node and CellB's polyfills in Chromium, whatever these flags (none of them is on by date before 2027-04-30).",
+  "CellB removes nothing: Node.js modules are the host Node.js's own on Node and CellB's polyfills in Chromium, whatever these flags (none of them is on by date before 2027-04-30).",
 );
 
 /**
@@ -482,7 +482,7 @@ export const STATUS: Record<string, FlagStatus> = {
   streaming_tail_worker: OBSOLETE,
   urlpattern_standard: differs(
     true,
-    "Node 22 has no `URLPattern` and CellB adds none; in Chromium Worker code gets Chromium's, the standard one.",
+    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
   ),
   enable_weak_ref: standard(
     "`WeakRef` and `FinalizationRegistry` are always there",
@@ -607,8 +607,8 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   cache_reload_enabled: CACHE_MODES,
   enable_streams_nodejs_v24_compat: differs(
-    false,
-    "On Node `node:stream` is Node 22's own, without the v24 changes, whatever the flag; in Chromium it is what CellB's browser bundler resolves.",
+    true,
+    "On Node `node:stream` is the host's own whatever the flag: Node.js 22's, without the v24 changes (as without the flag), or Node.js 24's, with them (as with it, which no date turns on in workerd); in Chromium it is what CellB's browser bundler resolves.",
   ),
   python_check_rng_state: PYTHON,
   immutable_api_prototypes: differsAs(
@@ -676,7 +676,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   text_decoder_cjk_decoder: differs(
     true,
-    "`TextDecoder` is the host's: Node's (ICU) gives `\"\"` for Big5-HKSCS bytes such as `87 40` where workerd gives `䏰` (both modes alike for those bytes); Chromium's follows the Encoding standard.",
+    "`TextDecoder` is the host's: Node.js 22's (ICU) gives `\"\"` for Big5-HKSCS bytes such as `87 40` where workerd gives `䏰` (both modes alike for those bytes); Chromium's follows the Encoding standard.",
   ),
   websocket_close_reason_byte_limit: honoured(
     ["src/project/wrangler.ts#webSocketFlagsOf"],
@@ -746,9 +746,9 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   auto_inject_python_workers: PYTHON,
   durable_object_io_tasks_prevent_eviction: UNREAD,
-  webcrypto_modern_algorithms: differsAs(
-    "disabled",
-    "The host's Web Crypto (Node 22's, Chromium's) has none of ML-KEM, ML-DSA, ChaCha20-Poly1305 or the SHA-3 digests.",
+  webcrypto_modern_algorithms: differs(
+    true,
+    "Web Crypto is the host's whatever the flag, which no date turns on in workerd: Node.js 22's has none of ML-KEM, ML-DSA, ChaCha20-Poly1305, the SHA-3 digests or `SubtleCrypto.supports()` (as without the flag), but Chromium's (158) has ML-KEM, ML-DSA, ChaCha20-Poly1305 and `SubtleCrypto.supports()` (no SHA-3 digest), and Node.js 24.7 and later add them (its changelog; not probed).",
   ),
   wasm_esm_integration_builtins: differsAs(
     "disabled",
@@ -779,12 +779,12 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   temporal: differs(
     true,
-    "Node 22 has no `Temporal` and CellB adds none; in Chromium Worker code gets Chromium's, where it ships.",
+    "Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date.",
   ),
   python_zstd_snapshot: PYTHON,
   nodejs_process_version_24: differs(
     true,
-    "On Node `process.version` is the host's own Node.js (22.x); CellB's browser `process` says `v22.0.0`. workerd reports 24.x with the flag, 22.x without.",
+    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
