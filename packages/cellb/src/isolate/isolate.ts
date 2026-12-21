@@ -192,6 +192,7 @@ export function serveIsolate(
       }
       if (m.op === "call") return stub[m.method](...m.args);
       if (m.op === "restart") return rt.restartObject(key);
+      if (m.op === "close") return rt.closeObject(key);
       if (m.op === "delete") {
         await runInDurableObject(
           stub,

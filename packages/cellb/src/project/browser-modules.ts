@@ -162,6 +162,13 @@ export function browserModuleLoader(
           const target = new URL(spec, `file:///${base}`).pathname.slice(1);
           return names.has(target) ? urlOf(target) : missingUrl(spec, name);
         }
+        // a bare import of a module of the map (#501): workerd resolves it against the importer's
+        // folder, so at the map's root it is the module's own name. Any other bare import is
+        // left to the page (its import map), as before.
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(spec) && !spec.startsWith("/")) {
+          const target = new URL(spec, `file:///${base}`).pathname.slice(1);
+          if (names.has(target)) return urlOf(target);
+        }
         return undefined;
       });
       const url = URL.createObjectURL(

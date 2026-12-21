@@ -254,6 +254,9 @@ export interface CellRuntime {
   hibernateIdle(idleMs?: number): number;
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
+  /** Closes the object's instance and database (an aborted facet of loaded code, #500): its
+   * next event opens it again. */
+  closeObject(cellKey: string): Promise<void>;
   /**
    * Opens one object on this node, as its first event would, without running any of its
    * methods: its constructor runs, after the cell's seed (`seedCell`). Fails as an event would
@@ -750,6 +753,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     restartObject(cellKey: string) {
       hosts.get(cellKey)?.restart();
+    },
+    closeObject(cellKey: string) {
+      retire(cellKey);
+      return releasing.get(cellKey) ?? Promise.resolve();
     },
     async openObject(binding: string, id: DurableObjectId) {
       // Hosts are kept by storage name: a renamed class's objects stay under its old name.
