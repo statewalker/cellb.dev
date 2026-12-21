@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**99 of 101** scenarios `workerd serve` records get the same answers from CellB.
+**100 of 103** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 6 | 6 | 6 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 20 | 19 | 19 | 0 | 1 |
+| Workers (stateless handlers) | 22 | 21 | 20 | 1 | 1 |
 
 ## By scenario
 
@@ -159,8 +159,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
-| Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
+| Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-crossing-lengths` | differs: `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md) | workerd serve |
 
 ## Compatibility flags
 
@@ -299,7 +301,7 @@ release's date 2026-12-17); the other 101 only for an older date or a flag named
 | `typescript_strip_types` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `enable_nodejs_http2_module` | `disable_nodejs_http2_module` |  | `nodejs_compat` from 2025-09-01 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `allow_insecure_inefficient_logged_eval` |  |  |  | yes | off | **differs** (new projects too) | CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01). |
-| `strip_authorization_on_cross_origin_redirect` | `retain_authorization_on_cross_origin_redirect` | 2025-09-01 |  |  | on | differs (old dates, flags) | A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too. |
+| `strip_authorization_on_cross_origin_redirect` | `retain_authorization_on_cross_origin_redirect` | 2025-09-01 |  |  | on | differs (old dates, flags) | A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint, a container port's `fetch()`) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. A Fetcher a Worker Loader passes to its loaded code follows the loader's date and flags, not the loaded code's (docs/gaps.md). The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too. |
 | `enhanced_error_serialization` | `legacy_error_serialization` | 2026-04-21 |  |  | on | honoured | By date (on from 2026-04-21) and flags (`legacy_error_serialization`), wherever workerd serializes an error: `structuredClone()`, Durable Object storage, V8 queue messages, WebSocket attachments, JS RPC (arguments, results, what a callee throws or its `fetch()` fails with: service bindings, Durable Object stubs, `ctx.exports`, a Worker Loader's entrypoints, RpcTargets), Workflows, and the cancel reason of a stream sent over RPC. With the flag an error keeps its type (Aggregate and Suppressed too), a custom `name` and its own properties, and loses the sender's stack across RPC; without it V8's encoding keeps the type by name, the message, the stack and the cause, and a thrown error is rebuilt from its description (`Error: MyError: m`). A Worker Loader's code follows its own date and flags. The few exceptions are in docs/gaps.md (`new RpcStub()`, other fragments and nodes, a loaded Worker's own `structuredClone()`). Code: `src/project/compat-flags.ts#enhancedErrorSerialization`, `src/core/error-serialization.ts#structuredCloneFor`, `src/core/error-serialization.ts#thrownAcrossRpc`, `src/core/handles.ts#crossedError`, `src/v8/codec.ts#v8CodecWith`, `src/bindings/worker-loader.ts#loadedEnhancedErrors`. |
 | `enable_email_sending_queuing` | `disable_email_sending_queuing` |  |  |  | off | not-applicable | `send_email` bindings are not in CellB. |
 | `remove_nodejs_compat_eol_v22` | `add_nodejs_compat_eol_v22` |  | `remove_nodejs_compat_eol` from 2027-04-30 |  | off | differs (old dates, flags) | CellB removes nothing: Node.js modules are the host Node.js's own on Node and CellB's polyfills in Chromium, whatever these flags (none of them is on by date before 2027-04-30). |

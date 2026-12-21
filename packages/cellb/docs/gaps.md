@@ -291,19 +291,25 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
     `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
     loads, have workerd's.
-- **A Worker's global `fetch()` follows the redirects of a request that arrived.** On workerd a
-  request the Worker received (and a copy of it, `new Request(url, request)`) has
+- **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
+  On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a
-  redirect the origin answers is handed back. CellB's host `fetch()` follows it (a browser's
-  `"manual"` gives an opaque redirect, status 0, not the redirect). A Fetcher follows workerd's
-  rules ([Workers](services/workers.md)).
+  redirect the origin answers is handed back, as it is on Node. A browser's `fetch()` follows it:
+  its `"manual"` gives an opaque redirect (status 0), not the redirect. A Fetcher follows
+  workerd's rules on both hosts ([Workers](services/workers.md)).
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
   date (`fetch_standard_url`).
-- **A container port's `fetch()` hands a redirect back.** `ctx.container.getTcpPort(port).fetch()`
-  gives the caller the `3xx` the container answered; workerd's Fetcher follows it, as the other
-  Fetchers do.
+- **A Fetcher a Worker Loader's code is given follows redirects under its loader's flags.**
+  workerd follows a Fetcher's redirects under the calling isolate's compatibility date and flags
+  (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
+  passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
+  project's. CellB knows no calling project when a Fetcher is called.
+- **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
+  of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
+  text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream
+  of `blob.stream()` is the host's, whose length CellB does not know.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.

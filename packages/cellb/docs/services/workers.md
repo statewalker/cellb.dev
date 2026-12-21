@@ -70,8 +70,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   does not), and `env` an object or a function (`constructor parameter 2 is not of type
   'Object'.`). The `entrypoint-construct` project checks them against `workerd serve`.
 - A `fetch()` through a Fetcher (`ctx.exports.X.fetch()`, a service binding, a Durable Object's
-  or a facet's stub, `env.ASSETS.fetch()`, a loaded Worker's entrypoint) follows the redirects
-  the other side answers, as workerd's does
+  or a facet's stub, `env.ASSETS.fetch()`, a loaded Worker's entrypoint, a container port's
+  `getTcpPort(port).fetch()`) follows the redirects the other side answers, as workerd's does
   ([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)). A `301`, `302`, `303`,
   `307` or `308` with a `Location` is followed through the same Fetcher, to another origin or
   scheme too (it never leaves for the network), at most 20 times (`TypeError: Too many
@@ -84,9 +84,23 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   and `redirected` is true. `redirect: "manual"` hands a redirect back; `redirect: "error"` is
   refused as workerd refuses it, unless the project sets `fetch_redirect_error`, under which a
   redirect status rejects the fetch. The other side reads every request as an incoming one
-  (`redirect: "manual"`), so a request it passes on is followed once, by the first caller. The
-  conformance projects `fetcher-redirects`, `fetcher-redirects-services` and
-  `fetcher-redirect-flags` check this against workerd.
+  (`redirect: "manual"`), so a request it passes on is followed once, by the first caller, and on
+  Node a request it passes to the global `fetch()` gets the origin's redirect back (in a browser
+  the host follows it, [Gaps](../gaps.md)). The conformance projects `fetcher-redirects`,
+  `fetcher-redirects-services` and `fetcher-redirect-flags` check this against workerd.
+- What else crosses a Fetcher is workerd's too, as the `fetcher-crossing` project checks against
+  `workerd serve`. The request's `signal`: aborted before the call, the fetch rejects with its very
+  reason; aborted while it waits, while a redirect's body drains, between two hops or while the
+  answer's body is read, it rejects with workerd's copy of the reason (an Error made from it as jsg
+  makes one, `retryable` when the signal aborted without a reason or timed out) and follows no
+  further. A header whose value is empty is dropped, both ways, where kj drops it (the names
+  workerd indexes: `content-type`, `authorization`, `accept`…). A body goes with `content-length`
+  when its length is known (bytes, text, a Blob, a Response's body made from them) and with
+  `transfer-encoding: chunked` otherwise, unless it gives either. A URL's credentials
+  (`http://user:pass@host/`) stay in the request's `url` and the answer's, and are not sent; the
+  global `fetch()` does not send them either. `AbortController` and `AbortSignal` give workerd's
+  reasons: `AbortError: The operation was aborted` when none is given, `TimeoutError: The
+  operation was aborted due to timeout` for `AbortSignal.timeout()`.
 
 ## The compatibility date and flags
 
