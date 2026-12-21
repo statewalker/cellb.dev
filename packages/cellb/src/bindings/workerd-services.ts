@@ -4,9 +4,10 @@ import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
-import { putThroughService, WorkerdKvNamespace } from "./kv-workerd.js";
+import { RefusedRow } from "./celld-migration.js";
+import { putThroughService, statusTextOf, WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
-import { ServiceResponse, serviceRequest } from "./workerd-headers.js";
+import { ServiceResponse, serviceRequest, utf8Text } from "./workerd-headers.js";
 
 // The cells an older CellB kept KV namespaces and queues in (celld's layout), which a project on
 // a bucket opens to move their data in (celld-migration.ts).
@@ -163,6 +164,26 @@ function readyGate() {
   };
 }
 
+/**
+ * A service as the move of an older CellB's data writes through it: an answer that refuses the
+ * request itself (a 4xx, but a timeout or a rate limit) is that row's `RefusedRow`, with the
+ * service's reason (its status text, or its body), so the row stays where it is and the others
+ * move; any other failure stops the move.
+ */
+const refusingRows = (service: Fetcher): Fetcher => ({
+  fetch: async (request) => {
+    const r = await service.fetch(request);
+    if (r.status < 400 || r.status >= 500 || r.status === 408 || r.status === 429) return r;
+    const body = (await r.text().catch(() => "")).trim();
+    let said = body;
+    try {
+      const parsed = JSON.parse(body) as unknown;
+      if (typeof parsed === "string") said = parsed;
+    } catch {}
+    throw new RefusedRow(`${r.status} ${utf8Text(r.statusText) || said || statusTextOf(r)}`);
+  },
+});
+
 const ctxWith = (props: unknown) =>
   asExecutionContext({
     props,
@@ -206,7 +227,7 @@ export function workerdKv(opts: { files: FilesApi }) {
         key: string,
         value: ArrayBuffer | Uint8Array,
         options?: { expiration?: number; metadata?: unknown },
-      ) => putThroughService(fetcher(namespace), key, value, options),
+      ) => putThroughService(refusingRows(fetcher(namespace)), key, value, options),
     }),
     /** Holds the bindings' calls until `p` settles (a migration of older data). */
     waitFor: gate.waitFor,
@@ -293,7 +314,7 @@ export function workerdQueues(opts: {
         deliveryDelay,
       ),
     /** The producer without waiting for `waitFor` (what the migration writes through). */
-    direct: (queue: string) => new WorkerdQueue(() => fetcher(queue), compat),
+    direct: (queue: string) => new WorkerdQueue(() => refusingRows(fetcher(queue)), compat),
     /** Holds the producers' calls until `p` settles (a migration of older data). */
     waitFor: gate.waitFor,
     /** Holds the producers' calls until `task` succeeds (a migration of older data, retried). */

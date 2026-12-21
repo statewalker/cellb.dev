@@ -573,10 +573,12 @@ export function createProjectRuntime(
       workerdState: queues.state,
     };
   }
-  // On a bucket, the cells an older CellB kept KV and queues in are the runtime's (one node owns
-  // each at a time): their data moves inside them, through the runtime (migrateCelldData).
+  // On a bucket (or an LTX store of this node's), the cells an older CellB kept KV and queues in
+  // are the runtime's (one node owns each at a time): their data moves inside them, through the
+  // runtime (migrateCelldData).
   const celldCells: CelldCellsEnv & Record<string, unknown> = { log: host.log };
-  if (host.storage?.holds && kv) {
+  const celldHeld = holdsOf(host) !== undefined;
+  if (celldHeld && kv) {
     const k = kv;
     celldCells.kv = (namespace) => k.direct(namespace);
     worker.__CelldKvCell = binding(host, "kv", "kv_namespaces").CelldKvCell as never;
@@ -586,7 +588,7 @@ export function createProjectRuntime(
       env: celldCells,
     };
   }
-  if (host.storage?.holds && queues) {
+  if (celldHeld && queues) {
     const q = queues;
     celldCells.queue = (queue) => q.direct(queue);
     worker.__CelldQueueCell = binding(host, "queues", "queues").CelldQueueCell as never;
@@ -964,10 +966,10 @@ export function createProjectRuntime(
     );
     d1Env.DATABASE = env[D1_OBJECTS];
     // Only the databases kept before are asked for: asking opens (so creates) an object, and a
-    // data directory holds no object workerd serve's does not. On a bucket the bucket's own
-    // listing tells, which the D1 object asks before it opens one (`D1_HELD`); the opener's
-    // files there are only this node's copies.
-    const holds = host.storage?.holds?.bind(host.storage);
+    // data directory holds no object workerd serve's does not. On a bucket (or an LTX store) the
+    // store's own listing tells, which the D1 object asks before it opens one (`D1_HELD`); the
+    // opener's files there are only this node's copies.
+    const holds = holdsOf(host);
     const has = holds ? undefined : host.openSql.has?.bind(host.openSql);
     const ownStorage = workerdStateStorage(D1_WORKERD_STATE.dir);
     const kept = (storage: string, ns: string, name: string) =>
@@ -1206,19 +1208,20 @@ type CelldNamespace = {
 
 /**
  * KV entries and queued messages an older CellB kept in celld's layout move into workerd's
- * services the first time the project opens them (bindings/celld-migration.ts); the bindings'
- * calls wait for it.
+ * services the first time the project opens them (bindings/celld-migration.ts), row by row: each
+ * moved row leaves the old cell, rows workerd cannot take stay there with a warning, and a move
+ * that got through every row marks the cell moved, so no later open moves a row over what the
+ * Worker wrote since. Until the move is done the bindings' calls wait; while it fails they fail
+ * with the reason, and a later call tries again from the rows left (workerd-services.ts
+ * `waitUntilDone`): no call reads a namespace or a queue half moved.
  *
  * - In a data directory the cells are this node's files, opened directly once the opener's `has`
  *   found one. Nothing is loaded when the store has no such cell.
- * - On a bucket they are the runtime's: a cell the bucket's own listing finds (`holds`: an open
- *   only to look would create it) is opened through the runtime, under the bucket's ownership,
- *   and its data moves inside it. Every node asks; the cell's one owner moves it, once (a call
- *   while it moves gets that move's outcome), and a node's call returns only once the move is
- *   done and durable. Until then the node's bindings' calls wait, and while it fails they fail
- *   with the reason, a later call trying again (workerd-services.ts `waitUntilDone`): no node
- *   reads a namespace or a queue before all of it moved. A storage that cannot tell which cells it
- *   holds moves nothing.
+ * - On a bucket (or an LTX store of this node's) they are the runtime's: a cell the store's own
+ *   listing finds (`holds`: an open only to look would create it) is opened through the runtime,
+ *   under the bucket's ownership, and its data moves inside it. Every node asks; the cell's one
+ *   owner moves it, once (a call while it moves gets that move's outcome), and a node's call
+ *   returns only once the move is done and durable. A store that can tell neither moves nothing.
  */
 function migrateCelldData(
   host: ProjectHost,
@@ -1239,78 +1242,88 @@ function migrateCelldData(
       ]
     : [];
   if (!kvIds.length && !queueNames.length) return;
-  const storage = host.storage;
-  if (storage) {
-    const holds = storage.holds?.bind(storage);
-    if (!holds) return;
-    const log = host.log ?? console.warn;
+  const log = host.log ?? console.warn;
+  const holds = holdsOf(host);
+  if (holds) {
     const kvCells = cells.kv;
     if (kv && kvCells && kvIds.length)
       kv.waitUntilDone(() =>
-        moveCelldCells(
-          "KV namespace",
-          kvIds,
-          (id) => `${id}/0`,
-          "__KvNamespace",
-          kvCells,
-          (cell, id) => cell.moveKv(id),
-          holds,
-          log,
-        ),
+        moveCelldCells("KV namespace", kvIds, log, (id) => {
+          const cellKey = `__KvNamespace/${kvCells.idFromName(`${id}/0`).toString()}`;
+          return {
+            cellKey,
+            move: async () => {
+              if (await holds(cellKey)) await kvCells.getByName(`${id}/0`).moveKv(id);
+            },
+          };
+        }),
       );
     const queueCells = cells.queues;
     if (queues && queueCells && queueNames.length)
       queues.waitUntilDone(() =>
-        moveCelldCells(
-          "queue",
-          queueNames,
-          (q) => q,
-          "__Queue",
-          queueCells,
-          (cell, q) => cell.moveQueue(q),
-          holds,
-          log,
-        ),
+        moveCelldCells("queue", queueNames, log, (q) => {
+          const cellKey = `__Queue/${queueCells.idFromName(q).toString()}`;
+          return {
+            cellKey,
+            move: async () => {
+              if (await holds(cellKey)) await queueCells.getByName(q).moveQueue(q);
+            },
+          };
+        }),
       );
     return;
   }
+  if (host.storage) return;
   const openSql = host.openSql;
-  if (!openSql.has) return;
-  const run = (async () => {
-    const m = await import("../bindings/celld-migration.js");
-    if (!m.hasCelldData(openSql, kvIds, queueNames)) return;
-    const files = host.files;
-    if (kv)
-      for (const id of kvIds)
-        await m.migrateCelldKv(openSql, files, id, kv.direct(id), { log: host.log });
-    if (queues) for (const q of queueNames) await m.migrateCelldQueue(openSql, q, queues.direct(q));
-  })().catch((e) => {
-    console.error("cellb: moving celld-layout KV and queue data failed; it stays in place", e);
-  });
-  kv?.waitFor(run);
-  queues?.waitFor(run);
+  const has = openSql.has?.bind(openSql);
+  if (!has) return;
+  const files = host.files;
+  const migration = () => import("../bindings/celld-migration.js");
+  if (kv && kvIds.length)
+    kv.waitUntilDone(async () => {
+      const m = await migration();
+      await moveCelldCells("KV namespace", kvIds, log, (id) => ({
+        cellKey: m.celldKvCell(id),
+        move: () => m.migrateCelldKv(openSql, files, id, kv.direct(id), { log }),
+      }));
+    });
+  if (queues && queueNames.length)
+    queues.waitUntilDone(async () => {
+      const m = await migration();
+      await moveCelldCells("queue", queueNames, log, (q) => ({
+        cellKey: m.celldQueueCell(q),
+        move: () => m.migrateCelldQueue(openSql, q, queues.direct(q), { log }),
+      }));
+    });
 }
 
 /**
- * On a bucket: moves the celld cell of each of `names` the bucket holds, through the runtime
- * (the call goes to the cell's owner, or claims it here). A failure is tried twice more before
- * the attempt fails, saying which data has not moved in.
+ * Whether a cell of the runtime's store holds data, from the store's own listing (an open only
+ * to look would create it): the bucket's (`CellStorage.holds`), else the opener's when it keeps
+ * cells in an LTX store of this node's (`OpenCellSql.holds`). Undefined when it cannot tell.
+ */
+function holdsOf(host: ProjectHost): ((cellKey: string) => Promise<boolean>) | undefined {
+  const storage = host.storage;
+  if (storage) return storage.holds?.bind(storage);
+  return host.openSql.holds?.bind(host.openSql);
+}
+
+/**
+ * Moves the celld cell of each of `names` (`cellOf` names the cell and moves it when there is
+ * one). A failure is tried twice more before the attempt fails, saying which data has not moved
+ * in; a later attempt goes on from the rows still in the cell.
  */
 async function moveCelldCells(
   what: string,
   names: readonly string[],
-  cellName: (name: string) => string,
-  storageName: string,
-  cells: CelldNamespace,
-  move: (cell: ReturnType<CelldNamespace["getByName"]>, name: string) => Promise<number>,
-  holds: (cellKey: string) => Promise<boolean>,
   log: (message: string) => void,
+  cellOf: (name: string) => { cellKey: string; move: () => Promise<unknown> },
 ): Promise<void> {
   for (const name of names) {
-    const cellKey = `${storageName}/${cells.idFromName(cellName(name)).toString()}`;
+    const { cellKey, move } = cellOf(name);
     for (let attempt = 1; ; attempt++) {
       try {
-        if (await holds(cellKey)) await move(cells.getByName(cellName(name)), name);
+        await move();
         break;
       } catch (e) {
         if (attempt < 3) {
