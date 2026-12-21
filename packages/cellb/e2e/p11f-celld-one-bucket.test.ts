@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { celldBucket, type OpenCellSql, wasmMemoryOpener } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener, sqliteObjectStore } from "../src/node.js";
 import { type CelldDev, startCelldDev } from "../test/celld-dev.js";
+import { textWithLog } from "./uncaught.js";
 
 // Interop the way it is meant to be used: celld and cellb share ONE bucket (celld dev's
 // objects.sqlite3) and hand cells over through celld's own ownership protocol — own.json
@@ -51,9 +52,9 @@ async function roundTrip(
     step: string,
   ) => {
     const m = /^(GET|POST|PUT|DELETE) (\S+)(?: (.*))?$/s.exec(step);
-    const text = await (
-      await (m ? fetcher(m[2], { method: m[1], body: m[3] }) : fetcher(step))
-    ).text();
+    const text = await textWithLog(() =>
+      m ? fetcher(m[2], { method: m[1], body: m[3] }) : fetcher(step),
+    );
     try {
       return JSON.parse(text);
     } catch {
@@ -204,7 +205,7 @@ describe.skipIf(!CELLD)(
       });
       let armed: any;
       for (let i = 0; i < 40; i++) {
-        armed = await (await runtime.fetch(new Request("http://w/arm"))).text();
+        armed = await textWithLog(() => runtime.fetch(new Request("http://w/arm")));
         if (!armed.includes("owned by another")) break;
         await new Promise((r) => setTimeout(r, 500));
       }
@@ -253,7 +254,7 @@ describe.skipIf(!CELLD)(
         let got: any;
         for (let i = 0; i < 40; i++) {
           await new Promise((r) => setTimeout(r, 500));
-          const text = await (await runtime.fetch(new Request("http://w/"))).text();
+          const text = await textWithLog(() => runtime.fetch(new Request("http://w/")));
           if (text.includes("owned by another")) continue;
           got = JSON.parse(text);
           if (got.fires) break;
@@ -295,7 +296,7 @@ describe.skipIf(!CELLD)(
         let got: any;
         for (let i = 0; i < 60; i++) {
           await new Promise((r) => setTimeout(r, 500));
-          const text = await (await runtime.fetch(new Request("http://w/"))).text();
+          const text = await textWithLog(() => runtime.fetch(new Request("http://w/")));
           if (text.includes("owned by another")) continue;
           got = JSON.parse(text);
           if (got.done) break;
@@ -368,7 +369,7 @@ describe.skipIf(!CELLD)(
         });
         const logW = async () => {
           for (let i = 0; i < 60; i++) {
-            const text = await (await runtime.fetch(new Request("http://w/"))).text();
+            const text = await textWithLog(() => runtime.fetch(new Request("http://w/")));
             if (!text.includes("owned by another")) return JSON.parse(text);
             await new Promise((r) => setTimeout(r, 500));
           }
@@ -385,9 +386,9 @@ describe.skipIf(!CELLD)(
         let sentAt = 0;
         for (let i = 0; i < 40 && !sent.includes("sent"); i++) {
           sentAt = Date.now();
-          sent = await (
-            await runtime.fetch(new Request("http://w/send?body=b-from-cellb&delay=4"))
-          ).text();
+          sent = await textWithLog(() =>
+            runtime.fetch(new Request("http://w/send?body=b-from-cellb&delay=4")),
+          );
         }
         await runtime.close();
         // b is due before celld starts: celld waking a message cellb left NOT yet due
@@ -427,7 +428,7 @@ describe.skipIf(!CELLD)(
         });
         const call = async (path: string) => {
           for (let i = 0; i < 60; i++) {
-            const text = await (await runtime.fetch(new Request(`http://w${path}`))).text();
+            const text = await textWithLog(() => runtime.fetch(new Request(`http://w${path}`)));
             if (!text.includes("owned by another")) return JSON.parse(text);
             await new Promise((r) => setTimeout(r, 500));
           }
