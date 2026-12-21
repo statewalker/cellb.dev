@@ -2,13 +2,11 @@
 const HOST = "(globalThis.__cellsGlobals ?? {})";
 
 /**
- * The timer globals of browser Worker code, and its `Promise`, as JS expressions over the realm
+ * The timer globals of browser Worker code, as JS expressions over the realm
  * that runs it: workerd's timers wait for the input lock (statewalker/cellb.dev#518), so these
  * are the host's gated ones, else the realm's own, called when used (a polyfill may wrap them
- * after the code loads). `scheduler.wait()` goes through them. `Promise` is the host's
- * GatedPromise when the project handles cross-request promises (statewalker/cellb.dev#339).
- * Each expression is evaluated once, when the code's globals are; the realm's own globals are
- * read through `globalThis`, which workersGlobalDefines' `Promise` leaves.
+ * after the code loads). `scheduler.wait()` goes through them. Each expression is evaluated
+ * once, when the code's globals are.
  */
 export const TIMER_GLOBALS: Readonly<Record<string, string>> = {
   setTimeout: `(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
@@ -16,13 +14,14 @@ export const TIMER_GLOBALS: Readonly<Record<string, string>> = {
   clearTimeout: `(${HOST}.gatedClearTimer ?? ((h) => globalThis.clearTimeout(h)))`,
   clearInterval: `(${HOST}.gatedClearInterval ?? ((h) => globalThis.clearInterval(h)))`,
   scheduler: `((set) => ({ wait: (ms) => new globalThis.Promise((resolve) => set(resolve, ms)) }))(${HOST}.gatedSetTimeout ?? ((...a) => globalThis.setTimeout(...a)))`,
-  Promise: `(${HOST}.gatedPromise ?? globalThis.Promise)`,
 };
 
 /**
- * TIMER_GLOBALS as part of a browser bundle's injected globals module, `Promise` under the name
- * workersGlobalDefines gives it.
+ * TIMER_GLOBALS as part of a browser bundle's injected globals module, with the
+ * `Promise.withResolvers` workersGlobalDefines points at: the host's gated one when the project
+ * handles cross-request promises (statewalker/cellb.dev#339), else the realm's.
  */
-export const TIMERS_MODULE_SOURCE = Object.entries(TIMER_GLOBALS)
-  .map(([name, expr]) => `export const ${name === "Promise" ? "__cellbPromise" : name} = ${expr};`)
-  .join(" ");
+export const TIMERS_MODULE_SOURCE = [
+  ...Object.entries(TIMER_GLOBALS).map(([name, expr]) => `export const ${name} = ${expr};`),
+  `export const __cellbPromiseWithResolvers = ${HOST}.gatedWithResolvers ?? (() => globalThis.Promise.withResolvers());`,
+].join(" ");

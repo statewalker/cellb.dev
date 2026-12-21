@@ -114,13 +114,13 @@ describe("P03b timers and blockConcurrencyWhile() in a project", () => {
         delete g.resolved;
       }
     }, 30_000);
-  // The same for `new Promise(executor)`'s own resolvers, and for a subclass of Promise; a
-  // promise is still the realm's Promise (statewalker/cellb.dev#339).
-  for (const [flag, expected] of [
-    ["handle_cross_request_promise_resolution", ["critical section done", "settled", "sub"]],
-    ["no_handle_cross_request_promise_resolution", ["settled", "sub", "critical section done"]],
-  ] as const)
-    it(`new Promise(executor) settled from another request, with ${flag}`, async () => {
+  // Not `new Promise(executor)`'s own resolvers, nor a subclass's: Worker code's `Promise` stays
+  // the realm's, whose identity code relies on (statewalker/cellb.dev#339, docs/gaps.md).
+  for (const flag of [
+    "handle_cross_request_promise_resolution",
+    "no_handle_cross_request_promise_resolution",
+  ])
+    it(`new Promise(executor) is the realm's Promise, with ${flag}`, async () => {
       const dir = mkdtempSync(join(tmpdir(), "gate-executor-"));
       writeFileSync(
         join(dir, "wrangler.jsonc"),
@@ -157,6 +157,8 @@ describe("P03b timers and blockConcurrencyWhile() in a project", () => {
             return { order, identity: [
               promise instanceof Promise, sub instanceof Sub, Promise.resolve(promise) === promise,
               (async () => {})() instanceof Promise, Object.getPrototypeOf(promise) === Promise.prototype,
+              promise.constructor === Promise, (async () => {})().constructor === Promise,
+              Promise === globalThis.Promise,
             ] };
           }
         }
@@ -174,8 +176,8 @@ describe("P03b timers and blockConcurrencyWhile() in a project", () => {
       });
       try {
         expect(await (await runtime.fetch(new Request("http://e/"))).json()).toEqual({
-          order: expected,
-          identity: [true, true, true, true, true],
+          order: ["settled", "sub", "critical section done"],
+          identity: [true, true, true, true, true, true, true, true],
         });
       } finally {
         await runtime.close();

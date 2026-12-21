@@ -230,9 +230,11 @@ async function runBuilt(
     WebSocket: flags.includes("pedantic_wpt")
       ? workersGlobals.PedanticWebSocket
       : workersGlobals.WebSocket,
-    // Worker code's `Promise` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own without
-    // handle_cross_request_promise_resolution.
-    gatedPromise: handlesCrossRequestPromises(config) ? workersGlobals.GatedPromise : undefined,
+    // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
+    // without handle_cross_request_promise_resolution.
+    gatedWithResolvers: handlesCrossRequestPromises(config)
+      ? workersGlobals.gatedWithResolvers
+      : undefined,
   };
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);

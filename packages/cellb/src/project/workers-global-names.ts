@@ -26,8 +26,8 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
-  // The injected globals module's own (statewalker/cellb.dev#339). `globalThis.Promise` stays the
-  // realm's.
-  defines.Promise = "__cellbPromise";
+  // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
+  // realm's: its identity is observable (`p.constructor === Promise`).
+  defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";
   return defines;
 }

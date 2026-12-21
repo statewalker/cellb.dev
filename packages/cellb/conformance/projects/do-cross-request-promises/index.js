@@ -1,5 +1,5 @@
 // Promises a Durable Object's event makes and another request settles, beyond
-// actor-cross-context-promise-test.js's Promise.withResolvers() (statewalker/cellb.dev#339): with
+// actor-cross-context-promise-test.js (statewalker/cellb.dev#339): with
 // handle_cross_request_promise_resolution workerd runs the settlement's continuations in the
 // object's context, behind its input lock, so they wait for its open blockConcurrencyWhile().
 import { DurableObject } from "cloudflare:workers";
@@ -54,11 +54,9 @@ export class Holder extends DurableObject {
   // An async function of the object awaiting a promise that another request settles.
   async asyncFunction(key) {
     const order = [];
-    let resolve;
+    const { promise, resolve } = Promise.withResolvers();
     const inner = (async () => {
-      const v = await new Promise((r) => {
-        resolve = r;
-      });
+      const v = await promise;
       order.push(`async function resumed ${v}`);
       return v;
     })();
@@ -70,9 +68,9 @@ export class Holder extends DurableObject {
   // A resolve function kept on the object (this), which another request reaches.
   async onTheObject(key) {
     const order = [];
-    const settled = new Promise((r) => {
-      this.resolveLater = r;
-    }).then((v) => order.push(`settled ${v}`));
+    const { promise, resolve } = Promise.withResolvers();
+    this.resolveLater = resolve;
+    const settled = promise.then((v) => order.push(`settled ${v}`));
     shared[`${key}Object`] = this;
     await holdUntilSettled(this.ctx, key, () => (shared[key] = true), order);
     await settled;
@@ -91,13 +89,21 @@ export class Holder extends DurableObject {
     return order;
   }
 
+  // Promise.withResolvers(), settled by another object.
+  async withResolvers(key) {
+    const order = [];
+    const { promise, resolve } = Promise.withResolvers();
+    const settled = promise.then((v) => order.push(`settled ${v}`));
+    await holdUntilSettled(this.ctx, key, () => (shared[key] = resolve), order);
+    await settled;
+    return order;
+  }
+
   // Settled from the object's own code: at once, no waiting for its critical section.
   async ownSettlement() {
     const order = [];
-    let resolve;
-    const settled = new Promise((r) => {
-      resolve = r;
-    }).then(() => order.push("settled"));
+    const { promise, resolve } = Promise.withResolvers();
+    const settled = promise.then(() => order.push("settled"));
     await this.ctx.blockConcurrencyWhile(async () => {
       resolve();
       await scheduler.wait(10);
@@ -196,16 +202,26 @@ export default {
       shared[`${key}Done`] = true;
     };
     const out = {};
-    out.executorResolve = await run("executorResolve", async () => {
-      const pending = holder("executorResolve").executorResolve("executorResolve");
-      await settleFromWorker("executorResolve", "v");
-      return await pending;
-    });
-    out.executorReject = await run("executorReject", async () => {
-      const pending = holder("executorReject").executorReject("executorReject");
-      await settleFromWorker("executorReject", new Error("no"));
-      return await pending;
-    });
+    // `new Promise(executor)` and a subclass of Promise: CellB keeps Worker code's `Promise` the
+    // realm's, so their resolvers settle at once (pinned, docs/gaps.md).
+    if (new URL(request.url).pathname === "/executor") {
+      out.executorResolve = await run("executorResolve", async () => {
+        const pending = holder("executorResolve").executorResolve("executorResolve");
+        await settleFromWorker("executorResolve", "v");
+        return await pending;
+      });
+      out.executorReject = await run("executorReject", async () => {
+        const pending = holder("executorReject").executorReject("executorReject");
+        await settleFromWorker("executorReject", new Error("no"));
+        return await pending;
+      });
+      out.subclass = await run("subclass", async () => {
+        const pending = holder("subclass").subclass("subclass");
+        await settleFromWorker("subclass", "v");
+        return await pending;
+      });
+      return Response.json(out);
+    }
     out.asyncFunction = await run("asyncFunction", async () => {
       const pending = holder("asyncFunction").asyncFunction("asyncFunction");
       await settleFromWorker("asyncFunction", "v");
@@ -219,13 +235,8 @@ export default {
       shared.onTheObjectDone = true;
       return await pending;
     });
-    out.subclass = await run("subclass", async () => {
-      const pending = holder("subclass").subclass("subclass");
-      await settleFromWorker("subclass", "v");
-      return await pending;
-    });
     out.fromAnotherObject = await run("fromAnotherObject", async () => {
-      const pending = holder("fromAnotherObject").executorResolve("fromAnotherObject");
+      const pending = holder("fromAnotherObject").withResolvers("fromAnotherObject");
       const settler = env.B.get(env.B.idFromName("settler"));
       const by = await settler.settle("fromAnotherObject", "w");
       return [by, ...(await pending)];

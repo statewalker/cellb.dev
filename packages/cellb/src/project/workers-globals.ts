@@ -7,11 +7,11 @@
  */
 import { crossRequestPromises, pedanticWpt, standardBinaryType } from "cellb:compat";
 import {
-  GatedPromise,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
   gatedSetTimeout,
+  gatedWithResolvers,
   WebSocketPair as LegacyWebSocketPair,
   PedanticWebSocket,
   StandardWebSocketPair,
@@ -27,7 +27,7 @@ export {
   WebSocketRequestResponsePair,
 } from "cellb:ws";
 
-// The realm's own: this module is bundled with the define that makes `Promise` Worker code's.
+// The realm's own, as `scheduler.wait()` uses it.
 const NativePromise = globalThis.Promise;
 
 /** The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. */
@@ -58,11 +58,13 @@ export const clearTimeout = gatedClearTimer;
 export const clearInterval = gatedClearInterval;
 
 /**
- * Worker code's `Promise` (workersGlobalDefines points it here): with
+ * `Promise.withResolvers` (workersGlobalDefines points it here): with
  * `handle_cross_request_promise_resolution`, a Durable Object's promise settled from another
  * request waits for the object's open blockConcurrencyWhile() sections (statewalker/cellb.dev#339).
  */
-export const __cellbPromise = crossRequestPromises ? GatedPromise : NativePromise;
+export const __cellbPromiseWithResolvers = crossRequestPromises
+  ? gatedWithResolvers
+  : () => (NativePromise as unknown as { withResolvers(): unknown }).withResolvers();
 
 /**
  * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's

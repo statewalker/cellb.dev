@@ -46,6 +46,11 @@ export interface Scenario {
    * fail there (it turns red if it starts to pass); Node is judged as usual.
    */
   browserGap?: string;
+  /**
+   * A difference on in-browser sites only (`createProjectSite`, e2e-browser/site-projects.spec.ts):
+   * expected to fail there, as `browserGap` everywhere in browsers.
+   */
+  siteGap?: string;
   /** Why workerd (conformance/record-workerd.ts) answers differently from celld's golden. */
   workerdDiffers?: string;
   /**
@@ -88,6 +93,10 @@ export function normalizeLogs(lines: string[], s: Scenario): string[] {
 }
 
 const json = { "content-type": "application/json" };
+
+// statewalker/cellb.dev#339 on in-browser sites (docs/gaps.md).
+const SITE_WITH_RESOLVERS =
+  "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
 export const scenarios: Record<string, Scenario> = {
   hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }] },
@@ -457,7 +466,19 @@ export const scenarios: Record<string, Scenario> = {
   },
   "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
   // Promises a Durable Object makes and another request settles (statewalker/cellb.dev#339).
-  "do-cross-request-promises": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "do-cross-request-promises": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_WITH_RESOLVERS,
+  },
+  // Its `new Promise(executor)` and subclass cases (pinned in workerd-serve-differs.ts).
+  "do-cross-request-promises-executor": {
+    project: "do-cross-request-promises",
+    steps: [{ path: "/executor" }],
+    judge: "workerd-serve",
+    knownGap:
+      "new Promise(executor)'s resolvers called from another request settle at once: Worker code's Promise stays the realm's (statewalker/cellb.dev#339, docs/gaps.md)",
+  },
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
@@ -622,7 +643,10 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
       "AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md)",
   },
   "wd-websocket-buffered-amount": { judge: "workerd-serve" },
-  "wd-actor-cross-context-promise": { judge: "workerd-serve" },
+  "wd-actor-cross-context-promise": {
+    judge: "workerd-serve",
+    siteGap: SITE_WITH_RESOLVERS,
+  },
   "wd-actor-block-concurrency-timer": { judge: "workerd-serve" },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },

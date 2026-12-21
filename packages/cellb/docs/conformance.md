@@ -75,8 +75,9 @@ engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart`
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
 `miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub`,
 `wd-actor-fetch-rejection` and `do-cross-request-promises` (promises an object makes and another
-request settles, beyond workerd's own `Promise.withResolvers()` test). P09 and Chromium run a `judge: "workerd-serve"` scenario over the
-workerd storage format, as P73 does, so its ids and stored layout are workerd's.
+request settles, beyond workerd's own `Promise.withResolvers()` test; its `new Promise(executor)`
+cases, `do-cross-request-promises-executor`, are pinned). P09 and Chromium run a
+`judge: "workerd-serve"` scenario over the workerd storage format, as P73 does, so its ids and stored layout are workerd's.
 
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
 `workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the

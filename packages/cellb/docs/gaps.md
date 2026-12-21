@@ -200,31 +200,34 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **An OPFS fleet bucket has one writer at a time.** Its conditional writes are checked first and
   written afterwards, so two tabs using it at once can both win.
 - **`Set-Cookie` cannot reach a page** through a ServiceWorker, and a browser `Response` drops it.
-- **The input lock in a browser, and promises another request follows.** As workerd's input
-  lock, sibling `blockConcurrencyWhile()` sections run one after another
+- **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
+  workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set
   outside the open sections fires once they end (statewalker/cellb.dev#518), and, with
-  `handle_cross_request_promise_resolution`, a promise an object made (`new Promise(executor)`,
-  its subclasses, `Promise.withResolvers()`, and so an `async` function awaiting one) settled
-  from another request settles once they end (`wd-actor-cross-context-promise`,
+  `handle_cross_request_promise_resolution`, a `Promise.withResolvers()` promise an object made
+  and another request settles (a Worker's event, another object's) settles once they end, so
+  also an `async` function awaiting one (`wd-actor-cross-context-promise`,
   `do-cross-request-promises`, statewalker/cellb.dev#339). Telling where code comes from needs
   async context: Node has it; a browser has none (Chromium has no `AsyncContext`), so there
   CellB reads the `node:async_hooks` polyfill's frames (nodejs_compat) and V8's async stack
   traces instead, which mark each object's event and each stateless Worker event; code whose
-  origin neither shows runs as called. What remains, in Node and in browsers:
-  - workerd tags every promise with its request and queues the reactions of one settled from
-    another request; plain JavaScript can only wrap the resolvers it hands out, so CellB gives
-    Worker code a `Promise` of its own (`GatedPromise`, through an esbuild define or the site's
-    globals) whose promises are the realm's own: `instanceof Promise`, `Promise.resolve(p) === p`
-    and `async` functions are as before, but `p.constructor === Promise` is false in Worker code
-    (`constructor` is the realm's Promise) and `Promise.toString()` shows no `[native code]`;
+  origin neither shows runs as called. What remains:
+  - `new Promise(executor)`'s own resolvers, and a `Promise` subclass's, settle at once when
+    another request calls them (`do-cross-request-promises-executor`, pinned). workerd tags every
+    promise with its request and queues the reactions; plain JavaScript can hold only resolvers
+    it hands out, and holding these would mean replacing Worker code's `Promise`. That breaks
+    its identity, which workerd-valid code relies on (`p.constructor === Promise`, also for every
+    `async` function's result; `Promise.toString()` showing `[native code]`; libraries'
+    `isPromise` checks and polyfill detection), so `Promise` stays the realm's;
+  - on an in-browser site (`createProjectSite`), `Promise.withResolvers()` is not held either: a
+    site's modules get Workers globals by name, and `Promise.withResolvers` is a member of the
+    realm's `Promise`;
   - an object awaiting a promise another request made and settles (a Worker's promise kept in a
-    global) continues at once on CellB; workerd follows it through the object's input lock, so
-    there it waits for the open sections. JavaScript runs an `await` without calling anything
-    the runtime can wrap;
+    global) continues at once; workerd follows it through the object's input lock, so there it
+    waits for the open sections. An `await` calls nothing the runtime can wrap;
   - workerd settles such a promise at once and holds only its reactions; CellB holds the
-    settlement. Nothing tells them apart but a reaction added inside the open section after
-    the settlement, which waits for the section on both (a deadlock, as on workerd).
+    settlement. Only a reaction added inside the open section after the settlement tells them
+    apart, and it waits for the section on both (a deadlock, as on workerd).
   workerd's input gate also defers outbound `fetch` completions while storage is in flight; CellB
   does not, and what celld does there is not recorded.
 - **Some celld examples are not run.** These are `python` (Pyodide Python Workers, which CellB refuses:

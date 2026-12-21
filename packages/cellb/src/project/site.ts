@@ -73,7 +73,7 @@ export function createProjectSite(opts: {
       provided[name] = (opts.nodeModules?.[name] as object) ?? {};
   const globals = {
     ...Object.fromEntries(WORKERS_GLOBAL_NAMES.map((n) => [n, `${host}(${JSON.stringify(n)})`])),
-    // The host's gated timers and Promise (the browser host's `__cellsGlobals`).
+    // The host's gated timers (the browser host's `__cellsGlobals`).
     ...TIMER_GLOBALS,
     ...(opts.nodeCompat ? { Buffer: `${host}("Buffer")`, process: `${host}("process")` } : {}),
   };

@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**74 of 76** scenarios `workerd serve` records get the same answers from CellB.
+**74 of 77** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -33,7 +33,7 @@ those are judged by workerd through Miniflare, or by celld.
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
-| Durable Objects / cells | 14 | 13 | 13 | 0 | 1 |
+| Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
 | Workers (stateless handlers) | 5 | 5 | 5 | 0 | 0 |
 
 ## By scenario
@@ -119,6 +119,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Durable Objects / cells | `runtime-api` | not recorded: workerd serve refuses `worker_loaders` | celld 0.6.3 |
 | Durable Objects / cells | `do-ids` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises` | alike | workerd serve |
+| Durable Objects / cells | `do-cross-request-promises-executor` | differs: new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md) | workerd serve |
 | Durable Objects / cells | `storage-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |

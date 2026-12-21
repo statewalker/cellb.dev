@@ -392,73 +392,26 @@ function gateResolvers(
   return [gate(resolve), gate(reject)];
 }
 
-const NativePromise = Promise;
-type Executor = (resolve: Settle, reject: Settle) => unknown;
-
 /**
- * workerd's `Promise` with `handle_cross_request_promise_resolution` (statewalker/cellb.dev#339):
- * a promise a Durable Object's event made, settled from another request, settles in the object's
- * context, behind its input lock: while the object has open blockConcurrencyWhile() sections, the
- * settlement waits for them to end. Settled from the object's own code, it settles at once.
+ * `Promise.withResolvers()` with workerd's `handle_cross_request_promise_resolution`
+ * (statewalker/cellb.dev#339): a promise a Durable Object's event made, settled from another
+ * request (a Worker's event, another object's), settles in the object's context, behind its input
+ * lock: while the object has open blockConcurrencyWhile() sections, the settlement waits for them
+ * to end. Settled from the object's own code, it settles at once.
  *
- * Worker bundles get it as their `Promise` (workersGlobalDefines): `new Promise(executor)`, its
- * subclasses and `Promise.withResolvers()` hold their resolvers so. A promise it makes is the
- * realm's own Promise (its prototype is the realm's), so `instanceof Promise`, `Promise.resolve(p)
- * === p` and `async` functions' promises are as before; the static methods run the realm's own.
- * A promise the engine makes itself (an `async` function's, `then()`'s) settles as its code runs:
- * one awaiting a promise held here resumes when that one settles. It is named "Promise", as the
- * realm's (a property's function takes its key as its name).
- */
-export const GatedPromise = {
-  Promise: function (this: unknown, executor: Executor) {
-    if (!new.target) return (NativePromise as unknown as (e: unknown) => unknown)(executor);
-    const creator = typeof executor === "function" ? creatorOf() : undefined;
-    const gated: unknown = creator
-      ? (resolve: Settle, reject: Settle) => executor(...gateResolvers(creator, resolve, reject))
-      : executor;
-    return Reflect.construct(NativePromise, [gated], new.target);
-  },
-}.Promise as unknown as PromiseConstructor;
-Object.defineProperty(GatedPromise, "prototype", {
-  value: NativePromise.prototype,
-  writable: false,
-});
-Object.defineProperty(GatedPromise, Symbol.species, {
-  get() {
-    return this;
-  },
-  configurable: true,
-});
-const statics = NativePromise as unknown as Record<string, (...a: unknown[]) => unknown>;
-for (const name of ["all", "allSettled", "any", "race", "reject", "resolve", "try"])
-  if (typeof statics[name] === "function")
-    Object.defineProperty(GatedPromise, name, {
-      value: {
-        [name](this: unknown, ...args: unknown[]) {
-          return statics[name].apply(this === GatedPromise ? NativePromise : this, args);
-        },
-      }[name],
-      writable: true,
-      configurable: true,
-    });
-Object.defineProperty(GatedPromise, "withResolvers", {
-  value: function withResolvers<T>(this: PromiseConstructor): Resolvers<T> {
-    let resolve!: Resolvers<T>["resolve"];
-    let reject!: Resolvers<T>["reject"];
-    const promise = new this<T>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  },
-  writable: true,
-  configurable: true,
-});
-
-/**
- * `Promise.withResolvers()` of GatedPromise: bundles built before Worker code's `Promise` was
- * GatedPromise call it as `__cellbPromiseWithResolvers`.
+ * Worker code gets it as `Promise.withResolvers` (workersGlobalDefines). `new Promise(executor)`'s
+ * own resolvers are not held: that would take replacing Worker code's `Promise`, whose identity
+ * (`p.constructor === Promise`) code relies on (docs/gaps.md).
  */
 export function gatedWithResolvers<T>(): Resolvers<T> {
-  return (GatedPromise as unknown as { withResolvers<V>(): Resolvers<V> }).withResolvers<T>();
+  let resolve!: Resolvers<T>["resolve"];
+  let reject!: Resolvers<T>["reject"];
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  const creator = creatorOf();
+  if (!creator) return { promise, resolve, reject };
+  const [r, j] = gateResolvers(creator, resolve as Settle, reject);
+  return { promise, resolve: r, reject: j };
 }
