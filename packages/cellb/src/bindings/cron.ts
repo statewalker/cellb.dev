@@ -6,6 +6,8 @@
  * When both day fields are restricted they form a union. Refused like celld: descending
  * ranges, lists containing `*`, steps wider than the field.
  */
+import { asExecutionContext } from "../core/durable-object.js";
+
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -243,10 +245,13 @@ export function startCronTriggers(
         },
       };
       try {
-        await handler(controller, {
-          waitUntil: (p) => pending.push(p),
-          passThroughOnException() {},
-        });
+        await handler(
+          controller,
+          asExecutionContext({
+            waitUntil: (p: Promise<unknown>) => pending.push(p),
+            passThroughOnException() {},
+          }),
+        );
         await Promise.allSettled(pending);
       } catch {
         await Promise.allSettled(pending);

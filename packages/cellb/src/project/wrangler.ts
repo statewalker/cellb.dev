@@ -6,6 +6,7 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
+import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import {
   type CellRuntime,
@@ -644,10 +645,14 @@ export function createProjectRuntime(
         await runtime.runTracedEvent(
           { type: "queue", queueName: b.queue ?? "", batchSize: b.messages?.length ?? 0 },
           async () =>
-            handler?.(batch, env, {
-              waitUntil: (p: Promise<unknown>) => pending.push(p),
-              passThroughOnException() {},
-            }),
+            handler?.(
+              batch,
+              env,
+              asExecutionContext({
+                waitUntil: (p: Promise<unknown>) => pending.push(p),
+                passThroughOnException() {},
+              }),
+            ),
         );
         await Promise.allSettled(pending);
       },

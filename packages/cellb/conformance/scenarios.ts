@@ -295,6 +295,7 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/create?id=d1&kind=long" },
       { path: "/create?id=d2&kind=long" },
       { path: "/delete-batch?ids=d1,d2" },
+      { path: "/construct" },
     ],
     judge: "workerd-serve",
   },

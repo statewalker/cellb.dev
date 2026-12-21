@@ -23,7 +23,7 @@ import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
-import type { ExecutionContext } from "./durable-object.js";
+import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
 import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
@@ -35,7 +35,6 @@ import {
   ObjectHost,
 } from "./object-host.js";
 import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
-import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import {
@@ -44,6 +43,7 @@ import {
   reportToStderr,
   reportUncaught,
 } from "./worker-rejections.js";
+import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 
 /**
  * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
@@ -855,13 +855,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
       req = closingWith(req, closing.signal);
       let passThrough = false;
-      const ctx = {
+      const ctx = asExecutionContext({
         waitUntil,
         passThroughOnException() {
           passThrough = true;
         },
         exports: exportsObj,
-      } as ExecutionContext;
+      }) as ExecutionContext;
       // workerd serve's ingress: an inbound request has a `cf` object describing its peer
       // (listen/mod.rs's peer_cf_blob), the client's address and nothing of the edge's. A
       // request handed to the runtime names no peer: the local host's address stands for it.
