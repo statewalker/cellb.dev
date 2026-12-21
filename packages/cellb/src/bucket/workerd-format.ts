@@ -66,7 +66,7 @@ export const workerdUniqueKey = (script: string, className: string) =>
 /**
  * The `uniqueKey`s of the objects of workerd's own services that CellB runs, by the name CellB
  * stores them under: workerd's D1 Worker's `D1Database` (cli/project.rs, a bundled Worker's
- * namespace is keyed by its class).
+ * namespace is keyed by its class); and of CellB's own, of no script.
  */
 export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
   // D1's, KV's and Queues' objects (core/workerd-state.ts `workerdStateStorage`).
@@ -75,6 +75,9 @@ export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
   __D1Database_workerd: "D1Database",
   "workerd-state:kv:KVNamespace": "KVNamespace",
   "workerd-state:queues:QueueShard": "QueueShard",
+  // CellB's own: the move of the R2 objects an older CellB kept in celld's layout into workerd's
+  // (bindings/r2-cluster.ts), one object per R2 bucket, whichever script binds the bucket.
+  __R2Move: "CellbR2Move",
 };
 
 /** A namespace's part of its objects' keys (workerd `namespace_hash`): the tenant is empty. */

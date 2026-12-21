@@ -68,7 +68,7 @@ interface Upload {
 }
 
 /** A store refusal, as `cluster::Error::Refused`: S3's code and status. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -210,10 +210,10 @@ const uploadJson = (u: Upload) =>
   });
 
 /** A read's range, as bucket.rs's `Range`. */
-type Range = { offset: number; length?: number } | { suffix: number };
+export type Range = { offset: number; length?: number } | { suffix: number };
 
 /** The offset and length `range` is of an object of `size` bytes, or undefined (416). */
-function rangeOf(range: Range, size: number): [number, number] | undefined {
+export function rangeOf(range: Range, size: number): [number, number] | undefined {
   if ("suffix" in range) {
     if (range.suffix === 0 || size === 0) return undefined;
     const n = Math.min(range.suffix, size);
@@ -245,7 +245,7 @@ function parseRange(header: string): Range {
 }
 
 /** local.rs `Local`: the store in the directory `root` of `files`. */
-export class LocalBucketStore {
+export class LocalBucketStore implements BucketStore {
   /** `Local::locked`: excludes every store over `root`, in this process and others (store-lock.ts). */
   readonly locked: Locked;
   #ready: Promise<void> | undefined;
@@ -603,7 +603,63 @@ export class LocalBucketStore {
 }
 
 /** A write's guard: `If-Match: <x-version>` or `If-None-Match: *`. */
-type Guard = "absent" | { match: string };
+export type Guard = "absent" | { match: string };
+
+/** What a write answers of the object it wrote (cluster/bucket.rs `Written`). */
+export interface Written {
+  version?: string;
+  etag: string;
+  modified?: number;
+}
+
+/**
+ * Where a `bucket` service keeps its objects (cluster/bucket.rs's `Store` under a `Bucket`'s
+ * prefix): a local store (`LocalBucketStore`, local.rs), or a directory of a cluster's bucket
+ * (cluster-bucket.ts).
+ */
+export interface BucketStore {
+  /** Bodies a PUT writes in one call, up to this many bytes; beyond, a multipart upload. */
+  readonly partSize?: number;
+  open(): Promise<void>;
+  head(key: string): Promise<StoredObject | undefined>;
+  read(
+    key: string,
+    range: Range | undefined,
+  ): Promise<
+    | {
+        object: StoredObject;
+        range: [number, number] | undefined;
+        length: number;
+        body: ReadableStream<Uint8Array>;
+      }
+    | undefined
+  >;
+  page(
+    prefix: string,
+    startAfter: string | undefined,
+    delimiter: string | undefined,
+    max: number,
+    token: string | undefined,
+  ): Promise<{
+    entries: { key: string; o: StoredObject }[];
+    prefixes: string[];
+    token: string | null;
+  }>;
+  /** Undefined when `guard` failed and nothing was written. */
+  write(
+    key: string,
+    body: Uint8Array,
+    guard: Guard | undefined,
+    headers: Content,
+    metadata: [string, string][],
+  ): Promise<Written | undefined>;
+  begin(key: string, headers: Content, metadata: [string, string][]): Promise<string>;
+  part(key: string, upload: string, n: number, body: Uint8Array): Promise<string>;
+  complete(key: string, upload: string, parts: [number, string][]): Promise<Written>;
+  abort(key: string, upload: string): Promise<void>;
+  parts(key: string, upload: string): Promise<{ part: number; etag: string; size: number }[]>;
+  delete(key: string): Promise<void>;
+}
 
 /** local.rs `object_file`: the MD5 of the key, in hex. */
 export const objectFile = (key: string) => bytesToHex(md5(utf8.encode(key)));
@@ -691,7 +747,7 @@ const isAscii = (s: string) => {
   return true;
 };
 
-export function bucketService(store: LocalBucketStore) {
+export function bucketService(store: BucketStore) {
   const refuse = (status: number, code: string, message: string) => json(status, { code, message });
   const written = (w: { etag: string; version?: string; modified?: number }) => {
     const h = versioned(w.etag, w.version ?? "", w.modified ?? Date.now());
@@ -820,24 +876,25 @@ export function bucketService(store: LocalBucketStore) {
           );
         const [content, metadata] = described(headers);
         const read = partReader(body);
-        let part = await read(PART);
-        let next = part.byteLength === PART ? await read(1) : new Uint8Array();
+        const size = store.partSize ?? PART;
+        let part = await read(size);
+        let next = part.byteLength === size ? await read(1) : new Uint8Array();
         if (next.byteLength === 0) {
           const w = await store.write(key, part, guard, content, metadata);
           if (!w) return refuse(412, "PreconditionFailed", key);
           return written(w);
         }
         if (guard)
-          return refuse(400, "InvalidArgument", `a conditional write of over ${PART} bytes`);
+          return refuse(400, "InvalidArgument", `a conditional write of over ${size} bytes`);
         const upload = await store.begin(key, content, metadata);
         try {
           const parts: [number, string][] = [];
           for (let n = 1; ; n++) {
             parts.push([n, await store.part(key, upload, n, part)]);
             if (next.byteLength === 0) break;
-            const more = await read(PART - 1);
+            const more = await read(size - 1);
             part = concat([next, more]);
-            next = part.byteLength === PART ? await read(1) : new Uint8Array();
+            next = part.byteLength === size ? await read(1) : new Uint8Array();
           }
           return written(await store.complete(key, upload, parts));
         } catch (e) {
