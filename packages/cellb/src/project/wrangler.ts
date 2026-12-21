@@ -1194,10 +1194,31 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 
 /**
  * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
- * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`).
+ * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`), with
+ * those it reads methods and cache modes by (`requestFlagsOf`).
  */
-export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
-  redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy => ({
+  ...redirectPolicyOf(config.compatibility_date, config.compatibility_flags),
+  ...requestFlagsOf(config),
+});
+
+/**
+ * The compatibility flags a project's `Request` and `fetch()` read methods and cache modes by
+ * (statewalker/cellb.dev#274), as workerd compiles the date and flags:
+ * `upper_case_all_http_methods` (on from 2024-10-14), `cache_option_enabled` (2024-11-11),
+ * `cache_no_cache_enabled` (implied by it from 2025-08-07), `cache_reload_enabled` (experimental)
+ * and `cache_option_preserves_cache_control` (2026-11-17).
+ */
+export function requestFlagsOf(config: WranglerConfig): RedirectPolicy {
+  const on = (flag: string) => compatibilityFlagOn(config, flag);
+  return {
+    upperCaseMethods: on("upper_case_all_http_methods"),
+    cacheOption: on("cache_option_enabled"),
+    cacheNoCache: on("cache_no_cache_enabled"),
+    cacheReload: on("cache_reload_enabled"),
+    cacheControlPreserved: on("cache_option_preserves_cache_control"),
+  };
+}
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`

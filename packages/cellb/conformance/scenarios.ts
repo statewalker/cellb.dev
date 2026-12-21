@@ -739,6 +739,27 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
+  // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
+  // mode adds, the `cf` the far side reads), either side of each flag's date.
+  ...Object.fromEntries(
+    ["", "-off", "-2025-09", "-2025", "-early", "-early-on"].map((variant) => [
+      `request-flags${variant}`,
+      {
+        steps: ["/methods", "/cache", "/cache-sent", "/cf"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A TRACE request, which workerd takes and the host's Request refuses (pinned in
+  // workerd-serve-differs.ts).
+  "request-flags-trace": {
+    project: "request-flags",
+    steps: [{ path: "/trace" }],
+    judge: "workerd-serve",
+    knownGap:
+      "TRACE, which kj knows and the Fetch standard forbids: the host's Request refuses it (workerd-serve-differs.ts, docs/gaps.md)",
+  },
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {

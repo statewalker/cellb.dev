@@ -1,0 +1,268 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { entrypointStub } from "../src/core/handles.js";
+import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
+import { redirectsOf, type WranglerConfig } from "../src/project/wrangler.js";
+import { requestClassOf, WorkersRequest, workersFetch } from "../src/ws/workers-fetch.js";
+
+// statewalker/cellb.dev#274: workerd's Request reads the project's compatibility flags: the
+// methods it takes (upper_case_all_http_methods), its `cache` modes (cache_option_enabled,
+// cache_no_cache_enabled, cache_reload_enabled), and what a cache mode makes `fetch()` send
+// (prepareFetchRequest's headers, serializeCfBlobJson's `cf`, cache_option_preserves_cache_control).
+// The conformance scenarios request-flags* hold what workerd serve answers; these cover what they
+// cannot show: the global fetch() to a server, and a Fetcher's redirect.
+
+const config = (compatibility_date: string, compatibility_flags?: string[]) =>
+  ({ name: "p274", compatibility_date, compatibility_flags }) as WranglerConfig;
+
+/** A server that tells what each request carried, and redirects `/to` to `/echo`. */
+let origin = "";
+const seen: { method?: string; url?: string; cacheControl?: string; pragma?: string }[] = [];
+const server = createServer((req, res) => {
+  seen.push({
+    method: req.method,
+    url: req.url,
+    cacheControl: req.headers["cache-control"],
+    pragma: req.headers.pragma,
+  });
+  if (req.url === "/to") {
+    res.writeHead(302, { location: "/echo" });
+    res.end();
+    return;
+  }
+  res.end("ok");
+});
+beforeAll(async () => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+/** What the server saw of the requests `run` made. */
+async function sent(run: () => Promise<unknown>): Promise<typeof seen> {
+  seen.length = 0;
+  await run();
+  return [...seen];
+}
+
+describe("P274 workerd's Request by the project's compatibility flags", () => {
+  it("reads the flags of methods and cache modes as workerd's dates give them", () => {
+    const flags = (c: WranglerConfig) => {
+      const p = redirectsOf(c);
+      return [
+        p.upperCaseMethods,
+        p.cacheOption,
+        p.cacheNoCache,
+        p.cacheReload,
+        p.cacheControlPreserved,
+      ];
+    };
+    // compatibility-date.capnp: upperCaseAllHttpMethods from 2024-10-14, cacheOptionEnabled from
+    // 2024-11-11, cacheNoCache implied by it from 2025-08-07, cacheReload experimental,
+    // cacheOptionPreservesCacheControl from 2026-11-17.
+    expect(flags(config("2024-10-13"))).toEqual([false, false, false, false, false]);
+    expect(flags(config("2024-10-14"))).toEqual([true, false, false, false, false]);
+    expect(flags(config("2024-11-11"))).toEqual([true, true, false, false, false]);
+    expect(flags(config("2025-08-07"))).toEqual([true, true, true, false, false]);
+    expect(flags(config("2026-11-17"))).toEqual([true, true, true, false, true]);
+    expect(
+      flags(
+        config("2026-12-17", [
+          "no_upper_case_all_http_methods",
+          "cache_option_disabled",
+          "cache_option_overrides_cache_control",
+        ]),
+      ),
+    ).toEqual([false, false, false, false, false]);
+    expect(
+      flags(
+        config("2024-01-01", [
+          "upper_case_all_http_methods",
+          "cache_option_enabled",
+          "cache_no_cache_enabled",
+          "cache_reload_enabled",
+          "cache_option_preserves_cache_control",
+        ]),
+      ),
+    ).toEqual([true, true, true, true, true]);
+    // A project may name them without being told they are unsupported.
+    for (const f of [
+      "upper_case_all_http_methods",
+      "no_upper_case_all_http_methods",
+      "cache_option_enabled",
+      "cache_option_disabled",
+      "cache_no_cache_enabled",
+      "cache_no_cache_disabled",
+      "cache_reload_enabled",
+      "cache_reload_disabled",
+      "cache_option_preserves_cache_control",
+      "cache_option_overrides_cache_control",
+    ])
+      expect(KNOWN_COMPATIBILITY_FLAGS).toContain(f);
+  });
+
+  it("gives each set of flags a Request class of its own, made once", () => {
+    expect(requestClassOf({})).toBe(WorkersRequest);
+    const Early = requestClassOf({ upperCaseMethods: false, cacheOption: false });
+    expect(
+      requestClassOf({ upperCaseMethods: false, cacheOption: false, redirectError: false }),
+    ).toBe(Early);
+    const req = new Early("http://x/", { method: "PATCH", cf: { a: 1 } } as RequestInit);
+    expect([req instanceof WorkersRequest, req instanceof Request, req.method]).toEqual([
+      true,
+      true,
+      "PATCH",
+    ]);
+    expect(() => new Early("http://x/", { method: "patch" })).toThrow(
+      new TypeError("Invalid HTTP method string: patch"),
+    );
+    // Without cache_option_enabled a Request has no `cache` (workerd declares none), and its
+    // copies are of the project's class too.
+    expect(["cache" in Early.prototype, "cache" in req, req.cache]).toEqual([
+      false,
+      false,
+      undefined,
+    ]);
+    const copy = req.clone();
+    expect([
+      Object.getPrototypeOf(copy) === Early.prototype,
+      (copy as { cf?: unknown }).cf,
+    ]).toEqual([true, { a: 1 }]);
+    expect(() => new Early("http://x/", { cache: "no-store" })).toThrow(
+      new Error("The 'cache' field on 'RequestInitializerDict' is not implemented."),
+    );
+  });
+
+  it("sends a method as workerd does, refusing one kj does not know", async () => {
+    const fetch = workersFetch(globalThis.fetch);
+    expect(await sent(() => fetch(`${origin}/a`, { method: "patch" }))).toMatchObject([
+      { method: "PATCH" },
+    ]);
+    expect(
+      await sent(() => fetch(new WorkersRequest(`${origin}/a`, { method: "purge" }))),
+    ).toMatchObject([{ method: "PURGE" }]);
+    const early = workersFetch(globalThis.fetch, { upperCaseMethods: false });
+    expect(
+      await sent(() =>
+        expect(early(`${origin}/a`, { method: "patch" })).rejects.toThrow(
+          new TypeError("Invalid HTTP method string: patch"),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      await sent(() =>
+        expect(fetch(`${origin}/a`, { method: "M-SEARCH" })).rejects.toThrow(
+          new TypeError("Invalid HTTP method string: M-SEARCH"),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("sends the headers a cache mode adds, never the host's own", async () => {
+    const fetch = workersFetch(globalThis.fetch);
+    // prepareFetchRequest: Cache-Control and Pragma "no-cache" unless the request has them (the
+    // host's fetch would send `max-age=0` for "no-cache", and nothing else).
+    for (const cache of ["no-store", "no-cache"] as RequestCache[])
+      expect(await sent(() => fetch(`${origin}/a`, { cache }))).toMatchObject([
+        { cacheControl: "no-cache", pragma: "no-cache" },
+      ]);
+    expect(
+      await sent(() =>
+        fetch(`${origin}/a`, { cache: "no-cache", headers: { "cache-control": "max-age=5" } }),
+      ),
+    ).toMatchObject([{ cacheControl: "max-age=5", pragma: "no-cache" }]);
+    // A Request's own mode, as the request fetch() makes of it.
+    expect(
+      await sent(() => fetch(new WorkersRequest(`${origin}/a`, { cache: "no-store" }))),
+    ).toMatchObject([{ cacheControl: "no-cache", pragma: "no-cache" }]);
+    expect(await sent(() => fetch(`${origin}/a`))).toMatchObject([
+      { cacheControl: undefined, pragma: undefined },
+    ]);
+    // "reload" only with cache_reload_enabled; wrapped twice (a bundle's fetch over the
+    // internet service's), it is checked once, by the project's flags.
+    const reload = workersFetch(workersFetch(globalThis.fetch), { cacheReload: true });
+    expect(await sent(() => reload(`${origin}/a`, { cache: "reload" }))).toMatchObject([
+      { cacheControl: "no-cache", pragma: "no-cache" },
+    ]);
+    expect(
+      await sent(() =>
+        expect(fetch(`${origin}/a`, { cache: "reload" })).rejects.toThrow(
+          new TypeError("Unsupported cache mode: reload"),
+        ),
+      ),
+    ).toEqual([]);
+    // The cf a cache mode cannot go with is refused before anything is sent.
+    expect(
+      await sent(() =>
+        expect(
+          fetch(`${origin}/a`, { cache: "no-store", cf: { cacheTtl: 5 } } as RequestInit),
+        ).rejects.toThrow(
+          new TypeError("CacheTtl: 5, is not compatible with cache: no-store header."),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses a redirect under redirect: "error" with workerd\'s error, following none', async () => {
+    const fetch = workersFetch(globalThis.fetch, { redirectError: true });
+    const refused = new TypeError(
+      'Received a redirect response with redirect mode set to "error".',
+    );
+    expect(
+      await sent(() =>
+        expect(fetch(`${origin}/to`, { redirect: "error" })).rejects.toThrow(refused),
+      ),
+    ).toMatchObject([{ url: "/to" }]);
+    const ErrorRequest = requestClassOf({ redirectError: true });
+    expect(
+      await sent(() =>
+        expect(fetch(new ErrorRequest(`${origin}/to`, { redirect: "error" }))).rejects.toThrow(
+          refused,
+        ),
+      ),
+    ).toMatchObject([{ url: "/to" }]);
+    // Anything else answers as it is.
+    const res = await fetch(`${origin}/a`, { redirect: "error" });
+    expect([res.status, await res.text()]).toEqual([200, "ok"]);
+  });
+
+  it("keeps a cache mode's headers and the cf it makes across a Fetcher's redirect", async () => {
+    const far: { path: string; cacheControl: string | null; cf: unknown; frozen: boolean }[] = [];
+    const target = {
+      fetch(req: Request) {
+        const { pathname } = new URL(req.url);
+        const cf = (req as { cf?: unknown }).cf;
+        far.push({
+          path: pathname,
+          cacheControl: req.headers.get("cache-control"),
+          cf,
+          frozen: Object.isFrozen(cf),
+        });
+        return pathname === "/to"
+          ? new Response(null, { status: 302, headers: { location: "/echo" } })
+          : new Response("ok");
+      },
+    };
+    const policies = [{}, { cacheControlPreserved: false }];
+    for (const policy of policies) {
+      far.length = 0;
+      const stub = entrypointStub(target, {}, {}, undefined, policy);
+      const res: Response = await stub.fetch("http://x/to", {
+        cache: "no-store",
+        cf: { a: 1 },
+      } as RequestInit);
+      expect([res.status, res.redirected]).toEqual([200, true]);
+      const cf = {
+        a: 1,
+        cacheTtl: -1,
+        cacheLevel: "bypass",
+        ...(policy === policies[1] ? { cacheControl: "no-store" } : {}),
+      };
+      expect(far).toEqual([
+        { path: "/to", cacheControl: "no-cache", cf, frozen: true },
+        { path: "/echo", cacheControl: "no-cache", cf, frozen: true },
+      ]);
+    }
+  });
+});

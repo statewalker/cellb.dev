@@ -427,10 +427,8 @@ async function importWorkerCode(
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
-    Request: redirectsOf(config).redirectError
-      ? workersGlobals.RedirectErrorWorkersRequest
-      : workersGlobals.WorkersRequest,
+    // workerd's Request, reading the project's flags: methods, `cache` modes, `redirect: "error"`.
+    Request: workersGlobals.requestClassOf(redirectsOf(config)),
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,

@@ -36,7 +36,7 @@ import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -220,8 +220,11 @@ export async function bundleWorker(
     crossRequestPromises?: boolean;
     /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
     closeReasonByteLimit?: boolean;
-    /** `fetch_redirect_error`: the bundle's `Request` and `fetch` take `redirect: "error"`. */
-    redirectError?: boolean;
+    /**
+     * The project's Request and fetch flags (`redirectsOf`): the bundle's `Request` and `fetch`
+     * read methods, cache modes and `redirect: "error"` by them (default: a new project's).
+     */
+    requestPolicy?: RedirectPolicy;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -267,7 +270,7 @@ export async function bundleWorker(
     g.__cellsOutbound ??= {};
     (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
       outbound ?? nodeWorkerFetch(opts.network),
-      { redirectError: opts.redirectError },
+      opts.requestPolicy,
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
@@ -416,7 +419,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const requestPolicy = ${JSON.stringify(opts.requestPolicy ?? {})}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -568,7 +571,7 @@ export async function loadNodeProject(
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
         navigator: navigatorFlagsOf(config),
-        redirectError: redirectsOf(config).redirectError,
+        requestPolicy: redirectsOf(config),
         scope,
         rules: config.rules,
         network: host.network,

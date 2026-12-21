@@ -34,6 +34,7 @@ export { CellsRequest } from "../ws/upgrade.js";
 export {
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
+  requestClassOf,
   WorkersRequest,
   WorkersResponse,
   workersFetch,

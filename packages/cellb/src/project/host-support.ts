@@ -112,6 +112,19 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_fetch_redirect_error",
   "strip_authorization_on_cross_origin_redirect",
   "retain_authorization_on_cross_origin_redirect",
+  // A Request's methods (all of kj's upper-cased, from 2024-10-14) and `cache` modes ("no-store"
+  // from 2024-11-11, "no-cache" from 2025-08-07, "reload" by flag), and the `cf.cacheControl` a
+  // mode sends (none from 2026-11-17).
+  "upper_case_all_http_methods",
+  "no_upper_case_all_http_methods",
+  "cache_option_enabled",
+  "cache_option_disabled",
+  "cache_no_cache_enabled",
+  "cache_no_cache_disabled",
+  "cache_reload_enabled",
+  "cache_reload_disabled",
+  "cache_option_preserves_cache_control",
+  "cache_option_overrides_cache_control",
 ] as const;
 
 export type BindingSupport =

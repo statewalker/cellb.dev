@@ -12,7 +12,7 @@ import {
   navigator,
   network,
   pedanticWpt,
-  redirectError,
+  requestPolicy,
   standardBinaryType,
 } from "cellb:compat";
 import {
@@ -23,8 +23,7 @@ import {
   gatedWithResolvers,
   PedanticWebSocket,
   PedanticWorkersResponse,
-  RedirectErrorWorkersRequest,
-  WorkersRequest,
+  requestClassOf,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
@@ -43,10 +42,11 @@ export {
 const NativePromise = globalThis.Promise;
 
 /**
- * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
- * `redirect: "error"` (statewalker/cellb.dev#532).
+ * workerd's `Request`, reading the project's flags ("cellb:compat"'s `requestPolicy`): the
+ * methods it takes, its `cache` modes (statewalker/cellb.dev#274), and `redirect: "error"` under
+ * `fetch_redirect_error` (statewalker/cellb.dev#532).
  */
-export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+export const Request = requestClassOf(requestPolicy);
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
