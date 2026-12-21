@@ -78,7 +78,7 @@ describe("P71 objects in workerd's format", () => {
     const { db, rows } = tables(join(dir, file as string));
     // workerd's statements (util/sqlite-kv.c++, util/sqlite-metadata.c++), no celld tables.
     expect(rows.map((r) => r.name)).toEqual(["_cf_KV", "_cf_METADATA"]);
-    // As SQLite keeps their text, spacing included (sqlite_master is part of the file).
+    // Their text byte for byte, as a `workerd serve --data-dir` file holds it.
     expect(rows.map((r) => r.sql)).toEqual([
       "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
       "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
@@ -165,5 +165,42 @@ describe("P71 objects in workerd's format", () => {
       ).toBe(0);
     });
     await rt.close();
+  });
+
+  it("keep getCurrentBookmark()'s counter in _cf_METADATA key 2, as workerd's local bookmarks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "p71-"));
+    let { rt, stub } = setup(dir);
+    const marks: string[] = [];
+    const take = () =>
+      runInDurableObject(stub("alice"), async (_o, ctx) => {
+        marks.push(await (ctx.storage as any).getCurrentBookmark());
+      });
+    await take();
+    await take();
+    await rt.close();
+    ({ rt, stub } = setup(dir));
+    await take();
+    await rt.close();
+    // workerd's ActorSqlite::getCurrentBookmark(): <hi>-<lo>-00000000-<32 zeros>
+    const zeros = "0".repeat(32);
+    expect(marks).toEqual([
+      `00000000-00000000-00000000-${zeros}`,
+      `00000000-00000001-00000000-${zeros}`,
+      `00000000-00000002-00000000-${zeros}`,
+    ]);
+    const file = readdirSync(dir).find((f) => f.includes("dca20044"));
+    const { db } = tables(join(dir, file as string));
+    // As a `workerd serve --data-dir` run of the same calls leaves it: _cf_METADATA alone, key 2 an
+    // INTEGER.
+    expect(db.prepare("SELECT key, typeof(value) AS t, value FROM _cf_METADATA").all()).toEqual([
+      { key: 2, t: "integer", value: 2 },
+    ]);
+    expect(db.prepare("SELECT name, sql FROM sqlite_master").all()).toEqual([
+      {
+        name: "_cf_METADATA",
+        sql: "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+      },
+    ]);
+    db.close();
   });
 });

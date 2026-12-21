@@ -19,6 +19,7 @@
  * they are between CellB nodes.
  */
 
+import * as $ from "capnp-es";
 import { type ObjectEndpoint, runInDurableObject } from "../core/namespace.js";
 import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
@@ -32,6 +33,7 @@ import {
   JsRpcSession$Client,
   JsRpcTarget$Client,
   JsRpcTarget$Server,
+  type JsRpcTarget$Server$Target,
   WorkerdBootstrap$Client,
   WorkerdBootstrap$Server,
   WorkerdDebugPort$Client,
@@ -116,7 +118,7 @@ export function workerdPeers(
     link() {
       throw new Error("workerd peers are reached through endpoint()");
     },
-    async endpoint(owner, cellKey) {
+    async endpoint(owner, cellKey, name) {
       const address = await bucket.nodeAddress(owner);
       if (!address) throw new DurableObjectRoutingError(cellKey, { ownerGone: true });
       const [className, actorId] = cellKey.split("/");
@@ -132,6 +134,8 @@ export function workerdPeers(
             p.service = service;
             p.entrypoint = className;
             p.actorId = actorId;
+            // As workerd's cluster peers: the name `idFromName()` was given, empty included.
+            if (name !== undefined) p.actorName = name;
           })
           .getActor()
           .startEvent((p) => {
@@ -176,8 +180,17 @@ export function workerdPeers(
   };
 }
 
-/** The local stub of an object this node holds (undefined: a class this runtime does not host). */
-function stubOf(runtime: CellRuntime, className: string, actorId: string) {
+/**
+ * The local stub of an object this node holds (undefined: a class this runtime does not host),
+ * named by `actorName` only if hashing it gives `actorId` (workerd's `peer_actor_id`: a peer
+ * with a bug cannot rename the object).
+ */
+function stubOf(
+  runtime: CellRuntime,
+  className: string,
+  actorId: string,
+  actorName: string | undefined,
+) {
   const binding = Object.entries(runtime.durableObjectBindings).find(
     ([, c]) => c === className,
   )?.[0];
@@ -185,11 +198,13 @@ function stubOf(runtime: CellRuntime, className: string, actorId: string) {
   // This node's object only: never forwarded again (as workerd answers `moved`).
   const ns = (runtime.localNamespace?.(binding) ?? runtime.env[binding]) as {
     idFromString(s: string): unknown;
+    idFromName(s: string): { toString(): string };
     get(id: unknown): Record<string, (...a: unknown[]) => Promise<unknown>> & {
       fetch(r: Request): Promise<Response>;
     };
   };
-  return ns.get(ns.idFromString(actorId));
+  const named = actorName === undefined ? undefined : ns.idFromName(actorName);
+  return ns.get(named?.toString() === actorId ? named : ns.idFromString(actorId));
 }
 
 /** A refusal because this node does not hold the object (the caller asks the bucket again). */
@@ -210,6 +225,44 @@ const asRpcError = (cellKey: string, e: unknown): Error =>
       new RpcError(`jsg.${(e as Error)?.name ?? "Error"}: ${(e as Error)?.message ?? String(e)}`);
 
 /**
+ * The top-level target of a JS RPC session and the session's promise, which resolves to null
+ * (workerd's JsRpcSession: kj's caller then takes the session as over) once the caller has
+ * dropped the target and no call made through it is still running or unanswered. workerd
+ * 1.20261217.1 drops the target right after pipelining its call, so settling at the drop, or
+ * before the call's return is sent, loses the call.
+ */
+export function jsRpcSessionServer(call: JsRpcTarget$Server$Target["call"]): {
+  top: JsRpcTarget$Server;
+  over: Promise<null>;
+} {
+  let ended!: () => void;
+  const over = new Promise<null>((res) => {
+    ended = () => res(null);
+  });
+  let running = 0;
+  let dropped = false;
+  const top = new JsRpcTarget$Server({
+    async call(params, res) {
+      running++;
+      try {
+        return await call(params, res);
+      } finally {
+        // After the call's return is on the wire: workerd takes a session that settles first
+        // as lost ("Network connection lost"), its call with it.
+        if (--running === 0 && dropped) setTimeout(ended, 0);
+      }
+    },
+  });
+  const close = top.close.bind(top);
+  top.close = () => {
+    close();
+    dropped = true;
+    if (running === 0) ended();
+  };
+  return { top, over };
+}
+
+/**
  * What this runtime serves its objects to workerd peers with: the bootstrap of each session a
  * peer opens (a `WorkerdDebugPort`), whatever carries it.
  */
@@ -218,7 +271,7 @@ export function workerdDebugPort(
   o: { scriptName?: string } = {},
 ): () => Client {
   const service = o.scriptName;
-  const actor = (className: string, actorId: string) => {
+  const actor = (className: string, actorId: string, actorName: string | undefined) => {
     const cellKey = `${className}/${actorId}`;
     return new WorkerdBootstrap$Client(
       new WorkerdBootstrap$Server({
@@ -228,7 +281,7 @@ export function workerdDebugPort(
               async getHttpService(_q, r) {
                 r.http = new HttpService$Client(
                   httpService(async (req) => {
-                    const stub = stubOf(runtime, className, actorId);
+                    const stub = stubOf(runtime, className, actorId, actorName);
                     if (!stub) throw new RpcError(`no class ${className} here`);
                     try {
                       return await stub.fetch(req);
@@ -239,54 +292,41 @@ export function workerdDebugPort(
                 );
               },
               async jsRpcSession(_q, r) {
-                // The session resolves to null once the caller drops its top-level target
-                // (workerd's JsRpcSession): kj's caller treats a settled session as over.
-                let ended!: () => void;
-                const over = new Promise<null>((res) => {
-                  ended = () => res(null);
+                const { top, over } = jsRpcSessionServer(async (params, res) => {
+                  const dbg = (m: string) =>
+                    (globalThis as { process?: { env?: Record<string, string> } }).process?.env
+                      ?.CELLB_PEER_DEBUG && console.error(`cellb jsrpc ${cellKey}: ${m}`);
+                  dbg("call");
+                  const stub = stubOf(runtime, className, actorId, actorName);
+                  if (!stub) throw new RpcError(`no class ${className} here`);
+                  const method = params._isMethodName
+                    ? params.methodName
+                    : [...params.methodPath].join(".");
+                  const op = params.operation;
+                  const raw = op._isCallWithArgs
+                    ? op.callWithArgs.v8Serialized.toUint8Array()
+                    : new Uint8Array();
+                  const args = raw.length ? (deserialize(raw) as unknown[]) : [];
+                  dbg(`method ${method}, ${args.length} args`);
+                  let value: unknown;
+                  try {
+                    value = op._isCallWithArgs
+                      ? await stub[method](...args)
+                      : await (stub as unknown as Record<string, unknown>)[method];
+                  } catch (e) {
+                    throw asRpcError(cellKey, e);
+                  }
+                  dbg(`returned ${typeof value}`);
+                  const bytes = serialize(value);
+                  res._initResult()._initV8Serialized(bytes.length).copyBuffer(bytes);
                 });
-                const top = new JsRpcTarget$Server({
-                  async call(params, res) {
-                    const dbg = (m: string) =>
-                      (globalThis as { process?: { env?: Record<string, string> } }).process?.env
-                        ?.CELLB_PEER_DEBUG && console.error(`cellb jsrpc ${cellKey}: ${m}`);
-                    dbg("call");
-                    const stub = stubOf(runtime, className, actorId);
-                    if (!stub) throw new RpcError(`no class ${className} here`);
-                    const method = params._isMethodName
-                      ? params.methodName
-                      : [...params.methodPath].join(".");
-                    const op = params.operation;
-                    const raw = op._isCallWithArgs
-                      ? op.callWithArgs.v8Serialized.toUint8Array()
-                      : new Uint8Array();
-                    const args = raw.length ? (deserialize(raw) as unknown[]) : [];
-                    dbg(`method ${method}, ${args.length} args`);
-                    let value: unknown;
-                    try {
-                      value = op._isCallWithArgs
-                        ? await stub[method](...args)
-                        : await (stub as unknown as Record<string, unknown>)[method];
-                    } catch (e) {
-                      throw asRpcError(cellKey, e);
-                    }
-                    dbg(`returned ${typeof value}`);
-                    const bytes = serialize(value);
-                    res._initResult()._initV8Serialized(bytes.length).copyBuffer(bytes);
-                  },
-                });
-                const close = top.close.bind(top);
-                top.close = () => {
-                  close();
-                  ended();
-                };
                 r.topLevel = new JsRpcTarget$Client(top);
                 r.session = new JsRpcSession$Client(new PromisedCap(over) as never);
               },
               async runAlarm(_q, r) {
                 // workerd fires an object's alarm on its owner: open it here, with no event of
                 // its own; its stored alarm, scheduled as it opens, runs when due.
-                const stub = stubOf(runtime, className, actorId);
+                const stub = stubOf(runtime, className, actorId, actorName);
                 try {
                   if (stub) await runInDurableObject(stub as never, async () => {});
                 } catch (e) {
@@ -306,6 +346,8 @@ export function workerdDebugPort(
               restoreService: notImplemented("restoreService"),
               restoreRpcStub: notImplemented("restoreRpcStub"),
               udpConnect: notImplemented("udpConnect"),
+              onHibernate: notImplemented("onHibernate"),
+              openUdp: notImplemented("openUdp"),
             }),
           );
         },
@@ -317,7 +359,12 @@ export function workerdDebugPort(
       async getActor(params, results) {
         if (service && params.service !== service)
           throw new RpcError(`no service ${params.service} here`);
-        results.actor = actor(params.entrypoint, params.actorId);
+        // The name `idFromName()` was given, empty included, when the peer sent one (a set Text:
+        // `actorName` is pointer 3).
+        const name = $.utils.isNull($.utils.getPointer(3, params as never))
+          ? undefined
+          : params.actorName;
+        results.actor = actor(params.entrypoint, params.actorId, name);
       },
       getEntrypoint: notImplemented("getEntrypoint (deployments)"),
     }) as unknown as Client;

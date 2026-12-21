@@ -14,8 +14,14 @@ import {
   nodeSqliteOpener,
   parseServeArgs,
   startWorkerdClusterPort,
+  workerdDebugPort,
   workerdPeers,
 } from "../src/node.js";
+import { deserialize, serialize } from "../src/v8/serialize.js";
+import { workerdPeers as peersOver } from "../src/workerd-peer/peers.js";
+import { RpcConnection } from "../src/workerd-peer/rpc.js";
+import { WorkerdDebugPort$Client } from "../src/workerd-peer/schema/workerd/io/worker-interface.js";
+import { captureUncaught } from "./helpers.js";
 
 // CellB nodes in one cluster that speak workerd's peer protocol (statewalker/cellb.dev#270):
 // each serves its objects on a cluster port (CONNECT with the cluster key's MAC, then Cap'n Proto
@@ -116,6 +122,81 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     expect((await b.get("/fail/bob")).text).toBe("TypeError: no such thing");
   }, 30_000);
 
+  it("an object opened for a peer's getActor takes the name it sent, empty included", async () => {
+    // workerd 1.20261217.1 sends `actorName` even when empty, and the owner keeps it when hashing
+    // it gives the id (config.rs `peer_actor_id`); a name that gives another id is ignored.
+    const a = await node(memoryObjectStore());
+    const ns = a.runtime.env.COUNTER as { idFromName(n: string): { toString(): string } };
+    let b!: RpcConnection;
+    const served = new RpcConnection({
+      bootstrap: workerdDebugPort(a.runtime, { scriptName: "p75" })(),
+      write: (bytes) => b.feed(bytes),
+    });
+    b = new RpcConnection({ write: (bytes) => served.feed(bytes) });
+    const port = new WorkerdDebugPort$Client(b.bootstrap() as never);
+    const echo = async (actorId: string, actorName?: string) => {
+      const session = port
+        .getActor((p) => {
+          p.service = "p75";
+          p.entrypoint = "Counter";
+          p.actorId = actorId;
+          if (actorName !== undefined) p.actorName = actorName;
+        })
+        .getActor()
+        .startEvent(() => {})
+        .getDispatcher()
+        .jsRpcSession();
+      const r = await session
+        .getTopLevel()
+        .call((p) => {
+          p.methodName = "echo";
+          const bytes = serialize([1]);
+          p._initOperation()._initCallWithArgs()._initV8Serialized(bytes.length).copyBuffer(bytes);
+        })
+        .promise();
+      return (deserialize(r.result.v8Serialized.toUint8Array()) as { name: unknown }).name;
+    };
+    expect(await echo(ns.idFromName("").toString(), "")).toBe("");
+    expect(await echo(ns.idFromName("erin").toString(), "erin")).toBe("erin");
+    expect(await echo(ns.idFromName("frank").toString(), "mallory")).toBe(null);
+    expect(await echo(ns.idFromName("gina").toString())).toBe(null);
+    served.close();
+    b.close();
+  }, 30_000);
+
+  it("a call to an object on a peer sends the object's name, empty included", async () => {
+    const a = await node(memoryObjectStore());
+    const ns = a.runtime.env.COUNTER as { idFromName(n: string): { toString(): string } };
+    const peers = peersOver(
+      {
+        node: "b",
+        locate: async () => undefined,
+        nodeAddress: async () => "a:1",
+        advertise: async () => {},
+      },
+      {
+        key: KEY,
+        scriptName: "p75",
+        dial: async () => {
+          let b!: RpcConnection;
+          const served = new RpcConnection({
+            bootstrap: workerdDebugPort(a.runtime, { scriptName: "p75" })(),
+            write: (bytes) => b.feed(bytes),
+          });
+          b = new RpcConnection({ write: (bytes) => served.feed(bytes) });
+          stops.push(async () => served.close());
+          return b;
+        },
+      },
+    );
+    stops.push(async () => peers.close());
+    for (const name of ["", "hana"]) {
+      const ep = await peers.endpoint?.("a", `Counter/${ns.idFromName(name)}`, name);
+      if (!ep) throw new Error("no endpoint");
+      expect(((await ep.call("echo", [1])) as { name: unknown }).name).toBe(name);
+    }
+  }, 30_000);
+
   it("a fetch reaches the owner with its body, status and headers", async () => {
     const store = memoryObjectStore();
     const a = await node(store);
@@ -132,9 +213,11 @@ describe("P75 CellB nodes through workerd's cluster port", () => {
     const a = await node(store);
     const b = await node(store, "another-cluster-key-xxxxxxxxxxxxxxxxxx");
     expect((await a.get("/inc/dave")).text).toBe("1");
+    const log = captureUncaught();
     const r = await b.get("/inc/dave");
-    expect(r.status).toBe(500);
-    expect(r.text).toMatch(/refused|unreachable/i);
+    log.stop();
+    expect([r.status, r.text]).toEqual([500, "Internal Server Error"]);
+    expect(log.lines.join("\n")).toMatch(/refused|unreachable/i);
   }, 30_000);
 
   it("a WebSocket to an object on another node crosses as one, both ways", async () => {

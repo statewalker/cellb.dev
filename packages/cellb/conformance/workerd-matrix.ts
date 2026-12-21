@@ -11,8 +11,8 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type Scenario, scenarios } from "./scenarios.ts";
-import { differs } from "./workerd-serve-differs.ts";
+import { type Scenario, scenarios } from "./scenarios.js";
+import { differs } from "./workerd-serve-differs.js";
 
 const here = import.meta.dirname;
 

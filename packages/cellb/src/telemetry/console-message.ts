@@ -14,7 +14,12 @@ export function errorInfoOf(e: unknown): ErrorInfo {
   const err = e as { name?: unknown; message?: unknown; stack?: unknown } | null;
   const isObject = typeof err === "object" && err !== null;
   const name = isObject && err.name != null ? String(err.name) : "Error";
-  const message = isObject ? String(err.message ?? "") : String(e);
+  // An object without a message is V8's description of it (`#<Object>`), as workerd reports it.
+  const message = isObject
+    ? err.message != null
+      ? String(err.message)
+      : `#<${constructorName(err) ?? "Object"}>`
+    : String(e);
   let stack = isObject && typeof err.stack === "string" ? err.stack : undefined;
   if (stack !== undefined) {
     if (stack.startsWith(name)) {
@@ -28,6 +33,15 @@ export function errorInfoOf(e: unknown): ErrorInfo {
     if (stack === "") stack = undefined;
   }
   return { name, message, stack };
+}
+
+function constructorName(o: object): string | undefined {
+  try {
+    const name = (o as { constructor?: { name?: unknown } }).constructor?.name;
+    return typeof name === "string" && name !== "" ? name : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // V8's IsNativeError: Errors of any realm (a loaded Worker's isolate too).

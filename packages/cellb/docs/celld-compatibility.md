@@ -14,7 +14,7 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
 | KV | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
 | Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (the last two judged by `workerd serve`) |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
+| D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
@@ -36,10 +36,14 @@ A project that runs on celld (`wrangler.jsonc` plus its `main`) loads unchanged 
 compares transcripts and user logs ([Conformance](conformance.md)). Behaviours that only show in
 those transcripts, and that CellB matches:
 
-- An uncaught error answers `500`, `content-type: application/json`, body
-  `Worker failed: rejected: <name>: <message>`. A handler returning something other than a
-  `Response` is sent as its text with status 200.
-- An inbound request has `request.cf` set to `{}`.
+- An uncaught error answers as workerd serve does: `500`, no `content-type`, body
+  `Internal Server Error`, with `Uncaught <stack>` on stderr (celld answers
+  `Worker failed: rejected: <name>: <message>` as JSON). After `ctx.passThroughOnException()` the
+  500 has no body. A handler returning something other than a `Response` fails with workerd's
+  `TypeError: Incorrect type for Promise: the Promise did not resolve to 'Response'.` (celld sends
+  it as text with status 200).
+- An inbound request has `request.cf` set to `{ clientIp: "127.0.0.1" }`, as workerd serve gives a
+  local client (celld: `{}`).
 - Non-JS imports follow wrangler's module rules: `import mod from "./add.wasm"` (or
   `./add.wasm?module`) is a compiled `WebAssembly.Module`, as workerd's `CompiledWasm`; `.bin` is an
   `ArrayBuffer` (`Data`); `.txt`, `.html` and `.sql` are strings (`Text`, a BOM kept). The project's
@@ -56,13 +60,25 @@ those transcripts, and that CellB matches:
 - A promise the Worker leaves rejected concerns the Worker, not the host. celld ignores it and
   workerd logs it. On Node, where the Worker shares the host's process, CellB sends it to
   `onUnhandledRejection` (default: one line on stderr, outside the Worker's console) instead of the
-  process's `unhandledRejection` listeners.
-- A Durable Object `stub.fetch()` whose handler throws rejects with `rejected: <name>: <message>`; RPC
-  errors keep their name, message and own properties such as `code`.
-- SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
-  prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
-- D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
-  celld. There is no Durable Object bookmark API, as on celld.
+  process's `unhandledRejection` listeners. As in workerd, the Worker's global
+  `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
+  browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
+- Errors crossing a Durable Object stub (`fetch()` and RPC) cross as workerd's V8 serialization
+  carries them: the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any
+  other becomes an `Error`, with the message and `cause` kept and own properties such as `code`
+  dropped (celld wraps a fetch handler's error as `rejected: <name>: <message>`). A missing RPC
+  method is workerd's `The RPC receiver does not implement the method "<name>".`
+- SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
+  `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
+  `sql.exec()` with several statements returns the last statement's cursor, as workerd.
+  `sql.ingest()` keeps celld's `not authorized`. SQLite's own errors carry workerd's code
+  suffix (`no such table: t: SQLITE_ERROR`, `database table is locked: SQLITE_LOCKED`).
+- D1 answers as workerd serve's, not celld's: `exec()` runs one statement per line (celld split by
+  SQL syntax, so celld's `d1` example fails), results carry workerd's `meta`, sessions get
+  workerd's bookmarks (celld: `celld:primary`), and refusals use workerd's wording
+  ([D1](services/d1.md)).
+- Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
+  `getBookmarkForTime()` and `onNextSessionRestoreBookmark()` refuse (no point-in-time recovery).
 - KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:
   400 …`, `Queue send failed: Payload Too Large`, `<op>: <message> (<code>)` for R2 (celld says
   `R2 <op> (binding <NAME>): …`), with workerd's checks (a Queue takes any delay, KV refuses `"."`),
@@ -101,7 +117,7 @@ bugs would hide in the converter.
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | Miniflare's D1 simulator and workerd's D1 client, vendored |
+| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 Worker and D1 client (both vendored); the same layout as celld's and Miniflare's simulator, in celld's namespace (in workerd's storage format: workerd serve's, `D1Database`) |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
 
 `e2e/p11f-celld-one-bucket.test.ts` moves each binding's data celld → CellB → celld through one
@@ -117,8 +133,9 @@ project first opens ([KV](services/kv.md), [Queues](services/queues.md),
 Without a fleet bucket, R2 keeps its objects in the project's FilesApi.
 
 Miniflare's simulators differ from celld in error
-messages, limits and listing, and store nothing in celld's layout. Its D1 simulator is the
-exception: celld's D1 cell has the same layout, so CellB uses it.
+messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1
+cell, Miniflare's simulator and workerd's D1 object share one layout (the application's tables in
+the object's SQLite), so CellB runs workerd's.
 
 ## A mixed fleet: CellB as a celld peer (Node)
 

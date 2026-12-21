@@ -7,17 +7,14 @@ import type { QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
-import type { DurableObjectNamespace } from "../core/namespace.js";
 import {
   type CellRuntime,
   type CellRuntimeOptions,
   createCellRuntime,
   type WorkerModule,
 } from "../core/runtime.js";
-import { splitSqlStatements } from "../core/sql-split.js";
 import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
-import { simulatorFetcher } from "../miniflare-compat/simulator-fetcher.js";
 import { systemClock } from "../ports.js";
 import { applyClassMigrations } from "./class-migrations.js";
 import {
@@ -51,7 +48,12 @@ export interface WranglerConfig {
     deleted_classes?: string[];
   }[];
   kv_namespaces?: { binding: string; id?: string }[];
-  d1_databases?: { binding: string; database_name?: string; database_id?: string }[];
+  d1_databases?: {
+    binding: string;
+    database_name?: string;
+    database_id?: string;
+    preview_database_id?: string;
+  }[];
   r2_buckets?: { binding: string; bucket_name: string }[];
   queues?: {
     producers?: { binding: string; queue: string; delivery_delay?: number }[];
@@ -238,13 +240,13 @@ export interface ProjectHost
 
 /**
  * The implementations of the bindings a project declares, loaded on demand: a project with
- * Durable Objects only loads none of them (Miniflare's D1 simulator, workerd's KV and queue services,
+ * Durable Objects only loads none of them (workerd's D1, workerd's KV and queue services,
  * workerd's Workflows engine, R2, assets, cron and Worker Loaders), and a browser bundle keeps
  * them in chunks of their own.
  */
 export interface ProjectBindings {
   kv?: typeof import("../bindings/workerd-services.js");
-  d1?: typeof import("../miniflare-compat/vendored.js");
+  d1?: typeof import("../bindings/d1.js");
   queues?: typeof import("../bindings/workerd-services.js");
   workflows?: typeof import("../bindings/workflows.js");
   r2?: typeof import("../bindings/r2.js");
@@ -260,7 +262,7 @@ export async function loadProjectBindings(config: WranglerConfig): Promise<Proje
     cond ? load() : Promise.resolve(undefined);
   const [kv, d1, queues, workflows, r2, r2Celld, cron, assets, workerLoader] = await Promise.all([
     when(config.kv_namespaces?.length, () => import("../bindings/workerd-services.js")),
-    when(config.d1_databases?.length, () => import("../miniflare-compat/vendored.js")),
+    when(config.d1_databases?.length, () => import("../bindings/d1.js")),
     when(
       config.queues?.producers?.length || config.queues?.consumers?.length,
       () => import("../bindings/workerd-services.js"),
@@ -312,6 +314,14 @@ export function loadTimeEnv(
 // Internal bindings carrying the runtime-supplied objects behind KV and D1.
 const KV_OBJECTS = "__CELLS_KV_OBJECTS";
 const D1_OBJECTS = "__CELLS_D1_OBJECTS";
+/** In workerd's format: the objects D1 databases were kept in before (bindings/d1.ts `moveIn`). */
+const D1_LEGACY_OBJECTS = "__CELLS_D1_LEGACY_OBJECTS";
+/**
+ * Where workerd's D1 objects are kept in workerd's format: the namespace workerd serve gives them
+ * (uniqueKey `D1Database`, bucket/workerd-format.ts `SERVICE_UNIQUE_KEYS`), apart from the
+ * objects CellB kept them in before (`__D1Database`, celld's key `cells:v1:d1:__D1Database`).
+ */
+const D1_WORKERD_STORAGE = "__D1Database_workerd";
 const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
 /** Prefix of the bindings of a Workflow's instances (the engine's, removed from the Worker's env). */
 const WORKFLOW_OBJECTS = "__CELLS_WORKFLOW_OBJECTS:";
@@ -444,9 +454,21 @@ export function createProjectRuntime(
       workerdState: kv.state,
     };
   }
+  // D1: workerd's D1 Worker's objects, with the env it gives them (`DATABASE`; in workerd's
+  // format also the objects databases were kept in before, to move them in).
+  const d1Env: Record<string, unknown> = {};
   if (config.d1_databases?.length) {
-    worker.__D1Database = binding(host, "d1", "d1_databases").D1DatabaseObject;
-    durableObjects[D1_OBJECTS] = { className: "__D1Database" };
+    const d1 = binding(host, "d1", "d1_databases");
+    worker.__D1Database = d1.D1DatabaseObject;
+    if (host.format === "workerd") {
+      worker.__D1Legacy = d1.LegacyD1Object;
+      durableObjects[D1_OBJECTS] = {
+        className: "__D1Database",
+        storageName: D1_WORKERD_STORAGE,
+        env: d1Env,
+      };
+      durableObjects[D1_LEGACY_OBJECTS] = { className: "__D1Legacy", storageName: "__D1Database" };
+    } else durableObjects[D1_OBJECTS] = { className: "__D1Database", env: d1Env };
   }
   // Queues: every queue is a cell of a runtime-supplied class (as on celld).
   const consumers = new Map((config.queues?.consumers ?? []).map((c) => [c.queue, c]));
@@ -559,10 +581,14 @@ export function createProjectRuntime(
     telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm,
+    sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share.
     namespaceKeys: {
       __D1Database: "cells:v1:d1:__D1Database",
+      // workerd's D1 namespace is its class's (`D1Database`) in workerd's format: its objects,
+      // their ids and their place in a bucket are workerd serve's.
+      [D1_WORKERD_STORAGE]: "D1Database",
     },
     storage: host.storage,
     format: host.format,
@@ -729,107 +755,23 @@ export function createProjectRuntime(
       ? r2BucketOn(celldR2Backend(host.storage.objects, r2.bucket_name), r2.binding)
       : r2Bucket(host.files, `/r2/${r2.bucket_name}`, r2.binding);
   }
-  for (const d1 of config.d1_databases ?? [])
-    env[d1.binding] = celldExec(
-      binding(host, "d1", "d1_databases").makeD1Binding({
-        fetcher: simulatorFetcher(
-          env[D1_OBJECTS] as DurableObjectNamespace,
-          d1.database_id as string, // set by withResourceIds
-        ) as never,
-      }) as D1Like,
-    );
-  return { runtime, unsupported };
-}
-
-interface D1Like {
-  exec(sql: string): Promise<{ count: number; duration: number }>;
-  prepare(sql: string): { run(): Promise<unknown> };
-}
-
-/**
- * `D1Database#exec` as celld implements it: statements are split by SQL syntax.
- * workerd's d1-api.ts splits on NEWLINES (Cloudflare's documented behaviour), so a
- * multi-line `CREATE TABLE` fails there but works on celld — and celld is the
- * reference here (verified on celld 0.6.2 by the d1 example in conformance/).
- */
-function celldExec<T extends D1Like>(db: T): T {
-  const exec = async (sql: string) => {
-    const t0 = Date.now();
-    const statements = splitSqlStatements(sql).filter((s) => s.trim());
-    for (const statement of statements) {
-      if (/^\s*BEGIN\b/i.test(statement))
-        throw new Error(
-          "D1_EXEC_ERROR: the SQL ends in an incomplete statement, which did not run: terminate the last statement with a semicolon",
-        );
-      guard(statement);
-      await db.prepare(statement).run();
-    }
-    return { count: statements.length, duration: Date.now() - t0 };
-  };
-  return celldD1(db, exec) as T;
-}
-
-/**
- * celld's D1 rules on top of workerd's client (celld docs/services/d1.md, checked by the
- * d1-details project): ATTACH/DETACH and TEMP objects are "not authorized", VACUUM is
- * "authorization denied"; there is one primary and no replica, so sessions return the
- * bookmark "celld:primary" and every result reports served_by_primary/served_by_region
- * "local"; a read-only statement reports last_row_id and changes as 0.
- */
-function guard(sql: string): void {
-  if (/^\s*(ATTACH|DETACH)\b/i.test(sql) || /^\s*CREATE\s+(TEMP|TEMPORARY)\b/i.test(sql))
-    throw new Error("D1_ERROR: not authorized");
-  if (/^\s*VACUUM\b/i.test(sql)) throw new Error("D1_ERROR: authorization denied");
-}
-
-function celldMeta(r: any): any {
-  if (!r?.meta) return r;
-  r.meta.served_by_primary = true;
-  r.meta.served_by_region = "local";
-  if (r.meta.changed_db === false) {
-    r.meta.last_row_id = 0;
-    r.meta.changes = 0;
+  // workerd's d1-api.ts client over workerd's D1 Worker's entrypoint (bindings/d1.ts), with the
+  // props and env `workerd serve` gives it (cli/project.rs `d1_services`).
+  if (config.d1_databases?.length) {
+    const { D1_LEGACY } = binding(host, "d1", "d1_databases");
+    d1Env.DATABASE = env[D1_OBJECTS];
+    if (env[D1_LEGACY_OBJECTS]) d1Env[D1_LEGACY] = env[D1_LEGACY_OBJECTS];
+    delete env[D1_LEGACY_OBJECTS];
   }
-  return r;
-}
-
-function celldStatement(stmt: any): any {
-  return new Proxy(stmt, {
-    get(t, p, r) {
-      const v = Reflect.get(t, p, r);
-      if (p === "bind") return (...a: unknown[]) => celldStatement(v.apply(t, a));
-      if (p === "run" || p === "all")
-        return async (...a: unknown[]) => celldMeta(await v.apply(t, a));
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-  });
-}
-
-function celldD1(db: any, exec?: (sql: string) => Promise<unknown>): any {
-  return new Proxy(db, {
-    get(t, p, r) {
-      if (p === "exec" && exec) return exec;
-      const v = Reflect.get(t, p, r);
-      if (p === "prepare")
-        return (sql: string) => {
-          guard(sql);
-          return celldStatement(v.call(t, sql));
-        };
-      if (p === "batch")
-        return async (stmts: unknown[], ...a: unknown[]) =>
-          ((await v.call(t, stmts, ...a)) as unknown[]).map(celldMeta);
-      if (p === "withSession")
-        return () => {
-          const session = celldD1(t);
-          return new Proxy(session, {
-            get: (s, q, rr) =>
-              q === "getBookmark" ? () => "celld:primary" : Reflect.get(s, q, rr),
-          });
-        };
-      if (p === "getBookmark") return () => "celld:primary";
-      return typeof v === "function" ? v.bind(t) : v;
-    },
-  });
+  for (const d1 of config.d1_databases ?? []) {
+    const { makeD1Binding, d1Fetcher } = binding(host, "d1", "d1_databases");
+    // workerd serve names a database by its `preview_database_id`, else its `database_id`.
+    const database = (host.format === "workerd" && d1.preview_database_id) || d1.database_id;
+    env[d1.binding] = makeD1Binding({
+      fetcher: d1Fetcher(d1Env.DATABASE, database as string) as never,
+    });
+  }
+  return { runtime, unsupported };
 }
 
 /** Last fired occurrence per cron expression, in a small SQLite database of the host. */

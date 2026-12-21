@@ -126,6 +126,8 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/" },
     ],
     mask: ["at"],
+    // workerd serve's D1 (d1-api.ts) splits exec() on newlines: the multi-line schema fails.
+    judge: "workerd-serve",
   },
   rpc: {
     steps: [
@@ -424,14 +426,24 @@ export const scenarios: Record<string, Scenario> = {
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
   },
-  "d1-details": { steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }] },
-  "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"] },
+  "d1-details": {
+    steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
+    // A D1 bookmark is the time (12 hex digits) and a count.
+    textMask: [['"[0-9a-f]{12}-([0-9a-f]{8})"', '"<time>-$1"']],
+    judge: "workerd-serve",
+  },
+  "do-ids": { steps: [{ path: "/" }], mask: ["uniqueId"], judge: "workerd-serve" },
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
+    judge: "workerd-serve",
   },
-  "sql-ingest": { steps: [{ path: "/" }] },
-  "miniflare2-details": { steps: ["/storage", "/stub"].map((path) => ({ path })) },
+  // sql.ingest() is workerd's only under the `experimental` flag, which the project has not.
+  "sql-ingest": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "miniflare2-details": {
+    steps: ["/storage", "/stub"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
   "queues-details": {
     judge: "workerd-serve",
     steps: [{ path: "/validate" }, { path: "/send" }, { waitMs: 3500 }, { path: "/log" }],
@@ -450,6 +462,7 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["location", "set-cookie", "x-multi"],
     // stack frames point into each engine's own bundle
     textMask: [[" \\[at [^\\]]*\\]", ""]],
+    judge: "workerd-serve",
   },
   // Calls and property reads on a stub call's pending result (promise pipelining).
   "worker-details-pipeline": {
@@ -549,13 +562,14 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // reports the alarm time it finds (Date.now() + a year).
   // testCursorClose is split off too (wd-sql-cursor-close).
   "wd-sql": {
+    judge: "workerd-serve",
+    browserGap:
+      "testCursorCloseInOtherDurableObject: telling another Durable Object's event from this one's needs async context, which cellb's runtime has in a browser only through the engine's AsyncContext (Chromium has none yet)",
     steps: [{ path: "/?skip=default,testCursorClose" }],
     textMask: [["\\b1\\d{12}\\b", "<ms>"]],
   },
-  "wd-actor-fetch-rejection": {
-    knownGap:
-      "no global addEventListener('unhandledrejection') in Node; celld's own assert rethrows its 'rejected: … [at …]' error",
-  },
+  "wd-actor-fetch-rejection": { judge: "workerd-serve" },
+  "wd-actor-stub": { judge: "workerd-serve" },
   // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282).
   // celld cuts the transferred stream ("disconnected prematurely") before any cancel reason
   // arrives, where workerd delivers it. Neither workerd recorder runs a project with services, so
@@ -581,6 +595,11 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   "wd-actor-cross-context-promise": {
     knownGap:
       "celld fails all three (its actor never sees the resolver); cellb passes two and settles during blockConcurrencyWhile() (statewalker/cellb.dev#339)",
+  },
+  "wd-actor-block-concurrency-timer": {
+    judge: "workerd-serve",
+    browserGap:
+      "a timer is held behind blockConcurrencyWhile() by the section it was set in, which needs async context: in a browser only the engine's AsyncContext (Chromium has none yet)",
   },
   "wd-websocket-handlers": { judge: "workerd-serve" },
   "wd-websocket-send-before-open": { judge: "workerd-serve" },
@@ -617,21 +636,19 @@ scenarios["wd-worker-loader-gaps"] = {
 // sql-test.js at workerd d37a9a3: cursor.close(), and SQLITE_LOCKED while a stepped cursor is open.
 scenarios["wd-sql-cursor-close"] = {
   project: "wd-sql",
+  judge: "workerd-serve",
   steps: [
     {
       path: "/?skip=default,testCursorCloseInOtherDurableObject,testCursorUaf,testMultiStatement,testRollbackKvInit,testSessionsAPIBookmark",
     },
   ],
-  // Both refuse the DROP as locked, without SQLITE_LOCKED in the message, so the test's
-  // assert.throws(…, /SQLITE_LOCKED/) fails on both: celld's assert rethrows the error, Node's
-  // wraps it ("AssertionError: <error> throws /re/"). The SQL outcome is the same.
-  textMask: [['AssertionError: (Error: [^"]*?) throws /[^/]*/', "$1"]],
+  // celld refuses the DROP as locked without SQLITE_LOCKED in the message; cellb words it as
+  // workerd (statewalker/cellb.dev#338).
 };
 scenarios["miniflare2-details-relative-url"] = {
   project: "miniflare2-details",
   steps: [{ path: "/stub-relative" }],
-  knownGap:
-    "a stub's fetch() of a relative URL: celld passes it to the object and rejects with its stack frames in the message; cellb rejects at the stub, as workerd",
+  judge: "workerd-serve",
 };
 scenarios["wd-sql-default"] = {
   project: "wd-sql",
@@ -641,7 +658,7 @@ scenarios["wd-sql-default"] = {
     },
   ],
   knownGap:
-    "both stop at the same assertion (an ingest syntax error); celld reports it with its own stack frames",
+    "celld stops at an ingest syntax error, with its own stack frames; cellb goes further and stops where workerd serve does not (see workerd-serve-differs.ts)",
 };
 
 // celld's deviations from workerd (conformance/record-workerd.ts); cellb follows celld.

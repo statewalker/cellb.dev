@@ -12,9 +12,10 @@ once, so an object written by one runtime reads the same in the other:
 Both derive ids the same way (HMAC-SHA-256 keyed by the SHA-256 of the namespace key); only the
 key differs. KV values are V8-serialized in both.
 
-The workerd layout is workerd 1.20261207.1's. That release renamed an object's ownership record
-from `own.json` to `leader.json` (same fields: `node`, `epoch`, `from`) and reads no `own.json`, so
-objects a 1.20261129 cluster left in a bucket start empty on it ([cellb.dev#410](https://github.com/statewalker/cellb.dev/issues/410)).
+The workerd layout is workerd 1.20261217.1's, unchanged since 1.20261207.1, which renamed an
+object's ownership record from `own.json` to `leader.json` (same fields: `node`, `epoch`, `from`)
+and reads no `own.json`, so objects a 1.20261129 cluster left in a bucket start empty on it
+([cellb.dev#410](https://github.com/statewalker/cellb.dev/issues/410)).
 CellB keeps such objects: when an object has no `leader.json` but an `own.json` (CellB 0.17 to
 0.22 wrote one too), a node takes it over from that record, at its next epoch and recovering its
 last session, unless a live node holds it. It advances `own.json` to the same claim before it
@@ -84,7 +85,9 @@ the same bucket and prefix forms a cluster with CellB nodes in this format:
   fires the alarms of a node that stopped or died with its objects idle (`ctx.id.name` included).
 - **Live nodes reach each other's objects** over workerd's cluster port: an HTTP `CONNECT` with a
   MAC by the cluster key, then a Cap'n Proto RPC session (`src/workerd-peer/`): `fetch`, WebSocket
-  upgrades and stub calls go to the owner, whichever runtime it is.
+  upgrades and stub calls go to the owner, whichever runtime it is. Each call carries the name
+  `idFromName()` was given, an empty one too (workerd 1.20261217.1), and the owner keeps it as
+  `ctx.id.name` only if it hashes to the object's id.
 
 ```ts
 // Node: a CellB node in a workerd cluster.

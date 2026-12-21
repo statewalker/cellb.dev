@@ -5,9 +5,12 @@
 // Uint8Array base64/hex methods where the engine lacks them (Node 22), for every realm that
 // runs Worker code (each host entry imports this module).
 import "./uint8array-base64.js";
+// SuppressedError where the engine lacks it (Node 22), for the same realms.
+import "./suppressed-error.js";
 
 export { cellsCaches as caches } from "../bindings/cache.js";
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
+export { gatedTimerCallback } from "../core/critical-sections.js";
 export {
   CellsResponse,
   PedanticWorkersWebSocket as PedanticWebSocket,

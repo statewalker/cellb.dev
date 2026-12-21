@@ -32,6 +32,7 @@ class Ledger extends DurableObject {
     } catch {}
     await this.ctx.storage.setAlarm(Date.now() + 3_600_000);
   }
+  async alarm() {}
   async dump() {
     const sql = this.ctx.storage.sql;
     return {

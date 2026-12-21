@@ -38,7 +38,12 @@ import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
 import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
-import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
+import {
+  type RejectionHandler,
+  rejectionScope,
+  reportToStderr,
+  reportUncaught,
+} from "./worker-rejections.js";
 
 /**
  * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
@@ -193,6 +198,12 @@ export interface CellRuntimeOptions {
   seedCell?: SeedCell;
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
+  /**
+   * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
+   * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
+   * keeps it; a wrangler project follows its flags).
+   */
+  sqlExperimental?: boolean;
   /**
    * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
    * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
@@ -509,6 +520,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+          sqlExperimental: opts.sqlExperimental,
           format: objectFormat,
           recordName: !workerdState,
           container: containerOf(className, cellKey, id),
@@ -842,19 +854,28 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (closed) return new Response("cellb: the runtime is closed", { status: 503 });
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
       req = closingWith(req, closing.signal);
+      let passThrough = false;
       const ctx = {
         waitUntil,
-        passThroughOnException() {},
+        passThroughOnException() {
+          passThrough = true;
+        },
         exports: exportsObj,
       } as ExecutionContext;
-      // celld's ingress: an inbound request has a `cf` object (no edge fields).
+      // workerd serve's ingress: an inbound request has a `cf` object describing its peer
+      // (listen/mod.rs's peer_cf_blob), the client's address and nothing of the edge's. A
+      // request handed to the runtime names no peer: the local host's address stands for it.
       if ((req as { cf?: unknown }).cf === undefined)
-        Object.defineProperty(req, "cf", { value: {}, enumerable: true });
+        Object.defineProperty(req, "cf", { value: { clientIp: "127.0.0.1" }, enumerable: true });
       try {
         const call = async () => {
           const r = await rejections(() => handler(req, env, ctx));
-          // A non-Response is sent as text (celld), not a failure.
-          return r instanceof Response ? r : new Response(String(r));
+          // A non-Response fails the request, as on workerd (its log says why).
+          if (!(r instanceof Response))
+            throw new TypeError(
+              "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
+            );
+          return r;
         };
         return opts.telemetry
           ? await opts.telemetry.invocation(
@@ -864,14 +885,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
             )
           : await call();
       } catch (e) {
-        const err = e as Error;
-        return new Response(
-          `Worker failed: rejected: ${err?.name ?? "Error"}: ${err?.message ?? String(e)}`,
-          {
-            status: 500,
-            headers: { "content-type": "application/json" },
-          },
-        );
+        // workerd serve: the error is logged and the client gets a bare 500 (no content type);
+        // after passThroughOnException(), with no origin to pass the request to, an empty one.
+        reportUncaught(opts.scriptName ?? "worker", e);
+        if (passThrough) return new Response(null, { status: 500 });
+        return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });
       }
     },
     runEvent: (fn) => rejections(fn),

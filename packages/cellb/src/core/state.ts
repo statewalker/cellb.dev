@@ -1,4 +1,5 @@
 import type { Container } from "../container.js";
+import { CriticalSections } from "./critical-sections.js";
 import type { InputGate } from "./gates.js";
 import type { DurableObjectId } from "./id.js";
 import type { DurableObjectStorage } from "./storage.js";
@@ -24,16 +25,21 @@ export class DurableObjectState {
     this.storage = storage;
     this.#gate = gate;
     this.#waitUntil = waitUntil;
+    this.#sections = new CriticalSections(storage);
   }
+  readonly #sections: CriticalSections;
   /** Open blockConcurrencyWhile() sections (nested ones are open together). */
   #blockDepth = 0;
-  /** No event is delivered to the object until `fn` settles. */
+  /**
+   * No event is delivered to the object until `fn` settles. Sibling sections run one after
+   * another, a nested one at once (core/critical-sections.ts).
+   */
   blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T> {
     // As workerd (io-context.h) and celld: at most 64 nested sections; the next throws at once.
     if (this.#blockDepth >= 64)
       throw new Error("blockConcurrencyWhile() calls are nested too deeply.");
     this.#blockDepth++;
-    const p = this.#gate.runClosed(fn).finally(() => this.#blockDepth--);
+    const p = this.#gate.runClosed(() => this.#sections.run(fn)).finally(() => this.#blockDepth--);
     // A failure resets the object even when the caller (typically the
     // constructor) does not await the promise; the rejection is then observed.
     p.catch((e) => this.#onBlockFailure(e));

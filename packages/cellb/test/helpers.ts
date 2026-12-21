@@ -46,3 +46,27 @@ export function probeRuntime(opts: { openSql?: OpenCellSql; durability?: CellDur
     runInDurableObject(ns.getByName(name), (_obj, ctx) => fn(ctx)) as Promise<Awaited<T>>;
   return { rt, ns, inObject };
 }
+
+/**
+ * The lines the runtimes of this thread log for exceptions that failed a Worker's request
+ * (`[cellb] <name>: Uncaught …` on stderr): workerd serve answers such a request with a bare
+ * 500, so a test reads why from the log. `stop()` puts stderr back.
+ */
+export function captureUncaught(): { lines: string[]; stop(): void } {
+  const lines: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = function (this: unknown, chunk: unknown, ...rest: unknown[]) {
+    const text = String(chunk);
+    if (/^\[cellb\] [^:]+: Uncaught /.test(text)) {
+      lines.push(text);
+      return true;
+    }
+    return (write as (...a: unknown[]) => boolean).call(this, chunk, ...rest);
+  } as typeof process.stderr.write;
+  return {
+    lines,
+    stop: () => {
+      process.stderr.write = write;
+    },
+  };
+}

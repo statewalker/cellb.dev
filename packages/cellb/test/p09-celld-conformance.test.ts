@@ -31,8 +31,9 @@ async function target(
   return nodeScenarioTarget(projectDir(name), "http://127.0.0.1:18701", {
     storage: { objects: bucketStore },
     // Judged by celld's recordings: celld's ids and tables, whatever the run's default format.
-    // P73 runs the workerd format against workerd's (statewalker/cellb.dev#269).
-    format: "celld",
+    // A scenario judged by workerd serve's recordings runs workerd's ids and tables, as P73 does
+    // (statewalker/cellb.dev#269).
+    format: scenarios[name].judge === "workerd-serve" ? "workerd" : "celld",
     restartable: restarts(scenarios[name]),
   });
 }
