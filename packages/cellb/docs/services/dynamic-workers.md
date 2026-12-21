@@ -88,9 +88,14 @@ does not protect.
 
 ## What a loaded Worker can do
 
-- Modules can be source code (`js`), CommonJS (`cjs`), `text`, `json` or `wasm` bytes. A CommonJS
-  module runs as on workerd: not in strict mode unless it says so, with `this` as `module.exports`,
-  and an import of it gives `module.exports` as the default export.
+- Modules can be source code (`js`), CommonJS (`cjs`), `text`, `json`, `data` bytes (an
+  `ArrayBuffer` as the default export) or `wasm` bytes (or a compiled `WebAssembly.Module`). A
+  module given as a string is source code, and its name must end with `.js`, as on workerd: any
+  other name is refused with workerd's `TypeError` (`Module name must end with '.js' or '.py' …`),
+  which for `.ts`, `.tsx` and `.jsx` suggests bundling with `@cloudflare/worker-bundler`. An
+  object naming no kind or more than one is refused too (`Each module must contain exactly one of
+  …`). A CommonJS module runs as on workerd: not in strict mode unless it says so, with `this` as
+  `module.exports`, and an import of it gives `module.exports` as the default export.
 - `globalOutbound: null` makes its global `fetch()` throw; a Fetcher as `globalOutbound` receives
   its fetches instead.
 - Its `ctx.exports` holds its own `WorkerEntrypoint` classes; `getEntrypoint(name, { props })`
@@ -128,8 +133,7 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
 
 ## What breaks
 
-- **A `data` module is refused**, as on celld, with
-  `worker loader: module "x" must be a string or wasm bytes`.
+- **Python modules (`py`, a string named `.py`) do not run.** CellB has no Python.
 - **Hop-by-hop request headers (`Connection`, `TE`, `Keep-Alive`) do not reach it**, because a
   fetch into a loaded Worker crosses as HTTP/1.1. A WebSocket upgrade is the exception. It crosses
   on a channel of its own with all its headers, so a loaded Worker or its facet can accept

@@ -162,8 +162,9 @@ running end with the runtime instance's `close()`.
 - A fetch into the isolate gets a port of its own and crosses as HTTP/1.1 with streamed bodies
   (the cells-http wire of `src/transport/port.ts`), so the first chunk of a response arrives while
   the loaded Worker is still producing the rest.
-- Its modules are source (`js`), `text`, `json` or `wasm` bytes. A `data` module is refused, as
-  celld refuses it, with `worker loader: module "x" must be a string or wasm bytes`.
+- Its modules are source (`js`), CommonJS (`cjs`), `text`, `json`, `data` or `wasm` bytes, checked
+  as workerd checks them (`checkWorkerCode` in `src/bindings/worker-loader.ts`): a string module's
+  name must end with `.js`, and an object names exactly one kind.
 - `globalOutbound: null` makes the isolate's `fetch` throw. A Fetcher redirects it instead: the
   isolate opens a fetch port back to the parent, which calls the Fetcher.
 - Its `ctx.exports` holds its own `WorkerEntrypoint` classes. Each one can be used as a stub
