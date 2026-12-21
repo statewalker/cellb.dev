@@ -305,7 +305,6 @@ async function importWorkerCode(
   code: BrowserProjectOptions["code"],
   scope: WorkerScope,
 ): Promise<WorkerModule> {
-  const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   if (nodeCompat) {
     installNodeGlobals();

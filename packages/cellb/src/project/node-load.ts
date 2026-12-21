@@ -215,7 +215,6 @@ async function runBuilt(
 ): Promise<LoadedProject> {
   const { dataDir, ...host } = hostOptions;
   const { config } = built;
-  const flags = config.compatibility_flags ?? [];
   const scope = workerScope(loadTimeEnv(config, host.ai));
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersClasses;

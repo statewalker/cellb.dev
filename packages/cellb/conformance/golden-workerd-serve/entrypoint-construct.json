@@ -26,13 +26,7 @@
           "inheritedCtx": "ok",
           "spreadCtx": "ok",
           "sub": "ok",
-          "subFields": [
-            true,
-            true,
-            1,
-            1,
-            true
-          ],
+          "subFields": [true, true, 1, 1, true],
           "subNoArgs": "TypeError: Failed to construct 'WorkerEntrypoint': constructor parameter 1 is not of type 'Object'."
         },
         "WorkflowEntrypoint": {
@@ -55,13 +49,7 @@
           "inheritedCtx": "ok",
           "spreadCtx": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",
           "sub": "ok",
-          "subFields": [
-            true,
-            true,
-            1,
-            1,
-            true
-          ],
+          "subFields": [true, true, 1, 1, true],
           "subNoArgs": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'."
         },
         "durableObjectWithContext": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'."
@@ -92,13 +80,7 @@
           "inheritedCtx": "ok",
           "spreadCtx": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'.",
           "sub": "ok",
-          "subFields": [
-            true,
-            true,
-            1,
-            1,
-            true
-          ],
+          "subFields": [true, true, 1, 1, true],
           "subNoArgs": "TypeError: Failed to construct 'DurableObjectBase': constructor parameter 1 is not of type 'DurableObjectState'."
         },
         "workflowWithState": "TypeError: Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.",

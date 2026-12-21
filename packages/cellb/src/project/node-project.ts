@@ -488,7 +488,6 @@ export async function loadNodeProject(
   const { processEnv: processEnvMode, dataDir, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
-  const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
