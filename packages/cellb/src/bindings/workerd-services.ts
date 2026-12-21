@@ -4,14 +4,15 @@ import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
-import { deserialize } from "../v8/serialize.js";
-import { jsgInt, WorkerdKvNamespace } from "./kv-workerd.js";
-import { queueCompat, WorkerdQueue } from "./queue-workerd.js";
+import { WorkerdKvNamespace } from "./kv-workerd.js";
+import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
 
 /**
- * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
- * `/workerd/queues.js`, vendored unchanged from the release cellb records its conformance with)
- * on a cellb host, wired as cli/project.rs wires a project's `kv_namespaces` and `queues`:
+ * KV and Queues as `workerd serve` runs them, in workerd's storage format: workerd's own services
+ * (`/workerd/kv.js` and `/workerd/queues.js`, vendored unchanged from the release cellb records
+ * its conformance with) on a cellb host, wired as cli/project.rs wires a project's
+ * `kv_namespaces` and `queues` (in celld's format celld-kv.ts and celld-queues.ts keep celld's
+ * cells behind the same bindings):
  *
  * - KV is the Worker `<name>-kv`: its Durable Object class `KVNamespace` (uniqueKey
  *   `KVNamespace`, SQLite) is bound as `SHARD`, one object per namespace by `idFromName`, stored
@@ -183,120 +184,6 @@ export interface QueueConsumerConfig {
   dead_letter_queue?: string;
   max_concurrency?: number;
   retry_delay?: number;
-}
-
-/** A message as queues.js hands it to `worker.queue()`. */
-interface IncomingMessage {
-  id: string;
-  timestamp: Date;
-  attempts: number;
-  body?: unknown;
-  serializedBody?: Uint8Array;
-}
-
-/** What `queue()` answers, as workerd's Fetcher.queue() returns it (queue.c++'s QueueEventResult). */
-interface QueueResult {
-  outcome: string;
-  ackAll: boolean;
-  retryBatch: { retry: boolean; delaySeconds?: number };
-  explicitAcks: string[];
-  retryMessages: { msgId: string; delaySeconds?: number }[];
-}
-
-const retryDelay = (options: unknown) => {
-  const d = (options as { delaySeconds?: unknown } | undefined)?.delaySeconds;
-  return d === undefined ? undefined : jsgInt(d);
-};
-
-/** queue.c++'s QueueEvent and QueueMessage: the batch a `queue()` handler receives. */
-function messageBatch(
-  queue: string,
-  incoming: IncomingMessage[],
-  metadata: { metrics?: Record<string, number> } | undefined,
-) {
-  const result = {
-    ackAll: false,
-    retryBatch: { retry: false } as { retry: boolean; delaySeconds?: number },
-    explicitAcks: new Set<string>(),
-    retries: new Map<string, number | undefined>(),
-  };
-  class Message {
-    readonly id: string;
-    readonly timestamp: Date;
-    readonly body: unknown;
-    readonly attempts: number;
-    constructor(m: IncomingMessage) {
-      this.id = m.id;
-      this.timestamp = m.timestamp;
-      this.attempts = m.attempts;
-      this.body = m.serializedBody !== undefined ? deserialize(m.serializedBody) : m.body;
-    }
-    retry(options?: unknown) {
-      if (result.ackAll)
-        return console.warn(
-          `Received a call to retry() on message ${this.id} after ackAll() was already called. Calling retry() on a message after calling ackAll() has no effect.`,
-        );
-      if (result.explicitAcks.has(this.id))
-        return console.warn(
-          `Received a call to retry() on message ${this.id} after ack() was already called. Calling retry() on a message after calling ack() has no effect.`,
-        );
-      const delay = retryDelay(options);
-      result.retries.set(this.id, delay ?? result.retries.get(this.id));
-    }
-    ack() {
-      if (result.ackAll) return;
-      if (result.retryBatch.retry)
-        return console.warn(
-          `Received a call to ack() on message ${this.id} after retryAll() was already called. Calling ack() on a message after calling retryAll() has no effect.`,
-        );
-      if (result.retries.has(this.id))
-        return console.warn(
-          `Received a call to ack() on message ${this.id} after retry() was already called. Calling ack() on a message after calling retry() has no effect.`,
-        );
-      result.explicitAcks.add(this.id);
-    }
-  }
-  const m = metadata?.metrics ?? {};
-  const batch = {
-    queue,
-    messages: incoming.map((x) => new Message(x)),
-    metadata: {
-      metrics: {
-        backlogCount: m.backlogCount ?? 0,
-        backlogBytes: m.backlogBytes ?? 0,
-        // The epoch (an empty queue) is left out, as clearEpochSentinel does.
-        oldestMessageTimestamp: m.oldestMessageTimestamp
-          ? new Date(m.oldestMessageTimestamp)
-          : undefined,
-      },
-    },
-    retryAll(options?: unknown) {
-      if (result.ackAll)
-        return console.warn(
-          "Received a call to retryAll() after ackAll() was already called. Calling retryAll() after calling ackAll() has no effect.",
-        );
-      result.retryBatch.retry = true;
-      const delay = retryDelay(options);
-      if (delay !== undefined) result.retryBatch.delaySeconds = delay;
-    },
-    ackAll() {
-      if (result.retryBatch.retry)
-        return console.warn(
-          "Received a call to ackAll() after retryAll() was already called. Calling ackAll() after calling retryAll() has no effect.",
-        );
-      result.ackAll = true;
-    },
-  };
-  const settle = (outcome: string): QueueResult => ({
-    outcome,
-    ackAll: result.ackAll,
-    retryBatch: { ...result.retryBatch },
-    explicitAcks: [...result.explicitAcks],
-    retryMessages: [...result.retries].map(([msgId, delaySeconds]) =>
-      delaySeconds === undefined ? { msgId } : { msgId, delaySeconds },
-    ),
-  });
-  return { batch, settle };
 }
 
 /** The Queues service of a project with `queues` (cli/project.rs's `queues_services`). */
