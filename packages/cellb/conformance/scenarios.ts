@@ -491,6 +491,7 @@ export const scenarios: Record<string, Scenario> = {
       { ws: "/?tag=red", send: ["hello", "ping", "info"], receive: 3 },
       { path: "/no-upgrade" },
       { path: "/pair" },
+      { path: "/close-before-accept" },
     ],
     judge: "workerd-serve",
   },

@@ -41,13 +41,10 @@ export function toFrameData(data: unknown): string | ArrayBuffer {
 
 export function checkClose(code?: number, reason?: string): void {
   if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
-    throw new DOMException(
-      `The close code must be either 1000, or between 3000 and 4999. ${code} is neither.`,
-      "InvalidAccessError",
-    );
+    throw new DOMException(`Invalid WebSocket close code: ${code}.`, "InvalidAccessError");
   if (reason !== undefined && new TextEncoder().encode(reason).byteLength > 123)
     throw new DOMException(
-      "The close reason must not be greater than 123 UTF-8 bytes.",
+      "WebSocket close reason must not be longer than 123 bytes when UTF-8 encoded.",
       "SyntaxError",
     );
 }
