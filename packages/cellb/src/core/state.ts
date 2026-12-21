@@ -4,6 +4,16 @@ import type { InputGate } from "./gates.js";
 import type { DurableObjectId } from "./id.js";
 import type { DurableObjectStorage } from "./storage.js";
 
+/**
+ * Brands the `DurableObjectState` objects the runtime makes, across copies of this module and
+ * realms (a loaded Worker bundles its own): workerd's `DurableObject` takes only one. Set on the
+ * class's prototype, so an object inheriting from a state is one too, and a spread copy is not.
+ */
+export const DURABLE_OBJECT_STATE = Symbol.for("cellb.DurableObjectState");
+
+export const isDurableObjectState = (v: unknown): boolean =>
+  !!v && typeof v === "object" && (v as Record<symbol, unknown>)[DURABLE_OBJECT_STATE] === true;
+
 /** `ctx` passed to a Durable Object constructor. */
 export class DurableObjectState {
   /** Not readonly: an object woken by id alone gets its recorded name back (celld). */
@@ -129,6 +139,9 @@ export class DurableObjectState {
     return this.#autoResponse ?? null;
   }
 }
+
+// Every state the runtime makes is one to `DurableObject`'s constructor (isDurableObjectState).
+Object.defineProperty(DurableObjectState.prototype, DURABLE_OBJECT_STATE, { value: true });
 
 /** The server end of a WebSocketPair, as seen by the hibernation API. */
 export interface WebSocketLike {
