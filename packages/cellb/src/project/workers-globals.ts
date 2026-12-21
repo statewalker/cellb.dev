@@ -27,3 +27,33 @@ export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-chann
 export const scheduler = {
   wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 };
+
+/**
+ * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's
+ * own event target, held by the scope of the runtime whose event runs now
+ * (core/worker-rejections.ts, read here through its key), which dispatches `unhandledrejection`
+ * and `rejectionhandled`. Outside any event (module evaluation) the realm's own, if it has one,
+ * else one of this bundle's own.
+ */
+const REJECTIONS = Symbol.for("cellb.workerRejections");
+const ownEvents = new EventTarget();
+const workerEvents = (): EventTarget => {
+  const scope = (globalThis as Record<symbol, unknown>)[REJECTIONS] as
+    | { getStore(): { events?: EventTarget } | undefined }
+    | undefined;
+  const events = scope?.getStore()?.events;
+  if (events) return events;
+  const g = globalThis as Partial<EventTarget>;
+  return typeof g.addEventListener === "function"
+    ? (globalThis as unknown as EventTarget)
+    : ownEvents;
+};
+export function addEventListener(...args: Parameters<EventTarget["addEventListener"]>): void {
+  workerEvents().addEventListener(...args);
+}
+export function removeEventListener(...args: Parameters<EventTarget["removeEventListener"]>): void {
+  workerEvents().removeEventListener(...args);
+}
+export function dispatchEvent(event: Event): boolean {
+  return workerEvents().dispatchEvent(event);
+}

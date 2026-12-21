@@ -8,7 +8,7 @@ import {
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
-import { closingWith, type ObjectHost } from "./object-host.js";
+import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
 import type { DurableObjectState } from "./state.js";
 
@@ -57,37 +57,33 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
     fetch: (req) => {
       // The caller's span, before the event starts in the object's own async context.
       const parent = currentSpanContext();
-      return h.deliver(async (obj) => {
-        if (typeof obj.fetch !== "function")
-          throw new Error("Handler does not export a fetch() function.");
-        let res: Response;
-        try {
-          const r = await h.traced(
-            { type: "fetch", request: req },
-            parent,
-            async () => {
-              const r = await obj.fetch(closingWith(req, h.closing));
-              return r instanceof Response ? r : new Response(String(r)); // a non-Response is sent as text (celld)
-            },
-            (r, root) => root.push("http.response.status_code", r.status),
-          );
-          res = r;
-        } catch (e) {
-          // celld: the stub's fetch() rejects with "rejected: <name>: <message> [at …]".
-          const err = e as Error;
-          throw new Error(`rejected: ${err?.name ?? "Error"}: ${err?.message ?? String(e)}`, {
-            cause: e,
-          });
-        }
-        // A WebSocket answer to a request that did not ask for one fails (workerd, celld):
-        // the stub rejects and the server end sees an abnormal close.
-        const ws = (res as { webSocket?: unknown }).webSocket;
-        if (res.status === 101 && ws && req.headers.get("upgrade")?.toLowerCase() !== "websocket")
-          throw new Error(
-            "rejected: Error: a WebSocket response to a request without Upgrade: websocket",
-          );
-        return res;
-      });
+      return byCodeError(
+        h.deliver(async (obj) => {
+          if (typeof obj.fetch !== "function")
+            throw new Error("Handler does not export a fetch() function.");
+          let res: Response;
+          try {
+            const r = await h.traced(
+              { type: "fetch", request: req },
+              parent,
+              async () => responseOf(obj.fetch(closingWith(req, h.closing))),
+              (r, root) => root.push("http.response.status_code", r.status),
+            );
+            res = r;
+          } catch (e) {
+            // workerd: the stub's fetch() rejects with the object's error, as it crossed.
+            throw crossedError(e);
+          }
+          // A WebSocket answer to a request that did not ask for one fails (workerd, celld):
+          // the stub rejects and the server end sees an abnormal close.
+          const ws = (res as { webSocket?: unknown }).webSocket;
+          if (res.status === 101 && ws && req.headers.get("upgrade")?.toLowerCase() !== "websocket")
+            throw new Error(
+              "rejected: Error: a WebSocket response to a request without Upgrade: websocket",
+            );
+          return res;
+        }),
+      );
     },
     call: async (method, args) => deliverCall(h, method, cross(args)),
   };
@@ -95,12 +91,68 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
 
 async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
   const parent = currentSpanContext();
-  const r = await h.deliver((obj) => {
-    const m = obj[method];
-    if (typeof m !== "function") throw new TypeError(`${method} is not a function`); // celld's wording
-    return h.traced({ type: "jsrpc", method }, parent, async () => Reflect.apply(m, obj, copied));
-  });
+  const r = await byCodeError(
+    h.deliver((obj) => {
+      const m = obj[method];
+      if (typeof m !== "function")
+        throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
+      return h.traced({ type: "jsrpc", method }, parent, async () => {
+        try {
+          return await Reflect.apply(m, obj, copied);
+        } catch (e) {
+          throw crossedError(e);
+        }
+      });
+    }),
+  );
   return cross(r);
+}
+
+/**
+ * An object its own code broke (its blockConcurrencyWhile() callback threw) fails its callers
+ * with that error, as workerd's reset object does.
+ */
+function byCodeError<T>(p: Promise<T>): Promise<T> {
+  return p.catch((e) => {
+    throw e instanceof BrokenObjectError && e.byCode ? crossedError(e.cause) : e;
+  });
+}
+
+/**
+ * A Durable Object's fetch() result as workerd takes it (jsg's callback types, jsg/util.c++): a
+ * Response, or a promise of one; anything else fails the caller's fetch with a TypeError.
+ */
+async function responseOf(r: unknown): Promise<Response> {
+  if (r instanceof Response) return r;
+  if (typeof (r as { then?: unknown } | null)?.then !== "function")
+    throw new TypeError("Callback returned incorrect type; expected 'Promise'");
+  const v = await r;
+  if (v instanceof Response) return v;
+  throw new TypeError("Incorrect type for Promise: the Promise did not resolve to 'Response'.");
+}
+
+const SERIALIZED_ERRORS: Record<string, ErrorConstructor> = {
+  EvalError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  TypeError,
+  URIError,
+};
+
+/**
+ * An error thrown by an object's code as its caller gets it on workerd, which serializes it (V8's
+ * ValueSerializer): the standard error type by its name (any other is an Error), its message,
+ * stack and cause; its other own properties (a `code`) stay behind. Any other thrown value,
+ * and a DOMException (workerd serializes its name and message), pass as they are.
+ */
+export function crossedError(e: unknown): unknown {
+  if (!(e instanceof Error) || (typeof DOMException !== "undefined" && e instanceof DOMException))
+    return e;
+  const Ctor = SERIALIZED_ERRORS[e.name] ?? Error;
+  const copy = new Ctor(e.message, e.cause === undefined ? undefined : { cause: e.cause });
+  if (e.stack !== undefined) copy.stack = e.stack;
+  return copy;
 }
 
 /**
@@ -133,6 +185,37 @@ function tracedCall<T>(id: DurableObjectId, method: string, send: () => Promise<
   );
 }
 
+/** `namespace.get(id, options)`: workerd's GetDurableObjectOptions (api/actor.h). */
+export interface GetDurableObjectOptions {
+  locationHint?: string;
+  retry?: { maxRetries?: number; timeoutMs?: number };
+}
+
+const isIntegerIn = (v: number, min: number, max: number) =>
+  v >= min && v <= max && v === Math.floor(v);
+
+/**
+ * A stub's retry policy, checked as workerd's toUserDefinedRetryPolicy (api/actor.c++) checks
+ * it. Local objects are never retried: the policy is only validated.
+ */
+function checkRetryOptions(retry: GetDurableObjectOptions["retry"], method: string): void {
+  if (retry === undefined) return;
+  for (const key of ["maxRetries", "timeoutMs"] as const) {
+    const v = (retry as Record<string, unknown>)[key];
+    if (v !== undefined && typeof v !== "number")
+      throw new TypeError(
+        `Failed to execute '${method}' on 'DurableObjectNamespace': parameter 2 has a member 'retry.${key}' that is not of type 'number'.`,
+      );
+  }
+  if (retry.maxRetries !== undefined && !isIntegerIn(retry.maxRetries, 0, 10))
+    throw new RangeError("retry.maxRetries must be an integer between 0 and 10");
+  if (retry.timeoutMs !== undefined && !isIntegerIn(retry.timeoutMs, 500, 60_000))
+    throw new RangeError("retry.timeoutMs must be an integer between 500 and 60000");
+}
+
+// workerd's ActorIdFactoryImpl (server/actor-id-impl.c++).
+const NO_JURISDICTIONS = "Jurisdiction restrictions are not implemented in workerd.";
+
 export class DurableObjectNamespace {
   readonly #key: string;
   readonly #endpoint: (id: DurableObjectId) => () => ObjectEndpoint;
@@ -145,9 +228,13 @@ export class DurableObjectNamespace {
     return idFromName(this.#key, name);
   }
   newUniqueId(opts?: { jurisdiction?: string }): DurableObjectId {
-    if (opts?.jurisdiction != null)
-      throw new Error("Jurisdiction restrictions are not implemented");
+    if (opts?.jurisdiction != null) throw new Error(NO_JURISDICTIONS);
     return newUniqueId(this.#key);
+  }
+  /** workerd's `jurisdiction()`: none (null, undefined) is this namespace; any other refused. */
+  jurisdiction(jurisdiction?: string | null): DurableObjectNamespace {
+    if (jurisdiction != null) throw new Error(NO_JURISDICTIONS);
+    return new DurableObjectNamespace(this.#key, this.#endpoint);
   }
   idFromString(hex: string): DurableObjectId {
     return validateId(this.#key, hex);
@@ -156,11 +243,14 @@ export class DurableObjectNamespace {
   get namespaceKey(): string {
     return this.#key;
   }
-  get(id: DurableObjectId): DurableObjectStub {
+  get(id: DurableObjectId, opts?: GetDurableObjectOptions): DurableObjectStub {
+    checkRetryOptions(opts?.retry, "get");
     return createStub(id, this.#endpoint(id));
   }
-  getByName(name: string): DurableObjectStub {
-    return this.get(this.idFromName(name));
+  getByName(name: string, opts?: GetDurableObjectOptions): DurableObjectStub {
+    checkRetryOptions(opts?.retry, "getByName");
+    const id = this.idFromName(name);
+    return createStub(id, this.#endpoint(id));
   }
 }
 
@@ -192,6 +282,25 @@ export function runInDurableObject<T>(
   return ep?.ready ? ep.ready.then(run) : run();
 }
 
+const IMMUTABLE = "Can't modify immutable headers.";
+
+/**
+ * A stub's response, whose headers are immutable as workerd makes them (a response received
+ * over a subrequest): set(), append() and delete() throw. Its headers are read as they were.
+ */
+function withImmutableHeaders(res: Response): Response {
+  if (res.status === 101) return res; // a WebSocket's: the runtime hands it on as it is
+  const headers = new Headers(res.headers);
+  for (const m of ["set", "append", "delete"] as const)
+    Object.defineProperty(headers, m, {
+      value() {
+        throw new TypeError(IMMUTABLE);
+      },
+    });
+  Object.defineProperty(res, "headers", { value: headers, configurable: true });
+  return res;
+}
+
 /** Stub = Proxy: `fetch` → fetch handler, any other property → JS-RPC call (an RpcPromise). */
 function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): DurableObjectStub {
   const target = { id, name: id.name };
@@ -201,6 +310,14 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
   Object.defineProperty(target, STUB, { value: true });
   Object.defineProperty(target, "fetch", {
     value(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      // workerd's wording for a URL it cannot take (api/http.c++, api/global-scope.c++).
+      if (!(input instanceof Request)) {
+        const href = String(input);
+        if (!URL.canParse(href)) return Promise.reject(new TypeError(`Invalid URL: ${href}`));
+        const { protocol } = new URL(href);
+        if (protocol !== "http:" && protocol !== "https:")
+          return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
+      }
       const req = new Request(input as any, init);
       // Cloudflare's `cf` request property (RequestInit.cf or Request#cf) is not part of
       // the Fetch standard: re-attach it so objects can read `request.cf`.
@@ -213,7 +330,7 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
           ? input.headers
           : undefined;
       const sent = source ? carryWebSocketHeaders(source, req) : req;
-      return tracedFetch(id, sent, () => endpoint().fetch(sent));
+      return tracedFetch(id, sent, () => endpoint().fetch(sent)).then(withImmutableHeaders);
     },
   });
   const stub = new Proxy(target, {
