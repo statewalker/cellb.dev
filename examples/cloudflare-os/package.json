@@ -20,7 +20,7 @@
     "capnweb": "^0.13.1",
     "jose": "6.3.1",
     "jsonc-parser": "^3.3.1",
-    "ws": "8.23.2"
+    "ws": "8.23.3"
   },
   "devDependencies": {
     "@statewalker/cellb": "~0.24.2",
