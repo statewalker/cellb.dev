@@ -209,6 +209,22 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **An OPFS fleet bucket has one writer at a time.** Its conditional writes are checked first and
   written afterwards, so two tabs using it at once can both win.
 - **`Set-Cookie` cannot reach a page** through a ServiceWorker, and a browser `Response` drops it.
+- **Header values and status texts hold any text, with three limits.** As on workerd, Worker
+  code's `Headers`, `Request` and `Response` keep a header value as the UTF-8 of its text and give
+  the text back, and a status text may hold any text but a control character other than a tab
+  ([cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530); the conformance project
+  `headers-text`). Where CellB differs:
+  - A header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`),
+    where workerd takes it: no host's `Headers` can hold one.
+  - A DEL in a status text stays in what Worker code reads, but the reason phrase sent drops it;
+    and a header value holding a control character Headers take (U+0001 to U+001F but a tab, LF
+    or CR, and DEL) fails the response where it leaves on Node: Node's HTTP server and an
+    isolate's port refuse it. workerd sends both.
+  - In a browser, code a Worker Loader loads from Blob URLs (a runtime without a site) keeps the
+    browser's own `Headers`, `Request`, `Response` and `fetch`, which hold one byte per character
+    and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
+    `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
+    loads, have workerd's.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set
