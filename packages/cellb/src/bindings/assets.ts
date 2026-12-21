@@ -20,8 +20,9 @@ import { bytesToHex } from "@noble/hashes/utils.js";
  *   unless the request has `Authorization` or `Range`, a `Range` answered with the whole file
  *   (status 200), Content-Type by extension (none for an unknown one).
  *
- * Not ported: the `/cdn-cgi\` backslash redirect (a Request's URL has no backslashes left),
- * Miniflare's `debug` header.
+ * Not ported: the `/cdn-cgi\` backslash redirect (a Request's URL has no backslashes left).
+ * Not sent, as by `workerd serve`: Miniflare's `debug` header (`X-Mf-Additional-Response-Log`),
+ * which the router adds only when its config says `debug`, never set from a wrangler file.
  */
 export interface AssetsConfig {
   directory?: string;
