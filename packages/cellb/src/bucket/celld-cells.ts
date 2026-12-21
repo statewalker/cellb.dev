@@ -480,6 +480,8 @@ export function celldBucket(store: ObjectStore & { close?(): void }, opts: Celld
     backup: durability,
     /** The fleet bucket itself (R2 objects live directly in it, under `r2/<bucket>/`). */
     objects: store,
+    /** workerd's services' objects (KV's values over 64 KiB) in it too, as a cluster's. */
+    services: store,
     /** Whether the bucket holds the cell: its ownership record or LTX, by any node. */
     async holds(cellKey: string) {
       return (await store.list(`cells/${scopeOf(cellKey)}/`, { limit: 1 })).length > 0;

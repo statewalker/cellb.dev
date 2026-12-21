@@ -3,10 +3,13 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
+import type { ObjectStore } from "../bucket/object-store.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
 import { RefusedRow } from "./celld-migration.js";
+import { ObjectStoreBucket } from "./cluster-bucket.js";
 import { putThroughService, statusTextOf, WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
+import { bucketService } from "./r2-blobs.js";
 import { ServiceResponse, serviceRequest, utf8Text } from "./workerd-headers.js";
 
 // The cells an older CellB kept KV namespaces and queues in (celld's layout), which a project on
@@ -24,6 +27,9 @@ export { type CelldCellsEnv, CelldKvCell, CelldQueueCell } from "./celld-migrati
  *   `kv/blobs/`. A `kv_namespaces` binding is workerd's KV binding over that Worker with props
  *   `{"namespace": <id, else the binding name>}`. Between the two, headers and status texts carry
  *   their text as UTF-8, as workerd's do (workerd-headers.ts): a value's metadata may hold any.
+ *   On a bucket several nodes share, as in a workerd cluster (`kv_services` when joining), `BLOBS`
+ *   is the bucket's `services/kv/` (a `bucket` service of path `kv`, cluster-bucket.ts), which
+ *   every node reads, `BLOB_CACHE` the node's disk `kv/blob-cache/`, and `CLUSTERED` true.
  * - Queues are the Worker `<name>-queues`: its class `QueueShard` (uniqueKey `QueueShard`) is
  *   `SHARD`, stored in `queues/`; `CONSUMERS` is each consumed queue's settings, and `worker` the
  *   service binding whose `queue()` handler receives their batches. A producer is workerd's
@@ -194,13 +200,32 @@ const ctxWith = (props: unknown) =>
 // ---- KV ----------------------------------------------------------------------------------
 
 /** The KV service of a project with `kv_namespaces` (cli/project.rs's `kv_services`). */
-export function workerdKv(opts: { files: FilesApi }) {
+export function workerdKv(opts: {
+  /** The state directory: `kv/blobs/`, or on a bucket `kv/blob-cache/`. */
+  files: FilesApi;
+  /**
+   * The bucket the nodes or threads that run the project share: values over 64 KiB are its
+   * objects `services/kv/<namespace object id>/b/<random>`, where workerd's cluster keeps them.
+   */
+  bucket?: ObjectStore;
+  /** A cluster's (a fleet's) bucket: blobs cached on the node's disk, and `CLUSTERED`. */
+  clustered?: boolean;
+}) {
   const bundled = bundledProcess();
   const engine = kvService({ DurableObject }, bundled, ServiceResponse) as Engine & {
     KVNamespace: new (ctx: unknown, env: unknown) => unknown;
   };
-  // The service's env: SHARD, once the host has its namespace, and BLOBS.
-  const env: Record<string, unknown> = { BLOBS: diskService(opts.files, "/kv/blobs") };
+  // The service's env: SHARD, once the host has its namespace, BLOBS, and in a cluster
+  // BLOB_CACHE and CLUSTERED.
+  const env: Record<string, unknown> = {
+    BLOBS: opts.bucket
+      ? bucketService(new ObjectStoreBucket(opts.bucket, "services/kv/"))
+      : diskService(opts.files, "/kv/blobs"),
+  };
+  if (opts.bucket && opts.clustered) {
+    env.BLOB_CACHE = diskService(opts.files, "/kv/blob-cache");
+    env.CLUSTERED = true;
+  }
   const gate = readyGate();
   const fetcher = (namespace: string): Fetcher => ({
     fetch: (request) => engine.default.fetch(serviceRequest(request), env, ctxWith({ namespace })),

@@ -528,9 +528,18 @@ export function createProjectRuntime(
   // namespaces are its Durable Objects, kept where and as workerd serve keeps them.
   let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined;
   if (config.kv_namespaces?.length) {
-    kv = binding(host, "kv", "kv_namespaces").workerdKv({ files: host.stateFiles ?? host.files });
-    // workerd serve makes the blobs' disk (`kv/blobs/`) at start, before any value needs it.
-    void (host.stateFiles ?? host.files).mkdir("/kv/blobs").catch(() => {});
+    // On a store several nodes or threads share, its values over 64 KiB are in the store, as a
+    // workerd cluster keeps them in its bucket; a fleet's nodes (which own cells) are a cluster's.
+    const shared = host.storage?.services;
+    const clustered = !!shared && host.storage?.ownership !== undefined;
+    kv = binding(host, "kv", "kv_namespaces").workerdKv({
+      files: host.stateFiles ?? host.files,
+      ...(shared && { bucket: shared, clustered }),
+    });
+    // workerd serve makes the blobs' disk at start, before any value needs it: `kv/blobs/`, or
+    // in a cluster the cache's, `kv/blob-cache/`.
+    const disk = !shared ? "/kv/blobs" : clustered ? "/kv/blob-cache" : undefined;
+    if (disk) void (host.stateFiles ?? host.files).mkdir(disk).catch(() => {});
     worker.__WorkerdKVNamespace = kv.KVNamespace as never;
     durableObjects[KV_OBJECTS] = {
       className: "__WorkerdKVNamespace",

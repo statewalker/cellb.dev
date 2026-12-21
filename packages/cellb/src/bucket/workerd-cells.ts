@@ -803,6 +803,8 @@ export function workerdBucket(
     durability,
     backup: durability,
     objects: store,
+    /** workerd's services' objects, as its cluster keeps them: `services/<path>/`. */
+    services: store,
     /** Whether the bucket holds the object: its leader record or storage, by any node. */
     async holds(cellKey: string) {
       const prefix = await prefixOf(splitCellKey(cellKey).root);

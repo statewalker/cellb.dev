@@ -313,6 +313,13 @@ export interface CellStorage {
   /** Where R2 bindings keep their objects (a celld fleet bucket, in celld's layout). */
   objects?: ObjectStore;
   /**
+   * The bucket every node or thread of the storage reads, where workerd's services keep their
+   * objects, below `services/<path>/` as a workerd cluster's bucket holds them (`ClusterBucket`
+   * in workerd.capnp): KV's values over 64 KiB. A storage whose nodes own its cells
+   * (`ownership`) is a cluster's.
+   */
+  services?: ObjectStore;
+  /**
    * Whether the storage holds the cell `cellKey`, written by any node: found from the storage's
    * own listing, neither opening nor claiming the cell (an open only to look would create it).
    */
