@@ -91,17 +91,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   compatibility flags it does not know, and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
-- **Queues in celld's storage format keep celld's engine.** There a queue is celld's queue cell
-  behind workerd serve's queue protocol ([Queues](services/queues.md)): what it answers, the
-  batches it delivers and how it settles them are workerd serve's, but `max_concurrency` is
-  celld's (up to that many batches at once, 250 when unset, where `workerd serve` runs up to 8 a
-  shard when unset and one when set); a batch that falls due for other messages less than a
-  batch timeout before a retried message's delay ends takes that message along, where
-  `workerd serve` delivers it in a batch of its own; a handler still running after celld's lease
-  (5 min 16 s) has its batch leased again (`workerd serve`'s lease is 16 minutes); and a queue is
-  never refused at the size `workerd serve` refuses a shard (a million messages or 256 MiB: `Queue
-  is overloaded.`). Use workerd's storage format for `workerd serve`'s own queue service; celld's
-  keeps a queue's pending messages crossing between celld and CellB.
 - **On Node, the project's text `vars` do not overwrite `process.env`.** Under nodejs_compat from
   compatibility date 2025-04-01, both hosts fill `process.env` with them, as workerd does
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
@@ -293,6 +282,11 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   celld leader whose session left bundles is recovered by a celld node, so in a fleet whose celld
   nodes are all gone, such a session waits for a celld node to start. Browser nodes neither lead
   nor follow (they have no peer server): their writes are acknowledged by the bucket.
+- **KV and queue data in a celld fleet bucket.** celld is deprecated, and CellB targets full
+  compatibility with workerd: KV and Queues run `workerd serve`'s own services in both storage
+  formats, so a namespace or a queue does not move between celld and CellB through a bucket. KV and
+  queue data an older CellB kept in celld's layout moves into workerd's services once
+  ([KV](services/kv.md), [Queues](services/queues.md)).
 - **A browser node on a celld fleet bucket holds celld's readiness.** It has no peer server, so its
   node record reports memory pressure (celld must not place cells on a node it cannot reach), and
   celld's first-readiness gate keeps a celld node that starts meanwhile unready.

@@ -2,11 +2,13 @@
  * The KV namespace binding as workerd's (src/workerd/api/kv.c++): the HTTP requests it makes to
  * its service (`GET`/`PUT`/`DELETE /<key>?urlencoded=true`, `GET /?prefix=…` for a page of keys,
  * `POST /bulk/get`), with only the checks the binding itself makes; the service, workerd serve's
- * own (`vendor/workerd-services/kv.js`), does the rest and stores the values: in its own
- * namespace objects in workerd's storage format, in celld's namespace cells in celld's
- * (celld-kv.ts). A refusal of the service reaches the Worker as
- * `KV <METHOD> failed: <status> <statusText>`.
+ * own (`vendor/workerd-services/kv.js`), does the rest and stores the values. A refusal of the
+ * service reaches the Worker as `KV <METHOD> failed: <status> <statusText>`. A value's metadata
+ * travels as the UTF-8 of its JSON in `CF-KV-Metadata`, as the C++ binding writes and reads it
+ * (workerd-headers.ts), so it may hold any text.
  */
+
+import { utf8Bytes, utf8Text } from "./workerd-headers.js";
 
 /** A service the binding sends its requests to (workerd's subrequest channel). */
 export interface KvFetcher {
@@ -31,7 +33,7 @@ const REASONS: Record<number, string> = {
   429: "Too Many Requests",
   500: "Internal Server Error",
 };
-export const statusTextOf = (r: Response) => r.statusText || REASONS[r.status] || "";
+export const statusTextOf = (r: Response) => utf8Text(r.statusText) || REASONS[r.status] || "";
 
 /** kv.c++'s checkForErrorStatus. */
 function check(method: string, r: Response) {
@@ -153,7 +155,7 @@ export class WorkerdKvNamespace {
           'Unknown response type. Possible types are "text", "arrayBuffer", "json", and "stream".',
         );
     }
-    return { value, metadata: meta === null ? null : JSON.parse(meta), cacheStatus };
+    return { value, metadata: meta === null ? null : JSON.parse(utf8Text(meta)), cacheStatus };
   }
 
   async #bulk(names: unknown[], options: unknown, withMetadata: boolean) {
@@ -188,7 +190,7 @@ export class WorkerdKvNamespace {
       if (o.expiration !== undefined) url += `&expiration=${jsgInt(o.expiration)}`;
       if (o.expirationTtl !== undefined) url += `&expiration_ttl=${jsgInt(o.expirationTtl)}`;
       if (o.metadata !== undefined && o.metadata !== null)
-        headers.set("CF-KV-Metadata", JSON.stringify(o.metadata) ?? "undefined");
+        headers.set("CF-KV-Metadata", utf8Bytes(JSON.stringify(o.metadata) ?? "undefined"));
     }
     const body = putBody(value);
     if (typeof body === "string") headers.set("content-type", "text/plain;charset=UTF-8");

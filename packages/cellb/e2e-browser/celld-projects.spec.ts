@@ -64,9 +64,9 @@ for (const name of Object.keys(scenarios)) {
     test.setTimeout(wait + 60_000);
     await check(page, name);
   });
-  // A KV or queue scenario workerd serve judges, once more in celld's storage format: there KV
-  // and Queues keep celld's namespace and queue cells behind workerd serve's services and must
-  // answer as workerd serve does (statewalker/cellb.dev#274; P09 does the same on Node).
+  // A KV or queue scenario workerd serve judges, once more in celld's storage format: KV and
+  // Queues run workerd serve's own services in that format too and must answer as workerd serve
+  // does (statewalker/cellb.dev#274; P09 does the same on Node).
   if (s.judge === "workerd-serve" && !s.knownGap && usesKvOrQueues(name))
     test(`${name} — KV and queues in celld's storage format`, async ({ page }) => {
       test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
