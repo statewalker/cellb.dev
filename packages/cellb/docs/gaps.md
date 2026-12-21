@@ -13,8 +13,6 @@ from its judge's recording, workerd's, and turns red when it stops differing
 |---|---|---|
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
-| `wd-worker-loader-gaps` | workerd (Miniflare) | Exports of workerd's Worker Loader test CellB does not pass: `compatDateFlags` (CellB ignores `WorkerCode.compatibilityFlags`) and `facets` (the props of `getDurableObjectClass(name, { props })`). |
-| `wd-js-rpc-streams-cancel-reason-legacy` | workerd (Miniflare) | Without `enhanced_error_serialization`, workerd gives a stream's origin the generic release error (`ReadableStream sent over RPC was canceled or released by the remote execution context.`) when the receiver cancels it; CellB passes the receiver's reason on ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -69,6 +67,27 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 
 ## Other gaps
 
+- **Errors cross as the Worker's compatibility settings choose, with a few exceptions.** CellB
+  follows `enhanced_error_serialization` (on from 2026-04-21; `legacy_error_serialization` turns
+  it off) wherever workerd serializes an error: JS RPC (results, arguments, what a callee throws,
+  an RpcTarget's calls), what a stub's `fetch()` rejects with, `structuredClone()`, Durable
+  Object storage, queue messages, WebSocket
+  attachments, Workflows and the cancel reason of a stream sent over RPC
+  ([Conformance](conformance.md#errors-as-workerd-serializes-them)). What still differs:
+  - A stub made with `new RpcStub(target)` in Worker code passes what its target throws as it is
+    (no `remote`, no copy): CellB does not know which Worker made it. A function or an
+    `RpcTarget` that reaches a Worker through a call is tunneled as on workerd.
+  - Errors sent to a Worker of another fragment, or to an object on another node, travel as
+    cells-http encodes them, whatever the flag.
+  - A loaded Worker's own `structuredClone()` and `WebSocketPair` attachments serialize errors
+    legacy, whatever its `WorkerCode.compatibilityFlags` say (they are its isolate's, or the
+    page's in a browser without `isolateScript`); its RPC follows them.
+  - In Chromium, a loaded Worker run in the page's own realm (no `isolateScript`) gets the
+    browser's `DOMException`, which has no stack, so none crosses with it. The project's code, and
+    a loaded Worker in its isolate, get CellB's, which captures one as workerd's does.
+  - An `RpcTarget` that a `WorkerEntrypoint` returns to a Durable Object's call marks its errors
+    with that object's `durableObjectId`: CellB runs the entrypoint in its caller's context.
+  - DOMExceptions an older workerd stored under its former tags (7 and 8) are not read.
 - **Hibernation does not wait for timers or requests started outside an event.** An idle object is
   evicted 10 s after its last event (`hibernateAfterMs`), as workerd evicts it, unless an event is
   in flight, a response body is still streaming or a standard WebSocket is open. CellB does not
@@ -133,6 +152,19 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date; `nodejs_compat_v2` alone does not imply it). A Node host shares its real `process`
   with the Worker, so a variable the host process already set keeps its value there.
+- **`cellb serve` writes a few things on the wire unlike workerd serve.** Its status line says
+  `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
+  the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a body is never
+  compressed for the `Content-Encoding` the Worker set (workerd's `encodeBody: "automatic"`); a
+  FormData body is the host's multipart text, with another boundary; a WebSocket upgrade CellB
+  refuses is answered `HTTP/1.1 <status> Error`; a workerd-format node's `close()` drops the
+  requests in flight, where a celld-format node's drains them.
+- **The client going away aborts the request's signal, and stops nothing else.** With
+  `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
+  workerd also cancels the request's own work then (its subrequests and timers outside
+  `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
+  also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
+  request `signal` follows its caller's `signal`, whatever the flags.
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.

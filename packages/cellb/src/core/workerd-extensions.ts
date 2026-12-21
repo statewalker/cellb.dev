@@ -13,6 +13,7 @@
  *   the one of the project whose code a host loaded last (`setRealmCloudflare`).
  * - `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub` (rpc-stub.ts).
  */
+import { noteBodyLength } from "../ws/body-length.js";
 import { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "./rpc-stub.js";
 
 const g = globalThis as Record<string, unknown>;
@@ -41,6 +42,8 @@ if (typeof g.FixedLengthStream === "undefined")
             throw new TypeError("FixedLengthStream did not see all expected bytes before close().");
         },
       });
+      // Its length is known: a server frames a body of it with Content-Length (body-length.ts).
+      noteBodyLength(this.readable, expected);
     }
   };
 

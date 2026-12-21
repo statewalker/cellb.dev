@@ -18,6 +18,10 @@ export const WORKERS_GLOBAL_NAMES = [
   // workerd's `Cloudflare`, whose `compatibilityFlags` are the Worker's own
   // (core/workerd-extensions.ts).
   "Cloudflare",
+  // Errors cloned in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+  "structuredClone",
+  // One made with `new` has a stack, as workerd's (a browser's captures none).
+  "DOMException",
 ] as const;
 
 /**

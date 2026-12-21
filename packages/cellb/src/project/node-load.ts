@@ -57,6 +57,8 @@ import {
   cloudflareGlobalOf,
   compatibilityFlagsOf,
   createProjectRuntime,
+  enhancedErrorSerialization,
+  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -65,6 +67,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   redirectsOf,
+  requestGlobalOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -233,17 +236,18 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
-  const fetch = workersFetch(
-    host.workerFetch ?? nodeWorkerFetch(host.network),
-    redirectsOf(config),
+  const fetch = fetchGlobalOf(
+    workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
+    config,
   );
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
-    Request: redirectsOf(config).redirectError
-      ? workersGlobals.RedirectErrorWorkersRequest
-      : workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`; without
+    // cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
+    Request: requestGlobalOf(workersGlobals, config),
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,

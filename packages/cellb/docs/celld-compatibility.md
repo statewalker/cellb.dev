@@ -72,13 +72,21 @@ answers otherwise, CellB answers as workerd. Behaviours that only show in those 
   process's `unhandledRejection` listeners. As in workerd, the Worker's global
   `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
   browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
-- Errors crossing a Durable Object stub (`fetch()` and RPC) or a call into a `WorkerEntrypoint`
-  (`ctx.exports`, a loaded Worker's entrypoint) cross as workerd's V8 serialization carries them:
-  the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any other becomes
-  an `Error`, with the message and `cause` kept and own properties such as `code` dropped (celld
-  wraps a fetch handler's error as `rejected: <name>: <message>`, and keeps a loaded Worker's
-  error's own properties). A missing RPC
-  method is workerd's `The RPC receiver does not implement the method "<name>".`
+- Errors crossing a Durable Object stub (`fetch()` and RPC), a call into a `WorkerEntrypoint`
+  (`ctx.exports`, a loaded Worker's entrypoint) or an `RpcTarget` cross as workerd serializes
+  them, in the mode the callee's compatibility settings choose
+  ([Gaps](gaps.md#other-gaps)). Before 2026-04-21 (or with `legacy_error_serialization`) what is
+  thrown is rebuilt from its description: the standard error classes (`TypeError`, `RangeError`,
+  ...) keep their class, any other becomes an `Error` whose message is `<name>: <message>`, own
+  properties such as `code` are dropped, and a result keeps its stack and `cause`. From
+  2026-04-21 (or with `enhanced_error_serialization`) every error keeps its name and own
+  properties but not its stack. Either way a thrown error is marked `remote: true`, and so is
+  what workerd raises in the callee (a missing method or `fetch()` handler, an answer that is no
+  `Response`). An error a Durable Object's RPC method throws also names the object
+  (`durableObjectId`): in enhanced mode only, except through an `RpcTarget` the object returned,
+  whose errors name it in both modes. (celld wraps a fetch handler's error as
+  `rejected: <name>: <message>`, and keeps a loaded Worker's error's own properties.) A missing
+  RPC method is workerd's `The RPC receiver does not implement the method "<name>".`
 - SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
   `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
   `sql.exec()` with several statements returns the last statement's cursor, as workerd.
@@ -143,8 +151,9 @@ metadata.
 
 KV, Queues and Workflows are the exceptions, since celld is deprecated: CellB runs workerd's own
 services, not celld's, in both storage formats, so a KV namespace, a queue and a Workflow instance
-keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory)
-and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
+keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory;
+on a fleet's bucket, KV's values over 64 KiB below `services/kv/`, as a workerd cluster keeps them in
+its own) and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
 celld's cells moves into workerd's services once, when the project first opens, from a data
 directory, from a fleet's bucket, where each old cell's owner moves it, or from an LTX store,
 row by row: what workerd's services cannot take stays in the old cell, named in a warning
@@ -153,7 +162,9 @@ CellB node must not join a celld fleet whose KV namespaces or queues celld nodes
 can take their cells it moves them, and celld nodes then read them empty; while a celld node holds
 one, the CellB node's own calls to that namespace or queue fail.
 
-Without a fleet bucket, R2 keeps its objects in the project's FilesApi.
+Without a celld fleet's bucket, R2 runs on workerd's engine: in the project's state directory, or
+in a workerd cluster's bucket below `v1/services/r2/`, where CellB 0.29's `r2/<bucket>/` moves
+([R2](services/r2.md)).
 
 Miniflare's simulators differ from celld in error
 messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1

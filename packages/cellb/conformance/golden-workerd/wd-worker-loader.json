@@ -2,7 +2,7 @@
   "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
   "transcript": [
     {
-      "request": "GET /?skip=compatDateFlags,facets",
+      "request": "GET /",
       "status": 200,
       "contentType": "application/json",
       "body": {
@@ -11,11 +11,13 @@
         "asyncCodeLoader": "ok",
         "basics": "ok",
         "codeLoaderException": "ok",
+        "compatDateFlags": "ok",
         "ctxExports": "ok",
         "doStubViaEnv": "ok",
         "doStubViaProps": "ok",
         "doStubViaRpcParam": "ok",
         "facetUafRegression": "ReferenceError: gc is not defined",
+        "facets": "ok",
         "justLoad": "ok",
         "moduleTypes": "ok",
         "nullGlobalOutbound": "ok",

@@ -6,9 +6,11 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheOption,
   closeReasonByteLimit,
   Cloudflare as compatCloudflare,
   crossRequestPromises,
+  enhancedErrors,
   Navigator,
   navigator,
   network,
@@ -17,6 +19,8 @@ import {
   standardBinaryType,
 } from "cellb:compat";
 import {
+  CachelessRedirectErrorWorkersRequest,
+  CachelessWorkersRequest,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
@@ -25,6 +29,7 @@ import {
   PedanticWebSocket,
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
+  structuredCloneFor,
   WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
@@ -35,6 +40,7 @@ import {
 export {
   CloseEvent,
   caches,
+  DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
@@ -45,9 +51,16 @@ const NativePromise = globalThis.Promise;
 
 /**
  * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
- * `redirect: "error"` (statewalker/cellb.dev#532).
+ * `redirect: "error"` (statewalker/cellb.dev#532); its RequestInit's `cache` only with
+ * `cache_option_enabled`.
  */
-export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+export const Request = redirectError
+  ? cacheOption
+    ? RedirectErrorWorkersRequest
+    : CachelessRedirectErrorWorkersRequest
+  : cacheOption
+    ? WorkersRequest
+    : CachelessWorkersRequest;
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
@@ -75,7 +88,14 @@ export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
+  enhancedErrors,
 });
+
+/**
+ * workerd's `structuredClone`: errors in the project's `enhanced_error_serialization` mode
+ * ("cellb:compat"; core/error-serialization.ts), their stacks kept.
+ */
+export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /**
  * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):

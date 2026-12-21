@@ -34,6 +34,17 @@ describe("R2 on workerd's engine", () => {
     });
   });
 
+  it("reads, lists and deletes a key of any characters, as workerd's binding sends it in UTF-8", async () => {
+    const B = r2BucketOverEngine(workerdR2(new MemFilesApi()), "b");
+    await B.put("東京/é", "x");
+    expect(await ((await B.get("東京/é")) as R2ObjectBody).text()).toBe("x");
+    expect((await B.head("東京/é"))?.key).toBe("東京/é");
+    expect((await B.list({ prefix: "東京/" })).objects.map((o) => o.key)).toEqual(["東京/é"]);
+    expect((await B.list({ startAfter: "東" })).objects.map((o) => o.key)).toEqual(["東京/é"]);
+    await B.delete("東京/é");
+    expect(await B.head("東京/é")).toBeNull();
+  });
+
   it("refuses checksums, ranges and part numbers as workerd's binding does", async () => {
     const B = r2BucketOverEngine(workerdR2(new MemFilesApi()), "b");
     expect(await message(B.put("k", "x", { sha256: "00" }))).toBe(

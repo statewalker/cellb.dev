@@ -1,0 +1,6 @@
+{
+  "name": "error-serialization-workflows",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "workflows": [{ "binding": "FLOW", "name": "errors-flow", "class_name": "Flow" }]
+}

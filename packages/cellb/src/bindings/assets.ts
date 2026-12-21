@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { noteBodyLength } from "../ws/body-length.js";
 import { crossingFetch, type RedirectPolicy } from "../ws/workers-fetch.js";
 
 /**
@@ -1124,10 +1125,13 @@ export function createAssets(
     if (ifNoneMatch === etag || ifNoneMatch === `W/${etag}`)
       return new Response(null, { status: 304, headers });
     headers.set("content-length", String(bytes.byteLength));
-    return new Response(req.method === "HEAD" ? null : (bytes as BodyInit), {
+    const res = new Response(req.method === "HEAD" ? null : (bytes as BodyInit), {
       status: asset.status,
       headers,
     });
+    // A server frames it with its length (body-length.ts), as workerd's asset server.
+    noteBodyLength(res.body, bytes.byteLength);
+    return res;
   };
 
   const answer = (url: URL, status: number, head: Header[]) => {
