@@ -36,10 +36,20 @@ const CHILD = `export default {
   },
 };`;
 
+/** A loaded Worker reporting its `exports` (from `cloudflare:workers`) and `ctx.exports`. */
+const EXPORTS_CHILD = `import { WorkerEntrypoint, exports } from "cloudflare:workers";
+export class Echo extends WorkerEntrypoint {}
+export default {
+  fetch(req, env, ctx) {
+    return Response.json([Object.keys(exports), Object.keys(ctx.exports)]);
+  },
+};`;
+
 const WORKER = `
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 const CHILD = ${JSON.stringify(CHILD)};
+const EXPORTS_CHILD = ${JSON.stringify(EXPORTS_CHILD)};
 
 function answer(req) {
   const url = new URL(req.url);
@@ -164,6 +174,14 @@ export default {
       }
       case "/props":
         return new Response(JSON.stringify(ctx.props));
+      case "/loaded-exports":
+        return env.LOADER.get("exports", () => ({
+          compatibilityDate: "2026-01-01",
+          mainModule: "e.js",
+          modules: { "e.js": EXPORTS_CHILD },
+        }))
+          .getEntrypoint()
+          .fetch(req);
       case "/immutable": {
         const obj = env.OBJ.getByName("i");
         const outside = await fetch(url.searchParams.get("t"));
@@ -378,6 +396,14 @@ describe.each(loaders)("P274 what crosses a Worker boundary (%s)", (_name, load)
         error: "TypeError: 'alarm' is a reserved method and cannot be called over RPC.",
       },
     });
+  });
+
+  it("a loaded Worker's exports hold its default export too, first", async () => {
+    // workerd: `[["default","Echo"],["default","Echo"]]`.
+    expect(await (await get("/loaded-exports")).json()).toEqual([
+      ["default", "Echo"],
+      ["default", "Echo"],
+    ]);
   });
 
   it("Worker code cannot change the headers of what it received; copies it can", async () => {
