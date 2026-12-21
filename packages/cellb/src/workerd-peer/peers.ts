@@ -32,6 +32,7 @@ import {
   JsRpcSession$Client,
   JsRpcTarget$Client,
   JsRpcTarget$Server,
+  type JsRpcTarget$Server$Target,
   WorkerdBootstrap$Client,
   WorkerdBootstrap$Server,
   WorkerdDebugPort$Client,
@@ -210,6 +211,44 @@ const asRpcError = (cellKey: string, e: unknown): Error =>
       new RpcError(`jsg.${(e as Error)?.name ?? "Error"}: ${(e as Error)?.message ?? String(e)}`);
 
 /**
+ * The top-level target of a JS RPC session and the session's promise, which resolves to null
+ * (workerd's JsRpcSession: kj's caller then takes the session as over) once the caller has
+ * dropped the target and no call made through it is still running or unanswered. workerd
+ * 1.20261217.1 drops the target right after pipelining its call, so settling at the drop, or
+ * before the call's return is sent, loses the call.
+ */
+export function jsRpcSessionServer(call: JsRpcTarget$Server$Target["call"]): {
+  top: JsRpcTarget$Server;
+  over: Promise<null>;
+} {
+  let ended!: () => void;
+  const over = new Promise<null>((res) => {
+    ended = () => res(null);
+  });
+  let running = 0;
+  let dropped = false;
+  const top = new JsRpcTarget$Server({
+    async call(params, res) {
+      running++;
+      try {
+        return await call(params, res);
+      } finally {
+        // After the call's return is on the wire: workerd takes a session that settles first
+        // as lost ("Network connection lost"), its call with it.
+        if (--running === 0 && dropped) setTimeout(ended, 0);
+      }
+    },
+  });
+  const close = top.close.bind(top);
+  top.close = () => {
+    close();
+    dropped = true;
+    if (running === 0) ended();
+  };
+  return { top, over };
+}
+
+/**
  * What this runtime serves its objects to workerd peers with: the bootstrap of each session a
  * peer opens (a `WorkerdDebugPort`), whatever carries it.
  */
@@ -239,47 +278,34 @@ export function workerdDebugPort(
                 );
               },
               async jsRpcSession(_q, r) {
-                // The session resolves to null once the caller drops its top-level target
-                // (workerd's JsRpcSession): kj's caller treats a settled session as over.
-                let ended!: () => void;
-                const over = new Promise<null>((res) => {
-                  ended = () => res(null);
+                const { top, over } = jsRpcSessionServer(async (params, res) => {
+                  const dbg = (m: string) =>
+                    (globalThis as { process?: { env?: Record<string, string> } }).process?.env
+                      ?.CELLB_PEER_DEBUG && console.error(`cellb jsrpc ${cellKey}: ${m}`);
+                  dbg("call");
+                  const stub = stubOf(runtime, className, actorId);
+                  if (!stub) throw new RpcError(`no class ${className} here`);
+                  const method = params._isMethodName
+                    ? params.methodName
+                    : [...params.methodPath].join(".");
+                  const op = params.operation;
+                  const raw = op._isCallWithArgs
+                    ? op.callWithArgs.v8Serialized.toUint8Array()
+                    : new Uint8Array();
+                  const args = raw.length ? (deserialize(raw) as unknown[]) : [];
+                  dbg(`method ${method}, ${args.length} args`);
+                  let value: unknown;
+                  try {
+                    value = op._isCallWithArgs
+                      ? await stub[method](...args)
+                      : await (stub as unknown as Record<string, unknown>)[method];
+                  } catch (e) {
+                    throw asRpcError(cellKey, e);
+                  }
+                  dbg(`returned ${typeof value}`);
+                  const bytes = serialize(value);
+                  res._initResult()._initV8Serialized(bytes.length).copyBuffer(bytes);
                 });
-                const top = new JsRpcTarget$Server({
-                  async call(params, res) {
-                    const dbg = (m: string) =>
-                      (globalThis as { process?: { env?: Record<string, string> } }).process?.env
-                        ?.CELLB_PEER_DEBUG && console.error(`cellb jsrpc ${cellKey}: ${m}`);
-                    dbg("call");
-                    const stub = stubOf(runtime, className, actorId);
-                    if (!stub) throw new RpcError(`no class ${className} here`);
-                    const method = params._isMethodName
-                      ? params.methodName
-                      : [...params.methodPath].join(".");
-                    const op = params.operation;
-                    const raw = op._isCallWithArgs
-                      ? op.callWithArgs.v8Serialized.toUint8Array()
-                      : new Uint8Array();
-                    const args = raw.length ? (deserialize(raw) as unknown[]) : [];
-                    dbg(`method ${method}, ${args.length} args`);
-                    let value: unknown;
-                    try {
-                      value = op._isCallWithArgs
-                        ? await stub[method](...args)
-                        : await (stub as unknown as Record<string, unknown>)[method];
-                    } catch (e) {
-                      throw asRpcError(cellKey, e);
-                    }
-                    dbg(`returned ${typeof value}`);
-                    const bytes = serialize(value);
-                    res._initResult()._initV8Serialized(bytes.length).copyBuffer(bytes);
-                  },
-                });
-                const close = top.close.bind(top);
-                top.close = () => {
-                  close();
-                  ended();
-                };
                 r.topLevel = new JsRpcTarget$Client(top);
                 r.session = new JsRpcSession$Client(new PromisedCap(over) as never);
               },
