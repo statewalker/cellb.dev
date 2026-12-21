@@ -56,7 +56,10 @@ function project() {
 const tags = (data: string) => {
   const db = new DatabaseSync(join(data, "__cellb_migrations.sqlite"), { readOnly: true });
   try {
-    return db.prepare("SELECT tag FROM tags ORDER BY seq").all().map((r) => r.tag);
+    return db
+      .prepare("SELECT tag FROM tags ORDER BY seq")
+      .all()
+      .map((r) => r.tag);
   } finally {
     db.close();
   }
