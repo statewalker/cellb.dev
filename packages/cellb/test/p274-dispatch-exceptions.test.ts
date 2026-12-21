@@ -132,6 +132,41 @@ describe("P274 a listener's exception is the Worker's, not the host process's", 
     }
   }, 30_000);
 
+  it("workerd's event classes: host targets are their instances, a subclass keeps its own", async () => {
+    const { workerDispatch, workerEventGlobals } = await import(
+      "../src/core/dispatch-exceptions.js"
+    );
+    const d = workerDispatch({ log: () => {} });
+    const g = workerEventGlobals(() => d);
+    class Mine extends g.EventTarget {}
+    const mine = new Mine();
+    const construct = (C: unknown) => {
+      try {
+        new (C as new () => unknown)();
+        return "constructed";
+      } catch (e) {
+        return String(e);
+      }
+    };
+    expect({
+      hostTarget: new globalThis.EventTarget() instanceof g.EventTarget,
+      mine: mine instanceof Mine && mine instanceof g.EventTarget,
+      notMine: new g.EventTarget() instanceof Mine,
+      signal: new globalThis.AbortController().signal instanceof g.AbortSignal,
+      controller: new globalThis.AbortController() instanceof g.AbortController,
+      timeout: g.AbortSignal.timeout(10) instanceof g.AbortSignal,
+      signalConstructor: construct(g.AbortSignal),
+    }).toEqual({
+      hostTarget: true,
+      mine: true,
+      notMine: false,
+      signal: true,
+      controller: true,
+      timeout: true,
+      signalConstructor: "TypeError: Illegal constructor",
+    });
+  });
+
   it("a request's signal: one Worker code made, and the one of the request it is handling", async () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const dir = project("2026-12-17");

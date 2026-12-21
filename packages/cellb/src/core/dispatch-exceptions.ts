@@ -89,36 +89,48 @@ const HOST: Base = {
   dispatch: (t, e) => HostEventTarget.prototype.dispatchEvent.call(t, e),
 };
 
+/**
+ * Names `value` explicitly: a host that bundles CellB with a minifier (a site's Vite build)
+ * renames classes and functions, and Worker code reads these names (test/p274-minified-names).
+ */
+function named<T extends object>(value: T, name: string): T {
+  Object.defineProperty(value, "name", { value: name, configurable: true });
+  return value;
+}
+
 /** The ErrorEvent of the host (browsers), or one of the same shape (Node 22 has none). */
 export const ErrorEventClass: new (
   type: string,
   init?: { message?: string; error?: unknown; filename?: string; lineno?: number; colno?: number },
 ) => Event & { readonly message: string; readonly error: unknown } =
   (globalThis as unknown as { ErrorEvent?: never }).ErrorEvent ??
-  class ErrorEvent extends Event {
-    readonly message: string;
-    readonly filename: string;
-    readonly lineno: number;
-    readonly colno: number;
-    readonly error: unknown;
-    constructor(
-      type: string,
-      init: {
-        message?: string;
-        error?: unknown;
-        filename?: string;
-        lineno?: number;
-        colno?: number;
-      } & EventInit = {},
-    ) {
-      super(type, init);
-      this.message = init.message ?? "";
-      this.filename = init.filename ?? "";
-      this.lineno = init.lineno ?? 0;
-      this.colno = init.colno ?? 0;
-      this.error = init.error;
-    }
-  };
+  named(
+    class ErrorEvent extends Event {
+      readonly message: string;
+      readonly filename: string;
+      readonly lineno: number;
+      readonly colno: number;
+      readonly error: unknown;
+      constructor(
+        type: string,
+        init: {
+          message?: string;
+          error?: unknown;
+          filename?: string;
+          lineno?: number;
+          colno?: number;
+        } & EventInit = {},
+      ) {
+        super(type, init);
+        this.message = init.message ?? "";
+        this.filename = init.filename ?? "";
+        this.lineno = init.lineno ?? 0;
+        this.colno = init.colno ?? 0;
+        this.error = init.error;
+      }
+    },
+    "ErrorEvent",
+  );
 
 /**
  * V8's message for an uncaught exception, as workerd's `error` events carry it
@@ -716,6 +728,16 @@ export function guardWorkerSignal<T extends AbortSignal>(
   return guardSignal(signal, dispatch);
 }
 
+/** `instanceof C` holds for every instance of `Host` too; a subclass of `C` keeps its own. */
+function hostInstances(C: object, Host: abstract new (...args: never[]) => unknown): void {
+  Object.defineProperty(C, Symbol.hasInstance, {
+    configurable: true,
+    value(this: unknown, v: unknown): boolean {
+      return this === C ? v instanceof Host : Function.prototype[Symbol.hasInstance].call(this, v);
+    },
+  });
+}
+
 /** The event globals of Worker code: workerd's, whose listeners' exceptions are the Worker's. */
 export interface WorkerEventGlobals {
   EventTarget: typeof EventTarget;
@@ -745,14 +767,11 @@ export function workerEventGlobals(
       super();
       owners.set(this, worker());
     }
-    /** Host event targets are instances too (a WebSocket, a signal), as on workerd. */
-    static [Symbol.hasInstance](v: unknown): boolean {
-      return this === EventTarget
-        ? v instanceof HostEventTarget
-        : Function.prototype[Symbol.hasInstance].call(this, v);
-    }
   }
   guardPrototype(EventTarget.prototype);
+  named(EventTarget, "EventTarget");
+  // Host event targets are instances too (a WebSocket, a signal), as on workerd.
+  hostInstances(EventTarget, HostEventTarget);
 
   const HostController = globalThis.AbortController;
   const HostSignal = globalThis.AbortSignal;
@@ -767,16 +786,13 @@ export function workerEventGlobals(
       // Without the flag: out of abort(), once the signal and its dependents are aborted.
       if (error && d.policy === "propagate") throw error.value;
     }
-    static [Symbol.hasInstance](v: unknown): boolean {
-      return this === AbortController
-        ? v instanceof HostController
-        : Function.prototype[Symbol.hasInstance].call(this, v);
-    }
   }
+  named(AbortController, "AbortController");
+  hostInstances(AbortController, HostController);
   // `new AbortSignal()` throws as the host's; its prototype and instances are the host's.
-  const AbortSignal = function AbortSignal() {
+  const AbortSignal = named(function AbortSignal() {
     throw new TypeError("Illegal constructor");
-  } as unknown as typeof globalThis.AbortSignal;
+  }, "AbortSignal") as unknown as typeof globalThis.AbortSignal;
   Object.setPrototypeOf(AbortSignal, HostSignal);
   Object.defineProperties(AbortSignal, {
     prototype: { value: HostSignal.prototype, writable: false },
@@ -801,25 +817,22 @@ export function workerEventGlobals(
       writable: true,
       configurable: true,
     },
-    [Symbol.hasInstance]: {
-      value: function (this: unknown, v: unknown) {
-        return this === AbortSignal
-          ? v instanceof HostSignal
-          : Function.prototype[Symbol.hasInstance].call(this, v);
-      },
-    },
   });
+  hostInstances(AbortSignal, HostSignal);
 
   const BaseChannel = opts.MessageChannel ?? globalThis.MessageChannel;
   const MessageChannel = BaseChannel
-    ? class MessageChannel extends BaseChannel {
-        constructor() {
-          super();
-          const d = worker();
-          guardPort(this.port1, d);
-          guardPort(this.port2, d);
-        }
-      }
+    ? named(
+        class MessageChannel extends BaseChannel {
+          constructor() {
+            super();
+            const d = worker();
+            guardPort(this.port1, d);
+            guardPort(this.port2, d);
+          }
+        },
+        "MessageChannel",
+      )
     : undefined;
 
   const target = () => worker().global;

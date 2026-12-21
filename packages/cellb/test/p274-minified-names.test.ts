@@ -46,4 +46,18 @@ describe("class names a host's minifier leaves", () => {
       WrappedBinding: "WrappedBinding",
     });
   });
+
+  it("workerd's event targets (EventTarget, AbortController, AbortSignal, MessageChannel, ErrorEvent)", async () => {
+    const m = await minified(
+      `import { workerDispatch, workerEventGlobals } from "./core/dispatch-exceptions.ts";
+       const d = workerDispatch();
+       export const g = workerEventGlobals(() => d);`,
+    );
+    const g = m.g as Record<string, new (type?: string) => object>;
+    const names = ["EventTarget", "AbortController", "AbortSignal", "MessageChannel", "ErrorEvent"];
+    expect(Object.fromEntries(names.map((n) => [n, g[n].name]))).toEqual(
+      Object.fromEntries(names.map((n) => [n, n])),
+    );
+    expect(new g.ErrorEvent("error").constructor.name).toBe("ErrorEvent");
+  });
 });
