@@ -69,7 +69,9 @@ Within an invocation:
 - `fetch()` gives a `fetch` span (Client) with `url.*`, `server.*` and `http.*` attributes.
 - A Durable Object stub's `fetch` gives `durable_object_subrequest` > `fetch`. Its RPC call gives
   `durable_object_subrequest` > `jsRpcSession` > `jsRpcCall`. The callee's trace continues the
-  caller's, with the caller's span as its parent.
+  caller's, with the caller's span as its parent. On another node reached over workerd's cluster
+  port, CellB or workerd, it does too: the caller's span travels as workerd's
+  `startEvent.userSpanContext` (trace id, span id, trace flags), as between workerd nodes.
 - `console.debug/log/info/warn/error` become log records of the current span. The body is the JSON
   array of the arguments, as workerd serializes them. Errors get `cloudflare.log.error_info`.
 - An uncaught exception adds an `exception` log record and span event, and sets `error.type` and
@@ -91,7 +93,8 @@ These are tracked in statewalker/cellb.dev issues:
 
 - Storage and binding spans (`durable_object_storage_*`, KV, R2, D1, `queue_send`).
 - Hibernatable WebSocket events.
-- `traceparent` across nodes: a call to an object another node owns starts a new trace there.
+- Across CellB's own peer links (celld-format fleets), a call to an object another node owns
+  starts a new trace there; over workerd's cluster port it continues the caller's.
 - Consoles of dynamic Worker isolates.
 - `cpu_time_ms` is always 0.
 - The browser host exports nothing.
