@@ -60,6 +60,8 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
     expect(await stub.kept()).toEqual([1, 99]);
   });
 
+  // workerd raises both TypeErrors in the object, whose request tunnels them back as `remote`
+  // (worker-entrypoint.c++'s exceptionToPropagate).
   it("an object's fetch() returning a non-Response fails the stub's fetch (workerd)", async () => {
     const rt = createCellRuntime({
       worker: {
@@ -75,10 +77,15 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
       openSql: nodeSqliteOpener(),
     });
     await expect((rt.env.PLAIN as any).getByName("p").fetch("https://x/")).rejects.toThrow(
-      new TypeError("Callback returned incorrect type; expected 'Promise'"),
+      Object.assign(new TypeError("Callback returned incorrect type; expected 'Promise'"), {
+        remote: true,
+      }),
     );
     await expect((rt.env.LATER as any).getByName("p").fetch("https://x/")).rejects.toThrow(
-      new TypeError("Incorrect type for Promise: the Promise did not resolve to 'Response'."),
+      Object.assign(
+        new TypeError("Incorrect type for Promise: the Promise did not resolve to 'Response'."),
+        { remote: true },
+      ),
     );
   });
 
