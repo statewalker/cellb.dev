@@ -1,0 +1,9 @@
+cloudflare/workerd v1.20261217.1
+commit  12d79f4236ce9115700f348e7fb9dbd31246c6fc
+file    src/workerd/server/r2/r2.js
+sha256  3a32a7d14a9cadd8c04fabd26b51302c5aca0aba134ca8f6e2f9d94dbc5889bb
+license Apache-2.0 (LICENSE, workerd's own)
+
+r2.js is that file, unchanged, wrapped by scripts/vendor-workerd-r2.mjs as
+r2Engine({ crypto, FixedLengthStream }). test/p99-workerd-r2-vendor.test.ts unwraps it and
+checks the hash above.

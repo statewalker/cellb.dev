@@ -8,8 +8,8 @@
       "body": {
         "key": "docs/a.txt",
         "size": 5,
-        "etag": "<string>",
-        "httpEtag": "<string>",
+        "etag": "2c1743a391305fbf367df8e4f069f9f9",
+        "httpEtag": "\"2c1743a391305fbf367df8e4f069f9f9\"",
         "httpMetadata": {
           "contentType": "text/plain",
           "cacheControl": "max-age=60"
@@ -29,8 +29,8 @@
         "a": {
           "key": "docs/a.txt",
           "size": 5,
-          "etag": "<string>",
-          "httpEtag": "<string>",
+          "etag": "2c1743a391305fbf367df8e4f069f9f9",
+          "httpEtag": "\"2c1743a391305fbf367df8e4f069f9f9\"",
           "httpMetadata": {
             "contentType": "text/plain",
             "cacheControl": "max-age=60"
@@ -55,8 +55,8 @@
       "body": {
         "key": "docs/a.txt",
         "size": 5,
-        "etag": "<string>",
-        "httpEtag": "<string>",
+        "etag": "2c1743a391305fbf367df8e4f069f9f9",
+        "httpEtag": "\"2c1743a391305fbf367df8e4f069f9f9\"",
         "httpMetadata": {
           "contentType": "text/plain",
           "cacheControl": "max-age=60"

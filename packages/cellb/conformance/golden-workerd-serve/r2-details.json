@@ -14,8 +14,8 @@
           "checksums": {
             "md5": "9dd4e461268c8034f5c8564e155c67a6"
           },
-          "httpEtag": "<string>",
-          "etag": "<string>",
+          "httpEtag": "\"9dd4e461268c8034f5c8564e155c67a6\"",
+          "etag": "9dd4e461268c8034f5c8564e155c67a6",
           "size": 1,
           "version": "<string>",
           "key": ""
@@ -33,8 +33,8 @@
           "checksums": {
             "md5": "9dd4e461268c8034f5c8564e155c67a6"
           },
-          "httpEtag": "<string>",
-          "etag": "<string>",
+          "httpEtag": "\"9dd4e461268c8034f5c8564e155c67a6\"",
+          "etag": "9dd4e461268c8034f5c8564e155c67a6",
           "size": 1,
           "version": "<string>",
           "key": "m"

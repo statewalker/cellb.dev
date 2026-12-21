@@ -437,10 +437,10 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/validate" }, { path: "/send" }, { waitMs: 3500 }, { path: "/log" }],
     mask: ["oldestMessageTimestamp"],
   },
-  // etag/version are celld dev-mode store generations; uploaded is a clock reading
+  // version is the MD5 of a random store version; uploaded is a clock reading
   "r2-details": {
     steps: [{ path: "/" }],
-    mask: ["etag", "httpEtag", "version", "uploaded"],
+    mask: ["version", "uploaded"],
     judge: "workerd-serve",
   },
   "worker-details": {
@@ -486,8 +486,6 @@ export const scenarios: Record<string, Scenario> = {
     steps: ["put", "head", "get", "range", "json", "list", "delete"].map((s) => ({
       path: `/${s}`,
     })),
-    // celld's ETag (dev mode: a store generation number, "16") is not R2's MD5: compared by type only.
-    mask: ["etag", "httpEtag"],
     judge: "workerd-serve",
   },
 };
