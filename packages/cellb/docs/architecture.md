@@ -227,3 +227,9 @@ Importing the isomorphic entry point loads no `node:` module, and a test checks 
   forbidden header in browser `Request`s, so across links it travels as `x-cellb-upgrade`. A link that
   rebuilds requests without `withUpgrade` hands the Worker a plain request, and the Worker answers
   it as one (typically `426 Upgrade Required`) instead of opening a WebSocket.
+- **A class Worker code reads by name shows a minified name in a host's bundle.** A host that
+  bundles CellB with a minifier (a site's Vite build) renames functions and classes, so
+  `navigator.constructor.name` or `env.WORKFLOW.constructor.name` would read `x` instead of
+  workerd's `Navigator` or `WorkflowImpl`. Every class whose name Worker code can see sets it
+  explicitly (`Object.defineProperty(C, "name", { value: "C" })`), and
+  `test/p274-minified-names.test.ts` bundles them minified to check.
