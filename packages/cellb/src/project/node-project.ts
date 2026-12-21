@@ -66,6 +66,7 @@ import {
   readContainerFiles,
   WRANGLER_FILES,
   type WranglerConfig,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 /** Reads `wrangler.jsonc` / `wrangler.json` of a project directory (celld reads the same files). */
@@ -212,6 +213,8 @@ export async function bundleWorker(
     pedanticWpt?: boolean;
     /** workerd's `handle_cross_request_promise_resolution` (wrangler.ts). */
     crossRequestPromises?: boolean;
+    /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
+    closeReasonByteLimit?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -383,7 +386,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -510,10 +513,8 @@ export async function loadNodeProject(
   const { processEnv: processEnvMode, dataDir, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
-  const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
-  const standardBinaryType = flags.includes("websocket_standard_binary_type");
-  const pedanticWpt = flags.includes("pedantic_wpt");
+  const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
   const scope = workerScope(loadTimeEnv(config, host.ai));
@@ -533,6 +534,7 @@ export async function loadNodeProject(
         standardBinaryType,
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),
+        closeReasonByteLimit: reasonByteLimit,
         scope,
         rules: config.rules,
         network: host.network,

@@ -46,6 +46,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   type WranglerConfig,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 export { populatesProcessEnv, processEnvOf };
@@ -320,7 +321,6 @@ async function importWorkerCode(
   scope: WorkerScope,
   internet: { network: WorkerNetwork; fetch: typeof fetch },
 ): Promise<WorkerModule> {
-  const flags = config.compatibility_flags ?? [];
   const nodeCompat = hasNodeCompat(config);
   if (nodeCompat) {
     installNodeGlobals();
@@ -345,12 +345,10 @@ async function importWorkerCode(
     ...workersGlobals,
     Request: workersGlobals.CellsRequest,
     Response: workersGlobals.CellsResponse,
-    WebSocketPair: flags.includes("websocket_standard_binary_type")
-      ? workersGlobals.StandardWebSocketPair
-      : workersGlobals.WebSocketPair,
+    WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
-      flags.includes("pedantic_wpt"),
+      webSocketFlagsOf(config).pedanticWpt,
     ),
     fetch: internet.fetch,
   };

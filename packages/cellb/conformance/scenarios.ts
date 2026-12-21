@@ -527,6 +527,21 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // The base classes' constructor checks, as JSG gives them (statewalker/cellb.dev#274).
+  "entrypoint-construct": {
+    steps: [{ path: "/stateless" }, { path: "/durable-object" }],
+    judge: "workerd-serve",
+  },
+  // close() codes and reasons by compatibility date and flags (statewalker/cellb.dev#274).
+  "ws-close-rules": { steps: [{ path: "/codes" }, { path: "/reasons" }], judge: "workerd-serve" },
+  "ws-close-rules-dated": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
+  "ws-close-rules-pedantic": {
+    steps: [{ path: "/codes" }, { path: "/reasons" }],
+    judge: "workerd-serve",
+  },
   "kv-values": { steps: [{ path: "/write" }, { path: "/read" }] },
   "alarm-retry": { steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }] },
   "r2-api": {

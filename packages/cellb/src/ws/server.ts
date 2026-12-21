@@ -5,7 +5,7 @@ import {
   type WorkerNetwork,
   workerNetwork,
 } from "../core/network.js";
-import { checkClose, type Frame } from "./frames.js";
+import { type CloseRules, checkClose, DEFAULT_CLOSE_RULES, type Frame } from "./frames.js";
 
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
 const NOT_ACCEPTED =
@@ -65,7 +65,8 @@ type QueueOf = { _queue: Frame[] };
  *   default, a non-object value set is `null`, and the handler runs where it was first set among
  *   the listeners;
  * - `close()` with no code sends 1005 and waits for the echo however long; the codes Worker code
- *   may send are 1000 and 3000–4999; messages in flight when `close()` was called still arrive;
+ *   may send and the reason's length follow the project's flags (`closeRules`, workerd's); messages
+ *   in flight when `close()` was called still arrive;
  * - the heartbeat watch starts with the client's first ping and keeps that period: a pair's ends
  *   used in one realm never ping, and a tab that closes turns hidden (announcing a longer period)
  *   on its way out;
@@ -87,6 +88,8 @@ export class CfWebSocket extends ServerWebSocket {
   #halfOpen = false;
   /** Half-open: the peer's close frame came, this end has not replied yet. */
   #peerClosed = false;
+  /** The close codes and reasons `close()` takes: the project's flags (`webSocketPairClass`). */
+  closeRules: CloseRules = DEFAULT_CLOSE_RULES;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -158,13 +161,10 @@ export class CfWebSocket extends ServerWebSocket {
    * accepted refuses (the TypeError `send()` gives).
    */
   override close(code?: number, reason?: string): void {
-    if (!this.accepted && this.readyState === 1) {
-      this.checkClose(code, reason);
-      throw new TypeError(NOT_ACCEPTED);
-    }
+    checkClose(code, reason, this.closeRules);
+    if (!this.accepted && this.readyState === 1) throw new TypeError(NOT_ACCEPTED);
     if (this.#peerClosed && this.readyState === 2) {
       // Half-open: the peer's close event was dispatched; this is the reply, and the end is done.
-      this.checkClose(code, reason);
       this.#peerClosed = false;
       this._post({ t: "c", code: code ?? 1005, reason: reason ?? "" });
       this._state = 3;
@@ -184,7 +184,6 @@ export class CfWebSocket extends ServerWebSocket {
       return;
     }
     // After the Blobs still being read, which were sent before it.
-    this.checkClose(code, reason);
     this.#closeQueued = true;
     this.#enqueue(async () => {
       this.#closeQueued = false;
@@ -210,9 +209,8 @@ export class CfWebSocket extends ServerWebSocket {
     });
   }
 
-  protected override checkClose(code: number | undefined, reason: string | undefined): void {
-    checkClose(code, reason);
-  }
+  /** `close()` checked the code and reason already, with the project's rules. */
+  protected override checkClose(_code: number | undefined, _reason: string | undefined): void {}
 
   protected override _onClosed(): void {
     serverEnds.delete(this);
@@ -544,6 +542,40 @@ export class StandardWebSocketPair extends WebSocketPair {
     this[0].binaryType = "blob";
     this[1].binaryType = "blob";
   }
+}
+
+/** The WebSocket compatibility flags of a project, as `webSocketPairClass` takes them. */
+export interface WebSocketPairFlags extends CloseRules {
+  /** `websocket_standard_binary_type`. */
+  standardBinaryType: boolean;
+}
+
+const pairClasses = new Map<string, typeof WebSocketPair>();
+
+/**
+ * The `WebSocketPair` global of a project with these flags: `StandardWebSocketPair` or
+ * `WebSocketPair`, whose ends take the close codes and reasons the flags allow (`closeRules`).
+ * One class per combination, so that projects with the same flags share it.
+ */
+export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketPair {
+  const rules: CloseRules = {
+    pedanticWpt: flags.pedanticWpt,
+    reasonByteLimit: flags.reasonByteLimit,
+  };
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}`;
+  let cls = pairClasses.get(key);
+  if (!cls) {
+    const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
+    cls = class WebSocketPair extends Base {
+      constructor() {
+        super();
+        this[0].closeRules = rules;
+        this[1].closeRules = rules;
+      }
+    };
+    pairClasses.set(key, cls);
+  }
+  return cls;
 }
 
 /**
