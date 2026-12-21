@@ -78,6 +78,10 @@ So are the Workers and Durable Object API details: `do-ids`, `storage-details`, 
 request settles, beyond workerd's own `Promise.withResolvers()` test; its `new Promise(executor)`
 cases, `do-cross-request-promises-executor`, are pinned). P09 and Chromium run a
 `judge: "workerd-serve"` scenario over the workerd storage format, as P73 does, so its ids and stored layout are workerd's.
+P09 runs those with KV namespaces or queues (`kv-details`, `queues-api`, `queues-details`) once
+more in celld's storage format, where celld's namespace and queue cells sit behind workerd serve's
+services, against the same recordings, logs included; P73 does the same with every KV or queue
+scenario `workerd serve` recorded (`kv` and `queues` too), transcripts only.
 
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
 `workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
