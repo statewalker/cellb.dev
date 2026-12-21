@@ -182,7 +182,7 @@ describe("P08l what a store's files tell of its format", () => {
     expect(chooseStorageFormat(undefined, found("legacy"), log)).toBe("celld");
     expect(log).toHaveBeenCalledTimes(2);
     expect(log.mock.calls[0][0]).toMatch(
-      /data directory \/d holds data in celld's storage format, which is deprecated.*format: "celld".*statewalker\/cellb\.dev#326/,
+      /the data in data directory \/d is in celld's storage format, which is deprecated.*format: "celld".*statewalker\/cellb\.dev#326/,
     );
     expect(() => chooseStorageFormat(undefined, found("mixed"), log)).toThrow(/both/);
     log.mockClear();

@@ -161,9 +161,9 @@ export async function bucketFormatOf(store: {
 /** The warning for data found in celld's format, which it keeps. */
 export function celldFormatWarning(data: string, how = 'format: "celld"'): string {
   return (
-    `cellb: ${data} holds data in celld's storage format, which is deprecated; CellB keeps it in ` +
-    `celld's format. Name it (${how}) to keep it so without this warning: its conversion to ` +
-    "workerd's format is to come (statewalker/cellb.dev#326)."
+    `cellb: the data in ${data} is in celld's storage format, which is deprecated; CellB keeps ` +
+    `it in celld's format. Name it (${how}) to keep it so without this warning: its conversion ` +
+    "to workerd's format is to come (statewalker/cellb.dev#326)."
   );
 }
 
@@ -190,7 +190,7 @@ export function chooseStorageFormat(
       return "workerd";
     case "mixed":
       throw new Error(
-        `cellb: ${data.name} holds objects in both celld's and workerd's storage formats: name the one to use (${how ?? "format"})`,
+        `cellb: the data in ${data.name} has objects in both celld's and workerd's storage formats: name the one to use (${how ?? "format"})`,
       );
     case "legacy":
       if (env) return env;
