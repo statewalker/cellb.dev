@@ -52,14 +52,14 @@ const PROJECTS = join(import.meta.dirname, "..", "conformance", "projects");
 
 /** A copy of a conformance project, so workerd serve's bundle stays out of the source tree. */
 function copyProject(name: string): string {
-  const dir = temp(`p08i-${name}-`);
+  const dir = temp(`p08j-${name}-`);
   cpSync(join(PROJECTS, name), dir, { recursive: true });
   return dir;
 }
 
 /** A project of its own: wrangler.jsonc and index.js. */
 function writeProject(config: object, worker: string): string {
-  const dir = temp("p08i-project-");
+  const dir = temp("p08j-project-");
   writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(config, null, 2));
   writeFileSync(join(dir, "index.js"), worker);
   return dir;
@@ -173,8 +173,8 @@ function canonical(path: string) {
 
 /** Runs `paths` on both, each in a data directory of its own; compares the two directories. */
 async function compare(project: () => string, paths: string[]) {
-  const wd = temp("p08i-workerd-");
-  const cb = temp("p08i-cellb-");
+  const wd = temp("p08j-workerd-");
+  const cb = temp("p08j-cellb-");
   const workerd = await onWorkerd(project(), wd, paths);
   const cellb = await onCellb(project(), cb, paths);
   expect(cellb).toEqual(workerd);
@@ -241,7 +241,7 @@ export default {
 };
 `;
 
-describe.skipIf(!esbuild)("P08i CellB's data directory as workerd serve's", () => {
+describe.skipIf(!esbuild)("P08j CellB's data directory as workerd serve's", () => {
   it("an object on the SQL API: the same files, byte for byte", async () => {
     await compare(() => copyProject("sql-counter"), ["/", "/"]);
   }, 60_000);
@@ -274,9 +274,9 @@ describe.skipIf(!esbuild)("P08i CellB's data directory as workerd serve's", () =
   }, 60_000);
 });
 
-describe.skipIf(!esbuild)("P08i each reads the directory the other wrote", () => {
+describe.skipIf(!esbuild)("P08j each reads the directory the other wrote", () => {
   it("workerd serve continues CellB's objects, and CellB workerd serve's", async () => {
-    const data = temp("p08i-shared-");
+    const data = temp("p08j-shared-");
     const project = () => copyProject("facet-store");
     expect(await onCellb(project(), data, ["/", "/"])).toEqual([
       '{"facet":1,"parent":1}',
@@ -287,7 +287,7 @@ describe.skipIf(!esbuild)("P08i each reads the directory the other wrote", () =>
   }, 60_000);
 
   it("an alarm CellB armed is pending on workerd serve, and the reverse", async () => {
-    const data = temp("p08i-alarm-");
+    const data = temp("p08j-alarm-");
     const project = () => writeProject(LAYOUT_CONFIG, LAYOUT_WORKER);
     await onCellb(project(), data, ["/CLOCK/a/arm"]);
     expect(await onWorkerd(project(), data, ["/CLOCK/a/", "/CLOCK/b/arm"])).toEqual([

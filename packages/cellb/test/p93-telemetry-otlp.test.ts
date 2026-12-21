@@ -1,10 +1,11 @@
 /**
  * P93: traces and logs as workerd exports them over OTLP (statewalker/cellb.dev#289).
  *
- * `fixtures/telemetry/workerd-2026-12-07-otlp-json.json` is what the real `workerd serve`
- * (1.20261207.1) POSTed to a collector for `telemetry-probe.js` (GET /hello?x=1, GET /err,
+ * `fixtures/telemetry/workerd-2026-12-17-otlp-json.json` is what the real `workerd serve`
+ * (1.20261217.1) POSTed to a collector for `telemetry-probe.js` (GET /hello?x=1, GET /err,
  * POST /alarm); the `.pb` files are its OTLP/protobuf requests for GET /err. CellB runs the same
  * probe and must export the same requests, ids, times and stacks aside.
+ * `scripts/record-workerd-telemetry.mjs` records them again with the `workerd` devDependency.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,18 +15,20 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createCellRuntime, DurableObject, memoryObjectStore } from "../src/index.js";
 import { nodeSqliteOpener, parseServeArgs, startFleetNode } from "../src/node.js";
 import {
+  Attributes,
   createTelemetry,
   type ExportRequest,
   encodeJson,
   encodeProtobuf,
   OtlpHttpExporter,
+  setUrlTags,
   TelemetryStoreSink,
   telemetryFromEnvironment,
   telemetryRows,
 } from "../src/telemetry/index.js";
 
 const fixture = (name: string) => new URL(`./fixtures/telemetry/${name}`, import.meta.url);
-const oracle = JSON.parse(readFileSync(fixture("workerd-2026-12-07-otlp-json.json"), "utf8")) as {
+const oracle = JSON.parse(readFileSync(fixture("workerd-2026-12-17-otlp-json.json"), "utf8")) as {
   requests: { path: string; contentType: string; body: Json }[];
 };
 
@@ -210,7 +213,7 @@ const asOtlpJson = (requests: ExportRequest[]) =>
   }));
 
 describe("P93 telemetry: OTLP traces and logs as workerd exports them", () => {
-  it("exports the probe's requests as workerd 2026-12-07 does", async () => {
+  it("exports the probe's requests as workerd 2026-12-17 does", async () => {
     const ours = await runProbe([
       { method: "GET", path: "/hello?x=1" },
       { method: "GET", path: "/err" },
@@ -221,7 +224,7 @@ describe("P93 telemetry: OTLP traces and logs as workerd exports them", () => {
 
   it("encodes OTLP/protobuf as workerd does (its /err requests, decoded)", async () => {
     const ours = await runProbe([{ method: "GET", path: "/err" }]);
-    const workerd = ["workerd-2026-12-07-err-traces.pb", "workerd-2026-12-07-err-logs.pb"].map(
+    const workerd = ["workerd-2026-12-17-err-traces.pb", "workerd-2026-12-17-err-logs.pb"].map(
       (f, i) => ({
         path: i ? "/v1/logs" : "/v1/traces",
         body: decodeOtlp(new Uint8Array(readFileSync(fixture(f))), i ? "logs" : "traces"),
@@ -289,6 +292,82 @@ describe("P93 telemetry: OTLP traces and logs as workerd exports them", () => {
     const failed = spans.filter((s) => s.name === "jsRpcCall" && !!s.parentSpanId);
     expect(spans.map((s) => s.name)).toContain("durable_object_subrequest");
     expect(failed.map((s) => s.status?.code)).toContain(2); // STATUS_CODE_ERROR
+  });
+
+  it("an uncaught exception's attributes leave out what is empty, as workerd 2026-12-17", async () => {
+    // What workerd serve 1.20261217.1 exported for each thrown value: the exception event's
+    // attributes (stacks aside) and the log record's body.
+    const thrown: Record<string, [() => unknown, Record<string, string>]> = {
+      empty: [() => new Error(""), { "exception.type": "Error" }],
+      str: [() => "", { "exception.type": "Error" }],
+      s: [() => "plain string", { "exception.type": "Error", "exception.message": "plain string" }],
+      num: [() => 42, { "exception.type": "Error", "exception.message": "42" }],
+      obj: [() => ({ code: 1 }), { "exception.type": "Error", "exception.message": "#<Object>" }],
+      named: [
+        () => ({ name: "N", message: "m" }),
+        { "exception.type": "N", "exception.message": "m" },
+      ],
+      nul: [() => null, { "exception.type": "Error", "exception.message": "null" }],
+      typeerr: [
+        () => new TypeError("bad"),
+        { "exception.type": "TypeError", "exception.message": "bad" },
+      ],
+    };
+    const requests: ExportRequest[] = [];
+    const t = createTelemetry({ kind: "off" }, { sink: { export: (r) => requests.push(r) } });
+    closers.push(async () => t?.close());
+    const rt = createCellRuntime({
+      worker: {
+        default: {
+          fetch(req: Request) {
+            throw thrown[new URL(req.url).pathname.slice(1)][0]();
+          },
+        },
+      } as Json,
+      telemetry: t?.telemetry,
+      openSql: nodeSqliteOpener(),
+      onUnhandledRejection: () => {},
+    });
+    closers.push(() => rt.close());
+    for (const [name, [, expected]] of Object.entries(thrown)) {
+      requests.length = 0;
+      await (await rt.fetch(new Request(`http://x/${name}`))).text();
+      const spans = requests.flatMap((r) => (r.signal === "traces" ? r.spans : []));
+      const logs = requests.flatMap((r) => (r.signal === "logs" ? r.records : []));
+      const shown = (list: [string, unknown][]) =>
+        Object.fromEntries(
+          list
+            .filter(([k]) => k.startsWith("exception.") && k !== "exception.stacktrace")
+            .map(([k, v]) => [k, (v as { string: string }).string]),
+        );
+      expect([name, shown(spans[0].events[0].attributes)]).toEqual([name, expected]);
+      const log = logs.find((l) => l.eventName === "exception");
+      expect([name, shown(log?.attributes ?? []), log?.body]).toEqual([
+        name,
+        expected,
+        { string: expected["exception.message"] ?? "" },
+      ]);
+    }
+  });
+
+  it("sets a URL's parts where it tags the URL, as workerd's setUrlTags", () => {
+    const keys = (url: string) => Object.fromEntries(setUrlTags(new Attributes(), url).list);
+    expect(keys("https://u:p@example.com:8443/a/b?q=1#f")).toEqual({
+      "url.full": { string: "https://u:p@example.com:8443/a/b?q=1#f" },
+      "url.scheme": { string: "https" },
+      "server.address": { string: "example.com" },
+      "server.port": { int: 8443 },
+      "url.path": { string: "/a/b" },
+      "url.query": { string: "q=1" },
+    });
+    // the scheme's own port and an empty query are left out; a relative URL is url.full only
+    expect(Object.keys(keys("http://x:80/?"))).toEqual([
+      "url.full",
+      "url.scheme",
+      "server.address",
+      "url.path",
+    ]);
+    expect(keys("/inner")).toEqual({ "url.full": { string: "/inner" } });
   });
 
   it("sends OTLP/HTTP batches to <endpoint>/v1/<signal> with the configured headers", async () => {

@@ -2,6 +2,7 @@ import {
   closeSync,
   existsSync,
   fstatSync,
+  mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
@@ -18,6 +19,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
+import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
 import {
@@ -425,11 +427,21 @@ export function nodeSqliteOpener(
   const layout = dir ? new WorkerdDataLayout(dir) : undefined;
   const open = (cellKey: string) => {
     const name = cellKey.replace(/[^\w.-]/g, "_");
-    // The runtime's own databases (alarms index, cron state) log no pages: never captured.
-    const capture = !!opts.pageCapture && !cellKey.startsWith("__cellb/");
+    // The runtime's own databases (alarms index, cron state) log no pages: never captured, nor
+    // are workerd's alarm indexes.
+    const capture =
+      !!opts.pageCapture && !cellKey.startsWith("__cellb/") && !isWorkerdAlarmIndex(cellKey);
     const o = { ...opts, pageCapture: capture };
     const placed = layout?.databasePath(cellKey);
     if (placed) return new NodeSqliteDriver(placed, o);
+    // Objects of workerd serve's bundled services not placed by the runtime: where workerd
+    // serve keeps them.
+    const statePath = workerdStatePath(cellKey);
+    if (dir && statePath) {
+      const file = join(dir, statePath);
+      mkdirSync(dirname(file), { recursive: true });
+      return new NodeSqliteDriver(file, o);
+    }
     if (dir) return new NodeSqliteDriver(`${dir}/${name}.sqlite`, o);
     if (!capture) return new NodeSqliteDriver(":memory:", o);
     if (!temp || !existsSync(temp)) {
@@ -446,13 +458,18 @@ export function nodeSqliteOpener(
   return Object.assign(open, {
     ...(layout
       ? {
-          namespace(storage: string, uniqueKey: string) {
-            if (!isPathComponent(uniqueKey)) return;
-            layout.place(storage, uniqueKey);
+          namespace(
+            storage: string,
+            uniqueKey: string,
+            o: { dir?: string; formerStorages?: readonly string[] } = {},
+          ) {
+            if (!o.dir && !isPathComponent(uniqueKey)) return;
+            if (!layout.place(storage, uniqueKey, o.dir)) return;
             // CellB's earlier names (statewalker/cellb.dev#274): its databases move in, its
             // alarms into the namespace's metadata.sqlite, its class record goes.
-            const moved = moveLegacyDatabases(layout, storage);
-            moveLegacyAlarms(layout, storage, moved);
+            const former = [storage, ...(o.formerStorages ?? [])];
+            const moved = moveLegacyDatabases(layout, storage, former);
+            moveLegacyAlarms(layout, storage, moved, former);
             removeLegacyRecord(dir as string);
           },
           openNamespaceMetadata(storage: string) {
@@ -461,6 +478,15 @@ export function nodeSqliteOpener(
           },
         }
       : {}),
+    has(cellKey: string) {
+      if (!dir) return false;
+      const placed = layout?.databasePath(cellKey, { create: false });
+      if (placed) return existsSync(placed);
+      const statePath = workerdStatePath(cellKey);
+      return existsSync(
+        statePath ? join(dir, statePath) : `${dir}/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`,
+      );
+    },
     // A deleted class's files, with their WAL and journal, its objects' facets' among them
     // (`<Class>_<id>_facets_<segment>…`, own and loaded classes alike); in memory there is
     // nothing to delete.
@@ -485,7 +511,12 @@ const LEGACY_RECORD = "__cellb_migrations.sqlite";
  * metadata.sqlite (`_cf_ALARM`), with the name the moved objects recorded (`_cf_METADATA` key
  * 0x63656c6c, which workerd's format no longer writes); the index goes once it is empty.
  */
-function moveLegacyAlarms(layout: WorkerdDataLayout, storage: string, moved: string[]) {
+function moveLegacyAlarms(
+  layout: WorkerdDataLayout,
+  storage: string,
+  moved: string[],
+  former: readonly string[] = [storage],
+) {
   const meta = layout.metadataPath(storage);
   if (!meta) return;
   // Opening the namespace's metadata.sqlite creates it, as workerd does at start.
@@ -501,15 +532,20 @@ function moveLegacyAlarms(layout: WorkerdDataLayout, storage: string, moved: str
           [],
         ).rows.length;
         if (has) {
-          const rows = index.exec("SELECT id_hex, at FROM alarms WHERE class_name = ?", [
-            storage,
-          ]).rows;
-          for (const [id, at] of rows)
+          const named = index
+            .exec("PRAGMA table_info(alarms)", [])
+            .rows.some((r) => r[1] === "name");
+          const among = `class_name IN (${former.map(() => "?").join(", ")})`;
+          const rows = index.exec(
+            `SELECT id_hex, at, ${named ? "name" : "NULL"} FROM alarms WHERE ${among}`,
+            [...former],
+          ).rows;
+          for (const [id, at, name] of rows)
             target.exec(
-              "INSERT INTO _cf_ALARM VALUES(?, ?, NULL) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time",
-              [String(id), BigInt(Math.trunc(Number(at))) * 1_000_000n],
+              "INSERT INTO _cf_ALARM VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time, actor_name = COALESCE(excluded.actor_name, _cf_ALARM.actor_name)",
+              [String(id), BigInt(Math.trunc(Number(at))) * 1_000_000n, name ?? null],
             );
-          index.exec("DELETE FROM alarms WHERE class_name = ?", [storage]);
+          index.exec(`DELETE FROM alarms WHERE ${among}`, [...former]);
           left = Number(index.exec("SELECT count(*) FROM alarms", []).rows[0][0]);
         }
       } finally {

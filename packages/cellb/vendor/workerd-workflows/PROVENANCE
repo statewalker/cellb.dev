@@ -1,7 +1,7 @@
-cloudflare/workerd v1.20261207.1
-commit  39a8328857fc2ae9eee64e9f8301861d4098cab8
+cloudflare/workerd v1.20261217.1
+commit  12d79f4236ce9115700f348e7fb9dbd31246c6fc
 file    src/workerd/server/workflows/workflows.js
-sha256  7c2cf50fe5745f95d4a9da02ad2e2e3f78dee6448671435a1be14969aab01056
+sha256  4ef4d289bf988c0417b107344214d4ea983ab4cca714715627c199142531941f
 license Apache-2.0 (LICENSE, workerd's own)
 
 workflows.js is that file, unchanged, wrapped by scripts/vendor-workerd-workflows.mjs as

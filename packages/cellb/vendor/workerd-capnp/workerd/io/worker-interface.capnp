@@ -528,9 +528,9 @@ enum SerializationTag {
 
   domException @7;
   domExceptionV2 @8;
-  # Keep this value in sync with the DOMException::SERIALIZATION_TAG in
-  # /src/workerd/jsg/dom-exception (but we can't actually change this value
-  # without breaking things).
+  # Written by the C++ DOMException class that V8's has replaced, and still read, since values
+  # written with them may persist. Keep in sync with SERIALIZATION_TAG_DOM_EXCEPTION_V1 and
+  # SERIALIZATION_TAG_DOM_EXCEPTION_V2 in /src/workerd/jsg/ser.h.
 
   abortSignal @9;
 
@@ -754,8 +754,8 @@ struct JsValue {
       # Opaque capability for a Durable Object storage snapshot.
 
       emailFwdr @25 :EmailFwdr;
-      # The capability an inbound email event carries for forward() and reply(). Defined in
-      # edgeworker, so the capability is opaque here.
+      # The capability an inbound email event carries for forward() and reply(). Defined by the
+      # embedder, so the capability is opaque here.
 
       # TODO(soon): WebSocket, Request, Response
     }
@@ -995,6 +995,9 @@ interface DatagramStream $Cxx.allowCancellation {
 
   end @1 ();
   # Signals that no more datagrams will be sent and reports errors from previous send() calls.
+
+  abort @2 ();
+  # The receive path of an outbound session failed; pending reads must reject.
 }
 
 interface TraceCompletion {
@@ -1112,6 +1115,21 @@ interface EventDispatcher @0xf20697475ec1752d {
   # carries datagrams sent by the Worker back toward the peer. The call remains pending until the
   # Worker's connect() handler completes.
 
+  onHibernate @15 (reason :Trace.OnHibernateEventInfo.Reason) -> (result :EventOutcome)
+      $Cxx.allowCancellation;
+  # Runs a Durable Object's onHibernate handler, and returns its outcome. Only the actor's own
+  # runtime sends this, for an instance that is retiring. In C++, we use
+  # `WorkerInterface::customEvent()` with an OnHibernateCustomEvent to dispatch this event.
+
+  openUdp @16 (host :Text, received :DatagramStream)
+      -> (send :DatagramStream, maxDatagramSize :UInt32 = 65507)
+      $Cxx.allowCancellation;
+  # Opens an outbound UDP session. Success means the egress session is ready, not
+  # that the peer has acknowledged anything. `send` owns the session; dropping it cancels
+  # incoming delivery and releases the socket. Each send() is one packet, including empty Data.
+  # The callee retains `received` until EOF, abort, or session teardown. Releasing it without
+  # end() or abort() fails the caller's pending receives.
+
   # Other methods might be added to handle other kinds of events, e.g. TCP connections, or maybe
   # even native Cap'n Proto RPC eventually.
 }
@@ -1120,7 +1138,8 @@ interface WorkerdBootstrap {
   # Bootstrap interface exposed by workerd when serving Cap'n Proto RPC.
 
   startEvent @0 (cfBlobJson :Text, fromPersistentStub :Bool, fromHandoff :Bool,
-                 forwardedBy :Text, causedBy :List(Text)) -> (dispatcher :EventDispatcher);
+                 forwardedBy :Text, causedBy :List(Text), userSpanContext :SpanContext)
+      -> (dispatcher :EventDispatcher);
   # Start a new event. Exactly one event should be delivered to the returned EventDispatcher.
   #
   # If the event is an HTTP request, `cfBlobJson` optionally carries the JSON-encoded `request.cf`
@@ -1136,6 +1155,11 @@ interface WorkerdBootstrap {
   #
   # `forwardedBy` names the cluster node that sent the request on, as
   # `SubrequestMetadata::forwardedBy`.
+  #
+  # `userSpanContext`, if set, is the caller's user span and sampling decision, as
+  # `SubrequestMetadata::userSpanParent`: the target's spans continue its trace. Only accepted
+  # from trusted internal peers (cluster peers and intra-process multithreaded loop sessions);
+  # other bootstraps ignore it.
 }
 
 interface WorkerdDebugPort {
@@ -1150,7 +1174,10 @@ interface WorkerdDebugPort {
               -> (entrypoint :WorkerdBootstrap);
   # Get direct access to a stateless entrypoint.
 
-  getActor @1 (service :Text, entrypoint :Text, actorId :Text) -> (actor :WorkerdBootstrap);
+  getActor @1 (service :Text, entrypoint :Text, actorId :Text, actorName :Text)
+           -> (actor :WorkerdBootstrap);
   # Get an actor (Durable Object) stub.
   # The actorId should be a hex string for Durable Objects or a plain string for ephemeral actors.
+  # A cluster peer also sends the name `idFromName()` was given, if any, as `ctx.id.name`. The
+  # receiver keeps it only if it gives `actorId`, and takes an empty name as none.
 }

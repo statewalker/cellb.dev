@@ -1,9 +1,8 @@
 # KV
 
 Each `kv_namespaces` entry gives the Worker an `env.<BINDING>` with the Workers KV API. CellB runs
-celld's own KV code, so values, limits and error messages match celld's, and a namespace's data
-moves with its cell. (The code is celld's `services/kv.js`, vendored as `vendor/celld/kv.js` with
-only an export added.)
+workerd's own KV service, as `workerd serve` does, so values, limits and error messages match
+`workerd serve`'s, and so does what a namespace stores and where.
 
 ```jsonc
 {
@@ -46,26 +45,44 @@ export default {
 This is celld's `kv` example ([conformance/celld-examples/kv](../../conformance/celld-examples/kv/index.js)), copied unchanged
 and run by the conformance suite on Node and in Chromium.
 
-## A namespace is a cell
+## A namespace is workerd serve's
 
-A namespace lives in a cell `__KvNamespace:<id>`. Its key does not depend on the script, so every
-project in a fleet that names the same namespace id reads the same data, as on celld. Values above
-1 MiB are kept outside the cell in a FilesApi (on celld, the fleet bucket), using celld's own
-prepare / put / get / sweep protocol. The limits are the constants of celld's `celld_logic::kv`:
-keys up to 512 bytes, values up to 25 MiB, metadata up to 1 KiB.
+CellB runs workerd's own KV service, `src/workerd/server/kv/kv.js`, vendored unchanged in
+`vendor/workerd-services/kv.js` (`scripts/vendor-workerd-services.mjs`), and wires it as `workerd
+serve` does (cli/project.rs): the service's Durable Object class `KVNamespace` (uniqueKey
+`KVNamespace`) holds one namespace per object, by `idFromName(<id, else the binding name>)`, and
+values above 64 KiB are blobs on its `BLOBS` disk. So a Node data directory holds what `workerd
+serve --data-dir` holds, in its format:
+
+```
+<data>/kv/KVNamespace/<object id>.sqlite   the namespace: tables entries, garbage, clock, _cf_METADATA
+<data>/kv/KVNamespace/metadata.sqlite      workerd's alarm index (_cf_ALARM)
+<data>/kv/blobs/<object id>/b/<random>     a large value, byte for byte
+```
+
+In a browser the databases keep the same paths in the OPFS pool and the blobs go to the host's
+FilesApi. Limits and refusals are the service's and binding's: keys up to 512 bytes, values up to
+25 MiB, metadata up to 1 KiB.
+
+Data an older CellB kept in celld's layout (a cell `__KvNamespace:<id>/0`, large values in
+`files/kv-blobs/`) moves into the service the first time the project opens; the binding's calls
+wait for it (`src/bindings/celld-migration.ts`). An expiration less than 60 seconds away is
+written with 60 seconds, workerd's minimum.
 
 ## How it is checked
 
 celld's `kv` example and CellB's `kv-values` and `kv-details` projects, on Node and in Chromium;
-`kv-details` is judged by `workerd serve`'s recording (`conformance/golden-workerd-serve/`), and
-`test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding alone.
-`e2e/p11f-celld-one-bucket.test.ts` moves a namespace's data from celld to CellB and back through
-one bucket.
+`kv-details` is judged by `workerd serve`'s recording (`conformance/golden-workerd-serve/`).
+`test/p08h-workerd-kv-queue-storage.test.ts` runs the same requests on `workerd serve --data-dir`
+and on CellB and compares what each stored: the same files at the same paths, the blobs byte for
+byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and rows.
+`test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding's refusals and shapes, and
+`test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout data.
 
 ## What breaks
 
-The binding answers as `workerd serve`'s does (workerd's binding in front of its own KV service,
-`src/workerd/server/kv/kv.js`), over celld's storage (`src/bindings/kv-workerd.ts`):
+The binding is workerd's (`src/workerd/api/kv.c++`, `src/bindings/kv-workerd.ts`) in front of
+workerd's service, so it answers as `workerd serve`'s does:
 
 - refusals read as workerd's: `TypeError: Key name cannot be empty.`, `"." is not allowed as a key
   name.`, `KV PUT failed: 414 UTF-8 encoded length of 513 exceeds key length limit of 512.`,
@@ -78,4 +95,7 @@ The binding answers as `workerd serve`'s does (workerd's binding in front of its
   `cacheStatus: null`; list cursors are workerd's (base64 of the last key);
 - a bulk get answers the Map workerd's binding builds from its service's JSON object, which leaves
   out keys that are array indices (`"7"`) and `__proto__`;
-- `deleteBulk()`, which workerd serve's KV does not serve, is celld's.
+- `deleteBulk()` fails as on `workerd serve`, whose KV service does not serve it: `TypeError: The
+  RPC receiver does not implement the method "delete".`;
+- a namespace no longer moves with a celld bucket: celld's KV cells are read once, into workerd's
+  layout, and nothing is written back in celld's.

@@ -56,6 +56,9 @@ export const isPathComponent = (uniqueKey: string) =>
   // a directory workerd keeps for itself or for a bundled Worker
   !["cache", "do", "files"].includes(uniqueKey);
 
+/** A segment of a bundled service's directory (`kv/KVNamespace`). */
+const isServiceSegment = (s: string) => /^[\w.~-]+$/.test(s) && s !== "." && s !== "..";
+
 /** The text workerd creates `_cf_ALARM` with (alarm_store.rs: SQLite keeps it as written). */
 export const ALARM_TABLE = `
     CREATE TABLE IF NOT EXISTS _cf_ALARM (
@@ -117,6 +120,10 @@ export class FacetTreeIndex {
         closeSync(fd);
       }
     }
+  }
+  /** The number of facet `name` of facet `parent`, or undefined when it has none yet. */
+  find(parent: number, name: string): number | undefined {
+    return this.#ids.get(`${parent}/${name}`);
   }
   /** The number of facet `name` of facet `parent` (0: the root), given one if it has none. */
   getId(parent: number, name: string): number {
@@ -195,9 +202,11 @@ export class WorkerdDataLayout {
     this.root = root;
   }
   /** Places the objects of storage name `storage`, creating their directory as workerd does. */
-  place(storage: string, uniqueKey: string): Place {
+  /** Places a namespace in `dir` (relative), else where workerd serve keeps `uniqueKey`. */
+  place(storage: string, uniqueKey: string, dir?: string): Place | undefined {
+    if (dir !== undefined && !dir.split("/").every(isServiceSegment)) return undefined;
     const service = serviceDirectoryOf(uniqueKey);
-    const place = { uniqueKey, dir: service ? `${service}/${uniqueKey}` : uniqueKey };
+    const place = { uniqueKey, dir: dir ?? (service ? `${service}/${uniqueKey}` : uniqueKey) };
     this.#places.set(storage, place);
     mkdirSync(join(this.root, place.dir), { recursive: true });
     return place;
@@ -206,15 +215,21 @@ export class WorkerdDataLayout {
     return this.#places.get(storage);
   }
   /** The absolute path of a cell's database, or undefined when its namespace is not placed. */
-  databasePath(cellKey: string): string | undefined {
+  databasePath(cellKey: string, { create = true } = {}): string | undefined {
     const key = parseCellKey(cellKey);
     const place = key && this.#places.get(key.storage);
     if (!key || !place || !/^[0-9a-f]{64}$/.test(key.id)) return undefined;
     const dir = join(this.root, place.dir);
     if (!key.facets.length) return join(dir, `${key.id}.sqlite`);
-    const index = new FacetTreeIndex(join(dir, `${key.id}.facets`));
+    const indexFile = join(dir, `${key.id}.facets`);
+    // Asked without creating: a facet with no number yet has no file.
+    if (!create && !existsSync(indexFile)) return join(dir, `${key.id}.none.sqlite`);
+    const index = new FacetTreeIndex(indexFile);
     let n = 0;
-    for (const name of key.facets) n = index.getId(n, name);
+    for (const name of key.facets) {
+      if (!create && index.find(n, name) === undefined) return join(dir, `${key.id}.none.sqlite`);
+      n = index.getId(n, name);
+    }
     return join(dir, `${key.id}.${n}.sqlite`);
   }
   /** The absolute path of a placed namespace's `metadata.sqlite`. */
@@ -250,15 +265,28 @@ const DB_SUFFIXES = ["", "-wal", "-shm", "-journal"];
  * Moves the databases CellB kept for storage `storage` under its earlier flat names into
  * workerd's layout, once its namespace is placed (`place`): each root's and facet's database
  * (with its WAL) to its workerd path. A database already at its workerd path is kept, and the
- * flat one left. Returns the cell keys moved.
+ * flat one left. `former`: the storage names whose files are the namespace's (its own first).
+ * Returns the cell keys moved (under `storage`).
  */
-export function moveLegacyDatabases(layout: WorkerdDataLayout, storage: string): string[] {
+export function moveLegacyDatabases(
+  layout: WorkerdDataLayout,
+  storage: string,
+  former: readonly string[] = [storage],
+): string[] {
   if (!existsSync(layout.root)) return [];
   const moved: string[] = [];
   // Roots first, then facets parents before children (shorter keys first): facet numbers are
-  // given in that order.
-  const files = readdirSync(layout.root)
-    .map((f) => ({ f, key: legacyCellKey(f, storage) }))
+  // given in that order. A file of a former storage name is the same cell under `storage`.
+  const keyOf = (f: string) => {
+    for (const name of former) {
+      const key = legacyCellKey(f, name);
+      if (key) return `${storage}${key.slice(name.length)}`;
+    }
+    return undefined;
+  };
+  const files = readdirSync(layout.root, { withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map(({ name: f }) => ({ f, key: keyOf(f) }))
     .filter((e): e is { f: string; key: string } => e.key !== undefined)
     .sort((a, b) => a.key.length - b.key.length || (a.key < b.key ? -1 : 1));
   for (const { f, key } of files) {

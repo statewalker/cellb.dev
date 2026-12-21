@@ -21,12 +21,14 @@ import { freePorts } from "../test/free-port.js";
 // (test/test-bucket.ts) provides RustFS (RUSTFS_ENDPOINT) and the bucket (TEST_BUCKET) for the
 // interop run (`pnpm interop`), or with WORKERD_INTEROP=1 alone.
 // The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
-// without stopping workerd.
+// without stopping workerd. WORKERD_BIN runs another release's binary instead (to tell a
+// regression of a new release from one of CellB's).
 // (Under Playwright's loader the default import arrives as the CommonJS module object.)
 const WORKERD: string =
-  typeof workerdBinary === "string"
+  process.env.WORKERD_BIN ||
+  (typeof workerdBinary === "string"
     ? workerdBinary
-    : (workerdBinary as unknown as { default: string }).default;
+    : (workerdBinary as unknown as { default: string }).default);
 export const ENDPOINT = process.env.RUSTFS_ENDPOINT ?? "";
 export const BUCKET = process.env.TEST_BUCKET ?? "";
 export const KEYS = { accessKeyId: "rustfsadmin", secretAccessKey: "rustfssecret" };

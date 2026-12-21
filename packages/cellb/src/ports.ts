@@ -108,15 +108,28 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
   /**
    * A store laid out as `workerd serve --data-dir` (statewalker/cellb.dev#274): the cells of
    * storage name `storage` are the objects of workerd's namespace `uniqueKey`, kept in its
-   * directory (adapters/workerd-data-dir.ts). The runtime places every namespace this way in
-   * workerd's format, before any of its cells opens. A store without it keeps its own names.
+   * directory (adapters/workerd-data-dir.ts): `dir` when given (a bundled service's, as
+   * `kv/KVNamespace`), else the one workerd serve gives `uniqueKey`. The cells CellB kept under
+   * `formerStorages` (earlier storage names of that namespace) move in. The runtime places every
+   * namespace of objects in workerd's format, before any of its cells opens. A store without it
+   * keeps its own names.
    */
-  namespace?(storage: string, uniqueKey: string): void;
+  namespace?(
+    storage: string,
+    uniqueKey: string,
+    opts?: { dir?: string; formerStorages?: readonly string[] },
+  ): void;
   /**
    * The `metadata.sqlite` of a namespace `namespace` placed (workerd's alarm index of it,
    * `_cf_ALARM`), created if missing; undefined when this store keeps none for it.
    */
   openNamespaceMetadata?(storage: string): SyncSqlDriver | undefined;
+  /**
+   * Whether the store holds a database for `cellKey`, without opening (and so creating) it:
+   * how a project finds data an older layout left (celld's KV and queue cells). A store
+   * without it is taken to hold none.
+   */
+  has?(cellKey: string): boolean;
 };
 
 /**

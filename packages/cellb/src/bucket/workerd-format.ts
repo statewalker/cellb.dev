@@ -70,6 +70,9 @@ export const workerdUniqueKey = (script: string, className: string) =>
  */
 export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
   __D1Database_workerd: "D1Database",
+  // KV's and Queues' objects (core/workerd-state.ts `workerdStateStorage`).
+  "workerd-state:kv:KVNamespace": "KVNamespace",
+  "workerd-state:queues:QueueShard": "QueueShard",
 };
 
 /** A namespace's part of its objects' keys (workerd `namespace_hash`): the tenant is empty. */

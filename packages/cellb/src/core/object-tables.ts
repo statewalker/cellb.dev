@@ -74,6 +74,10 @@ export interface ObjectTables {
   nextBookmark(exec: Exec): bigint;
 }
 
+/**
+ * An object's tables in a storage format. In workerd's they are exactly as workerd writes them:
+ * the name an object was addressed by goes with its alarm, in the alarm index (core/alarms.ts).
+ */
 export function objectTables(format: StorageFormat, scope: string): ObjectTables {
   return format === "workerd" ? new WorkerdTables() : new CelldTables(scope);
 }

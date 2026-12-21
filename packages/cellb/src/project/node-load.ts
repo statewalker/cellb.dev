@@ -126,6 +126,9 @@ function nodeHost(
   options: NodeLoadProjectOptions,
 ): Omit<ProjectHost, "loadModules"> & { processEnv?: "shared" | "own"; dataDir?: string } {
   let files: FilesApi;
+  // workerd's services keep their files (KV's blobs) in the data directory itself, where
+  // `workerd serve --data-dir` keeps them.
+  let stateFiles: FilesApi | undefined;
   if (options.data) {
     const data = resolve(options.data);
     // Handed over to another host (#199): its objects are written there now.
@@ -136,6 +139,7 @@ function nodeHost(
       mkdirSync(join(data, "cache"), { recursive: true });
     } else mkdirSync(join(data, "files"), { recursive: true });
     files = new NodeFilesApi({ rootDir: join(data, "files") });
+    stateFiles = new NodeFilesApi({ rootDir: data });
   } else files = new MemFilesApi();
   return {
     // A storage that logs pages (a celld bucket: every commit as LTX) gets them from the WAL
@@ -144,6 +148,7 @@ function nodeHost(
       pageCapture: !!options.bucket?.durability?.capturePages,
     }),
     files,
+    ...(stateFiles ? { stateFiles } : {}),
     storage: options.bucket,
     format: options.format,
     ai: options.ai,

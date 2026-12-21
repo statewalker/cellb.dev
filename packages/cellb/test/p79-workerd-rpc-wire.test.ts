@@ -6,6 +6,7 @@ import {
   connectAuthHeader,
 } from "../src/workerd-peer/connect.js";
 import { byteStreamInto } from "../src/workerd-peer/http.js";
+import { jsRpcSessionServer } from "../src/workerd-peer/peers.js";
 import { type Client, PromisedCap, RpcConnection } from "../src/workerd-peer/rpc.js";
 import {
   ByteStream_SubstreamCallback$Client,
@@ -138,5 +139,38 @@ describe("P79 CellB's Cap'n Proto RPC as kj reads it", () => {
     expect(conns.filter(Boolean)).toHaveLength(1);
     expect([...a.sent, ...b.sent].filter((t) => t.startsWith("HTTP/1.1 200"))).toHaveLength(1);
     for (const c of conns) c?.close();
+  });
+});
+
+describe("P79 a JS RPC session served to workerd", () => {
+  it("stays open while a call is running after the caller dropped its top-level target", async () => {
+    // workerd 1.20261217.1 releases `topLevel` right after pipelining its call: the session
+    // settling then makes kj cancel the call ("Network connection lost").
+    let finish!: () => void;
+    const running = new Promise<void>((res) => {
+      finish = res;
+    });
+    const { top, over } = jsRpcSessionServer(async () => {
+      await running;
+    });
+    let settled = false;
+    void over.then(() => {
+      settled = true;
+    });
+    const call = top.target.call({} as never, {} as never);
+    top.close();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+    finish();
+    await call;
+    expect(settled, "settles only once the call's return can be on the wire").toBe(false);
+    await over;
+    expect(settled).toBe(true);
+  });
+
+  it("settles once the top-level target is dropped with no call running", async () => {
+    const { top, over } = jsRpcSessionServer(async () => {});
+    top.close();
+    await expect(over).resolves.toBeNull();
   });
 });

@@ -26,6 +26,7 @@ export class AlarmScheduler {
   readonly #fire: (e: AlarmEntry) => Promise<void>;
   readonly #openNamespaceIndex?: (storage: string) => SyncSqlDriver | undefined;
   readonly #namespaces?: () => Iterable<string>;
+  readonly #indexExists?: () => boolean;
   /** workerd's indexes, one per namespace (`metadata.sqlite`), by storage name; null: none. */
   readonly #nsIndexes = new Map<string, SyncSqlDriver | null>();
 
@@ -38,8 +39,11 @@ export class AlarmScheduler {
      */
     openNamespaceIndex?: (storage: string) => SyncSqlDriver | undefined;
     namespaces?: () => Iterable<string>;
+    /** Whether `openIndex`'s index exists: restore() opens (and so creates) none that does not. */
+    indexExists?: () => boolean;
     fire: (e: AlarmEntry) => Promise<void>;
   }) {
+    this.#indexExists = opts.indexExists;
     this.#clock = opts.clock;
     this.#openIndex = opts.openIndex;
     this.#openNamespaceIndex = opts.openNamespaceIndex;
@@ -103,8 +107,8 @@ export class AlarmScheduler {
           ...(name == null ? {} : { name: String(name) }),
         });
     }
-    // A namespace workerd's layout does not place (CellB's earlier objects) keeps no index.
-    if (this.#openNamespaceIndex) return;
+    // The runtime's own index, of the namespaces without one of their own.
+    if (this.#indexExists && !this.#indexExists()) return;
     for (const [cellKey, className, idHex, at, name] of this.#index?.exec(
       "SELECT cell_key, class_name, id_hex, at, name FROM alarms",
       [],
@@ -129,8 +133,6 @@ export class AlarmScheduler {
           "INSERT INTO _cf_ALARM VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET scheduled_time = excluded.scheduled_time, actor_name = COALESCE(excluded.actor_name, _cf_ALARM.actor_name)",
           [entry.idHex, BigInt(Math.trunc(at)) * 1_000_000n, entry.name ?? null],
         );
-    } else if (this.#openNamespaceIndex) {
-      // not placed: armed only
     } else if (at === null) {
       this.#index?.exec("DELETE FROM alarms WHERE cell_key = ?", [entry.cellKey]);
     } else

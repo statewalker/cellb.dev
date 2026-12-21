@@ -43,6 +43,7 @@ import {
   reportToStderr,
   reportUncaught,
 } from "./worker-rejections.js";
+import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 
 /**
  * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
@@ -101,6 +102,17 @@ export interface CellRuntimeOptions {
       props?: unknown;
       /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
       env?: Record<string, unknown>;
+      /**
+       * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
+       * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
+       * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
+       */
+      workerdState?: {
+        dir: string;
+        uniqueKey: string;
+        /** Storage names its objects had before (their files move in on first open). */
+        formerStorages?: readonly string[];
+      };
     }
   >;
   /**
@@ -353,9 +365,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // own metadata.sqlite, as workerd serve does, and CellB keeps no index of its own.
   const placed = new Set<string>();
   const placing =
-    format === "workerd" && opts.openSql.namespace && opts.openSql.openNamespaceMetadata
-      ? opts.openSql
-      : undefined;
+    opts.openSql.namespace && opts.openSql.openNamespaceMetadata ? opts.openSql : undefined;
   const alarms = new AlarmScheduler({
     clock,
     openIndex: () => opts.openSql("__cellb/alarms"),
@@ -364,6 +374,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           openNamespaceIndex: (storage: string) =>
             placed.has(storage) ? placing.openNamespaceMetadata?.(storage) : undefined,
           namespaces: () => placed,
+          indexExists: () => opts.openSql.has?.("__cellb/alarms") ?? true,
         }
       : {}),
     fire: (e) => fireAlarm(e),
@@ -477,11 +488,16 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
   for (const [
     binding,
-    { className, storageName, exportsOnly, props, env: ownEnv },
+    { className, storageName, exportsOnly, props, env: ownEnv, workerdState },
   ] of Object.entries(opts.durableObjects ?? {})) {
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
-    const storage = storageName ?? className;
+    const storage =
+      storageName ?? (workerdState ? workerdStateStorage(workerdState.dir) : className);
+    const objectFormat = workerdState ? "workerd" : format;
+    const alarmIndex = workerdState
+      ? workerdAlarmIndex(() => opts.openSql(`${storage}/metadata`))
+      : undefined;
     classOfStorage.set(storage, className);
     const cls = opts.worker[className] as DurableObjectClass | undefined;
     if (typeof cls !== "function")
@@ -505,7 +521,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           codec: storageCodec,
           waitUntil,
           backup,
-          onAlarmChange: (at) =>
+          onAlarmChange: (at) => {
+            // A store without workerd's layout: the bundled service's index kept here.
+            if (!placed.has(storage)) alarmIndex?.(id, at);
             alarms.set(
               {
                 cellKey,
@@ -514,7 +532,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
                 ...(id.name === undefined ? {} : { name: id.name }),
               },
               at,
-            ),
+            );
+          },
           exports: exportsObj,
           exportName: className,
           classOf,
@@ -529,7 +548,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
           sqlExperimental: opts.sqlExperimental,
-          format,
+          format: objectFormat,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
@@ -540,10 +559,16 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     hostsByClass.set(storage, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
-    // workerd's layout: the namespace's directory, before any of its cells opens.
-    if (placing && !placed.has(storage)) {
-      placing.namespace?.(storage, nsKey);
+      workerdState?.uniqueKey ??
+      opts.namespaceKeys?.[storage] ??
+      namespaceKey(opts.scriptName ?? "worker", storage, format);
+    // workerd's layout: the namespace's directory, before any of its cells opens (objects in
+    // workerd's format only: celld's keep celld's names).
+    if (placing && objectFormat === "workerd" && !placed.has(storage)) {
+      placing.namespace?.(storage, nsKey, {
+        dir: workerdState?.dir,
+        formerStorages: workerdState?.formerStorages,
+      });
       placed.add(storage);
     }
     const namespace = new DurableObjectNamespace(nsKey, (id) => {
@@ -679,16 +704,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     bindingClasses[binding] = storage;
     localNamespaces.set(
       binding,
-      new DurableObjectNamespace(
-        opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format),
-        (id) => {
-          const cellKey = `${storage}/${id.toString()}`;
-          return localEndpoint(
-            () => hostFor(id),
-            () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
-          );
-        },
-      ),
+      new DurableObjectNamespace(nsKey, (id) => {
+        const cellKey = `${storage}/${id.toString()}`;
+        return localEndpoint(
+          () => hostFor(id),
+          () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
+        );
+      }),
     );
     // ctx.exports.<Class> of a class with a namespace is also that namespace, as in workerd
     // (`ctx.exports.MyActor.getByName("a")`); it stays usable as a facet class handle.
