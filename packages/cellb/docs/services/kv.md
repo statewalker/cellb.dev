@@ -1,10 +1,8 @@
 # KV
 
 Each `kv_namespaces` entry gives the Worker an `env.<BINDING>` with the Workers KV API. CellB runs
-workerd's own KV service and binding, as `workerd serve` does, so values, limits and error messages
-match `workerd serve`'s. What a namespace stores depends on the storage format: in celld's (the
-default) it is celld's own namespace cell, which crosses between celld and CellB through a fleet
-bucket; in workerd's it is what `workerd serve --data-dir` stores, where it stores it.
+workerd's own KV service, as `workerd serve` does, so values, limits and error messages match
+`workerd serve`'s, and so does what a namespace stores and where.
 
 ```jsonc
 {
@@ -47,29 +45,10 @@ export default {
 This is celld's `kv` example ([conformance/celld-examples/kv](../../conformance/celld-examples/kv/index.js)), copied unchanged
 and run by the conformance suite on Node and in Chromium.
 
-## The service in front
+## A namespace is workerd serve's
 
 CellB runs workerd's own KV service, `src/workerd/server/kv/kv.js`, vendored unchanged in
-`vendor/workerd-services/kv.js` (`scripts/vendor-workerd-services.mjs`), behind workerd's binding
-(`src/workerd/api/kv.c++`, `src/bindings/kv-workerd.ts`), in both storage formats. Its requests,
-checks and answers are the same whichever format keeps the namespace.
-
-## In celld's storage format, a namespace is a cell
-
-A namespace is celld's own namespace cell: celld's `services/kv.js`, vendored in
-`vendor/celld/kv.js` (`scripts/vendor-celld.mjs`, Apache-2.0) unchanged apart from an added
-export, in the cell `__KvNamespace:<id>/0` (table `__kv`). Its key does not depend on the script
-(`cells:v1:kv:__KvNamespace`), so every project in a fleet that names the same namespace id reads
-the same data, as on celld. Values above 1 MiB are kept outside the cell in the host's FilesApi
-(on celld, the fleet bucket) through celld's own prepare / put / get / sweep protocol, at
-`kv-blobs/<cell id>/<digest>-<uuid>` (on Node, `<data>/files/kv-blobs/`). So a namespace celld
-0.6.3 wrote continues on CellB, and back. CellB gives workerd serve's service the cell in place of
-its own namespace object (`src/bindings/celld-kv.ts`): what the service reads, writes, lists and
-removes, the cell does.
-
-## In workerd's storage format, a namespace is workerd serve's
-
-With `CELLB_STORAGE_FORMAT=workerd` (or `format: "workerd"`), CellB wires the service as `workerd
+`vendor/workerd-services/kv.js` (`scripts/vendor-workerd-services.mjs`), and wires it as `workerd
 serve` does (cli/project.rs): the service's Durable Object class `KVNamespace` (uniqueKey
 `KVNamespace`) holds one namespace per object, by `idFromName(<id, else the binding name>)`, and
 values above 64 KiB are blobs on its `BLOBS` disk. So a Node data directory holds what `workerd
@@ -82,16 +61,16 @@ serve --data-dir` holds, in its format:
 ```
 
 In a browser the databases keep the same paths in the OPFS pool and the blobs go to the host's
-FilesApi.
+FilesApi. Limits and refusals are the service's and binding's: keys up to 512 bytes, values up to
+25 MiB, metadata up to 1 KiB.
 
-In workerd's storage format only, data an older CellB kept in celld's layout (a cell
-`__KvNamespace:<id>/0`, large values in `files/kv-blobs/`) moves into the service the first time
-the project opens; the binding's calls wait for it (`src/bindings/celld-migration.ts`). An
-expiration less than 60 seconds away is written with 60 seconds, workerd's minimum. In celld's
-format nothing moves: the cell is the namespace.
+This holds in both storage formats: celld's format keeps celld's layout for Durable Objects, D1
+and R2, but KV runs workerd's service there too.
 
-Limits and refusals are the service's and binding's in both formats: keys up to 512 bytes, values
-up to 25 MiB, metadata up to 1 KiB (celld's own limits are the same).
+Data an older CellB kept in celld's layout (a cell `__KvNamespace:<id>/0`, large values in
+`files/kv-blobs/`) moves into the service the first time the project opens, in either format; the
+binding's calls wait for it (`src/bindings/celld-migration.ts`). An expiration less than 60
+seconds away is written with 60 seconds, workerd's minimum.
 
 ## How it is checked
 
@@ -100,19 +79,16 @@ celld's `kv` example and CellB's `kv-values` and `kv-details` projects, on Node 
 both storage formats (`test/p09-celld-conformance.test.ts` and `e2e-browser/celld-projects.spec.ts`
 run it once more in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `kv` and
 `kv-details` in celld's against `workerd serve`'s recordings).
-`e2e/p11f-celld-one-bucket.test.ts` moves a namespace's data from celld to CellB and back through
-one bucket, and `test/p08f-celld-kv.test.ts` checks celld's large-value path.
 `test/p08h-workerd-kv-queue-storage.test.ts` runs the same requests on `workerd serve --data-dir`
-and on CellB in workerd's format and compares what each stored: the same files at the same paths,
-the blobs byte for byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and
-rows. `test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding's refusals and shapes, and
-`test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout data in workerd's format
-(and that nothing moves in celld's).
+and on CellB and compares what each stored: the same files at the same paths, the blobs byte for
+byte, the databases' pragmas, schemas (in order, as SQLite keeps their text) and rows.
+`test/p08g-workerd-kv-queue-bindings.test.ts` checks the binding's refusals and shapes, and
+`test/p08i-celld-kv-queue-migration.test.ts` the move of celld-layout data in each format.
 
 ## What breaks
 
 The binding is workerd's (`src/workerd/api/kv.c++`, `src/bindings/kv-workerd.ts`) in front of
-workerd's service, so it answers as `workerd serve`'s does, in both storage formats:
+workerd's service, so it answers as `workerd serve`'s does:
 
 - refusals read as workerd's: `TypeError: Key name cannot be empty.`, `"." is not allowed as a key
   name.`, `KV PUT failed: 414 UTF-8 encoded length of 513 exceeds key length limit of 512.`,
@@ -127,5 +103,6 @@ workerd's service, so it answers as `workerd serve`'s does, in both storage form
   out keys that are array indices (`"7"`) and `__proto__`;
 - `deleteBulk()` fails as on `workerd serve`, whose KV service does not serve it: `TypeError: The
   RPC receiver does not implement the method "delete".`;
-- in workerd's storage format, a namespace does not move with a celld bucket: celld's KV cells are
-  read once, into workerd's layout, and nothing is written back in celld's.
+- a namespace no longer round-trips with celld through a bucket, since celld is deprecated: a
+  celld node does not read workerd's layout, and CellB reads celld's only to move an older
+  CellB's data once (above).
