@@ -130,14 +130,18 @@ describe("P08l what a store's files tell of its format", () => {
   const workerdId = idFromName(namespaceKey("fmt", "Counter", "workerd"), "c").toString();
   it("workerd's layout; objects by the namespace their ids belong to; CellB's other flat files", () => {
     expect(storedFormatOf([], "fmt")).toBeUndefined();
-    // Both formats' directories, and files that are no database.
+    // Both formats' directories (R2's, and workerd's KV and Queues services', which both formats
+    // run), and files that are no database.
+    const kv = ["kv/", "kv/KVNamespace/", "kv/KVNamespace/metadata.sqlite", "kv/blobs/"];
+    const queues = ["queues/", "queues/QueueShard/", "queues/QueueShard/metadata.sqlite"];
     expect(storedFormatOf(["files/", "files/a", "r2/", "r2/lock", "notes.txt"], "fmt")).toBe(
       undefined,
     );
+    expect(storedFormatOf([...kv, ...queues], "fmt")).toBe(undefined);
     for (const workerd of [
       ["cache/"],
-      ["kv/", "kv/KVNamespace/"],
-      ["fmt-Counter/", `fmt-Counter/${workerdId}.sqlite`],
+      ["d1/", "d1/D1Database/"],
+      ["fmt-Counter/", `fmt-Counter/${workerdId}.sqlite`, ...kv],
       [`/fmt-Counter/${workerdId}.sqlite`], // an OPFS pool's name
       ["fmt-Counter/metadata.sqlite"],
       ["__cellb-copies.sqlite"],
@@ -148,6 +152,7 @@ describe("P08l what a store's files tell of its format", () => {
       [`Counter_${celldId}.sqlite`, `Counter_${celldId}.sqlite-wal`],
       [`/Counter_${celldId}.sqlite`, "/__cellb_alarms.sqlite"],
       [`Counter_${celldId}_facets_x.sqlite`, "files/"],
+      [`Counter_${celldId}.sqlite`, ...kv, ...queues, ...kv.map((p) => `/${p}`)],
     ])
       expect(storedFormatOf(celld, "fmt"), celld.join()).toBe("celld");
     // Flat files that tell neither: KV's cell (celld's in both formats up to 0.29), the alarm
@@ -213,7 +218,8 @@ describe("P08l a Node data directory", () => {
   it("CellB 0.29's (celld's format): kept, data readable, warned once", async () => {
     vi.stubEnv("CELLB_STORAGE_FORMAT", "");
     const { dir, written } = dataOf029("celld");
-    const before = entries(dir).filter((f) => f.endsWith(".sqlite"));
+    // The data's databases: the objects', D1's and KV's cells (not CellB's own records).
+    const before = entries(dir).filter((f) => /^(?!__cellb_).*\.sqlite$/.test(f));
     const first = await run(dir, [`/read?unique=${written.unique}`]);
     expect(first.out).toEqual([read()]);
     expect(first.warnings).toHaveLength(1);
@@ -374,8 +380,12 @@ describe("P08l a fleet node's bucket", () => {
     const log = vi.fn();
     const node = await startFleetNode({ dir: PROJECT, store, listen: "127.0.0.1:0", log });
     try {
+      // Its objects, D1's and R2's; not KV's: a fleet node does not move the KV cell CellB 0.29
+      // kept in celld's bucket into workerd's KV service (bindings/celld-migration.ts runs only
+      // where the opener can tell the cell exists), whatever the format is chosen by.
       const r = await fetch(`${node.url}/read?unique=${written.unique}`);
-      expect(await r.json()).toEqual(read());
+      const { kv: _, ...kept } = read();
+      expect(await r.json()).toMatchObject(kept);
     } finally {
       await node.close();
     }

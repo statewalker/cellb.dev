@@ -9,15 +9,16 @@
  *
  * - A data directory or an OPFS pool in workerd's format is laid out as `workerd serve
  *   --data-dir`: a directory per namespace (`<uniqueKey>/<id>.sqlite`, `metadata.sqlite`,
- *   `<id>.facets`), `cache/` from the start, the services' `d1/`, `kv/`, `queues/`, `cron/`,
- *   `workflows/`, a cluster node's `do/` and `__cellb-copies.sqlite`.
+ *   `<id>.facets`), `cache/` from the start, the services' `d1/`, `cron/`, `workflows/`, a
+ *   cluster node's `do/` and `__cellb-copies.sqlite`.
  * - In celld's format, and in both formats up to CellB 0.29 (whose default was celld's), every
- *   database is a flat file: `<storage>_<id>.sqlite` for an object, `__…` for CellB's own and
- *   the services' cells. An object's id tells its format: its second half authenticates the
- *   first under the namespace key (core/id.ts), which differs by format. The other flat files
- *   (KV, D1 and queue cells, alarm and migration records: celld's in both formats up to 0.29)
- *   tell nothing more.
- * - `files/` and `r2/` are both formats' (R2 is workerd's engine in both).
+ *   object's database is a flat file: `<storage>_<id>.sqlite`, and `__…` for CellB's own and
+ *   D1's cells (and KV's and the queues', up to 0.29). An object's id tells its format: its
+ *   second half authenticates the first under the namespace key (core/id.ts), which differs by
+ *   format. The other flat files (D1, KV and queue cells, alarm and migration records: celld's
+ *   in both formats up to 0.29) tell nothing more.
+ * - `files/`, `r2/`, `kv/` and `queues/` are both formats' (R2, KV and Queues run workerd's
+ *   engines in both).
  * - A bucket holds celld's fleet (`cells/`, `nodes/`, `wake/`) or workerd's cluster (`v1/`);
  *   `r2/` is both formats'.
  */
@@ -56,9 +57,9 @@ export interface StoredData {
 }
 
 /** Directories only workerd's format keeps in a data directory. */
-const WORKERD_DIRECTORIES = new Set(["cache", "d1", "kv", "queues", "cron", "workflows", "do"]);
-/** Directories both formats keep. */
-const SHARED_DIRECTORIES = new Set(["files", "r2"]);
+const WORKERD_DIRECTORIES = new Set(["cache", "d1", "cron", "workflows", "do"]);
+/** Directories both formats keep: R2's, and workerd's KV and Queues services'. */
+const SHARED_DIRECTORIES = new Set(["files", "r2", "kv", "queues"]);
 /** What workerd's layout keeps in a namespace's directory. */
 const NAMESPACE_FILE = /^(?:metadata\.sqlite|[0-9a-f]{64}(?:\.\d+)?\.sqlite|[0-9a-f]{64}\.facets)$/;
 /** CellB's flat name of an object's database, or of one of its facets': `<storage>_<id>…`. */
