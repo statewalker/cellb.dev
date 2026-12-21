@@ -197,7 +197,7 @@ export function serveIsolate(
   const exported = (name: string, props?: unknown) => {
     const target = module[name];
     if (target === undefined) throw new Error(`Loaded worker does not export "${name}"`);
-    return entrypointStub(target, env, props, exports, enhancedErrors);
+    return entrypointStub(target, env, props, exports, undefined, enhancedErrors);
   };
   const fetchTarget = async (t: FetchTarget, req: Request): Promise<Response> =>
     "className" in t
@@ -229,7 +229,7 @@ export function serveIsolate(
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
       scope.bind({ env, exports }); // read while the module is evaluated
       module = await importCode(m, sink);
-      exports = ctxExports(module, env, enhancedErrors);
+      exports = ctxExports(module, env, {}, undefined, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));
     }

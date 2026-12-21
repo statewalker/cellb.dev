@@ -130,8 +130,10 @@ for (const noIsolate of [false, true])
       viaExports: "box hi",
       email: "cloudflare:email is not supported by cellb",
     });
+    // A loaded Worker's `exports` holds its default export too, first, as on workerd
+    // (statewalker/cellb.dev#274).
     expect(JSON.parse(r.answers[1])).toEqual(
-      noIsolate ? { env: [], exports: [] } : { env: ["NAME"], exports: ["Echo"] },
+      noIsolate ? { env: [], exports: [] } : { env: ["NAME"], exports: ["default", "Echo"] },
     );
   });
 

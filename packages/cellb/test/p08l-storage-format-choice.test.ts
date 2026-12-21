@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { workerdNamespaceHash } from "../src/bucket/workerd-format.js";
 import { DurableObject } from "../src/core/durable-object.js";
 import { idFromName, namespaceKey } from "../src/core/id.js";
 import {
@@ -69,9 +70,17 @@ function dataOf029(format: "celld" | "workerd", dir = temp()): { dir: string; wr
   }
   return { dir, written: f.written };
 }
-/** A bucket as CellB 0.29.0 left it: its celld fleet layout, or its workerd cluster's. */
-async function bucketOf029(format: "celld" | "workerd", store: ObjectStore = memoryObjectStore()) {
-  const f = JSON.parse(readFileSync(join(FIXTURES, `bucket-${format}.json`), "utf8")) as {
+/**
+ * A bucket as CellB 0.29.0 left it: its celld fleet layout, or its workerd cluster's; of
+ * `project/`, else of the fixture `of` names (`kv-queue`).
+ */
+async function bucketOf029(
+  format: "celld" | "workerd",
+  store: ObjectStore = memoryObjectStore(),
+  of?: string,
+) {
+  const file = of ? `bucket-${of}-${format}.json` : `bucket-${format}.json`;
+  const f = JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as {
     written: Written;
     objects: Record<string, { body: string; attrs?: Record<string, unknown> }>;
   };
@@ -380,12 +389,11 @@ describe("P08l a fleet node's bucket", () => {
     const log = vi.fn();
     const node = await startFleetNode({ dir: PROJECT, store, listen: "127.0.0.1:0", log });
     try {
-      // Its objects, D1's and R2's; not KV's: a fleet node does not move the KV cell CellB 0.29
-      // kept in celld's bucket into workerd's KV service (bindings/celld-migration.ts runs only
-      // where the opener can tell the cell exists), whatever the format is chosen by.
+      // Everything it wrote: its objects, D1's and R2's in place, and KV's, which moves from the
+      // cell CellB 0.29 kept it in into workerd's KV service, inside that cell
+      // (bindings/celld-migration.ts).
       const r = await fetch(`${node.url}/read?unique=${written.unique}`);
-      const { kv: _, ...kept } = read();
-      expect(await r.json()).toMatchObject(kept);
+      expect(await r.json()).toEqual(read());
     } finally {
       await node.close();
     }
@@ -406,12 +414,11 @@ describe("P08l a fleet node's bucket", () => {
       log,
     });
     try {
-      // Its objects and R2's; not D1's and KV's, which CellB 0.29 kept under other namespaces of
-      // a workerd cluster's bucket (`fmt-__D1Database`, `fmt-__KvNamespace`), whatever the format
-      // is chosen by.
+      // Everything it wrote: its objects and R2's in place, D1's and KV's, which CellB 0.29 kept
+      // under other namespaces of a workerd cluster's bucket (`fmt-__D1Database`,
+      // `fmt-__KvNamespace`), moved into workerd's D1 and KV objects.
       const r = await fetch(`${node.url}/read?unique=${written.unique}`);
-      const { d1: _, kv: __, ...kept } = read();
-      expect(await r.json()).toMatchObject(kept);
+      expect(await r.json()).toEqual(read());
     } finally {
       await node.close();
     }
@@ -437,6 +444,318 @@ describe("P08l a fleet node's bucket", () => {
     }
     expect((await store.list("v1/")).length).toBeGreaterThan(0);
     expect((await store.list("cells/")).length).toBe(0);
+  }, 60_000);
+});
+
+describe("P08l KV entries and queued messages CellB 0.29 left in a fleet's bucket", () => {
+  const KEY = "k".repeat(64);
+  /** `kv-queue/` after the upgrade: its queue consumed, a route listing its KV, one writing it. */
+  const reader = () => {
+    const dir = temp();
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "fmt",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        kv_namespaces: [{ binding: "KV", id: "kv-2" }],
+        queues: {
+          producers: [{ binding: "Q", queue: "jobs" }],
+          consumers: [{ queue: "jobs", max_batch_timeout: 0 }],
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, "index.js"),
+      `const got = [];
+      const shown = (b) =>
+        b instanceof Map ? { map: [...b] }
+        : b instanceof ArrayBuffer ? { bytes: [...new Uint8Array(b)] }
+        : ArrayBuffer.isView(b) ? { bytes: [...new Uint8Array(b.buffer, b.byteOffset, b.byteLength)] }
+        : b;
+      export default {
+        async fetch(request, env) {
+          if (new URL(request.url).pathname === "/put") {
+            await env.KV.put("plain", "changed");
+            return new Response("");
+          }
+          const entries = {};
+          for (const k of (await env.KV.list()).keys) {
+            const { value, metadata } = await env.KV.getWithMetadata(k.name);
+            entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
+          }
+          return Response.json({ entries, large: await env.KV.get("large"), got });
+        },
+        async queue(batch) {
+          for (const m of batch.messages) {
+            got.push(shown(m.body));
+            m.ack();
+          }
+        },
+      };`,
+    );
+    return dir;
+  };
+  const ENTRIES = {
+    both: { value: "b", metadata: { n: 2 }, expiration: 4102444800 },
+    expiring: { value: "until 2100", metadata: null, expiration: 4102444800 },
+    meta: { value: "with metadata", metadata: { m: 1, city: "東京" }, expiration: null },
+    plain: { value: "v", metadata: null, expiration: null },
+  };
+  const MESSAGES = [
+    "hello",
+    { a: 1 },
+    "as text",
+    { map: [["k", 1]] },
+    { bytes: [1, 2, 3] },
+    [1, 2],
+  ];
+  type Read = { entries: Record<string, unknown>; large: unknown; got: unknown[] };
+  const readOf = async (url: string): Promise<Read> => (await fetch(url)).json() as Promise<Read>;
+  /** The messages the nodes' consumers got, once they got `n` (or after 10 s). */
+  const consumed = async (urls: string[], n: number) => {
+    let got: unknown[] = [];
+    for (let i = 0; i < 200; i++) {
+      got = (await Promise.all(urls.map(readOf))).flatMap((r) => r.got);
+      if (got.length >= n) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return got;
+  };
+  const start = (store: ObjectStore, format: "celld" | "workerd", log: (m: string) => void) =>
+    startFleetNode({
+      dir: reader(),
+      store,
+      listen: "127.0.0.1:0",
+      log,
+      ...(format === "workerd" ? { clusterKey: KEY } : {}),
+    });
+  /** What stays in CellB 0.29's cell: the values a fleet node does not keep durably. */
+  const keptLarge = /"kv-2"[\s\S]*"blob", "large"/;
+
+  for (const format of ["celld", "workerd"] as const)
+    it(`in a ${format === "celld" ? "celld fleet" : "workerd cluster"}: moved once, nothing lost`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const { store } = await bucketOf029(format, memoryObjectStore(), "kv-queue");
+      const log = vi.fn();
+      const node = await start(store, format, log);
+      try {
+        // The first read sees every entry, with its metadata and expiration: the binding's
+        // calls wait for the move.
+        expect(await readOf(node.url)).toMatchObject({ entries: ENTRIES, large: null });
+        expect(await consumed([node.url], MESSAGES.length)).toEqual(MESSAGES);
+        await fetch(`${node.url}/put`);
+      } finally {
+        await node.close();
+      }
+      // Values over workerd's inline limit stay in the old cell (a fleet node keeps workerd KV's
+      // blobs in its memory), with a warning.
+      expect(log.mock.calls.flat().join("\n")).toMatch(keptLarge);
+      // Opened again: what moved is not moved again over what was written since.
+      const again = await start(store, format, vi.fn());
+      try {
+        expect(await readOf(again.url)).toMatchObject({
+          entries: { ...ENTRIES, plain: { value: "changed", metadata: null, expiration: null } },
+        });
+        await new Promise((r) => setTimeout(r, 500));
+        expect((await readOf(again.url)).got).toEqual([]);
+      } finally {
+        await again.close();
+      }
+    }, 60_000);
+
+  it("an owner that cannot be reached: the namespace's calls fail, never read it empty, until it moved", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const { store } = await bucketOf029("celld", memoryObjectStore(), "kv-queue");
+    const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+    // The KV namespace's old cell is owned by a node whose lease is live but which answers
+    // nothing: the move cannot run until its lease runs out.
+    const [own] = (await store.list("cells/__KvNamespace:")).filter((k) => k.endsWith("/own.json"));
+    await store.put(own, json({ node: "ghost", epoch: 1 }));
+    const lease = (ms: number) => ({ node: "ghost", addr: "127.0.0.1:1", expires_ms: ms });
+    await store.put("nodes/ghost.json", json(lease(Date.now() + 60_000)));
+    const log = vi.fn();
+    const node = await start(store, "celld", log);
+    try {
+      expect((await fetch(node.url)).status).toBe(500);
+      expect(log.mock.calls.flat().join("\n")).toMatch(
+        /KV namespace "kv-2"[\s\S]*has not moved into workerd's service yet/,
+      );
+      // The owner's lease runs out: a later call moves the namespace (here), then reads it all.
+      await store.put("nodes/ghost.json", json(lease(Date.now() - 1)));
+      let r: Response | undefined;
+      for (let i = 0; i < 100 && r?.status !== 200; i++) {
+        if (i) await new Promise((res) => setTimeout(res, 200));
+        r = await fetch(node.url);
+      }
+      expect(r?.status).toBe(200);
+      expect(await r?.json()).toMatchObject({ entries: ENTRIES, large: null });
+    } finally {
+      await node.close();
+    }
+  }, 60_000);
+
+  for (const format of ["celld", "workerd"] as const)
+    it(`a ${format === "celld" ? "celld fleet" : "workerd cluster"} without them: looking makes none`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const store = memoryObjectStore();
+      // KV and D1 (PROJECT), KV and a queue (reader): each written or read once.
+      for (const dir of [PROJECT, reader()]) {
+        const node = await startFleetNode({
+          dir,
+          store,
+          listen: "127.0.0.1:0",
+          format,
+          ...(format === "workerd" ? { clusterKey: KEY } : {}),
+        });
+        try {
+          expect((await fetch(`${node.url}/write`)).status).toBe(200);
+        } finally {
+          await node.close();
+        }
+      }
+      // The cells CellB 0.29 kept them in were looked for in the bucket's listing, never opened:
+      // none was made (a celld fleet keeps D1's in place).
+      const old =
+        format === "celld"
+          ? ["cells/__KvNamespace:", "cells/__Queue:"]
+          : await Promise.all(
+              ["fmt-__KvNamespace", "fmt-__Queue", "fmt-__D1Database"].map(
+                async (k) => `v1/do/${await workerdNamespaceHash(k)}/`,
+              ),
+            );
+      for (const prefix of old) expect(await store.list(prefix), prefix).toEqual([]);
+      expect((await store.list(format === "celld" ? "cells/" : "v1/do/")).length).toBeGreaterThan(
+        0,
+      );
+    }, 60_000);
+
+  for (const format of ["celld", "workerd"] as const)
+    it(`two nodes of a ${format === "celld" ? "celld fleet" : "workerd cluster"} starting at once: one moves, neither reads before it is done`, async () => {
+      vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+      const { store } = await bucketOf029(format, memoryObjectStore(), "kv-queue");
+      const nodes = await Promise.all([
+        start(store, format, vi.fn()),
+        start(store, format, vi.fn()),
+      ]);
+      try {
+        const reads = await Promise.all(nodes.map((n) => readOf(n.url)));
+        for (const r of reads) expect(r).toMatchObject({ entries: ENTRIES, large: null });
+        // Each message once: had both nodes moved them, the queue would hold each twice.
+        const urls = nodes.map((n) => n.url);
+        expect(await consumed(urls, MESSAGES.length)).toHaveLength(MESSAGES.length);
+        await new Promise((r) => setTimeout(r, 500));
+        const got = await consumed(urls, MESSAGES.length);
+        expect(new Set(got.map((m) => JSON.stringify(m)))).toEqual(
+          new Set(MESSAGES.map((m) => JSON.stringify(m))),
+        );
+        expect(got).toHaveLength(MESSAGES.length);
+      } finally {
+        await Promise.all(nodes.map((n) => n.close()));
+      }
+    }, 60_000);
+});
+
+describe("P08l KV entries and queued messages CellB 0.29 left in the threads' LTX log", () => {
+  // `startProjectShards({ files })` keeps the cells' LTX log in a FilesApi: the cells CellB 0.29
+  // kept the namespace and the queue in are found from its listing and moved by the thread that
+  // runs them, as on a bucket (values over 64 KiB stay: workerd's KV keeps them in one thread's
+  // files).
+  const project = () => {
+    const dir = temp();
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "fmt",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        kv_namespaces: [
+          { binding: "KV", id: "kv-2" },
+          { binding: "GOT", id: "got" },
+        ],
+        queues: {
+          producers: [{ binding: "Q", queue: "jobs" }],
+          consumers: [{ queue: "jobs", max_batch_timeout: 0 }],
+        },
+      }),
+    );
+    // The consumer counts each body it gets in GOT: the threads share KV, not their memory.
+    writeFileSync(
+      join(dir, "index.js"),
+      `const shown = (b) =>
+        b instanceof Map ? { map: [...b] }
+        : b instanceof ArrayBuffer ? { bytes: [...new Uint8Array(b)] }
+        : ArrayBuffer.isView(b) ? { bytes: [...new Uint8Array(b.buffer, b.byteOffset, b.byteLength)] }
+        : b;
+      export default {
+        async fetch(request, env) {
+          if (new URL(request.url).pathname === "/got") {
+            const got = {};
+            for (const k of (await env.GOT.list()).keys) got[k.name] = Number(await env.GOT.get(k.name));
+            return Response.json(got);
+          }
+          const entries = {};
+          for (const k of (await env.KV.list()).keys) {
+            const { value, metadata } = await env.KV.getWithMetadata(k.name);
+            entries[k.name] = { value, metadata, expiration: k.expiration ?? null };
+          }
+          return Response.json(entries);
+        },
+        async queue(batch, env) {
+          for (const m of batch.messages) {
+            const k = JSON.stringify(shown(m.body));
+            await env.GOT.put(k, String(Number((await env.GOT.get(k)) ?? 0) + 1));
+            m.ack();
+          }
+        },
+      };`,
+    );
+    return dir;
+  };
+
+  it("the namespace and the queue move once; what the threads read is all of it", async () => {
+    vi.stubEnv("CELLB_STORAGE_FORMAT", "");
+    const f = JSON.parse(readFileSync(join(FIXTURES, "files-kv-queue-shards.json"), "utf8")) as {
+      files: Record<string, string>;
+    };
+    const files = new MemFilesApi();
+    for (const [path, gz] of Object.entries(f.files))
+      await files.write(path, [gunzipSync(Buffer.from(gz, "base64"))]);
+    const dir = project();
+    const read = async (app: { fetch(r: Request): Promise<Response> }, path = "/") =>
+      (await app.fetch(new Request(`http://x${path}`))).json() as Promise<Record<string, unknown>>;
+    const got = async (app: { fetch(r: Request): Promise<Response> }, n: number) => {
+      let g: Record<string, unknown> = {};
+      for (let i = 0; i < 200 && Object.keys(g).length < n; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 50));
+        g = await read(app, "/got");
+      }
+      return g;
+    };
+    const expected = {
+      both: { value: "b", metadata: { n: 2 }, expiration: 4102444800 },
+      expiring: { value: "until 2100", metadata: null, expiration: 4102444800 },
+      meta: { value: "with metadata", metadata: { m: 1, city: "東京" }, expiration: null },
+      plain: { value: "v", metadata: null, expiration: null },
+    };
+    const bodies = Object.fromEntries(
+      ["hello", { a: 1 }, "as text", { map: [["k", 1]] }, { bytes: [1, 2, 3] }, [1, 2]].map((b) => [
+        JSON.stringify(b),
+        1,
+      ]),
+    );
+    for (const run of [1, 2]) {
+      const app = await startProjectShards({ shards: 2, dir, files });
+      try {
+        // Every thread: the first calls wait for the move.
+        for (let i = 0; i < 4; i++) expect(await read(app), `run ${run}`).toEqual(expected);
+        expect(await got(app, 6)).toEqual(bodies);
+        await new Promise((r) => setTimeout(r, 300));
+        expect(await read(app, "/got")).toEqual(bodies); // each once, on the second run too
+      } finally {
+        await app.close();
+      }
+    }
   }, 60_000);
 });
 

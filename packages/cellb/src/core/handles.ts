@@ -1,6 +1,16 @@
-import { WorkersHeaders } from "../ws/fetch-text.js";
-import { WorkersRequest } from "../ws/workers-fetch.js";
-import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
+import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
+import {
+  fetchThrough,
+  type RedirectPolicy,
+  receivedRequest,
+  rpcCopy,
+} from "../ws/workers-fetch.js";
+import {
+  asExecutionContext,
+  isRpcTarget,
+  isWorkerEntrypoint,
+  isWorkflowEntrypoint,
+} from "./durable-object.js";
 import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
@@ -119,15 +129,19 @@ const NativeHeaders = globalThis.Headers;
 const NativeReadableStream = globalThis.ReadableStream;
 
 /**
- * A copy of `v` for a call in one realm, as workerd's RPC makes it: a Request or Response is
- * passed itself (its body moves with it), a ReadableStream is passed as the receiver's end of
- * it (rpcReadable), Headers are copied, and anything else is structured-cloned. `enhanced`:
- * the sender's `enhanced_error_serialization`, `receiver` the receiver's (a stream's cancel
- * reason is the receiver's to send back).
+ * A copy of `v` for a call in one realm, as workerd's RPC makes it: a ReadableStream is passed
+ * as the receiver's end of it (rpcReadable), a Request or Response itself (its body moves with
+ * it) unless the far side would see it otherwise (`rpcCopy`: its headers there are not
+ * immutable, it has no URL), Headers are copied (an immutable one stays immutable), and anything
+ * else is structured-cloned. `enhanced`: the sender's `enhanced_error_serialization`, `receiver`
+ * the receiver's (a stream's cancel reason is the receiver's to send back).
  */
 export function copyInRealm(v: unknown, _enhanced = false, receiver = _enhanced): unknown {
-  if (v instanceof NativeHeaders) return new WorkersHeaders(v);
-  if (v instanceof NativeRequest || v instanceof NativeResponse) return v;
+  if (v instanceof NativeHeaders) {
+    const copy = new WorkersHeaders(v);
+    return isImmutableHeaders(v) ? immutableHeaders(copy) : copy;
+  }
+  if (v instanceof NativeRequest || v instanceof NativeResponse) return rpcCopy(v);
   if (v instanceof NativeReadableStream) return rpcReadable(v, receiver);
   return structuredClone(v);
 }
@@ -375,6 +389,7 @@ export function asyncStub(
   call: (method: string, args: unknown[]) => unknown,
   fetch: (req: Request) => Promise<Response>,
   service = false,
+  redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
 ): Record<string, any> {
   const { args: argsMode, results: resultsMode } = errorModes(modes);
@@ -392,8 +407,11 @@ export function asyncStub(
           // workerd's Request (statewalker/cellb.dev#530): headers of any text, and the
           // `Upgrade`, `Sec-WebSocket-*` and `Cookie` a browser drops from the copy carried over,
           // so a WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
+          // The answer is the caller's, as workerd's Fetcher gives it (statewalker/cellb.dev#274),
+          // and a redirect is followed as the request asks, under the caller's compatibility
+          // flags (`redirects`, statewalker/cellb.dev#532).
           return (input: RequestInfo | URL, init?: RequestInit) =>
-            fetch(new WorkersRequest(input as RequestInfo, init));
+            fetchThrough(input, init, fetch, redirects);
         const method = (...args: unknown[]) =>
           rpcCall(
             () => call(String(prop), cross(args, undefined, undefined, argsMode, resultsMode)),
@@ -408,38 +426,98 @@ export function asyncStub(
 }
 
 /**
+ * Answered `true` by an entrypoint whose methods take the caller's arguments as they are, then
+ * `env` and `ctx` (an isolate's facade of a loaded Worker's export: the isolate's own stub checks
+ * the call as workerd does).
+ */
+export const FORWARDS_CALLS = Symbol.for("cellb.forwards-calls");
+
+/** What an entrypoint never answers over RPC (workerd's EntrypointJsRpcTarget::isReservedName). */
+const RESERVED = new Set([
+  "fetch",
+  "connect",
+  "alarm",
+  "webSocketMessage",
+  "webSocketClose",
+  "webSocketError",
+  "dup",
+  "constructor",
+]);
+
+const notImplemented = (method: string) =>
+  new TypeError(`The RPC receiver does not implement the method "${method}".`);
+
+/**
+ * The method an RPC call names, looked up as workerd's JsRpcTarget does: never a reserved name; on
+ * a class's instance, a method of its class (not an own property, not one of `Object`'s); on a
+ * plain object, an own property.
+ */
+function rpcMethod(instance: any, method: string, plain: boolean): (...a: unknown[]) => unknown {
+  if (RESERVED.has(method))
+    throw new TypeError(`'${method}' is a reserved method and cannot be called over RPC.`);
+  if (plain ? !Object.hasOwn(instance, method) : Object.hasOwn(instance, method))
+    throw notImplemented(method);
+  const fn = instance[method];
+  if (!plain && fn === (Object.prototype as Record<string, unknown>)[method])
+    throw notImplemented(method);
+  if (typeof fn !== "function") throw new TypeError(`"${method}" is not a function.`);
+  return fn;
+}
+
+/**
+ * The arguments a plain object's method is called with over RPC, as workerd's
+ * `invokeFnInsertingEnvCtx`: the caller's one argument, then `env` and `ctx`. A function declaring
+ * more than three parameters, or a call with other than one argument, is refused.
+ */
+function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown, ctx: object) {
+  const arity = Math.trunc(Number(fn.length)) || 0;
+  if (!(arity >= 0 && arity < 256))
+    throw new TypeError(`RPC function has unreasonable length attribute: ${arity}`);
+  if (Math.max(arity, 3) !== 3)
+    throw new TypeError(
+      `Cannot call handler function "${method}" over RPC because it has the wrong number of arguments. A simple function handler can only be called over RPC if it has exactly the arguments (arg, env, ctx), where only the first argument comes from the client. To support multi-argument RPC functions, use class-based syntax (extending WorkerEntrypoint) instead.`,
+    );
+  if (args.length !== 1)
+    throw new TypeError(
+      `Attempted to call RPC function "${method}" with the wrong number of arguments. When calling a top-level handler function that is not declared as part of a class, you must always send exactly one argument. In order to support variable numbers of arguments, the server must use class-based syntax (extending WorkerEntrypoint) instead.`,
+    );
+  return [args[0], env, ctx];
+}
+
+/**
  * A stub of a WorkerEntrypoint (or a default export object): a fresh instance per call,
  * as workerd creates one per request; `ctx.props` carries copied startup properties. Methods
- * of a plain object receive `(…args, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
+ * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
+ * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
+ * headers, as an incoming request's. Its `fetch` follows redirects under `redirects`, the
+ * caller's compatibility flags. `modes`: the error serialization of the caller (the arguments)
+ * and of the entrypoint's Worker (its results and what it throws).
  */
 export function entrypointStub(
   target: unknown,
   env: unknown,
   props: unknown,
   exports?: unknown,
+  redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
 ): Record<string, any> {
   const { results: thrownMode } = errorModes(modes);
-  const objectCtx = () =>
+  const ctxOf = () =>
     asExecutionContext({
+      props: cross(props ?? {}),
+      exports,
       waitUntil() {},
       passThroughOnException() {},
-      props: cross(props ?? {}),
     });
   const make = () => {
-    if (typeof target === "function") {
-      const ctx = asExecutionContext({
-        props: cross(props ?? {}),
-        exports,
-        waitUntil() {},
-        passThroughOnException() {},
-      });
-      return new (target as new (c: unknown, e: unknown) => any)(ctx, env);
-    }
+    if (typeof target === "function")
+      return new (target as new (c: unknown, e: unknown) => any)(ctxOf(), env);
     return target as any;
   };
-  // What fails in the callee (its code, its constructor, a method or handler it lacks) crosses
-  // as workerd tunnels it back (crossedError): workerd raises those in the callee too.
+  const forwards = (target as Record<symbol, unknown> | null)?.[FORWARDS_CALLS] === true;
+  // What fails in the callee crosses as workerd tunnels it back (crossedError): what its code or
+  // its constructor throws, and the refusals of a call workerd checks (rpcMethod, handlerArgs),
+  // which workerd raises in the callee too.
   const crossing = (e: unknown): never => {
     throw crossedError(e, thrownMode);
   };
@@ -449,14 +527,16 @@ export function entrypointStub(
       let r: unknown;
       try {
         const instance = make();
-        const fn = instance?.[method];
-        if (typeof fn !== "function")
-          throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
-        r = Reflect.apply(
-          fn,
-          instance,
-          typeof target === "function" ? args : [...args, env, objectCtx()],
-        );
+        if (forwards) r = instance[method](...args, env, ctxOf());
+        else {
+          const plain = typeof target !== "function";
+          const fn = rpcMethod(instance, method, plain);
+          r = Reflect.apply(
+            fn,
+            instance,
+            plain ? handlerArgs(fn, method, args, env, ctxOf()) : args,
+          );
+        }
       } catch (e) {
         crossing(e);
       }
@@ -469,14 +549,16 @@ export function entrypointStub(
         const instance = make();
         if (typeof instance?.fetch !== "function")
           throw new Error("Handler does not export a fetch() function.");
+        if (forwards) return await instance.fetch(req, env, ctxOf());
         return await (typeof target === "function"
-          ? instance.fetch(req)
-          : instance.fetch(req, env, objectCtx()));
+          ? instance.fetch(receivedRequest(req))
+          : instance.fetch(receivedRequest(req), env, ctxOf()));
       } catch (e) {
         return crossing(e);
       }
     },
     true,
+    redirects,
     modes,
   );
 }
@@ -510,42 +592,62 @@ const LOOPBACK =
   'Could not serialize object of type "LoopbackServiceStub". This type does not support serialization.';
 
 /**
- * `ctx.exports`: loopback handles of a Worker's named exports. An entrypoint's (a
- * WorkerEntrypoint class, or an object with methods) is a stub (`ctx.exports.Greeter.greet()`),
- * and called with `{ props }` gives one with props; a Durable Object class's is a facet class
- * handle, also callable with `{ props }`.
+ * `ctx.exports`: loopback handles of a Worker's exports. An entrypoint's (the default export or a
+ * named one, a WorkerEntrypoint class or an object with methods) is a stub
+ * (`ctx.exports.Greeter.greet()`, `ctx.exports.default.fetch()`), and called with `{ props }`
+ * gives one with props; a Durable Object class's is a facet class handle, also callable with
+ * `{ props }`. A WorkflowEntrypoint class is there only when a Workflow is declared of it, as that
+ * Workflow's binding (`workflows`, by class name: an object of its own, not `env`'s). In workerd's
+ * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
+ * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
+ * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
+ * compatibility flags (`redirects`), and its errors cross in the Worker's mode (`modes`).
  */
 export function ctxExports(
   worker: Record<string, unknown>,
   env: unknown,
+  workflows: Record<string, unknown> = {},
+  redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(worker)) {
-    if (name === "default" || !value || (typeof value !== "function" && typeof value !== "object"))
-      continue;
-    if (typeof value === "object" || isWorkerEntrypoint(value)) {
-      const withProps = (o: { props?: unknown } = {}) => {
-        const stub = entrypointStub(value, env, o.props, exports, modes);
-        return new Proxy(stub, {
-          get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
-        });
-      };
-      const stub = withProps();
-      exports[name] = new Proxy(withProps, {
-        get: (_t, prop) => (prop === REFUSE ? LOOPBACK : stub[prop as string]),
+  const entrypoint = (name: string, value: unknown) => {
+    const withProps = (o: { props?: unknown } = {}) => {
+      const stub = entrypointStub(value, env, o.props, exports, redirects, modes);
+      return new Proxy(stub, {
+        get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });
-    } else {
-      const handle = (o: { props?: unknown } = {}) =>
-        Object.assign(
-          classHandle(async () => ({ cls: value as DurableObjectClass, env, props: o.props })),
-          { [EXPORT]: { name, props: o.props } },
-        );
-      exports[name] = Object.assign(
-        handle,
-        classHandle(async () => ({ cls: value as DurableObjectClass, env })),
+    };
+    const stub = withProps();
+    exports[name] = new Proxy(withProps, {
+      get: (_t, prop) => (prop === REFUSE ? LOOPBACK : stub[prop as string]),
+    });
+  };
+  const actorClass = (name: string, value: unknown) => {
+    const handle = (o: { props?: unknown } = {}) =>
+      Object.assign(
+        classHandle(async () => ({ cls: value as DurableObjectClass, env, props: o.props })),
+        { [EXPORT]: { name, props: o.props } },
       );
-    }
-  }
+    exports[name] = Object.assign(
+      handle,
+      classHandle(async () => ({ cls: value as DurableObjectClass, env })),
+    );
+  };
+  const named = Object.entries(worker).filter(
+    ([name, value]) =>
+      name !== "default" && !!value && (typeof value === "function" || typeof value === "object"),
+  );
+  // A default export that is a Durable Object class (or another function) is no entrypoint.
+  const main = worker.default;
+  if (main && (typeof main === "object" || isWorkerEntrypoint(main))) entrypoint("default", main);
+  for (const [name, value] of named) if (typeof value === "object") entrypoint(name, value);
+  for (const [name, value] of named) if (isWorkerEntrypoint(value)) entrypoint(name, value);
+  for (const [name, value] of named)
+    if (isWorkflowEntrypoint(value) && Object.hasOwn(workflows, name))
+      exports[name] = workflows[name];
+  for (const [name, value] of named)
+    if (typeof value === "function" && !isWorkerEntrypoint(value) && !isWorkflowEntrypoint(value))
+      actorClass(name, value);
   return exports;
 }

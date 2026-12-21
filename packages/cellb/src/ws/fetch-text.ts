@@ -214,6 +214,31 @@ export function presentHeaders<H extends Headers>(h: H): H {
   return h;
 }
 
+/**
+ * Headers that Worker code cannot change, as workerd's `IMMUTABLE` guard (api/headers.c++): an
+ * incoming request's, a response received across a Worker boundary or from `fetch()`,
+ * `Response.redirect()`'s, and their clones. CellB's own code changes them through the host's
+ * methods (or copies), which this guard does not check.
+ */
+const immutable = new WeakSet<Headers>();
+
+/** `h` made immutable to Worker code (workerd's `Headers::Guard::IMMUTABLE`). */
+export function immutableHeaders<H extends Headers>(h: H): H {
+  immutable.add(h);
+  return h;
+}
+
+/** Whether Worker code cannot change `h`. */
+export const isImmutableHeaders = (h: Headers): boolean => immutable.has(h);
+
+/**
+ * workerd's `checkGuard()`: an immutable Headers refuses a change before its name or value is
+ * looked at.
+ */
+function checkGuard(h: Headers): void {
+  if (immutable.has(h)) throw new TypeError("Can't modify immutable headers.");
+}
+
 /** The host refused a change after the name and value passed: its headers are immutable. */
 function guarded<T>(change: () => T): T {
   try {
@@ -266,18 +291,21 @@ export class WorkersHeaders extends HostHeaders {
   }
 
   override set(name: string, value: string): void {
+    checkGuard(this);
     const bytes = headerValue(value);
     const n = headerName(name);
     guarded(() => host.set.call(this, n, bytes));
   }
 
   override append(name: string, value: string): void {
+    checkGuard(this);
     const bytes = headerValue(value);
     const n = headerName(name);
     guarded(() => host.append.call(this, n, bytes));
   }
 
   override delete(name: string): void {
+    checkGuard(this);
     const n = headerName(name);
     guarded(() => host.delete.call(this, n));
   }

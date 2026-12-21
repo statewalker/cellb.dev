@@ -12,7 +12,7 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
-import { presentRequest, WorkersResponse } from "../ws/workers-fetch.js";
+import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
@@ -228,6 +228,8 @@ export class ObjectHost {
     telemetry?: { telemetry: Telemetry; service: string; entrypoint: string };
     /** The runtime's clock, which times idleness for hibernation (default: Date.now). */
     now?: () => number;
+    /** The Worker's compatibility flags its facets' `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
   }) {
     this.#now = opts.now ?? Date.now;
     this.lastActive = this.#now();
@@ -1047,6 +1049,8 @@ function createFacets(
     forget?: (h: ObjectHost) => void;
     /** Runs the facets started from classes of another realm (ObjectHost's option). */
     facetsElsewhere?: HostedFacets;
+    /** The compatibility flags a facet stub's `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
   },
   spawn: (
     name: string,
@@ -1071,7 +1075,7 @@ function createFacets(
         if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
         return fn.apply(obj, args);
       }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(presentRequest(closingWith(req, h.closing)))),
+    fetch: (req) => h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());
@@ -1224,6 +1228,8 @@ function createFacets(
       return asyncStub(
         async (method, args) => (live(), await targetOf(name, start)).call(method, args),
         async (req) => (live(), await targetOf(name, start)).fetch(req),
+        false,
+        parent.redirects,
       );
     },
     abort(name: string, reason?: unknown) {

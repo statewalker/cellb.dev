@@ -186,7 +186,10 @@ export function browserModuleLoader(
       string,
       unknown
     >;
-    scope?.bind({ env, exports: ctxExports(module, env, loadedEnhancedErrors(code)) });
+    scope?.bind({
+      env,
+      exports: ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code)),
+    });
     return module;
   };
 }

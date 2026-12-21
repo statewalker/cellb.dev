@@ -10,7 +10,7 @@ import { deserialize, serialize } from "../v8/serialize.js";
 import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
-import { hostResponse } from "../ws/workers-fetch.js";
+import { hostResponse, incomingRequest, wireReason } from "../ws/workers-fetch.js";
 
 export { cellSocket, offeredProtocols };
 
@@ -200,7 +200,9 @@ const readBody = async (req: IncomingMessage, limit = Number.POSITIVE_INFINITY) 
 
 /** The cell a scope names, as a local stub of this runtime (undefined: not a class we host). */
 function stubFor(runtime: CellRuntime, scope: string, name: string | undefined): any {
-  const m = /^([^:]+):([0-9a-f]{64})$/.exec(scope);
+  // The id is the part after the last colon: a bundled service's storage name has colons of its
+  // own (`workerd-state:kv:KVNamespace`, core/workerd-state.ts).
+  const m = /^(.+):([0-9a-f]{64})$/.exec(scope);
   if (!m) return undefined;
   const binding = Object.entries(runtime.durableObjectBindings).find(
     ([, cls]) => cls === m[1],
@@ -226,8 +228,9 @@ function reply(
   status: number,
   headers: Record<string, string>,
   body?: Uint8Array | string,
+  reason?: string,
 ) {
-  res.writeHead(status, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
+  res.writeHead(status, reason, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
   res.end(body);
 }
 const stale = (res: ServerResponse) =>
@@ -352,13 +355,15 @@ export async function startCelldPeerServer(opts: {
     try {
       // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
       const r: Response = hostResponse(
-        await stub.fetch(new Request(url, { method, headers, body })),
+        // A request that arrived: the stub hands a redirect back (statewalker/cellb.dev#532).
+        await stub.fetch(incomingRequest(new Request(url, { method, headers, body }))),
       );
       const out: Record<string, string> = {};
       r.headers.forEach((v, k) => {
         if (k !== "content-length" && k !== "transfer-encoding" && k !== "connection") out[k] = v;
       });
-      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()));
+      // Its reason phrase as workerd sends it (statewalker/cellb.dev#274).
+      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()), wireReason(r));
     } catch (e) {
       if (notOwner(e)) return stale(res);
       reply(res, 500, { "content-type": "text/plain" }, String((e as Error)?.message ?? e));
@@ -465,10 +470,12 @@ export async function startCelldPeerServer(opts: {
       head,
       () =>
         stub.fetch(
-          withUpgrade(
-            new Request(url, { headers }),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
+          incomingRequest(
+            withUpgrade(
+              new Request(url, { headers }),
+              "websocket",
+              protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
+            ),
           ),
         ),
       (e) =>

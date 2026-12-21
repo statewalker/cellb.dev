@@ -7,7 +7,7 @@ import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modu
 import { lowerAwait } from "./lower-await.js";
 import { TIMER_GLOBALS } from "./scheduler.js";
 import { ESM_HEADER, LOADED_CONSOLES, WORKERS_MODULE_NAMES } from "./site-loader.js";
-import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
+import { WORKERS_GLOBAL_NAMES, WRITABLE_GLOBAL_EXPRESSIONS } from "./workers-global-names.js";
 
 /** webrun-modules' transform, then `lowerAwait` on its output. */
 function loweringTransform(): Transform {
@@ -39,9 +39,10 @@ export function createProjectSite(opts: {
   projectFiles: FilesApi;
   /**
    * nodejs_compat: serves the `node:*` modules, and (see `lowerAwait`) lowers the modules' awaits
-   * to generators so that AsyncLocalStorage stores follow them. It must match the project's flag:
-   * without AsyncContext, the browser host makes continuations carry stores for a nodejs_compat
-   * project, which awaits that are not lowered would not see.
+   * to generators so that AsyncLocalStorage stores follow them. It must match the project's
+   * flags as the browser host reads them (nodejs_compat or nodejs_compat_v2 for its compatibility
+   * date and flags, or nodejs_als): without AsyncContext, the browser host makes continuations
+   * carry stores for such a project, which awaits that are not lowered would not see.
    */
   nodeCompat?: boolean;
   /**
@@ -75,6 +76,9 @@ export function createProjectSite(opts: {
     ...Object.fromEntries(WORKERS_GLOBAL_NAMES.map((n) => [n, `${host}(${JSON.stringify(n)})`])),
     // The host's gated timers (the browser host's `__cellsGlobals`).
     ...TIMER_GLOBALS,
+    // workerd's navigator for the project's flags (the browser host's `__cellsGlobals`). Only the
+    // bare names: `globalThis.navigator` stays the realm's on a site.
+    ...WRITABLE_GLOBAL_EXPRESSIONS,
     ...(opts.nodeCompat ? { Buffer: `${host}("Buffer")`, process: `${host}("process")` } : {}),
   };
   // nodejs_compat without AsyncContext: awaits lowered to generators, so that AsyncLocalStorage

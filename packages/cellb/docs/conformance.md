@@ -47,6 +47,24 @@ what `workerd serve` records, where CellB answers as it does, and who judges eac
 `conformance/workerd-matrix.ts` generates it, and `test/workerd-matrix.test.ts` fails when it is
 out of date.
 
+### Compatibility flags
+
+A Worker's behaviour on workerd depends on its compatibility date and flags, so the matrix also
+accounts for every flag of the pinned workerd ([Compatibility flags](workerd-matrix.md#compatibility-flags)).
+Its inventory is parsed from `conformance/workerd-compat-flags.capnp`, workerd's own
+`src/workerd/io/compatibility-date.capnp` copied verbatim under a header naming the release and the
+file's git blob; CellB's status for each flag (`honoured`, `as-enabled`, `as-disabled`,
+`not-applicable` or `differs`, with the difference) is kept by hand in
+`conformance/compat-flags.ts`. `test/workerd-matrix.test.ts` fails when the copy is not the
+`workerd` devDependency's (or not verbatim), when a flag has no status, when a status names a
+flag workerd does not have or code that does not exist, and when
+`src/project/compatibility-flag-table.ts`, the table CellB compiles flags with, is not the
+copy's. `conformance/record-compat-flags.ts` records which flags `workerd serve` turns on for a
+set of dates and flags (`conformance/workerd-compat-flags-compiled.json`), and
+`test/p274-compat-flags.test.ts` compiles each the same way. The `compat-*` scenarios run the
+flags CellB honours both ways (a project of the pinned release's date, the same with each flag
+off, an older date, and that date with the flags named) under `workerd serve`'s judgement.
+
 ### Storage formats
 
 P09 and Chromium run a scenario workerd judges in the run's default storage format: workerd's, or
@@ -114,7 +132,9 @@ browser drops the name from a `Request` it builds, so the runner keeps it in a s
 `Headers`).
 
 Workflows are judged by `workerd serve` (`judge: "workerd-serve"`): CellB runs workerd's own
-engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
+engine, and `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart` and
+`workflow-exports` (what `ctx.exports` holds of Workflows and of the services' classes:
+[cellb.dev#533](https://github.com/statewalker/cellb.dev/issues/533)) are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
 `miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub`,
@@ -123,6 +143,23 @@ request settles, beyond workerd's own `Promise.withResolvers()` test; its `new P
 cases, `do-cross-request-promises-executor`, are pinned) and `headers-text` (header values and
 status texts of any text, kept as their UTF-8:
 [cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530)).
+
+A Fetcher's redirects are judged by workerd
+([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)): `fetcher-redirects`
+(`ctx.exports`, a Durable Object's stub, the assets binding: statuses, methods and bodies, headers,
+the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
+`fetcher-redirect-flags` (the same under `fetch_redirect_error` and
+`retain_authorization_on_cross_origin_redirect`) by `workerd serve`, `fetcher-redirects-services`
+(service bindings) by Miniflare.
+
+`worker-api-texts` is judged by `workerd serve` as well
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): the reason phrase of a
+response without a status text, in its status line (`299 Successful`, `404 Not Found`, an empty
+one set to "" kept empty) and as a caller across a Worker boundary reads it (`ctx.exports`, a
+Durable Object's stub, the assets binding, RPC); `ctx.exports.default` and RPC to a plain object's
+methods, with workerd's refusals; which headers Worker code cannot change (an incoming request's,
+a response it received), and that their copies it can. The scenario records each step's status
+text (`statusText: true`).
 
 WebSockets are too: `ws-details` and every `wd-websocket-*` scenario are compared with
 `workerd serve`'s answers in Node and in Chromium (`send()` before `accept()`, `send(Blob)`, the
@@ -208,6 +245,11 @@ setup. `MUTANTS=0,3` runs a subset.
 - **`record-workerd.ts` skips a project.** It maps only what Miniflare can give workerd: a service
   binding to another Worker, or a flag only celld knows (`sqlite_vec`), is not mapped. Such a
   scenario stays judged by celld, with its reason in `celldOnly`.
+- **`test/workerd-matrix.test.ts` fails after a `workerd` bump.** Copy the new release's
+  `src/workerd/io/compatibility-date.capnp` into `conformance/workerd-compat-flags.capnp` under a
+  header naming it (`git rev-parse v<release>:src/workerd/io/compatibility-date.capnp` gives the
+  blob), give each new flag a status in `conformance/compat-flags.ts`, then run
+  `npx tsx conformance/workerd-matrix.ts`, which writes the flag table and the page.
 - **Goldens recorded on another celld version disagree.** Bump `CELLD_VERSION` in
   `scripts/interop-env.sh` and re-record `conformance/golden/` together.
 - **`cron` takes a real minute.** It waits for a minute boundary, because `workerd serve`'s

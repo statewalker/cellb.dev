@@ -102,7 +102,11 @@ As `workerd serve` does for a wrangler project (`cli/wrangler.rs`):
   workerd's records (`meta`, one record per step it reached, its pending events and its history)
   in its cell, with its alarm, so it survives a restart of the runtime.
 - The binding is workerd's `cloudflare-internal:workflows-api` over the engine's `WorkflowBinding`
-  entrypoint.
+  entrypoint (a `WorkflowImpl`, `[object WrappedBinding]`).
+- `ctx.exports.<Class>` of a Workflow's class is a binding of that Workflow, an object of its own
+  (`ctx.exports.ReportBuilder !== env.REPORTS`, with the same methods), after the
+  `WorkerEntrypoint` classes. A `WorkflowEntrypoint` class no Workflow is declared of has no entry,
+  nor does the engine's class.
 - Errors cross between the Worker, the binding, the instances and `run()` as across workerd's
   RPC, each side writing them in its own Worker's error serialization. The engine is a Worker of
   its own dated 2026-01-01, so legacy whatever the project says: what an instance or a `step`
@@ -147,3 +151,6 @@ Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node 
   storage; the instance completes, and the step it had completed does not run again;
 - `error-serialization-workflows` and `-enhanced`: errors a step returns and throws, and the one
   `run()` throws, without and with `enhanced_error_serialization`.
+- `workflow-exports`: `ctx.exports` of a project with a declared Workflow, a `WorkflowEntrypoint`
+  class no Workflow is declared of, and KV, D1, Queues and cron (whose services' classes are not
+  there), and instances created through `ctx.exports.<Class>`.

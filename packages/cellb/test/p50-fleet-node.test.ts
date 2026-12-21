@@ -102,6 +102,35 @@ describe("P50 cellb serve: a fleet node", () => {
     }
   }, 60_000);
 
+  it("two nodes on one bucket serve a KV namespace, workerd's service, from its one owner", async () => {
+    // KV's namespaces are workerd's KVNamespace objects (`workerd-state:kv:KVNamespace`, a
+    // storage name with colons): b's call for a's namespace crosses celld's peer tunnel to a.
+    const store = memoryObjectStore();
+    const dir = join(examples, "kv");
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    try {
+      expect((await fetch(`${a.url}/k`, { method: "PUT", body: "from a" })).status).toBe(204);
+      const r = await fetch(`${b.url}/k`);
+      expect([r.status, await r.text()]).toEqual([200, "from a"]);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  }, 60_000);
+
   it("a request sent on a kept-alive connection as the node leaves is answered (statewalker/cellb.dev#222)", async () => {
     const http = await import("node:http");
     const store = memoryObjectStore();

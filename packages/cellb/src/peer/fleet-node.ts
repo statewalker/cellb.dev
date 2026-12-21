@@ -32,17 +32,11 @@ import {
 } from "../telemetry/index.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { withUpgrade } from "../ws/upgrade.js";
+import { wireReason } from "../ws/workers-fetch.js";
 import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";
 import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
-
-/**
- * The reason phrase a response's status line carries: its status text, the bytes the host holds
- * (the UTF-8 of Worker code's text, as workerd sends it), else Node's own for the status.
- */
-const reasonOf = (r: Response): string | undefined =>
-  r.statusText && /^[\t\x20-\x7e\x80-\xff]*$/.test(r.statusText) ? r.statusText : undefined;
 
 /**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
@@ -94,7 +88,11 @@ export interface FleetNodeOptions {
   format?: "celld" | "workerd";
   /** The cluster's key, for the workerd format. */
   clusterKey?: string;
-  /** The node's own messages (the deprecation warning of a celld fleet); default console.warn. */
+  /**
+   * The node's own messages: the deprecation warning of a celld fleet (default console.warn), and
+   * the project host's diagnostics, such as what stays behind of the data CellB 0.29 left in the
+   * bucket (default stderr).
+   */
   log?: (message: string) => void;
   /**
    * The engine that runs the project's `containers` classes (their images under
@@ -244,6 +242,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -309,7 +308,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
       });
       const cookies = r.headers.getSetCookie?.() ?? [];
       if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, reasonOf(r), out);
+      res.writeHead(r.status, wireReason(r), out);
       if (r.body) for await (const chunk of r.body) res.write(chunk);
       res.end();
     } catch (e) {
@@ -439,6 +438,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -522,7 +522,7 @@ async function serveRuntime(
       });
       const cookies = r.headers.getSetCookie?.() ?? [];
       if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, reasonOf(r), out);
+      res.writeHead(r.status, wireReason(r), out);
       if (r.body) for await (const chunk of r.body) res.write(chunk);
       res.end();
     } catch (e) {

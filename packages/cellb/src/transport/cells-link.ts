@@ -4,6 +4,7 @@ import type { DurableObjectId } from "../core/id.js";
 import type { ObjectEndpoint } from "../core/namespace.js";
 import type { ValueCodec } from "../ports.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import { withStatusText } from "../ws/workers-fetch.js";
 
 /** Control headers that mark internal requests on a cells-http link (see cells-http.ts). */
 export const H = {
@@ -81,7 +82,7 @@ export function httpEndpoint(
           { [H.kind]: "fetch", ...base, ...(cookie ? { [H.cookie]: cookie } : {}) },
           { detach: true },
         ),
-      ).then(restoreSetCookies);
+      ).then(restoreTunnelled);
     },
     async call(method, args) {
       const res = await post(
@@ -125,15 +126,20 @@ export function withScheme(req: Request): Request {
 
 /**
  * The object's Set-Cookie back on its answer, from H.setCookie (`cellsHttpHandler` carries it so:
- * a browser drops `Set-Cookie` from every Response it builds). The headers are replaced, not the
+ * a browser drops `Set-Cookie` from every Response it builds), and its reason phrase from
+ * H.statusText (one its status line would not carry as it is). The headers are replaced, not the
  * Response, so its body and status stay as they are.
  */
-function restoreSetCookies(res: Response): Response {
+function restoreTunnelled(res: Response): Response {
   const tunnelled = res.headers.get(H.setCookie);
-  if (tunnelled === null) return res;
+  const reason = res.headers.get(H.statusText);
+  if (tunnelled === null && reason === null) return res;
   const headers = new Headers();
-  for (const [k, v] of res.headers) if (k !== H.setCookie) headers.append(k, v);
-  for (const c of tunnelled.split(",")) if (c) headers.append("set-cookie", decodeURIComponent(c));
+  for (const [k, v] of res.headers)
+    if (k !== H.setCookie && k !== H.statusText) headers.append(k, v);
+  if (tunnelled !== null)
+    for (const c of tunnelled.split(","))
+      if (c) headers.append("set-cookie", decodeURIComponent(c));
   Object.defineProperty(res, "headers", { value: headers, configurable: true, enumerable: true });
-  return res;
+  return reason === null ? res : withStatusText(res, decodeURIComponent(reason));
 }

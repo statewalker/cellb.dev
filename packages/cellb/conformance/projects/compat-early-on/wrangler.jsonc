@@ -1,0 +1,16 @@
+{
+  // The same date with the flags turned on by name, and nodejs_als alone
+  // (statewalker/cellb.dev#274).
+  "name": "compat-early-on",
+  "main": "index.js",
+  "compatibility_date": "2022-01-01",
+  "compatibility_flags": [
+    "global_navigator",
+    "enable_navigator_language",
+    "websocket_standard_binary_type",
+    "delete_all_deletes_alarm",
+    "nodejs_als"
+  ],
+  "durable_objects": { "bindings": [{ "name": "ALARMED", "class_name": "Alarmed" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alarmed"] }]
+}

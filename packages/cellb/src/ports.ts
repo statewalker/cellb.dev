@@ -170,6 +170,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    */
   has?(cellKey: string): boolean;
   /**
+   * Whether the store holds the cell `cellKey`, from its own listing, without opening (and so
+   * creating) it: a store that keeps cells in LTX files of this node's (a browser's `ltx`
+   * directory), where `has` cannot answer at once. Asked as `CellStorage.holds` is.
+   */
+  holds?(cellKey: string): Promise<boolean>;
+  /**
    * Removes a database the runtime kept for itself (`__cellb/…`, as `__cellb/cron`) with its
    * journal and WAL, once what it held moved elsewhere. A store without it keeps the file.
    */
@@ -308,5 +314,10 @@ export interface CellStorage {
   ownership?: Lease;
   /** Where R2 bindings keep their objects (a celld fleet bucket, in celld's layout). */
   objects?: ObjectStore;
+  /**
+   * Whether the storage holds the cell `cellKey`, written by any node: found from the storage's
+   * own listing, neither opening nor claiming the cell (an open only to look would create it).
+   */
+  holds?(cellKey: string): Promise<boolean>;
   close?(): Promise<void>;
 }

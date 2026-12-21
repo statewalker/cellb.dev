@@ -480,6 +480,10 @@ export function celldBucket(store: ObjectStore & { close?(): void }, opts: Celld
     backup: durability,
     /** The fleet bucket itself (R2 objects live directly in it, under `r2/<bucket>/`). */
     objects: store,
+    /** Whether the bucket holds the cell: its ownership record or LTX, by any node. */
+    async holds(cellKey: string) {
+      return (await store.list(`cells/${scopeOf(cellKey)}/`, { limit: 1 })).length > 0;
+    },
     /**
      * The address celld nodes reach this node at (its celld peer server): published in the
      * node record now, so celld routes requests for our cells here instead of refusing them.

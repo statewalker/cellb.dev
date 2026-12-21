@@ -40,8 +40,10 @@ export {
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";
 export {
+  CachelessRedirectErrorWorkersRequest,
   CachelessWorkersRequest,
   PedanticWorkersResponse,
+  RedirectErrorWorkersRequest,
   WorkersRequest,
   WorkersResponse,
   workersFetch,

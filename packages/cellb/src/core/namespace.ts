@@ -5,12 +5,11 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
-import { copyHostHeaders, presentHeaders } from "../ws/fetch-text.js";
 import {
+  fetchThrough,
   hostRequest,
-  presentRequest,
-  presentResponse,
-  WorkersRequest,
+  type RedirectPolicy,
+  receivedRequest,
 } from "../ws/workers-fetch.js";
 import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
@@ -76,7 +75,7 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(presentRequest(closingWith(req, h.closing)))),
+              async () => responseOf(obj.fetch(receivedRequest(closingWith(req, h.closing)))),
               (r, root) => root.push("http.response.status_code", r.status),
             );
             res = r;
@@ -234,10 +233,17 @@ const NO_JURISDICTIONS = "Jurisdiction restrictions are not implemented in worke
 export class DurableObjectNamespace {
   readonly #key: string;
   readonly #endpoint: (id: DurableObjectId) => () => ObjectEndpoint;
+  readonly #redirects?: RedirectPolicy;
 
-  constructor(namespaceKey: string, endpoint: (id: DurableObjectId) => () => ObjectEndpoint) {
+  /** `redirects`: the compatibility flags its stubs' `fetch` follows redirects under. */
+  constructor(
+    namespaceKey: string,
+    endpoint: (id: DurableObjectId) => () => ObjectEndpoint,
+    redirects?: RedirectPolicy,
+  ) {
     this.#key = namespaceKey;
     this.#endpoint = endpoint;
+    this.#redirects = redirects;
   }
   idFromName(name: string): DurableObjectId {
     return idFromName(this.#key, name);
@@ -249,7 +255,7 @@ export class DurableObjectNamespace {
   /** workerd's `jurisdiction()`: none (null, undefined) is this namespace; any other refused. */
   jurisdiction(jurisdiction?: string | null): DurableObjectNamespace {
     if (jurisdiction != null) throw new Error(NO_JURISDICTIONS);
-    return new DurableObjectNamespace(this.#key, this.#endpoint);
+    return new DurableObjectNamespace(this.#key, this.#endpoint, this.#redirects);
   }
   idFromString(hex: string): DurableObjectId {
     return validateId(this.#key, hex);
@@ -260,12 +266,12 @@ export class DurableObjectNamespace {
   }
   get(id: DurableObjectId, opts?: GetDurableObjectOptions): DurableObjectStub {
     checkRetryOptions(opts?.retry, "get");
-    return createStub(id, this.#endpoint(id));
+    return createStub(id, this.#endpoint(id), this.#redirects);
   }
   getByName(name: string, opts?: GetDurableObjectOptions): DurableObjectStub {
     checkRetryOptions(opts?.retry, "getByName");
     const id = this.idFromName(name);
-    return createStub(id, this.#endpoint(id));
+    return createStub(id, this.#endpoint(id), this.#redirects);
   }
 }
 
@@ -297,28 +303,12 @@ export function runInDurableObject<T>(
   return ep?.ready ? ep.ready.then(run) : run();
 }
 
-const IMMUTABLE = "Can't modify immutable headers.";
-
-/**
- * A stub's response, whose headers are immutable as workerd makes them (a response received
- * over a subrequest): set(), append() and delete() throw. Its headers are read as they were.
- */
-function withImmutableHeaders(res: Response): Response {
-  presentResponse(res); // workerd's Response (statewalker/cellb.dev#530)
-  if (res.status === 101) return res; // a WebSocket's: the runtime hands it on as it is
-  const headers = presentHeaders(copyHostHeaders(res.headers));
-  for (const m of ["set", "append", "delete"] as const)
-    Object.defineProperty(headers, m, {
-      value() {
-        throw new TypeError(IMMUTABLE);
-      },
-    });
-  Object.defineProperty(res, "headers", { value: headers, configurable: true });
-  return res;
-}
-
 /** Stub = Proxy: `fetch` → fetch handler, any other property → JS-RPC call (an RpcPromise). */
-function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): DurableObjectStub {
+function createStub(
+  id: DurableObjectId,
+  endpoint: () => ObjectEndpoint,
+  redirects?: RedirectPolicy,
+): DurableObjectStub {
   const target = { id, name: id.name };
   // Only id and name are own enumerable keys, as in workerd and celld: Object.keys(stub) is
   // [id, name], and two stubs of one object are deep-equal.
@@ -334,16 +324,17 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
         if (protocol !== "http:" && protocol !== "https:")
           return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
       }
-      // workerd's Request: headers of any text (statewalker/cellb.dev#530), and the WebSocket
-      // upgrade that browsers strip from new Request() (forbidden headers) carried over.
-      const sent = new WorkersRequest(input as any, init);
-      // Cloudflare's `cf` request property (RequestInit.cf or Request#cf) is not part of
-      // the Fetch standard: re-attach it so objects can read `request.cf`.
-      const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
-      if (cf !== undefined) Object.defineProperty(sent, "cf", { value: cf, enumerable: true });
-      // To the object as the host holds it (its own transport, another node's): the bytes.
-      return tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))).then(
-        withImmutableHeaders,
+      // workerd's Request: headers of any text (statewalker/cellb.dev#530), the WebSocket
+      // upgrade that browsers strip from new Request() (forbidden headers) carried over, and its
+      // `cf`. To the object as the host holds it (its own transport, another node's): the bytes,
+      // each redirect it answers followed as the request asks (statewalker/cellb.dev#532). The
+      // answer as workerd's caller reads it: the reason phrase it was sent with, the request's
+      // URL, immutable headers (statewalker/cellb.dev#274).
+      return fetchThrough(
+        input,
+        init,
+        (sent) => tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))),
+        redirects,
       );
     },
   });

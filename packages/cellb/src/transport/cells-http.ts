@@ -8,7 +8,7 @@ import { isServiceCall, serveServiceCall } from "../project/service-bindings.js"
 import { v8Codec } from "../v8/codec.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withHeaders, withUpgrade } from "../ws/upgrade.js";
-import { hostResponse } from "../ws/workers-fetch.js";
+import { hostResponse, incomingRequest, lineCarries, reasonPhrase } from "../ws/workers-fetch.js";
 import {
   control,
   H,
@@ -99,11 +99,14 @@ export function cellsHttpHandler(
           );
         }
         // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
-        const res = hostResponse(await stub.fetch(inner)) as Response & {
-          webSocket?: CfWebSocket | null;
-        };
-        // Its Set-Cookie, carried as H.setCookie (a browser drops it from a rebuilt Response).
-        if (res.status !== 101 || !res.webSocket) return tunnelSetCookies(res);
+        // A request that arrived: the stub hands a redirect back (statewalker/cellb.dev#532).
+        const answer = await stub.fetch(incomingRequest(inner));
+        const res = hostResponse(answer) as Response & { webSocket?: CfWebSocket | null };
+        // Its Set-Cookie, carried as H.setCookie (a browser drops it from a rebuilt Response), and
+        // its reason phrase as H.statusText where the status line would not carry it as it is (an
+        // empty one, statewalker/cellb.dev#274).
+        if (res.status !== 101 || !res.webSocket)
+          return tunnelSetCookies(res, reasonPhrase(answer));
         if (opts.passUpgrades && !wsId) return res;
         if (!wsId || !opts.onUpgrade)
           throw new Error("WebSocket upgrade cannot cross this link (no control channel)");
@@ -195,13 +198,18 @@ async function restoreScheme(req: Request): Promise<Request> {
   return keepUpgrade(req, await withUrl(req, url));
 }
 
-/** The Set-Cookie values of a response as one H.setCookie header (status 101 left as it is). */
-function tunnelSetCookies(res: Response): Response {
+/**
+ * The Set-Cookie values of a response as one H.setCookie header (status 101 left as it is), and
+ * its reason phrase as H.statusText if one is given that the status line does not carry as it is.
+ */
+function tunnelSetCookies(res: Response, reason?: string): Response {
   const cookies = res.status === 101 ? [] : (res.headers.getSetCookie?.() ?? []);
-  if (!cookies.length) return res;
+  const tunnelReason = reason !== undefined && !lineCarries(reason);
+  if (!cookies.length && !tunnelReason) return res;
   const headers = new Headers();
   for (const [k, v] of res.headers) if (k !== "set-cookie") headers.append(k, v);
-  headers.set(H.setCookie, cookies.map(encodeURIComponent).join(","));
+  if (cookies.length) headers.set(H.setCookie, cookies.map(encodeURIComponent).join(","));
+  if (tunnelReason) headers.set(H.statusText, encodeURIComponent(reason));
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 

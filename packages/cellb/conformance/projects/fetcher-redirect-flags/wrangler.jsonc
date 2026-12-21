@@ -1,0 +1,10 @@
+{
+  "name": "fetcher-redirect-flags",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  // A Fetcher's redirects under the flags that change them (statewalker/cellb.dev#532).
+  "compatibility_flags": ["fetch_redirect_error", "retain_authorization_on_cross_origin_redirect"],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "durable_objects": { "bindings": [{ "name": "OBJ", "class_name": "Obj" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Obj"] }]
+}

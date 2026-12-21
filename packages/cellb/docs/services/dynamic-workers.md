@@ -98,9 +98,11 @@ does not protect.
   `module.exports`, and an import of it gives `module.exports` as the default export.
 - `globalOutbound: null` makes its global `fetch()` throw; a Fetcher as `globalOutbound` receives
   its fetches instead.
-- Its `ctx.exports` holds its own `WorkerEntrypoint` classes; `getEntrypoint(name, { props })`
-  passes `props` to `ctx.props`, and `getDurableObjectClass(name, { props })` gives them to each
-  facet made of the class.
+- Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`);
+  `getEntrypoint(name, { props })` passes `props` to `ctx.props`, and
+  `getDurableObjectClass(name, { props })` gives them to each facet made of the class. A response
+  it answers without a status text reaches the caller with workerd's reason phrase
+  (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
 - Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
   `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
   `clearImmediate`), `cache_option_enabled` (a `RequestInit`'s `cache` is refused without it)

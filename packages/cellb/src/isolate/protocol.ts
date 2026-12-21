@@ -20,11 +20,28 @@ import {
   STUB,
 } from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
-import { byteEntries, presentHeaders } from "../ws/fetch-text.js";
+import {
+  byteEntries,
+  immutableHeaders,
+  isImmutableHeaders,
+  presentHeaders,
+} from "../ws/fetch-text.js";
 import type { Frame } from "../ws/frames.js";
 import { CellsResponse, CfWebSocket, takeClientEnd } from "../ws/server.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
-import { hostRequest, hostResponse, presentRequest, presentResponse } from "../ws/workers-fetch.js";
+import {
+  hasStatusText,
+  hostRedirectOf,
+  hostRequest,
+  hostResponse,
+  incomingRequest,
+  presentRequest,
+  presentResponse,
+  presentSentResponse,
+  redirectModeOf,
+  withRedirectMode,
+  withStatusText,
+} from "../ws/workers-fetch.js";
 
 /**
  * Isolation for loaded Workers (celld runs each in its own V8 isolate): the loaded code runs
@@ -91,10 +108,12 @@ export async function hostPort(
     side: "initiator",
     maxPorts: maxPorts(),
     onPort(p, meta) {
-      const m = meta as { kind?: string; url: string; id: number } | undefined;
+      const m = meta as
+        | { kind?: string; url: string; id: number; redirect?: RequestRedirect }
+        | undefined;
       if (m?.kind === "body") return bodies.serve(p, m.id);
       if (m?.kind !== "outbound" || !outbound) return false;
-      serveFetch(p, m.url, outbound);
+      serveFetch(p, m.url, outbound, false, m.redirect);
       return true;
     },
   });
@@ -124,10 +143,18 @@ export function isolatePort(
     side: "responder",
     maxPorts: maxPorts(),
     onPort(p, meta) {
-      const m = meta as { kind?: string; target: FetchTarget; url: string; id: number } | undefined;
+      const m = meta as
+        | {
+            kind?: string;
+            target: FetchTarget;
+            url: string;
+            id: number;
+            redirect?: RequestRedirect;
+          }
+        | undefined;
       if (m?.kind === "body") return bodies.serve(p, m.id);
       if (m?.kind === "fetch") {
-        serveFetch(p, m.url, (r) => fetch(m.target, r), true);
+        serveFetch(p, m.url, (r) => fetch(m.target, r), true, m.redirect);
         return true;
       }
       if (m?.kind === "upgrade") {
@@ -146,17 +173,21 @@ export function isolatePort(
 }
 
 /**
- * A fetch over a new port of `mux`; the URL rides in the meta (the HTTP/1.1 wire drops its scheme).
+ * A fetch over a new port of `mux`; the URL rides in the meta (the HTTP/1.1 wire drops its scheme),
+ * and so does the redirect mode Worker code reads (statewalker/cellb.dev#532).
  * The wire carries the bytes the host holds; Worker code reads the answer as workerd's Response
- * (statewalker/cellb.dev#530).
+ * (statewalker/cellb.dev#530), its status text the reason phrase it was sent with, an empty one
+ * too (statewalker/cellb.dev#274).
  */
 async function fetchOver(mux: PortMux, meta: object, req: Request): Promise<Response> {
   const sent = hostRequest(req);
-  return presentResponse(
+  return presentSentResponse(
     await fetchOverDuplex(
       (input) =>
         (async function* () {
-          yield* duplexOverPort(await mux.openPort({ ...meta, url: sent.url }))(input);
+          yield* duplexOverPort(
+            await mux.openPort({ ...meta, url: sent.url, redirect: redirectModeOf(req) }),
+          )(input);
         })(),
       sent,
     ),
@@ -164,23 +195,28 @@ async function fetchOver(mux: PortMux, meta: object, req: Request): Promise<Resp
 }
 
 /**
- * Serves the fetch on port `p` (its URL from the meta) with `fetch`. An error crosses with its
- * own properties; with its stack only when `includeErrorStack` (webrun-http-streams leaves it
- * out of the error header by default). The isolate sets it, so the host sees where loaded code
- * threw; the host does not, so loaded code never sees the host's frames and file paths.
+ * Serves the fetch on port `p` (its URL and redirect mode from the meta) with `fetch`. An error
+ * crosses with its own properties; with its stack only when `includeErrorStack`
+ * (webrun-http-streams leaves it out of the error header by default). The isolate sets it, so the
+ * host sees where loaded code threw; the host does not, so loaded code never sees the host's
+ * frames and file paths.
  */
 function serveFetch(
   p: MessageTarget,
   url: string,
   fetch: (req: Request) => Promise<Response>,
   includeErrorStack = false,
+  redirect?: RequestRedirect,
 ) {
   serveDuplexOverPort(
     p,
     serveFetchOverDuplex(
       (req) =>
         withUrl(req, url)
-          .then((r) => fetch(presentRequest(r)))
+          // The mode the sender's Worker code reads: a request delivered to the isolate arrived
+          // ("manual"), so its stubs hand a redirect back to the caller's, which follows it
+          // (statewalker/cellb.dev#532).
+          .then((r) => fetch(withRedirectMode(presentRequest(r), redirect)))
           .then(hostResponse)
           .catch(throwOwn),
       { includeErrorStack },
@@ -259,7 +295,7 @@ async function upgradeOver(mux: PortMux, meta: object, req: Request): Promise<Re
             ),
           );
         resolve(
-          presentResponse(
+          presentSentResponse(
             new Response(nullBody(head.status) ? null : head.body, {
               status: head.status,
               statusText: head.statusText,
@@ -284,8 +320,10 @@ function serveUpgrade(
 ) {
   // A browser drops `Upgrade` and `Sec-WebSocket-*` from `new Request()`: carried over here.
   const headers = new Headers(meta.headers);
-  const req = presentRequest(
-    carryWebSocketHeaders(headers, new Request(meta.url, { method: meta.method, headers })),
+  const req = incomingRequest(
+    presentRequest(
+      carryWebSocketHeaders(headers, new Request(meta.url, { method: meta.method, headers })),
+    ),
   );
   const answer = (head: UpgradeHead, transfer: Transferable[] = []) => {
     try {
@@ -394,8 +432,14 @@ class Bodies {
  * when read. Anything else is returned as it is.
  */
 function toWire(v: unknown, bodies: Bodies): unknown {
-  // The bytes the host holds, whichever class presents them (fetch-text.ts).
-  if (v instanceof NativeHeaders) return { [WIRE]: "headers", entries: byteEntries(v) };
+  // The bytes the host holds, whichever class presents them (fetch-text.ts); Headers Worker code
+  // cannot change stay so (workerd keeps their guard, statewalker/cellb.dev#274).
+  if (v instanceof NativeHeaders)
+    return {
+      [WIRE]: "headers",
+      entries: byteEntries(v),
+      ...(isImmutableHeaders(v) ? { immutable: true } : {}),
+    };
   if (v instanceof NativeReadableStream) return { [WIRE]: "stream", body: bodies.add(v) };
   if (v instanceof NativeResponse) {
     if ((v as { webSocket?: unknown }).webSocket)
@@ -403,12 +447,13 @@ function toWire(v: unknown, bodies: Bodies): unknown {
         "A WebSocket response cannot be passed in an RPC call; return it from fetch().",
         "DataCloneError",
       );
+    // As workerd serializes one: its status text if it has one (an empty one too), no URL.
     const res = hostResponse(v);
     return {
       [WIRE]: "response",
       status: res.status,
       statusText: res.statusText,
-      url: res.url,
+      ...(res.statusText === "" && hasStatusText(v) ? { emptyStatusText: true } : {}),
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
     };
@@ -420,7 +465,9 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       url: req.url,
       method: req.method,
       headers: [...req.headers],
-      redirect: req.redirect,
+      redirect: hostRedirectOf(v),
+      // The mode Worker code reads (an incoming request's "manual", statewalker/cellb.dev#532).
+      mode: redirectModeOf(v),
       body: req.body ? bodies.add(req.body) : null,
     };
   }
@@ -468,8 +515,10 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
   const body = (id: number | null) => (id === null ? null : remoteBody(mux, id, release));
   switch (v[WIRE]) {
     // Worker code reads them as workerd's (statewalker/cellb.dev#530).
-    case "headers":
-      return presentHeaders(new Headers(v.entries));
+    case "headers": {
+      const headers = presentHeaders(new Headers(v.entries));
+      return v.immutable ? immutableHeaders(headers) : headers;
+    }
     case "stream":
       return body(v.body);
     case "response": {
@@ -492,18 +541,21 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
       }
-      if (v.url) Object.defineProperty(res, "url", { value: v.url, enumerable: true });
-      return presentResponse(res);
+      presentResponse(res);
+      return v.emptyStatusText ? withStatusText(res, "") : res;
     }
     case "request":
-      return presentRequest(
-        new Request(v.url, {
-          method: v.method,
-          headers: v.headers,
-          redirect: v.redirect,
-          body: body(v.body),
-          duplex: "half",
-        } as RequestInit),
+      return withRedirectMode(
+        presentRequest(
+          new Request(v.url, {
+            method: v.method,
+            headers: v.headers,
+            redirect: v.redirect,
+            body: body(v.body),
+            duplex: "half",
+          } as RequestInit),
+        ),
+        v.mode,
       );
   }
   return v;

@@ -12,6 +12,7 @@ import {
   rpcPromise,
 } from "../core/handles.js";
 import { type CompatConfig, enhancedErrorSerialization } from "../project/compat-flags.js";
+import { type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
 import { commonJsModule } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
@@ -254,9 +255,12 @@ export function workerLoader(
     classes?: ModuleLoader;
     /** The loading Worker's `enhanced_error_serialization`: how its arguments cross. */
     enhancedErrors?: boolean;
+    /** The loading Worker's compatibility flags its entrypoints' `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
   } = {},
 ) {
   const parentEnhanced = !!opts.enhancedErrors;
+  const LoaderRequest = requestClassOf(opts.redirects);
   // With isolated loading, Durable Object classes (facets) still load in this realm.
   const classCache = new Map<string, Promise<{ module: Record<string, unknown>; env: unknown }>>();
   type Loaded = {
@@ -316,7 +320,7 @@ export function workerLoader(
               if (own === p) own = undefined;
             });
             const env = code.env ?? {};
-            const exports = ctxExports(module, env, loadedEnhancedErrors(code));
+            const exports = ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code));
             return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
@@ -448,13 +452,19 @@ export function workerLoader(
                   // Boxed, so awaiting the load does not await the call: calls on its
                   // RpcPromise are pipelined.
                   const run = loaded().then((l) => {
-                    const stub = entrypointStub(l.module[name], l.env, options.props, l.exports, {
-                      args: parentEnhanced,
-                      results: loadedEnhancedErrors(l.code),
-                    });
+                    const stub = entrypointStub(
+                      l.module[name],
+                      l.env,
+                      options.props,
+                      l.exports,
+                      opts.redirects,
+                      { args: parentEnhanced, results: loadedEnhancedErrors(l.code) },
+                    );
+                    // The loading Worker's Request, which checks its `redirect` and keeps a
+                    // buffer to send again on a redirect (statewalker/cellb.dev#532).
                     const request =
                       prop === "fetch"
-                        ? new Request(args[0] as RequestInfo, args[1] as RequestInit)
+                        ? new LoaderRequest(args[0] as RequestInfo, args[1] as RequestInit)
                         : undefined;
                     return {
                       r: traced(l, request ? { request } : { rpcMethod: String(prop) }, () =>
