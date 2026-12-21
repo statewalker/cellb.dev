@@ -24,8 +24,9 @@ import { deserialize } from "../v8/serialize.js";
  * - an entry or a message that cannot be read as CellB kept it (a value's file gone or cut
  *   short, metadata or a body that does not parse);
  * - one workerd's service refuses (`RefusedRow`: a 4xx answer but a timeout or a rate limit);
- * - on a bucket, a value over workerd KV's inline limit (64 KiB): workerd's KV service keeps
- *   such values as blobs on its own disk, which a node of a fleet keeps to itself (in memory);
+ * - where several nodes or threads share the store (a bucket, the LTX log the threads of
+ *   `startProjectShards` share), a value over workerd KV's inline limit (64 KiB): workerd's KV
+ *   service keeps such values as blobs in the files of the node or thread that wrote them;
  * - messages on their way to another queue (dead-letter, redrive) or purged while out with a
  *   consumer: they were not pending.
  *
@@ -39,10 +40,11 @@ import { deserialize } from "../v8/serialize.js";
  *
  * In a data directory the cells are files of this node: `migrateCelldKv` and
  * `migrateCelldQueue` open them directly, once `has` found them (cheap: no cell opened). In a
- * bucket they are the runtime's, owned by one node at a time: the move runs inside the old cell
- * (`CelldKvCell.moveKv`, `CelldQueueCell.moveQueue`), opened under the bucket's ownership once
- * the bucket's own listing found it (`CellStorage.holds`: opening a cell only to look would
- * create it).
+ * bucket, or an LTX store (a FilesApi's LTX log, a browser's `ltx` directory), they are the
+ * runtime's, a bucket's owned by one node at a time: the move runs inside the old cell
+ * (`CelldKvCell.moveKv`, `CelldQueueCell.moveQueue`), opened through the runtime once the
+ * store's own listing found it (`CellStorage.holds`, `OpenCellSql.holds`: opening a cell only to
+ * look would create it).
  */
 
 const KV_NS = "cells:v1:kv:__KvNamespace";
