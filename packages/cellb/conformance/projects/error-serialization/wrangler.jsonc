@@ -1,0 +1,12 @@
+{
+  // Before 2026-04-21: V8's native error encoding (legacy).
+  "name": "error-serialization",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": { "bindings": [{ "name": "OBJ", "class_name": "Obj" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Obj"] }],
+  "queues": {
+    "producers": [{ "binding": "QUEUE", "queue": "errors" }],
+    "consumers": [{ "queue": "errors", "max_batch_timeout": 1 }]
+  }
+}

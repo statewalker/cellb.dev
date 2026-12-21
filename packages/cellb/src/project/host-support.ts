@@ -96,6 +96,12 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_global_navigator",
   "enable_navigator_language",
   "disable_navigator_language",
+  // An incoming request's signal aborts when its client goes away (on from 2026-11-17), and
+  // subrequests made with the request take it (by flag; requestSignalFlagsOf).
+  "enable_request_signal",
+  "disable_request_signal",
+  "request_signal_passthrough",
+  "no_request_signal_passthrough",
   // A Durable Object's cross-request promises wait for its blockConcurrencyWhile() sections.
   "handle_cross_request_promise_resolution",
   "no_handle_cross_request_promise_resolution",
@@ -112,9 +118,13 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   "no_fetch_redirect_error",
   "strip_authorization_on_cross_origin_redirect",
   "retain_authorization_on_cross_origin_redirect",
-  // A Request's methods (all of kj's upper-cased, from 2024-10-14) and `cache` modes ("no-store"
-  // from 2024-11-11, "no-cache" from 2025-08-07, "reload" by flag), and the `cf.cacheControl` a
-  // mode sends (none from 2026-11-17).
+  // Errors cross structuredClone(), storage, queues, attachments and RPC in workerd's own
+  // encoding (on from 2026-04-21; enhancedErrorSerialization), else V8's.
+  "enhanced_error_serialization",
+  "legacy_error_serialization",
+  // A Request's methods (all of kj's upper-cased, from 2024-10-14) and `cache` modes (the field
+  // refused before 2024-11-11, then "no-store"; "no-cache" from 2025-08-07, "reload" by flag),
+  // and the `cf.cacheControl` a mode sends (none from 2026-11-17).
   "upper_case_all_http_methods",
   "no_upper_case_all_http_methods",
   "cache_option_enabled",

@@ -34,7 +34,43 @@ export interface PutConditions {
   ifMatch?: string;
 }
 
+/**
+ * A store's refusal of a call, with the status and code it answered (S3's `<Code>`:
+ * `NoSuchUpload`, `InvalidPart`, `EntityTooSmall`…), which a `bucket` service answers as is.
+ */
+export class ObjectStoreRefusal extends Error {
+  readonly status: number;
+  readonly code: string;
+  // No parameter properties: the sources also run under Node's type stripping (test/p40).
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ObjectStoreRefusal";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * S3's multipart uploads, on a store that makes them (an S3-compatible bucket): what a workerd
+ * cluster's `bucket` service asks of the cluster's bucket for R2's multipart uploads and for a
+ * write over 8 MiB (cluster/client.rs `S3Multipart`). A refusal is an `ObjectStoreRefusal`.
+ */
+export interface MultipartUploads {
+  /** Starts an upload of `key`, whose object gets `attrs`: its ID. */
+  begin(key: string, attrs?: ObjectAttributes): Promise<string>;
+  /** Uploads part `n` (1 to 10,000) of `upload`, replacing any before: its ETag, unquoted. */
+  part(key: string, upload: string, n: number, body: Uint8Array): Promise<string>;
+  /** Writes the object of `upload` from `parts` (numbers ascending, ETags): its ETag. */
+  complete(key: string, upload: string, parts: [number, string][]): Promise<string>;
+  /** Drops `upload` and its parts. */
+  abort(key: string, upload: string): Promise<void>;
+  /** The parts of `upload` so far, ascending: number, ETag unquoted, size. */
+  parts(key: string, upload: string): Promise<{ part: number; etag: string; size: number }[]>;
+}
+
 export interface ObjectStore {
+  /** S3's multipart uploads, where the store makes them. */
+  readonly uploads?: MultipartUploads;
   get(key: string): Promise<StoredObject | undefined>;
   /** Returns the new etag; throws PreconditionFailedError when a condition fails. */
   put(

@@ -1,0 +1,7 @@
+{
+  // A date with the flag on, turned off by its disable flag: `cache` is refused again.
+  "name": "cache-option-off",
+  "main": "index.js",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["cache_option_disabled"]
+}

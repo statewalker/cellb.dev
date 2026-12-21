@@ -35,6 +35,7 @@ export interface ObjectEndpoint {
 export function localEndpoint(
   host: () => ObjectHost,
   ready?: () => Promise<void> | undefined,
+  enhancedErrors = false,
 ): () => ObjectEndpoint {
   return () => {
     const wait = ready?.();
@@ -49,7 +50,8 @@ export function localEndpoint(
         return endpointOf(host()).fetch(req);
       },
       call: async (method, args) => {
-        const copied = cross(args); // the arguments as they are now, as for an open cell
+        // the arguments as they are now, as for an open cell
+        const copied = cross(args, undefined, undefined, enhancedErrors);
         await wait;
         return deliverCall(host(), method, copied);
       },
@@ -64,9 +66,10 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
       // The caller's span, before the event starts in the object's own async context.
       const parent = currentSpanContext();
       return byCodeError(
+        h,
         h.deliver(async (obj) => {
           if (typeof obj.fetch !== "function")
-            throw new Error("Handler does not export a fetch() function.");
+            throw failedIn(h, new Error("Handler does not export a fetch() function."));
           let res: Response;
           try {
             const r = await h.traced(
@@ -78,50 +81,78 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             res = r;
           } catch (e) {
             // workerd: the stub's fetch() rejects with the object's error, as it crossed.
-            throw crossedError(e);
+            throw failedIn(h, e);
           }
           // A WebSocket answer to a request that did not ask for one fails (workerd):
           // the stub rejects with workerd's TypeError and the server end sees an abnormal close.
           const ws = (res as { webSocket?: unknown }).webSocket;
           if (res.status === 101 && ws && req.headers.get("upgrade")?.toLowerCase() !== "websocket")
-            throw new TypeError(
-              'Worker tried to return a WebSocket in a response to a request which did not contain the header "Upgrade: websocket".',
+            throw failedIn(
+              h,
+              new TypeError(
+                'Worker tried to return a WebSocket in a response to a request which did not contain the header "Upgrade: websocket".',
+              ),
             );
           return res;
         }),
       );
     },
-    call: async (method, args) => deliverCall(h, method, cross(args)),
+    call: async (method, args) =>
+      deliverCall(h, method, cross(args, undefined, undefined, h.enhancedErrors)),
   };
 }
 
 async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
   const parent = currentSpanContext();
   const r = await byCodeError(
+    h,
     h.deliver((obj) => {
       const m = obj[method];
       if (typeof m !== "function")
-        throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
+        throw failedIn(
+          h,
+          new TypeError(`The RPC receiver does not implement the method "${method}".`),
+        );
       return h.traced({ type: "jsrpc", method }, parent, async () => {
         try {
           return await Reflect.apply(m, obj, copied);
         } catch (e) {
-          throw crossedError(e);
+          throw thrownBy(h, e);
         }
       });
     }),
   );
   // What the result sends by reference belongs to the callee, as workerd serializes it there.
-  return runAsObject(h.state.storage, () => cross(r));
+  return runAsObject(h.state.storage, () => cross(r, undefined, undefined, h.enhancedErrors));
+}
+
+/**
+ * What a JS RPC caller gets for what the object's method threw: in its Worker's mode, an enhanced
+ * one with the object's `durableObjectId` (workerd's callImpl sets it on the error itself).
+ */
+function thrownBy(h: ObjectHost, e: unknown): unknown {
+  return crossedError(e, h.enhancedErrors, { durableObjectId: h.state.id.toString() });
+}
+
+/**
+ * What the caller gets for anything else that failed in the object: what its fetch() threw,
+ * and the TypeErrors over its answer or a method it lacks. workerd raises those in the object
+ * too, and tunnels them back as `remote` (worker-entrypoint.c++'s `exceptionToPropagate`,
+ * worker-rpc.c++'s `JsRpcTargetBase::call`) without the object's `durableObjectId`, which only
+ * a JS RPC method's own rejection gets.
+ */
+function failedIn(h: ObjectHost, e: unknown): unknown {
+  return crossedError(e, h.enhancedErrors);
 }
 
 /**
  * An object its own code broke (its blockConcurrencyWhile() callback threw) fails its callers
- * with that error, as workerd's reset object does.
+ * with that error, as workerd's reset object does. workerd names no `durableObjectId` for a
+ * broken input gate (jsg's `maybeAddDurableObjectId`).
  */
-function byCodeError<T>(p: Promise<T>): Promise<T> {
+function byCodeError<T>(h: ObjectHost, p: Promise<T>): Promise<T> {
   return p.catch((e) => {
-    throw e instanceof BrokenObjectError && e.byCode ? crossedError(e.cause) : e;
+    throw e instanceof BrokenObjectError && e.byCode ? crossedError(e.cause, h.enhancedErrors) : e;
   });
 }
 

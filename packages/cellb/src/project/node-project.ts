@@ -23,6 +23,7 @@ import {
 import {
   compileWasmModules,
   type LogSink,
+  loadedCompat,
   type ModuleLoader,
   moduleText,
   outboundFetch,
@@ -57,18 +58,23 @@ import {
   checkRunnableConfig,
   containerFileText,
   createProjectRuntime,
+  enhancedErrorSerialization,
   handlesCrossRequestPromises,
   hasNodeAls,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
+  NODE_COMPAT_GLOBALS,
   navigatorFlagsOf,
+  nodeCompatGlobals,
+  nodeCompatModules,
   type ProjectHost,
   type ProjectRuntime,
   populatesProcessEnv,
   processEnvOf,
   readContainerFiles,
   redirectsOf,
+  requestPolicyOf,
   WRANGLER_FILES,
   type WranglerConfig,
   webSocketFlagsOf,
@@ -221,10 +227,19 @@ export async function bundleWorker(
     /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
     closeReasonByteLimit?: boolean;
     /**
-     * The project's Request and fetch flags (`redirectsOf`): the bundle's `Request` and `fetch`
-     * read methods, cache modes and `redirect: "error"` by them (default: a new project's).
+     * The Request and fetch flags of the code (`redirectsOf`, a Worker Loader's code's own
+     * `requestPolicyOf`): the bundle's `Request`, `Response` and `fetch` read methods, cache
+     * modes, `redirect: "error"` and bodies by them (default: a new project's).
      */
     requestPolicy?: RedirectPolicy;
+    /** `enhanced_error_serialization` (wrangler.ts): the bundle's `structuredClone` and attachments. */
+    enhancedErrors?: boolean;
+    /**
+     * Without nodejs_compat_v2 (a Worker Loader's code: nodeCompatGlobals), `process`, `Buffer`,
+     * `global`, `setImmediate` and `clearImmediate` are no globals of the bundle, as on workerd,
+     * though this realm (Node) has them.
+     */
+    hideNodeGlobals?: boolean;
     scope?: WorkerScope;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
@@ -268,6 +283,8 @@ export async function bundleWorker(
   {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
+    // Its RequestInit read by the code's flags, as its Request reads one (`cache` refused without
+    // cache_option_enabled).
     (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
       outbound ?? nodeWorkerFetch(opts.network),
       opts.requestPolicy,
@@ -347,7 +364,10 @@ export async function bundleWorker(
           },
         }
       : {}),
-    define: workersGlobalDefines(),
+    define: {
+      ...workersGlobalDefines(),
+      ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
+    },
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
       ...(processKey ? ["cellb:process-global"] : []),
@@ -419,7 +439,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const requestPolicy = ${JSON.stringify(opts.requestPolicy ?? {})}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const requestPolicy = ${JSON.stringify(opts.requestPolicy ?? {})}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
@@ -509,6 +529,9 @@ export async function bundleWorker(
   return (await import(/* @vite-ignore */ out)) as WorkerModule;
 }
 
+/** esbuild `define`s that take nodejs_compat_v2's globals away from a bundle (hideNodeGlobals). */
+const HIDDEN_NODE_GLOBALS = Object.fromEntries(NODE_COMPAT_GLOBALS.map((n) => [n, "undefined"]));
+
 /** Worker Loader on Node: compiles `WorkerCode.modules` with esbuild (as celld compiles loaded code). */
 export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   const code = await compileWasmModules(loaded);
@@ -521,11 +544,22 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   const network = (
     code.globalOutbound as { [NETWORK_OPTIONS]?: NetworkOptions } | null | undefined
   )?.[NETWORK_OPTIONS];
+  // Loaded code has its own compatibility date and flags (WorkerCode), not the loader's.
+  const own = loadedCompat(code);
+  const ws = webSocketFlagsOf(own);
   const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
     scope,
     network,
+    nodeCompat: nodeCompatModules(own),
+    hideNodeGlobals: !nodeCompatGlobals(own),
+    standardBinaryType: ws.standardBinaryType,
+    pedanticWpt: ws.pedanticWpt,
+    closeReasonByteLimit: ws.reasonByteLimit,
+    crossRequestPromises: handlesCrossRequestPromises(own),
+    enhancedErrors: ws.enhancedErrors,
+    requestPolicy: requestPolicyOf(own),
   })) as Record<string, unknown>;
-  scope.bind({ env, exports: ctxExports(module, env) });
+  scope.bind({ env, exports: ctxExports(module, env, {}, undefined, ws.enhancedErrors) });
   return module;
 };
 
@@ -570,6 +604,7 @@ export async function loadNodeProject(
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
+        enhancedErrors: enhancedErrorSerialization(config),
         navigator: navigatorFlagsOf(config),
         requestPolicy: redirectsOf(config),
         scope,
@@ -658,7 +693,14 @@ let isolateEntry: Promise<string> | undefined;
  * the thread's own, which keep the host's bytes.
  */
 const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
-const ISOLATE_GLOBALS_MODULE = `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")};`;
+/**
+ * The module of those globals for code whose Request and fetch flags are `policy`
+ * (`requestPolicyOf`, its own date and flags): its `Request`, `Response` and `fetch()` read
+ * methods, cache modes (a RequestInit's `cache` refused without `cache_option_enabled`),
+ * `redirect: "error"` and bodies by them, as workerd's.
+ */
+const isolateGlobalsModule = (policy: RedirectPolicy) =>
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p);`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],
@@ -687,7 +729,14 @@ export function nodeIsolatedLoader(
       isolateEntry ??= buildIsolateEntry();
       const [code] = await Promise.all([compileWasmModules(loaded), isolateEntry]);
       const texts = moduleTexts(code);
-      const key = preparedCacheKey(code.mainModule, texts);
+      // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and how its
+      // Request, Response and fetch() read their inits. They are part of what is prepared.
+      const own = loadedCompat(code);
+      const compat = { nodeGlobals: nodeCompatGlobals(own), requestPolicy: requestPolicyOf(own) };
+      const key = preparedCacheKey(code.mainModule, {
+        ...texts,
+        "\0compat": JSON.stringify(compat),
+      });
       const place = { disk: !hasWasm(code) };
       const cached = preparedCode().get(key, place);
       countPrepared(cached === undefined);
@@ -701,7 +750,10 @@ export function nodeIsolatedLoader(
         platform: "neutral",
         target: "es2022",
         logLevel: "silent",
-        define: ISOLATE_GLOBAL_DEFINES,
+        define: {
+          ...ISOLATE_GLOBAL_DEFINES,
+          ...(compat.nodeGlobals ? {} : HIDDEN_NODE_GLOBALS),
+        },
         inject: ["cellb:isolate-globals"],
         plugins: [
           {
@@ -712,7 +764,7 @@ export function nodeIsolatedLoader(
                 namespace: "isolate-globals",
               }));
               b.onLoad({ filter: /.*/, namespace: "isolate-globals" }, () => ({
-                contents: ISOLATE_GLOBALS_MODULE,
+                contents: isolateGlobalsModule(compat.requestPolicy),
                 loader: "js",
               }));
               // The loaded Worker is its thread's own: `env` and `exports` are the scope

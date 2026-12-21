@@ -155,10 +155,12 @@ running end with the runtime instance's `close()`.
   stub whose calls go back to the parent runtime instance.
 - Calls cross the port with `@statewalker/webrun-rpc` (`callPort`/`listenPort` on a multiplexed
   port, with no timeout). An error thrown on one side arrives on the other with its own properties
-  (`name`, `message`, `code`, …), and the caller of an entrypoint gets it as workerd gives it: its
-  standard type, message, stack and cause, without its other own properties (`crossedError` in
-  `src/core/handles.ts`). A call returns an RpcPromise, and a call made on that result is sent at
-  once, naming the pending answer (promise pipelining).
+  (`name`, `message`, `code`, …), and the caller of an entrypoint gets it as workerd gives it, in
+  the loaded Worker's `enhanced_error_serialization` mode (`crossedError` in
+  `src/core/handles.ts`, `thrownAcrossRpc` in `src/core/error-serialization.ts`): rebuilt from its
+  description, legacy, or a copy without its stack, enhanced; marked `remote` either way. A call
+  returns an RpcPromise, and a call made on that result is sent at once, naming the pending answer
+  (promise pipelining).
 - A fetch into the isolate gets a port of its own and crosses as HTTP/1.1 with streamed bodies
   (the cells-http wire of `src/transport/port.ts`), so the first chunk of a response arrives while
   the loaded Worker is still producing the rest.
@@ -227,3 +229,9 @@ Importing the isomorphic entry point loads no `node:` module, and a test checks 
   forbidden header in browser `Request`s, so across links it travels as `x-cellb-upgrade`. A link that
   rebuilds requests without `withUpgrade` hands the Worker a plain request, and the Worker answers
   it as one (typically `426 Upgrade Required`) instead of opening a WebSocket.
+- **A class Worker code reads by name shows a minified name in a host's bundle.** A host that
+  bundles CellB with a minifier (a site's Vite build) renames functions and classes, so
+  `navigator.constructor.name` or `env.WORKFLOW.constructor.name` would read `x` instead of
+  workerd's `Navigator` or `WorkflowImpl`. Every class whose name Worker code can see sets it
+  explicitly (`Object.defineProperty(C, "name", { value: "C" })`), and
+  `test/p274-minified-names.test.ts` bundles them minified to check.

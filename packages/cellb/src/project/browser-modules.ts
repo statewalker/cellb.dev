@@ -7,6 +7,8 @@ import {
 import {
   compileWasmModules,
   type LogSink,
+  loadedCompat,
+  loadedEnhancedErrors,
   type ModuleLoader,
   moduleText,
   outboundFetch,
@@ -14,8 +16,9 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { requestPolicyOf } from "./compat-flags.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
@@ -92,12 +95,29 @@ export function browserModuleLoader(
       });
       consolePrelude = `const console = globalThis.__cellsConsoles[${JSON.stringify(key)}];\n`;
     }
+    // Its `Request` and `fetch()` read its own date and flags (requestPolicyOf), as on workerd.
+    // Without cache_option_enabled its `Request` is workerd's for them (requestClassOf), which
+    // refuses a RequestInit's `cache`; else the realm's.
+    const policy = requestPolicyOf(loadedCompat(code));
+    const cacheless = policy.cacheOption === false;
+    if (cacheless) {
+      const key = `r${Math.random().toString(36).slice(2)}`;
+      const g = globalThis as Record<string, unknown>;
+      g.__cellsRequests ??= {};
+      (g.__cellsRequests as Record<string, unknown>)[key] = requestClassOf(policy);
+      consolePrelude += `const Request = globalThis.__cellsRequests[${JSON.stringify(key)}];\n`;
+    }
+    // Its `fetch()`: its globalOutbound's, else the realm's (read at each call), reading its
+    // RequestInit by those flags.
     const outbound = outboundFetch(code);
-    if (outbound) {
+    if (outbound || cacheless) {
       const key = `o${Math.random().toString(36).slice(2)}`;
       const g = globalThis as Record<string, unknown>;
       g.__cellsOutbound ??= {};
-      (g.__cellsOutbound as Record<string, unknown>)[key] = workersFetch(outbound);
+      (g.__cellsOutbound as Record<string, unknown>)[key] = workersFetch(
+        outbound ?? ((input, init) => globalThis.fetch(input, init)),
+        policy,
+      );
       consolePrelude += `const fetch = globalThis.__cellsOutbound[${JSON.stringify(key)}];\n`;
     }
     // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves
@@ -176,7 +196,10 @@ export function browserModuleLoader(
       string,
       unknown
     >;
-    scope?.bind({ env, exports: ctxExports(module, env) });
+    scope?.bind({
+      env,
+      exports: ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code)),
+    });
     return module;
   };
 }

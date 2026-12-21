@@ -4,14 +4,19 @@ import { kvService } from "../../vendor/workerd-services/kv.js";
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-services.mjs)
 import { queuesService } from "../../vendor/workerd-services/queues.js";
 import { asExecutionContext, DurableObject } from "../core/durable-object.js";
+import type { ServicesBucket } from "../ports.js";
 import { RefusedRow } from "./celld-migration.js";
+import { ObjectStoreBucket } from "./cluster-bucket.js";
 import { putThroughService, statusTextOf, WorkerdKvNamespace } from "./kv-workerd.js";
 import { type IncomingMessage, messageBatch, queueCompat, WorkerdQueue } from "./queue-workerd.js";
+import { bucketService } from "./r2-blobs.js";
+import { readyGate } from "./ready-gate.js";
 import { ServiceResponse, serviceRequest, utf8Text } from "./workerd-headers.js";
 
 // The cells an older CellB kept KV namespaces and queues in (celld's layout), which a project on
 // a bucket opens to move their data in (celld-migration.ts).
 export { type CelldCellsEnv, CelldKvCell, CelldQueueCell } from "./celld-migration.js";
+export { RETRY_MOVE_MS } from "./ready-gate.js";
 
 /**
  * KV and Queues as `workerd serve` runs them: workerd's own services (`/workerd/kv.js` and
@@ -24,6 +29,11 @@ export { type CelldCellsEnv, CelldKvCell, CelldQueueCell } from "./celld-migrati
  *   `kv/blobs/`. A `kv_namespaces` binding is workerd's KV binding over that Worker with props
  *   `{"namespace": <id, else the binding name>}`. Between the two, headers and status texts carry
  *   their text as UTF-8, as workerd's do (workerd-headers.ts): a value's metadata may hold any.
+ *   On a bucket several nodes share, as in a workerd cluster (`kv_services` when joining), `BLOBS`
+ *   is a `bucket` service of path `kv` (cluster-bucket.ts) in the bucket's services directory
+ *   (`CellStorage.services`: `v1/services/kv/` in a workerd cluster's bucket, `services/kv/` in a
+ *   celld fleet's), which every node reads, `BLOB_CACHE` the node's disk `kv/blob-cache/`, and
+ *   `CLUSTERED` true.
  * - Queues are the Worker `<name>-queues`: its class `QueueShard` (uniqueKey `QueueShard`) is
  *   `SHARD`, stored in `queues/`; `CONSUMERS` is each consumed queue's settings, and `worker` the
  *   service binding whose `queue()` handler receives their batches. A producer is workerd's
@@ -123,47 +133,6 @@ interface Engine {
   default: { fetch(request: Request, env: unknown, ctx: unknown): Promise<Response> };
 }
 
-/** How long after a failed `waitUntilDone` task the next call tries it again. */
-export const RETRY_MOVE_MS = 5_000;
-
-/**
- * Calls held until a promise settles (whatever its outcome, `waitFor`), or until a task succeeds
- * (`waitUntilDone`): while it fails, each call fails with its error (never runs as though there
- * were nothing to wait for), and the first call `RETRY_MOVE_MS` after a failure tries it again.
- */
-function readyGate() {
-  let held: Promise<unknown> | undefined;
-  let failed: { task: () => Promise<unknown>; at: number } | undefined;
-  const attempt = (task: () => Promise<unknown>) => {
-    failed = undefined;
-    const p = task().then(
-      () => undefined,
-      (e) => {
-        if (held === p) failed = { task, at: Date.now() };
-        throw e;
-      },
-    );
-    p.catch(() => {}); // the calls that wait for it report it
-    held = p;
-  };
-  return {
-    ready() {
-      if (failed && Date.now() - failed.at >= RETRY_MOVE_MS) attempt(failed.task);
-      return held;
-    },
-    waitFor(p: Promise<unknown>) {
-      failed = undefined;
-      held = p.then(
-        () => undefined,
-        () => undefined,
-      );
-    },
-    waitUntilDone(task: () => Promise<unknown>) {
-      attempt(task);
-    },
-  };
-}
-
 /**
  * A service as the move of an older CellB's data writes through it: an answer that refuses the
  * request itself (a 4xx, but a timeout or a rate limit) is that row's `RefusedRow`, with the
@@ -194,13 +163,33 @@ const ctxWith = (props: unknown) =>
 // ---- KV ----------------------------------------------------------------------------------
 
 /** The KV service of a project with `kv_namespaces` (cli/project.rs's `kv_services`). */
-export function workerdKv(opts: { files: FilesApi }) {
+export function workerdKv(opts: {
+  /** The state directory: `kv/blobs/`, or on a bucket `kv/blob-cache/`. */
+  files: FilesApi;
+  /**
+   * The bucket the nodes or threads that run the project share: values over 64 KiB are its
+   * objects `<prefix>kv/<namespace object id>/b/<random>`, where workerd's cluster keeps them
+   * (`v1/services/kv/…` in a workerd cluster's bucket).
+   */
+  bucket?: ServicesBucket;
+  /** A cluster's (a fleet's) bucket: blobs cached on the node's disk, and `CLUSTERED`. */
+  clustered?: boolean;
+}) {
   const bundled = bundledProcess();
   const engine = kvService({ DurableObject }, bundled, ServiceResponse) as Engine & {
     KVNamespace: new (ctx: unknown, env: unknown) => unknown;
   };
-  // The service's env: SHARD, once the host has its namespace, and BLOBS.
-  const env: Record<string, unknown> = { BLOBS: diskService(opts.files, "/kv/blobs") };
+  // The service's env: SHARD, once the host has its namespace, BLOBS, and in a cluster
+  // BLOB_CACHE and CLUSTERED.
+  const env: Record<string, unknown> = {
+    BLOBS: opts.bucket
+      ? bucketService(new ObjectStoreBucket(opts.bucket.store, `${opts.bucket.prefix}kv/`))
+      : diskService(opts.files, "/kv/blobs"),
+  };
+  if (opts.bucket && opts.clustered) {
+    env.BLOB_CACHE = diskService(opts.files, "/kv/blob-cache");
+    env.CLUSTERED = true;
+  }
   const gate = readyGate();
   const fetcher = (namespace: string): Fetcher => ({
     fetch: (request) => engine.default.fetch(serviceRequest(request), env, ctxWith({ namespace })),

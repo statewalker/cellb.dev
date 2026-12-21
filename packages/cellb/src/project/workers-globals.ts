@@ -8,6 +8,7 @@
 import {
   closeReasonByteLimit,
   crossRequestPromises,
+  enhancedErrors,
   Navigator,
   navigator,
   network,
@@ -24,6 +25,7 @@ import {
   PedanticWebSocket,
   requestClassOf,
   responseClassOf,
+  structuredCloneFor,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
   workersWebSocketWithin,
@@ -32,6 +34,7 @@ import {
 export {
   CloseEvent,
   caches,
+  DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
@@ -74,7 +77,14 @@ export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
+  enhancedErrors,
 });
+
+/**
+ * workerd's `structuredClone`: errors in the project's `enhanced_error_serialization` mode
+ * ("cellb:compat"; core/error-serialization.ts), their stacks kept.
+ */
+export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /**
  * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):

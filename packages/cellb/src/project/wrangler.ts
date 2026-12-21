@@ -28,13 +28,9 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import {
-  type RedirectPolicy,
-  redirectPolicyOf,
-  sentResponse,
-  workersFetch,
-} from "../ws/workers-fetch.js";
+import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
+import { enhancedErrorSerialization, requestPolicyOf } from "./compat-flags.js";
 import {
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
@@ -51,6 +47,16 @@ import {
   type ServiceResolver,
   serviceBinding,
 } from "./service-bindings.js";
+
+// Read here as for loaded code (compat-flags.ts).
+export {
+  cacheOptionEnabled,
+  enhancedErrorSerialization,
+  NODE_COMPAT_GLOBALS,
+  nodeCompatGlobals,
+  nodeCompatModules,
+  requestPolicyOf,
+} from "./compat-flags.js";
 
 /** The subset of wrangler.json(c) that celld deploys (and cellb reads). */
 export interface WranglerConfig {
@@ -302,6 +308,7 @@ export interface ProjectBindings {
   r2?: typeof import("../bindings/r2.js");
   r2Celld?: typeof import("../bindings/r2-celld.js");
   r2Workerd?: typeof import("../bindings/r2-workerd.js");
+  r2Cluster?: typeof import("../bindings/r2-cluster.js");
   cron?: typeof import("../bindings/cron.js");
   assets?: typeof import("../bindings/assets.js");
   workerLoader?: typeof import("../bindings/worker-loader.js");
@@ -311,7 +318,7 @@ export interface ProjectBindings {
 export async function loadProjectBindings(config: WranglerConfig): Promise<ProjectBindings> {
   const when = <T>(cond: unknown, load: () => Promise<T>) =>
     cond ? load() : Promise.resolve(undefined);
-  const [kv, d1, queues, workflows, r2, r2Celld, r2Workerd, cron, assets, workerLoader] =
+  const [kv, d1, queues, workflows, r2, r2Celld, r2Workerd, r2Cluster, cron, assets, workerLoader] =
     await Promise.all([
       when(config.kv_namespaces?.length, () => import("../bindings/workerd-services.js")),
       when(config.d1_databases?.length, () => import("../bindings/d1.js")),
@@ -323,11 +330,24 @@ export async function loadProjectBindings(config: WranglerConfig): Promise<Proje
       when(config.r2_buckets?.length, () => import("../bindings/r2.js")),
       when(config.r2_buckets?.length, () => import("../bindings/r2-celld.js")),
       when(config.r2_buckets?.length, () => import("../bindings/r2-workerd.js")),
+      when(config.r2_buckets?.length, () => import("../bindings/r2-cluster.js")),
       when(config.triggers?.crons?.length, () => import("../bindings/cron.js")),
       when(config.assets, () => import("../bindings/assets.js")),
       when(config.worker_loaders?.length, () => import("../bindings/worker-loader.js")),
     ]);
-  return { kv, d1, queues, workflows, r2, r2Celld, r2Workerd, cron, assets, workerLoader };
+  return {
+    kv,
+    d1,
+    queues,
+    workflows,
+    r2,
+    r2Celld,
+    r2Workerd,
+    r2Cluster,
+    cron,
+    assets,
+    workerLoader,
+  };
 }
 
 /** The loaded implementation of a binding the config declares, or an error saying how to load it. */
@@ -389,6 +409,11 @@ const QUEUE_OBJECTS = "__CELLS_QUEUE_OBJECTS";
  */
 const CELLD_KV_OBJECTS = "__CELLS_CELLD_KV_OBJECTS";
 const CELLD_QUEUE_OBJECTS = "__CELLS_CELLD_QUEUE_OBJECTS";
+/**
+ * On a workerd cluster's bucket: the cells that move the R2 objects an older CellB kept in
+ * celld's layout into workerd's, one per R2 bucket (bindings/r2-cluster.ts).
+ */
+const CELLD_R2_OBJECTS = "__CELLS_CELLD_R2_OBJECTS";
 /** The binding of workerd's cron service's `Schedule` objects (the service's, not the Worker's). */
 const CRON_OBJECTS = "__CELLS_CRON_OBJECTS";
 /** The state CellB's celld-format scheduler kept: the last occurrence each expression fired. */
@@ -537,9 +562,18 @@ export function createProjectRuntime(
   // namespaces are its Durable Objects, kept where and as workerd serve keeps them.
   let kv: ReturnType<NonNullable<ProjectBindings["kv"]>["workerdKv"]> | undefined;
   if (config.kv_namespaces?.length) {
-    kv = binding(host, "kv", "kv_namespaces").workerdKv({ files: host.stateFiles ?? host.files });
-    // workerd serve makes the blobs' disk (`kv/blobs/`) at start, before any value needs it.
-    void (host.stateFiles ?? host.files).mkdir("/kv/blobs").catch(() => {});
+    // On a store several nodes or threads share, its values over 64 KiB are in the store, as a
+    // workerd cluster keeps them in its bucket; a fleet's nodes (which own cells) are a cluster's.
+    const shared = host.storage?.services;
+    const clustered = !!shared && host.storage?.ownership !== undefined;
+    kv = binding(host, "kv", "kv_namespaces").workerdKv({
+      files: host.stateFiles ?? host.files,
+      ...(shared && { bucket: shared, clustered }),
+    });
+    // workerd serve makes the blobs' disk at start, before any value needs it: `kv/blobs/`, or
+    // in a cluster the cache's, `kv/blob-cache/`.
+    const disk = !shared ? "/kv/blobs" : clustered ? "/kv/blob-cache" : undefined;
+    if (disk) void (host.stateFiles ?? host.files).mkdir(disk).catch(() => {});
     worker.__WorkerdKVNamespace = kv.KVNamespace as never;
     durableObjects[KV_OBJECTS] = {
       className: "__WorkerdKVNamespace",
@@ -585,15 +619,10 @@ export function createProjectRuntime(
   }
   // On a bucket (or an LTX store of this node's), the cells an older CellB kept KV and queues in
   // are the runtime's (one node owns each at a time): their data moves inside them, through the
-  // runtime (migrateCelldData).
-  // The values CellB kept as files (over 1 MiB) are in the project's files; values over workerd
-  // KV's inline limit stay where several nodes or threads share the store (`storage`): workerd's
-  // KV would keep them in the files of the one that moved them.
-  const celldCells: CelldCellsEnv & Record<string, unknown> = {
-    log: host.log,
-    files: host.files,
-    inlineOnly: host.storage !== undefined,
-  };
+  // runtime (migrateCelldData). The values CellB kept as files (over 1 MiB) are in the project's
+  // files; those over workerd KV's inline limit move into the store's blobs, which every node of
+  // a shared store reads.
+  const celldCells: CelldCellsEnv & Record<string, unknown> = { log: host.log, files: host.files };
   const celldHeld = holdsOf(host) !== undefined;
   if (celldHeld && kv) {
     const k = kv;
@@ -613,6 +642,18 @@ export function createProjectRuntime(
       className: "__CelldQueueCell",
       storageName: "__Queue",
       env: celldCells,
+    };
+  }
+  // R2 on a workerd cluster's bucket is workerd's (`v1/services/r2/`); the objects an older
+  // CellB kept there in celld's layout (`r2/<bucket>/`) move in, inside a cell of their own per
+  // R2 bucket, owned by one node (bindings/r2-cluster.ts).
+  const r2Cluster = clusterServicesOf(host);
+  if (r2Cluster && config.r2_buckets?.length) {
+    worker.__CelldR2Move = binding(host, "r2Cluster", "r2_buckets").CelldR2Move as never;
+    durableObjects[CELLD_R2_OBJECTS] = {
+      className: "__CelldR2Move",
+      storageName: "__R2Move",
+      env: { objects: r2Cluster.objects, services: r2Cluster.services, log: host.log },
     };
   }
   // Workflows: workerd's own engine (vendor/workerd-workflows), as `workerd serve` runs it: a
@@ -647,9 +688,23 @@ export function createProjectRuntime(
       const props = workflows.props(w, undefined);
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
-      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+      // The engine is a bundled Worker dated 2026-01-01: its objects serialize errors legacy.
+      durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = {
+        className,
+        env: workflows.env,
+        props,
+        enhancedErrors: false,
+      };
+      // ctx.exports' binding of the Workflow: the Worker's calls in its mode, the engine's legacy.
       workflowExports[w.class_name] ??= workflows.binding(
-        entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+        entrypointStub(
+          workflows.WorkflowBinding,
+          workflows.env,
+          { workflow: w.name },
+          undefined,
+          undefined,
+          { args: enhancedErrorSerialization(config), results: false },
+        ) as never,
       );
     }
   }
@@ -724,7 +779,9 @@ export function createProjectRuntime(
     telemetry: host.telemetry,
     sqlExtensions,
     deleteAllPreservesAlarm: !deleteAllDeletesAlarm(config),
+    requestSignal: requestSignalFlagsOf(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
+    enhancedErrors: enhancedErrorSerialization(config),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
     // queues' only to move an older CellB's data out of them).
@@ -732,6 +789,8 @@ export function createProjectRuntime(
       __D1Database: "cells:v1:d1:__D1Database",
       __KvNamespace: "cells:v1:kv:__KvNamespace",
       __Queue: "cells:v1:queue:__Queue",
+      // Its workerd uniqueKey (bucket/workerd-format.ts), of no script: one mover per R2 bucket.
+      __R2Move: "CellbR2Move",
     },
     storage: host.storage,
     format,
@@ -776,6 +835,8 @@ export function createProjectRuntime(
   };
   delete env[CELLD_KV_OBJECTS];
   delete env[CELLD_QUEUE_OBJECTS];
+  const r2Movers = env[CELLD_R2_OBJECTS] as R2Movers | undefined;
+  delete env[CELLD_R2_OBJECTS];
   // KV: workerd's binding over the service, props {"namespace": <id, else the binding name>}.
   for (const ns of config.kv_namespaces ?? []) env[ns.binding] = kv!.binding(ns.id ?? ns.binding);
   for (const p of config.queues?.producers ?? [])
@@ -830,9 +891,10 @@ export function createProjectRuntime(
       continue;
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
+    const enhancedErrors = enhancedErrorSerialization(config);
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet), { redirects }) // facets of loaded code run in the isolate as well
-      : workerLoader(withInternet(host.loadModules, internet), { redirects });
+      ? workerLoader(withInternet(host.isolatedModules, internet), { enhancedErrors, redirects }) // facets of loaded code run in the isolate as well
+      : workerLoader(withInternet(host.loadModules, internet), { enhancedErrors, redirects });
   }
   const runScheduled = (c: unknown, x: unknown) =>
     runtime.runTracedEvent(
@@ -913,15 +975,34 @@ export function createProjectRuntime(
     if (!workflows || !props) continue;
     // The engine reaches the instances as `workflow:<name>`; the Worker does not.
     const key = `${WORKFLOW_OBJECTS}${w.name}`;
+    const instances = env[key] as { idFromName(name: string): { toString(): string } };
     workflows.env[workflows.namespaceBinding(w.name)] = workflows.namespaceAcross(
-      env[key] as never,
+      instances as never,
     );
     delete env[key];
+    // Each side of the engine's RPCs writes in its own Worker's mode: the engine legacy, the
+    // Workflow's `run()`, its callbacks and the Worker's binding calls the project's.
+    const workflowErrors = enhancedErrorSerialization(config);
     props.workflowClass = workflows.workflowClassAcross(
-      entrypointStub(module[w.class_name], env, undefined, runtime.exports) as never,
+      entrypointStub(module[w.class_name], env, undefined, runtime.exports, undefined, {
+        args: false,
+        results: workflowErrors,
+      }) as never,
+      {
+        enhancedErrors: workflowErrors,
+        // An instance is its Workflow's object named by the instance id (the engine's binding).
+        objectId: (id) => instances.idFromName(id).toString(),
+      },
     );
     env[w.binding] = workflows.binding(
-      entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+      entrypointStub(
+        workflows.WorkflowBinding,
+        workflows.env,
+        { workflow: w.name },
+        undefined,
+        undefined,
+        { args: workflowErrors, results: false },
+      ) as never,
     );
   }
   // Service bindings to this script's own entrypoints (a celld fleet runs one application):
@@ -935,14 +1016,37 @@ export function createProjectRuntime(
     const target = s.entrypoint ? module[s.entrypoint] : module.default;
     if (!target)
       unsupported.push(`services[${s.binding}].entrypoint "${s.entrypoint}" is not exported`);
-    else env[s.binding] = entrypointStub(target, env, s.props, runtime.exports, redirects);
+    else
+      env[s.binding] = entrypointStub(
+        target,
+        env,
+        s.props,
+        runtime.exports,
+        redirects,
+        enhancedErrorSerialization(config),
+      );
   }
-  // R2 objects live directly in the host's store, as celld keeps them in the fleet bucket.
-  // With a celld fleet bucket, R2 objects live in it as celld keeps them; else in the FilesApi.
+  // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a
+  // node of workerd's cluster keeps it (cli/project.rs `r2_services` when joining); on a celld
+  // fleet's bucket, celld's layout (`r2/<bucket>/`), which celld's nodes read; otherwise the
+  // state is `workerd serve`'s (`<state>/r2/`, one store for every bucket, workerd's engine).
   for (const r2 of config.r2_buckets ?? []) {
-    // A celld fleet's bucket keeps celld's layout; otherwise the state is `workerd serve`'s
-    // (`<state>/r2/`, one store for every bucket, through workerd's own R2 engine).
-    if (host.storage?.objects) {
+    if (r2Cluster) {
+      const { clusterR2, holdsCelldR2, movingR2 } = binding(host, "r2Cluster", "r2_buckets");
+      const { r2BucketOverEngine } = binding(host, "r2Workerd", "r2_buckets");
+      const bucket = r2.bucket_name;
+      const movers = r2Movers;
+      const log = host.log ?? console.warn;
+      // Its calls wait while the store's listing finds objects of CellB 0.29's to move in.
+      const engine = movingR2(clusterR2(r2Cluster.services), async () => {
+        if (!movers || !(await holdsCelldR2(r2Cluster.objects, bucket))) return;
+        await moveCelldCells("R2 bucket", [bucket], log, (b) => ({
+          cellKey: `r2/${b}/`,
+          move: () => movers.getByName(b).moveR2(b),
+        }));
+      });
+      env[r2.binding] = r2BucketOverEngine(engine, bucket);
+    } else if (host.storage?.objects) {
       const { r2BucketOn } = binding(host, "r2", "r2_buckets");
       const { celldR2Backend } = binding(host, "r2Celld", "r2_buckets");
       env[r2.binding] = r2BucketOn(
@@ -1169,6 +1273,22 @@ export function deleteAllDeletesAlarm(config: WranglerConfig): boolean {
 }
 
 /**
+ * workerd's request signal (ws/request-signal.ts): `enable_request_signal` (on from
+ * compatibility date 2026-11-17, off with `disable_request_signal`) aborts an incoming request's
+ * `signal` when its client goes away; `request_signal_passthrough` (by flag, off with
+ * `no_request_signal_passthrough`) lets subrequests made with the request take it.
+ */
+export function requestSignalFlagsOf(config: WranglerConfig): {
+  enabled: boolean;
+  passthrough: boolean;
+} {
+  return {
+    enabled: compatibilityFlagOn(config, "enable_request_signal"),
+    passthrough: compatibilityFlagOn(config, "request_signal_passthrough"),
+  };
+}
+
+/**
  * workerd's `navigator` global: `global_navigator` (on from compatibility date 2022-03-21, off
  * with `no_global_navigator`) gives it, and `enable_navigator_language` (on from 2025-05-19, off
  * with `disable_navigator_language`) its `language` and `languages` (workers-navigator.ts).
@@ -1193,36 +1313,11 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 }
 
 /**
- * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
- * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`), with
- * those it reads methods and cache modes by (`requestFlagsOf`).
+ * The compatibility flags a project's `Request`, `Response`, `fetch()` and Fetchers read
+ * (`requestPolicyOf`): redirects (`fetch_redirect_error`,
+ * `strip_authorization_on_cross_origin_redirect`), methods, cache modes and bodies.
  */
-export const redirectsOf = (config: WranglerConfig): RedirectPolicy => ({
-  ...redirectPolicyOf(config.compatibility_date, config.compatibility_flags),
-  ...requestFlagsOf(config),
-});
-
-/**
- * The compatibility flags a project's `Request`, `Response` and `fetch()` read methods, cache
- * modes and bodies by (statewalker/cellb.dev#274), as workerd compiles the date and flags:
- * `upper_case_all_http_methods` (on from 2024-10-14), `cache_option_enabled` (2024-11-11),
- * `cache_no_cache_enabled` (implied by it from 2025-08-07), `cache_reload_enabled` (experimental),
- * `cache_option_preserves_cache_control` (2026-11-17), `fetch_iterable_type_support`
- * (2026-02-19) and `fetch_iterable_type_support_override_adjustment` (implied by it from
- * 2026-01-15).
- */
-export function requestFlagsOf(config: WranglerConfig): RedirectPolicy {
-  const on = (flag: string) => compatibilityFlagOn(config, flag);
-  return {
-    upperCaseMethods: on("upper_case_all_http_methods"),
-    cacheOption: on("cache_option_enabled"),
-    cacheNoCache: on("cache_no_cache_enabled"),
-    cacheReload: on("cache_reload_enabled"),
-    cacheControlPreserved: on("cache_option_preserves_cache_control"),
-    iterableBodies: on("fetch_iterable_type_support"),
-    iterableOverride: on("fetch_iterable_type_support_override_adjustment"),
-  };
-}
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy => requestPolicyOf(config);
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`
@@ -1234,11 +1329,13 @@ export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
+  enhancedErrors: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
     pedanticWpt: compatibilityFlagOn(config, "pedantic_wpt"),
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
+    enhancedErrors: enhancedErrorSerialization(config),
   };
 }
 
@@ -1379,6 +1476,19 @@ function holdsOf(host: ProjectHost): ((cellKey: string) => Promise<boolean>) | u
   if (storage) return storage.holds?.bind(storage);
   return host.openSql.holds?.bind(host.openSql);
 }
+
+/**
+ * The bucket of a workerd cluster the runtime keeps its cells in (`workerdBucket`): where its
+ * `bucket` services keep their objects, and the bucket an older CellB kept R2 objects in.
+ */
+function clusterServicesOf(host: ProjectHost) {
+  const s = host.storage;
+  if (s?.format !== "workerd" || !s.ownership || !s.services || !s.objects) return undefined;
+  return { services: s.services, objects: s.objects };
+}
+
+/** The cells that move an older CellB's R2 objects into workerd's layout, one per R2 bucket. */
+type R2Movers = { getByName(bucket: string): { moveR2(bucket: string): Promise<number> } };
 
 /**
  * Moves the celld cell of each of `names` (`cellOf` names the cell and moves it when there is

@@ -53,6 +53,7 @@ import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   createProjectRuntime,
+  enhancedErrorSerialization,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -236,13 +237,16 @@ async function runBuilt(
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request and Response, reading the project's flags: methods, `cache` modes,
-    // `redirect: "error"`, bodies (iterables), status texts (`pedantic_wpt`).
+    // workerd's Request and Response, reading the project's flags: methods, `cache` modes (the
+    // field refused without cache_option_enabled), `redirect: "error"`, bodies (iterables),
+    // status texts (`pedantic_wpt`).
     Request: workersGlobals.requestClassOf(redirectsOf(config)),
     Response: workersGlobals.responseClassOf(
       redirectsOf(config),
       webSocketFlagsOf(config).pedanticWpt,
     ),
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),

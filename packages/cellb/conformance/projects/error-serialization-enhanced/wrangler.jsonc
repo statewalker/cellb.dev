@@ -1,0 +1,13 @@
+{
+  // Before 2026-04-21, with enhanced_error_serialization.
+  "name": "error-serialization-enhanced",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["enhanced_error_serialization"],
+  "durable_objects": { "bindings": [{ "name": "OBJ", "class_name": "Obj" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Obj"] }],
+  "queues": {
+    "producers": [{ "binding": "QUEUE", "queue": "errors" }],
+    "consumers": [{ "queue": "errors", "max_batch_timeout": 1 }]
+  }
+}

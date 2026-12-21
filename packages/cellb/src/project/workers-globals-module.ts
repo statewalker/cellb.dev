@@ -7,8 +7,16 @@
 import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
+import { workersDOMException } from "../core/error-serialization.js";
 
 export { cellsCaches as caches } from "../bindings/cache.js";
+export { structuredCloneFor } from "../core/error-serialization.js";
+
+/**
+ * Worker code's `DOMException`: as workerd's, one made with `new` has a stack (a Proxy of a
+ * browser's, which captures none; the realm's own on Node).
+ */
+export const DOMException = workersDOMException();
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
   gatedClearInterval,
