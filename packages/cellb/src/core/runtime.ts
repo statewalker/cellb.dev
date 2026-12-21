@@ -19,6 +19,7 @@ import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
+import { hostResponse, presentRequest } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
@@ -923,8 +924,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (!handler) return new Response("Worker has no fetch handler", { status: 500 });
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed) return new Response("cellb: the runtime is closed", { status: 503 });
-      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
-      req = closingWith(req, closing.signal);
+      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then. Worker
+      // code reads its headers as workerd decodes their bytes (statewalker/cellb.dev#530).
+      req = presentRequest(closingWith(req, closing.signal));
       let passThrough = false;
       const ctx = asExecutionContext({
         waitUntil,
@@ -952,7 +954,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
             throw new TypeError(
               "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
             );
-          return r;
+          // What the host sends: the UTF-8 of the text Worker code set, as workerd sends it.
+          return hostResponse(r);
         };
         return opts.telemetry
           ? await opts.telemetry.invocation(

@@ -28,6 +28,7 @@ import { enableCompatibilityFlags } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   BINDING_KINDS,
@@ -779,7 +780,7 @@ export function createProjectRuntime(
   }
   // Loaded code without a `globalOutbound` of its own reaches the internet as the project does.
   const internet = {
-    fetch: host.workerFetch ?? guardedFetch(hostFetch, workerNetwork(host.network)),
+    fetch: workersFetch(host.workerFetch ?? guardedFetch(hostFetch, workerNetwork(host.network))),
     [NETWORK_OPTIONS]: host.network,
   };
   for (const l of config.worker_loaders ?? []) {

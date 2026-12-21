@@ -11,6 +11,10 @@ import {
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
+  WorkersHeaders,
+  WorkersRequest,
+  WorkersResponse,
+  workersFetch,
 } from "../project/workers-globals-module.js";
 import { serveIsolate } from "./isolate.js";
 import type { PortLike } from "./protocol.js";
@@ -63,6 +67,18 @@ Object.assign(globalThis, {
   WebSocketPair,
   WebSocketRequestResponsePair,
 });
+
+// workerd's Headers, Request, Response and fetch() for the loaded code, whose bundle reads them
+// here (nodeIsolatedLoader injects them): header values and status texts of any text
+// (statewalker/cellb.dev#530). The realm's own globals above keep the host's bytes, since
+// webrun-http-streams builds this thread's requests and responses with them.
+(globalThis as Record<string, unknown>).__cellsIsolateGlobals = {
+  Headers: WorkersHeaders,
+  Request: WorkersRequest,
+  Response: WorkersResponse,
+  // The realm's fetch() as serveIsolate sets it for the load (a Fetcher, blocked, or the host's).
+  fetch: workersFetch((input, init) => globalThis.fetch(input, init)),
+};
 
 serveIsolate(
   parentPort as unknown as PortLike,

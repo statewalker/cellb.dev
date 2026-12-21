@@ -5,7 +5,13 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
-import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import { copyHostHeaders, presentHeaders } from "../ws/fetch-text.js";
+import {
+  hostRequest,
+  presentRequest,
+  presentResponse,
+  WorkersRequest,
+} from "../ws/workers-fetch.js";
 import { cross, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
@@ -67,7 +73,7 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(closingWith(req, h.closing))),
+              async () => responseOf(obj.fetch(presentRequest(closingWith(req, h.closing)))),
               (r, root) => root.push("http.response.status_code", r.status),
             );
             res = r;
@@ -291,8 +297,9 @@ const IMMUTABLE = "Can't modify immutable headers.";
  * over a subrequest): set(), append() and delete() throw. Its headers are read as they were.
  */
 function withImmutableHeaders(res: Response): Response {
+  presentResponse(res); // workerd's Response (statewalker/cellb.dev#530)
   if (res.status === 101) return res; // a WebSocket's: the runtime hands it on as it is
-  const headers = new Headers(res.headers);
+  const headers = presentHeaders(copyHostHeaders(res.headers));
   for (const m of ["set", "append", "delete"] as const)
     Object.defineProperty(headers, m, {
       value() {
@@ -320,19 +327,17 @@ function createStub(id: DurableObjectId, endpoint: () => ObjectEndpoint): Durabl
         if (protocol !== "http:" && protocol !== "https:")
           return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
       }
-      const req = new Request(input as any, init);
+      // workerd's Request: headers of any text (statewalker/cellb.dev#530), and the WebSocket
+      // upgrade that browsers strip from new Request() (forbidden headers) carried over.
+      const sent = new WorkersRequest(input as any, init);
       // Cloudflare's `cf` request property (RequestInit.cf or Request#cf) is not part of
       // the Fetch standard: re-attach it so objects can read `request.cf`.
       const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
-      if (cf !== undefined) Object.defineProperty(req, "cf", { value: cf, enumerable: true });
-      // Keep a WebSocket upgrade that browsers strip from new Request() (forbidden headers).
-      const source = init?.headers
-        ? new Headers(init.headers)
-        : input instanceof Request
-          ? input.headers
-          : undefined;
-      const sent = source ? carryWebSocketHeaders(source, req) : req;
-      return tracedFetch(id, sent, () => endpoint().fetch(sent)).then(withImmutableHeaders);
+      if (cf !== undefined) Object.defineProperty(sent, "cf", { value: cf, enumerable: true });
+      // To the object as the host holds it (its own transport, another node's): the bytes.
+      return tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))).then(
+        withImmutableHeaders,
+      );
     },
   });
   const stub = new Proxy(target, {

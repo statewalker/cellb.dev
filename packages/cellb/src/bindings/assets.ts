@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 
 /**
  * Static assets as `workerd serve` serves a project's `assets` (docs/services/static-assets.md):
@@ -1195,10 +1196,15 @@ export function createAssets(
         return blocked();
       return res;
     },
-    /** The `env.ASSETS` binding: the assets alone, whatever `run_worker_first` says. */
+    /**
+     * The `env.ASSETS` binding: the assets alone, whatever `run_worker_first` says; its answers
+     * are workerd's Responses to Worker code (statewalker/cellb.dev#530).
+     */
     binding: {
-      fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
-        (await decide(new Request(input, init), true)) as Response,
+      fetch: workersFetch(
+        async (input: RequestInfo | URL, init?: RequestInit) =>
+          (await decide(new Request(input, init), true)) as Response,
+      ),
     },
   };
 }

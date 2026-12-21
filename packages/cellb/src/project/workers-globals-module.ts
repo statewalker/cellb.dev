@@ -18,6 +18,7 @@ export {
   gatedTimerCallback,
   gatedWithResolvers,
 } from "../core/critical-sections.js";
+export { WorkersHeaders } from "../ws/fetch-text.js";
 export {
   CellsResponse,
   PedanticWorkersWebSocket as PedanticWebSocket,
@@ -30,3 +31,9 @@ export {
   workersWebSocketWithin,
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";
+export {
+  PedanticWorkersResponse,
+  WorkersRequest,
+  WorkersResponse,
+  workersFetch,
+} from "../ws/workers-fetch.js";

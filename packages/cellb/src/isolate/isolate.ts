@@ -12,6 +12,7 @@ import type { Lease, LeaseHandle, OpenCellSql } from "../ports.js";
 import { ABORT_ISOLATE } from "../project/cloudflare-workers.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import { CfWebSocket } from "../ws/server.js";
+import { WorkersRequest } from "../ws/workers-fetch.js";
 import { type FetchTarget, isolatePort, type PortLike } from "./protocol.js";
 
 export function serveIsolate(
@@ -177,9 +178,10 @@ export function serveIsolate(
       if (opts.patchConsole !== false)
         for (const level of ["log", "info", "warn", "error", "debug"] as const)
           console[level] = (...args: unknown[]) => sink(level, args);
+      // A Request as workerd's: its headers may hold any text (statewalker/cellb.dev#530).
       if (m.outbound === "fetcher")
         globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
-          outbound(new Request(input, init))) as typeof fetch;
+          outbound(new WorkersRequest(input, init))) as typeof fetch;
       if (m.outbound === "blocked")
         globalThis.fetch = (async () => {
           throw new Error(

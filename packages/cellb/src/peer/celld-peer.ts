@@ -10,6 +10,7 @@ import { deserialize, serialize } from "../v8/serialize.js";
 import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
+import { hostResponse } from "../ws/workers-fetch.js";
 
 export { cellSocket, offeredProtocols };
 
@@ -349,7 +350,10 @@ export async function startCelldPeerServer(opts: {
       ? (req.url as string)
       : `http://${req.headers.host ?? "cell"}${req.url ?? "/"}`;
     try {
-      const r: Response = await stub.fetch(new Request(url, { method, headers, body }));
+      // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
+      const r: Response = hostResponse(
+        await stub.fetch(new Request(url, { method, headers, body })),
+      );
       const out: Record<string, string> = {};
       r.headers.forEach((v, k) => {
         if (k !== "content-length" && k !== "transfer-encoding" && k !== "connection") out[k] = v;

@@ -1,4 +1,5 @@
-import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import { WorkersHeaders } from "../ws/fetch-text.js";
+import { WorkersRequest } from "../ws/workers-fetch.js";
 import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
@@ -95,7 +96,7 @@ const NativeReadableStream = globalThis.ReadableStream;
  * else is structured-cloned.
  */
 export function copyInRealm(v: unknown): unknown {
-  if (v instanceof NativeHeaders) return new Headers(v);
+  if (v instanceof NativeHeaders) return new WorkersHeaders(v);
   if (
     v instanceof NativeRequest ||
     v instanceof NativeResponse ||
@@ -279,18 +280,11 @@ export function asyncStub(
         // workerd's `stub.dup()`: in one realm, a stub holds nothing to release, so it is itself.
         if (prop === "dup") return () => stub;
         if (prop === "fetch")
-          return (input: RequestInfo | URL, init?: RequestInit) => {
-            const req = new Request(input as RequestInfo, init);
-            // A browser drops `Upgrade` and `Sec-WebSocket-*` from the copy: carried over, so a
-            // WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
-            const from =
-              init?.headers !== undefined
-                ? new Headers(init.headers)
-                : input instanceof Request
-                  ? input.headers
-                  : undefined;
-            return fetch(from ? carryWebSocketHeaders(from, req) : req);
-          };
+          // workerd's Request (statewalker/cellb.dev#530): headers of any text, and the
+          // `Upgrade`, `Sec-WebSocket-*` and `Cookie` a browser drops from the copy carried over,
+          // so a WebSocket reaches a facet (partyserver forwards its upgrade request as it is).
+          return (input: RequestInfo | URL, init?: RequestInit) =>
+            fetch(new WorkersRequest(input as RequestInfo, init));
         const method = (...args: unknown[]) =>
           rpcCall(
             () => call(String(prop), cross(args)),

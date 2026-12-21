@@ -1,22 +1,45 @@
+import {
+  byteEntries,
+  copyHostHeaders,
+  hostGet,
+  presentHeaders,
+  presentsText,
+} from "./fetch-text.js";
+
 /**
  * Browsers silently drop FORBIDDEN request headers from `new Request(...)`: `Upgrade`,
  * and every `Sec-*` header such as `Sec-WebSocket-Protocol` (Node/undici keeps them).
  * Cloudflare code reads `request.headers.get("Upgrade")` and the offered subprotocols,
  * so the runtime re-attaches them as an own `headers` property backed by a standalone
  * `Headers` object (guard "none" accepts any name).
+ *
+ * These helpers move the bytes a host Headers holds (fetch-text.ts), whichever class presents
+ * them, and the standalone `Headers` presents them as the request's own did: text to Worker
+ * code for one of its requests (workers-fetch.ts), bytes otherwise.
  */
 const isWebSocketHeader = (name: string) => name === "upgrade" || name.startsWith("sec-websocket-");
+
+/** `req` with `headers` as its own, presenting their bytes as `current` presents them. */
+function ownHeaders<R extends Request>(req: R, headers: Headers, current: Headers): R {
+  if (presentsText(current)) presentHeaders(headers);
+  Object.defineProperty(req, "headers", { value: headers, configurable: true, enumerable: true });
+  return req;
+}
+
+/** The pairs of `extra` (bytes, from the host's own code; Headers of either class). */
+const extraPairs = (extra?: HeadersInit): Iterable<[string, string]> =>
+  extra instanceof Headers ? byteEntries(extra) : new Headers(extra);
 
 export function withUpgrade<R extends Request>(
   req: R,
   value = "websocket",
   extra?: HeadersInit,
 ): R {
-  const headers = new Headers(req.headers);
+  const current = req.headers;
+  const headers = copyHostHeaders(current);
   headers.set("Upgrade", value);
-  for (const [k, v] of new Headers(extra)) headers.set(k, v);
-  Object.defineProperty(req, "headers", { value: headers, configurable: true, enumerable: true });
-  return req;
+  for (const [k, v] of extraPairs(extra)) headers.set(k, v);
+  return ownHeaders(req, headers, current);
 }
 
 /**
@@ -24,10 +47,10 @@ export function withUpgrade<R extends Request>(
  * `Headers`, which keeps the names a browser drops from Requests: `Cookie`, `Upgrade`, `Sec-*`).
  */
 export function withHeaders<R extends Request>(req: R, extra: HeadersInit): R {
-  const headers = new Headers(req.headers);
-  for (const [k, v] of new Headers(extra)) headers.set(k, v);
-  Object.defineProperty(req, "headers", { value: headers, configurable: true, enumerable: true });
-  return req;
+  const current = req.headers;
+  const headers = copyHostHeaders(current);
+  for (const [k, v] of extraPairs(extra)) headers.set(k, v);
+  return ownHeaders(req, headers, current);
 }
 
 /**
@@ -35,12 +58,14 @@ export function withHeaders<R extends Request>(req: R, extra: HeadersInit): R {
  * none): a browser drops them from every `new Request()`.
  */
 export function carryWebSocketHeaders<R extends Request>(from: Headers, to: R): R {
-  const upgrade = from.get("Upgrade");
-  const cookie = from.get("Cookie");
-  if (cookie !== null && to.headers.get("Cookie") !== cookie) withHeaders(to, { cookie });
+  const upgrade = hostGet(from, "upgrade");
+  const cookie = hostGet(from, "cookie");
+  if (cookie !== null && hostGet(to.headers, "cookie") !== cookie)
+    withHeaders(to, [["cookie", cookie]]);
   if (!upgrade) return to;
   const extra: [string, string][] = [];
-  for (const [k, v] of from) if (k !== "upgrade" && isWebSocketHeader(k)) extra.push([k, v]);
+  for (const [k, v] of byteEntries(from))
+    if (k !== "upgrade" && isWebSocketHeader(k)) extra.push([k, v]);
   return withUpgrade(to, upgrade, extra);
 }
 

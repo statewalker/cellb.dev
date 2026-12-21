@@ -23,6 +23,7 @@ import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import type { WorkerModule } from "../core/runtime.js";
 import type { CellStorage } from "../ports.js";
+import { workersFetch } from "../ws/workers-fetch.js";
 import {
   BUILD_MANIFEST,
   BUILT_WORKER,
@@ -227,14 +228,17 @@ async function runBuilt(
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
   g.__cellsGlobals = {
     ...workersGlobals,
-    Request: workersGlobals.CellsRequest,
-    Response: workersGlobals.CellsResponse,
+    Headers: workersGlobals.WorkersHeaders,
+    Request: workersGlobals.WorkersRequest,
+    Response: webSocketFlagsOf(config).pedanticWpt
+      ? workersGlobals.PedanticWorkersResponse
+      : workersGlobals.WorkersResponse,
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,
     ),
-    fetch: host.workerFetch ?? nodeWorkerFetch(host.network),
+    fetch: workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network)),
     // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
     // without handle_cross_request_promise_resolution.
     gatedWithResolvers: handlesCrossRequestPromises(config)

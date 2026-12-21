@@ -13,6 +13,8 @@
  * workerd's named services are not.
  */
 
+import { hostGet } from "../ws/fetch-text.js";
+
 /** The internet service Worker code reaches: workerd's `Network` (`allow`, `deny`). */
 export interface NetworkOptions {
   /**
@@ -276,8 +278,10 @@ export function refusedUrlNow(network: WorkerNetwork, url: URL): boolean {
   return addresses !== undefined && !addresses.some((a) => network.filter.allows(a));
 }
 
-const isWebSocketUpgrade = (headers: Headers) =>
-  headers.get("upgrade")?.toLowerCase() === "websocket";
+/** Whether headers ask for a WebSocket: read as the host holds them (fetch-text.ts). */
+const isWebSocketUpgrade = (init: HeadersInit | undefined) =>
+  hostGet(init instanceof Headers ? init : new Headers(init), "upgrade")?.toLowerCase() ===
+  "websocket";
 
 /** The host realm's `fetch`, looked up at each call (a host may replace it: stand-ins, tests). */
 export const hostFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
@@ -297,9 +301,7 @@ export function guardedFetch(base: typeof fetch, network: WorkerNetwork): typeof
     }
     if (url && (url.protocol === "http:" || url.protocol === "https:")) {
       if (await refusedUrl(network, url)) {
-        const headers = new Headers(
-          init?.headers ?? (input instanceof Request ? input.headers : undefined),
-        );
+        const headers = init?.headers ?? (input instanceof Request ? input.headers : undefined);
         throw isWebSocketUpgrade(headers)
           ? internalError()
           : fetchRefused(hostOf(url), portOf(url));

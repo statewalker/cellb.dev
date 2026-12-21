@@ -40,8 +40,11 @@ workersHostRegistry({
   socketsModule,
   workflowsModule,
   ...workersGlobals,
-  Request: workersGlobals.CellsRequest,
-  Response: workersGlobals.CellsResponse,
+  // workerd's, for the loaded code (statewalker/cellb.dev#530). The realm's own globals stay the
+  // host's bytes (below): webrun-http-streams builds this realm's fetches with them.
+  Headers: workersGlobals.WorkersHeaders,
+  Request: workersGlobals.WorkersRequest,
+  Response: workersGlobals.WorkersResponse,
 });
 
 // workerd lets Worker code assign its globals (Kitesurf's DOM shim sets `navigator` and

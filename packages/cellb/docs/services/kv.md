@@ -64,8 +64,8 @@ In a browser the databases keep the same paths in the OPFS pool and the blobs go
 FilesApi. Limits and refusals are the service's and binding's: keys up to 512 bytes, values up to
 25 MiB, metadata up to 1 KiB of its JSON's UTF-8. Metadata may hold any text: the binding sends it
 to the service in a header, as the UTF-8 of its JSON, and the service stores that text, as on
-`workerd serve`, whose headers carry any text so (a host's Headers take only Latin-1, so
-`src/bindings/workerd-headers.ts` carries the bytes between the two).
+`workerd serve`, whose headers carry any text so (a host's Headers hold one byte per character:
+the binding keeps the text's UTF-8 there, as Worker code's own Headers do, `src/ws/fetch-text.ts`).
 
 This holds in both storage formats: celld's format keeps celld's layout for Durable Objects, D1
 and R2, but KV runs workerd's service there too.
