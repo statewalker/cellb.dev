@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**81 of 83** scenarios `workerd serve` records get the same answers from CellB.
+**82 of 84** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -19,7 +19,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 
 | Feature | Scenarios | Recorded by workerd serve | Alike | Differ | Not recordable |
 |---|---|---|---|---|---|
-| Workflows | 4 | 4 | 4 | 0 | 0 |
+| Workflows | 5 | 5 | 5 | 0 | 0 |
 | Queues | 3 | 3 | 3 | 0 | 0 |
 | KV | 5 | 5 | 5 | 0 | 0 |
 | D1 | 3 | 3 | 3 | 0 | 0 |
@@ -46,6 +46,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workflows | `workflow-api` | alike | workerd serve |
 | Workflows | `workflow-engine` | alike | workerd serve |
 | Workflows | `workflow-restart` | alike | workerd serve |
+| Workflows | `workflow-exports` | alike | workerd serve |
 | Queues | `queues` | alike | workerd serve |
 | Queues | `queues-api` | alike | workerd serve |
 | Queues | `queues-details` | alike | workerd serve |

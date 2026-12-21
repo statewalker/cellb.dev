@@ -97,7 +97,9 @@ browser drops the name from a `Request` it builds, so the runner keeps it in a s
 `Headers`).
 
 Workflows are judged by `workerd serve` (`judge: "workerd-serve"`): CellB runs workerd's own
-engine, and `workflow`, `workflow-api`, `workflow-engine` and `workflow-restart` are compared with
+engine, and `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart` and
+`workflow-exports` (what `ctx.exports` holds of Workflows and of the services' classes:
+[cellb.dev#533](https://github.com/statewalker/cellb.dev/issues/533)) are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
 `miniflare2-details`, `miniflare2-details-relative-url`, `wd-actor-stub`,

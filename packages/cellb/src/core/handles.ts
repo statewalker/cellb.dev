@@ -1,6 +1,11 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
 import { crossedResponse, receivedRequest, rpcCopy, WorkersRequest } from "../ws/workers-fetch.js";
-import { asExecutionContext, isRpcTarget, isWorkerEntrypoint } from "./durable-object.js";
+import {
+  asExecutionContext,
+  isRpcTarget,
+  isWorkerEntrypoint,
+  isWorkflowEntrypoint,
+} from "./durable-object.js";
 import type { StorageFormat } from "./object-tables.js";
 import type { DurableObjectState } from "./state.js";
 
@@ -486,11 +491,17 @@ const LOOPBACK =
  * named one, a WorkerEntrypoint class or an object with methods) is a stub
  * (`ctx.exports.Greeter.greet()`, `ctx.exports.default.fetch()`), and called with `{ props }`
  * gives one with props; a Durable Object class's is a facet class handle, also callable with
- * `{ props }`. In workerd's order (server/bindings.rs's loopback_globals): the default entrypoint,
- * the objects, the WorkerEntrypoint classes, then the other classes, each group in the module
+ * `{ props }`. A WorkflowEntrypoint class is there only when a Workflow is declared of it, as that
+ * Workflow's binding (`workflows`, by class name: an object of its own, not `env`'s). In workerd's
+ * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
+ * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
  * namespace's order (names sorted).
  */
-export function ctxExports(worker: Record<string, unknown>, env: unknown): Record<string, unknown> {
+export function ctxExports(
+  worker: Record<string, unknown>,
+  env: unknown,
+  workflows: Record<string, unknown> = {},
+): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
@@ -525,6 +536,10 @@ export function ctxExports(worker: Record<string, unknown>, env: unknown): Recor
   for (const [name, value] of named) if (typeof value === "object") entrypoint(name, value);
   for (const [name, value] of named) if (isWorkerEntrypoint(value)) entrypoint(name, value);
   for (const [name, value] of named)
-    if (typeof value === "function" && !isWorkerEntrypoint(value)) actorClass(name, value);
+    if (isWorkflowEntrypoint(value) && Object.hasOwn(workflows, name))
+      exports[name] = workflows[name];
+  for (const [name, value] of named)
+    if (typeof value === "function" && !isWorkerEntrypoint(value) && !isWorkflowEntrypoint(value))
+      actorClass(name, value);
   return exports;
 }

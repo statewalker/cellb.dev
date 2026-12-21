@@ -241,12 +241,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   conformance project `worker-api-texts`): the reason phrase the answer was sent with
   (`404 Not Found` for one without a status text, "" for one set to ""), the request's URL, no
   `cf`, and headers Worker code cannot change.
-- **`ctx.exports` and Workflows.** workerd leaves a `WorkflowEntrypoint` class out of
-  `ctx.exports` unless the configuration declares a workflow of it, and then holds that workflow
-  there (an object, after the `WorkerEntrypoint` classes). CellB holds every exported class, a
-  Workflow's as a class handle, and also the class of the engine that runs a declared workflow
-  (`miniflare-workflows-<name>`). The default export, named objects, `WorkerEntrypoint` classes
-  and Durable Object classes are workerd's, in workerd's order.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.

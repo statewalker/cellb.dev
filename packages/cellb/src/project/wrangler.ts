@@ -574,6 +574,8 @@ export function createProjectRuntime(
     | ReturnType<NonNullable<ProjectBindings["workflows"]>["workerdWorkflows"]>
     | undefined;
   const workflowProps = new Map<string, Record<string, unknown>>();
+  /** `ctx.exports.<Class>` of each Workflow's class: a binding of the Workflow, not env's. */
+  const workflowExports: Record<string, unknown> = {};
   if (config.workflows?.length) {
     const impl = binding(host, "workflows", "workflows");
     const script = config.name ?? "worker";
@@ -598,6 +600,9 @@ export function createProjectRuntime(
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
       durableObjects[`${WORKFLOW_OBJECTS}${w.name}`] = { className, env: workflows.env, props };
+      workflowExports[w.class_name] ??= workflows.binding(
+        entrypointStub(workflows.WorkflowBinding, workflows.env, { workflow: w.name }) as never,
+      );
     }
   }
   // Cron Triggers in workerd's format: workerd's own cron service (vendor/workerd-services/cron.js),
@@ -681,6 +686,9 @@ export function createProjectRuntime(
 
   const runtime = createCellRuntime({
     worker,
+    // ctx.exports: the Worker's own exports, not the classes of the services added to `worker`.
+    exportedModule: module,
+    workflowExports,
     durableObjects,
     vars: {
       ...config.vars,

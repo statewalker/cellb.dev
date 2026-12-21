@@ -84,6 +84,17 @@ export interface CellRuntimeOptions {
   /** The Worker's module namespace (what wrangler/celld bundle as main module). */
   worker: WorkerModule;
   /**
+   * The exports `ctx.exports` holds, when `worker` also holds classes of the services the host
+   * runs beside the Worker (KV's, D1's, Queues', cron's and the Workflows engine's objects, which
+   * workerd serve runs as services of their own): the Worker's own module. Default `worker`.
+   */
+  exportedModule?: WorkerModule;
+  /**
+   * `ctx.exports.<Class>` of each `WorkflowEntrypoint` class a Workflow is declared of, by class
+   * name: a binding of that Workflow, as workerd gives it (no other Workflow class is there).
+   */
+  workflowExports?: Record<string, unknown>;
+  /**
    * Durable Object bindings (wrangler `durable_objects.bindings`), by env name: the exported class, and the storage name its objects are kept and
    * addressed under (cell keys `<storage>/<id>`, namespace key, alarms), the class name by
    * default. A renamed class keeps the storage name it was created with (statewalker/cellb.dev#182).
@@ -369,7 +380,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
-  const exportsObj = ctxExports(opts.worker, env);
+  const exportsObj = ctxExports(opts.exportedModule ?? opts.worker, env, opts.workflowExports);
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
   const classOfStorage = new Map<string, string>();
