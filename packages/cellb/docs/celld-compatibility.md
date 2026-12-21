@@ -63,8 +63,9 @@ those transcripts, and that CellB matches:
   prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
 - D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
   celld. There is no Durable Object bookmark API, as on celld.
-- KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
-  `R2 <op> (binding <NAME>): …`).
+- KV and Queues errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`). R2's
+  carry workerd serve's (`<op>: <message> (<code>)`), where celld's say
+  `R2 <op> (binding <NAME>): …`.
 - Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
   refuses).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
