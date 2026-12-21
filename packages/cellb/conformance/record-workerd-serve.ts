@@ -136,6 +136,12 @@ for (const name of names) {
       await s.restart();
       target.origin = s.origin;
     };
+    // What the process printed about the config before it listened (its stderr: services'
+    // warnings), as workerd prints it at each start.
+    target.hostLog = () => {
+      const head = s.output().split("Listening on")[0];
+      return head.split("\n").filter((line) => line !== "");
+    };
     const transcript = JSON.parse(
       JSON.stringify(await runScenario(target, scenario))
         .split(root)

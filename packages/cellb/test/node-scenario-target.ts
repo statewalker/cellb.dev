@@ -27,19 +27,25 @@ export async function nodeScenarioTarget(
   const { assets } = readWranglerConfig(dir);
   // Every asset with one mtime, as record-workerd-serve.ts gives workerd serve's copy.
   const assetFiles = assets?.directory ? fixedTimeAssets(dir, assets.directory) : undefined;
-  const start = () =>
-    loadNodeProject(dir, {
+  // What the host prints about the project's config at each start (workerd serve's stderr).
+  let hostLog: string[] = [];
+  const start = () => {
+    hostLog = [];
+    return loadNodeProject(dir, {
       ...(assetFiles ? { assetFiles } : {}),
+      log: (message: string) => hostLog.push(...message.split("\n")),
       ...load,
       openSql: nodeSqliteOpener(cells),
       files,
       ...(cells ? { dataDir: cells } : {}),
     });
+  };
   let { runtime, unsupported } = await start();
   let WS = createWebSocketClass((url, p) => runtime.connectWebSocket(url, p));
   return {
     unsupported,
     origin,
+    hostLog: () => hostLog,
     fetch: async (req) => withContentLength(req, await runtime.fetch(req)),
     websocket: (url) =>
       new Promise((resolve, reject) => {
