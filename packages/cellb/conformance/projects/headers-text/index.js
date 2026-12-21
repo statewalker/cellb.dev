@@ -2,7 +2,7 @@
 // workerd keeps a header value as the UTF-8 of the text JavaScript set (kj::HttpHeaders) and gives
 // that text back, and refuses only control characters in a status text. These probes run in the
 // Worker; the scenario also records the bytes its responses carry.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 const outcome = (f) => {
   try {
@@ -282,12 +282,12 @@ async function probe(req, env, ctx) {
       return new Response("w", { headers: { "x-in": req.headers.get("x-in") ?? "none" } });
     case "/wire-json":
       return Response.json({ a: 1 }, { headers: { "x-text": "€" }, statusText: "€" });
-    // A service binding's (ctx.exports) and a Durable Object stub's fetch carry the texts.
+    // A service binding's (ctx.exports.Loop) and a Durable Object stub's fetch carry the texts.
     case "/binding": {
       const via =
         url.searchParams.get("via") === "do"
           ? env.ECHO.get(env.ECHO.idFromName("a"))
-          : ctx.exports.default;
+          : ctx.exports.Loop;
       return Response.json(
         await settled(async () => {
           const r = await via.fetch("http://self/wire", { headers: { "x-text": "€" } });
@@ -308,6 +308,12 @@ async function probe(req, env, ctx) {
 }
 
 export class Echo extends DurableObject {
+  fetch(req) {
+    return probe(req, this.env, this.ctx);
+  }
+}
+
+export class Loop extends WorkerEntrypoint {
   fetch(req) {
     return probe(req, this.env, this.ctx);
   }

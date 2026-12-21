@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**79 of 81** scenarios `workerd serve` records get the same answers from CellB.
+**80 of 82** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has);
 those are judged by workerd through Miniflare, or by celld.
@@ -34,7 +34,7 @@ those are judged by workerd through Miniflare, or by celld.
 | Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 6 | 6 | 6 | 0 | 0 |
+| Workers (stateless handlers) | 7 | 7 | 7 | 0 | 0 |
 
 ## By scenario
 
@@ -138,3 +138,4 @@ those are judged by workerd through Miniflare, or by celld.
 | Workers (stateless handlers) | `body` | alike | celld 0.6.3 |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
+| Workers (stateless handlers) | `headers-text` | alike | workerd serve |
