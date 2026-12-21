@@ -1,0 +1,9 @@
+{
+  // A date before global_navigator (2022-03-21): no navigator, WebSocketPair ends as
+  // "arraybuffer", deleteAll() keeping the alarm (statewalker/cellb.dev#274).
+  "name": "compat-early",
+  "main": "index.js",
+  "compatibility_date": "2022-01-01",
+  "durable_objects": { "bindings": [{ "name": "ALARMED", "class_name": "Alarmed" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alarmed"] }]
+}

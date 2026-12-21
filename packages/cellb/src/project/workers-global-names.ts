@@ -18,13 +18,52 @@ export const WORKERS_GLOBAL_NAMES = [
 ] as const;
 
 /**
+ * The Workers globals Worker code may also assign, as workerd's global object holds them in
+ * writable properties (a DOM shim sets `globalThis.navigator`): each is read and written through
+ * one object of the bundle's, `__cellbWritableGlobals`, which its injected globals module exports
+ * (`navigator` and `Navigator`: workerd's, or undefined without `global_navigator`,
+ * workers-navigator.ts).
+ */
+export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator"] as const;
+
+/**
+ * Each writable global as a JS expression over the realm that runs the code, whose host gives its
+ * Workers globals in `globalThis.__cellsGlobals` (browser-host.ts, node-load.ts): the host's
+ * (undefined included), else the realm's. The realm is read through a parameter: in a bundle built
+ * with `writableGlobalDefines`, `globalThis.navigator` would be the bundle's object itself.
+ */
+export const WRITABLE_GLOBAL_EXPRESSIONS: Record<(typeof WRITABLE_GLOBAL_NAMES)[number], string> =
+  Object.fromEntries(
+    WRITABLE_GLOBAL_NAMES.map((n) => [
+      n,
+      `((realm) => ("${n}" in (realm.__cellsGlobals ?? {}) ? realm.__cellsGlobals.${n} : realm.${n}))(globalThis)`,
+    ]),
+  ) as Record<(typeof WRITABLE_GLOBAL_NAMES)[number], string>;
+
+/** The writable globals of such a bundle: the bundle's own object, `__cellbWritableGlobals`. */
+export const WRITABLE_GLOBALS_SOURCE = `export const __cellbWritableGlobals = { ${WRITABLE_GLOBAL_NAMES.map((n) => `${n}: ${WRITABLE_GLOBAL_EXPRESSIONS[n]}`).join(", ")} };`;
+
+/**
+ * esbuild `define`s reading and writing each writable Workers global, as a bare name and through
+ * the global object (`globalThis.X`, `self.X`), as a property of the bundle's
+ * `__cellbWritableGlobals`. `"X" in globalThis` is not rewritten.
+ */
+export function writableGlobalDefines(): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const name of WRITABLE_GLOBAL_NAMES)
+    for (const ref of [name, `globalThis.${name}`, `self.${name}`])
+      defines[ref] = `__cellbWritableGlobals.${name}`;
+  return defines;
+}
+
+/**
  * esbuild `define`s reading each Workers global through the global object (`globalThis.X`,
  * `self.X`) as the substituted global, so `inject` supplies it there too: on workerd they are
  * properties of the global object (statewalker/cellb.dev#458). `"X" in globalThis` and an
- * assignment to `globalThis.X` are not rewritten.
+ * assignment to `globalThis.X` are not rewritten. The writable ones are `writableGlobalDefines`'.
  */
 export function workersGlobalDefines(): Record<string, string> {
-  const defines: Record<string, string> = {};
+  const defines: Record<string, string> = writableGlobalDefines();
   for (const name of WORKERS_GLOBAL_NAMES) {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;

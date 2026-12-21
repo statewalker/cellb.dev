@@ -9,19 +9,19 @@ CellB's reference ([why](/compatibility/workerd-is-the-reference/)): CellB store
 format, joins its clusters, and replays the answers of the real `workerd serve`. It also runs
 Workers projects unchanged.
 
-- **81 / 83**: same answers as `workerd serve`;
-- **100**: recorded scenarios;
+- **87 / 89**: same answers as `workerd serve`;
+- **106**: recorded scenarios;
 - **2**: hosts replayed, Node and Chromium;
 - **5**: known gaps (scenarios CellB does not pass yet).
 
-`workerd serve` records answers for 83 scenarios, and CellB matches 81 of them. The other two
+`workerd serve` records answers for 89 scenarios, and CellB matches 87 of them. The other two
 need what plain JavaScript cannot give: workerd's patched SQLite (`wd-sql-default`) and holding
 the reactions of a `new Promise()` settled by another request (`do-cross-request-promises-executor`).
 16 more need a field `workerd serve`'s `wrangler.jsonc` cannot express (`services`,
 `worker_loaders`): the same workerd records them through Miniflare, and CellB matches 14 of them.
 Only `vectordb`, whose SQL needs sqlite-vec, which workerd lacks, is still judged by celld.
 The [matrix](/compatibility/workerd-matrix/) lists every scenario. 5 scenarios are
-known differences, listed on [Known gaps](/compatibility/gaps/). All 100 recorded scenarios are
+known differences, listed on [Known gaps](/compatibility/gaps/). All 106 recorded scenarios are
 replayed in Node on every pull request and in Chromium. How the recorded answers are judged is in
 [Conformance](/compatibility/conformance/).
 
@@ -37,6 +37,7 @@ to the recorded ones.
 | Feature | workerd serve | CellB (Node / Chromium) | CellB vs workerd | How CellB is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | yes | yes | 8 of 8 alike | [hello](/compatibility/conformance/hello/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
+| Compatibility flags | yes: a project's date and flags, compiled by workerd | yes: compiled as workerd compiles them; 13 of workerd's 218 flags honoured both ways, each other one marked in the [matrix](/compatibility/workerd-matrix/#compatibility-flags) | 6 of 6 alike | [compat-dated](/compatibility/conformance/compat-dated/), [compat-early](/compatibility/conformance/compat-early/), [compat-early-on](/compatibility/conformance/compat-early-on/) |
 | Durable Objects / cells | yes, its own storage format | yes, same storage format and the same data directory as `workerd serve --data-dir` | 13 of 14 alike | [counter](/compatibility/conformance/counter/), [rpc](/compatibility/conformance/rpc/), [alarm](/compatibility/conformance/alarm/), [async](/compatibility/conformance/async/), [workerd's tests](/compatibility/conformance/examples/), [cells moved between workerd and CellB](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/cellb/e2e) |
 | Durable Object facets | not in workerd serve: no `worker_loaders` | yes | 2 of 2 alike, recorded by workerd through Miniflare | [facets](/compatibility/conformance/facets/), [facets-api](/compatibility/conformance/facets-api/) |
 | KV | yes, its own KV | yes (workerd's KV engine, vendored unchanged) | 5 of 5 alike | [kv](/compatibility/conformance/kv/), [kv-details](/compatibility/conformance/kv-details/) |

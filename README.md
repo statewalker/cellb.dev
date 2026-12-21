@@ -27,7 +27,7 @@ share their data with celld nodes ([celld](packages/cellb/docs/celld-compatibili
 
 Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
 celld's examples, cellb's own probe projects and workerd's Durable Object tests. workerd judges
-every scenario it can run: 83 are recorded by `workerd serve`, of which cellb answers 81 the same
+every scenario it can run: 89 are recorded by `workerd serve`, of which cellb answers 87 the same
 way (the two that differ are listed in
 [`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)),
 and 16 that `workerd serve`'s `wrangler.jsonc` cannot express (`services`, `worker_loaders`) are

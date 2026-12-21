@@ -420,14 +420,18 @@ class RefusedClientSocket extends EventTarget {
 
 /**
  * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only
- * "blob" and "arraybuffer", exactly (Node's also takes "BLOB"), and `send()` while CONNECTING
- * throws workerd's TypeError, or, with `pedantic_wpt`, the host's InvalidStateError (the
- * standard's).
+ * "blob" and "arraybuffer", exactly (Node's also takes "BLOB"), and starts as "arraybuffer"
+ * without `websocket_standard_binary_type` (`standard`); `send()` while CONNECTING throws
+ * workerd's TypeError, or, with `pedantic_wpt`, the host's InvalidStateError (the standard's).
  */
-function workerdClientClass(pedantic: boolean) {
+function workerdClientClass(pedantic: boolean, standard: boolean) {
   if (!HostWebSocket) return undefined;
   const Host = HostWebSocket;
   return class WebSocket extends Host {
+    constructor(...args: ConstructorParameters<typeof Host>) {
+      super(...args);
+      if (!standard) super.binaryType = "arraybuffer";
+    }
     override get binaryType(): string {
       return super.binaryType;
     }
@@ -458,17 +462,21 @@ function parsedUrl(url: unknown): URL | undefined {
  * `WebSocket.READY_STATE_OPEN`. So its prototype is the server end's (`CfWebSocket`), its
  * statics are workerd's, `instanceof` holds for both kinds, and `new WebSocket(url)` still opens
  * the host's client socket (`workerdClientClass`), within the internet service `network`
- * (core/network.ts: by default, public addresses only). `pedantic`: the project's `pedantic_wpt`.
+ * (core/network.ts: by default, public addresses only). `pedantic`: the project's `pedantic_wpt`;
+ * `standard`: its `websocket_standard_binary_type` (a client starts as "blob", else "arraybuffer").
  */
-function workersWebSocketClass(pedantic: boolean, network: WorkerNetwork) {
-  const Client = workerdClientClass(pedantic);
+function workersWebSocketClass(pedantic: boolean, network: WorkerNetwork, standard = true) {
+  const Client = workerdClientClass(pedantic, standard);
   function WebSocket(this: unknown, url: string, protocols?: string | string[]): object {
     if (!new.target)
       throw new TypeError("Failed to construct 'WebSocket': Please use the 'new' operator.");
     if (!Client) throw new Error("WebSocket clients are not available in this realm.");
     const target = parsedUrl(url);
-    if (target && refusedUrlNow(network, target))
-      return new RefusedClientSocket(target.href, pedantic);
+    if (target && refusedUrlNow(network, target)) {
+      const refused = new RefusedClientSocket(target.href, pedantic);
+      if (!standard) refused.binaryType = "arraybuffer";
+      return refused;
+    }
     if (!network.webSocketInit) return new Client(url, protocols);
     const list =
       protocols === undefined ? [] : typeof protocols === "string" ? [protocols] : protocols;
@@ -500,18 +508,28 @@ export const WorkersWebSocket = workersWebSocketClass(false, workerNetwork());
 /** The `WebSocket` global of a project with the `pedantic_wpt` compatibility flag. */
 export const PedanticWorkersWebSocket = workersWebSocketClass(true, workerNetwork());
 
-const classes = new WeakMap<WorkerNetwork, [typeof WorkersWebSocket, typeof WorkersWebSocket]>();
-/** The `WebSocket` global of Worker code whose internet service is `network`. */
+const classes = new WeakMap<WorkerNetwork, Map<string, typeof WorkersWebSocket>>();
+/**
+ * The `WebSocket` global of Worker code whose internet service is `network`, for the project's
+ * `pedantic_wpt` and `websocket_standard_binary_type` (`standardBinaryType`) flags.
+ */
 export function workersWebSocketWithin(
   network: WorkerNetwork,
   pedantic: boolean,
+  standardBinaryType = true,
 ): typeof WorkersWebSocket {
-  let pair = classes.get(network);
-  if (!pair) {
-    pair = [workersWebSocketClass(false, network), workersWebSocketClass(true, network)];
-    classes.set(network, pair);
+  let byFlags = classes.get(network);
+  if (!byFlags) {
+    byFlags = new Map();
+    classes.set(network, byFlags);
   }
-  return pair[pedantic ? 1 : 0];
+  const key = `${pedantic}/${standardBinaryType}`;
+  let cls = byFlags.get(key);
+  if (!cls) {
+    cls = workersWebSocketClass(pedantic, network, standardBinaryType);
+    byFlags.set(key, cls);
+  }
+  return cls;
 }
 
 /** `new WebSocketPair()` → `{ 0: client, 1: server }`, entangled over a MessageChannel. */

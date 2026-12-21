@@ -31,6 +31,10 @@ import { systemClock } from "../ports.js";
 import { sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
+  compileCompatibilityFlags,
+  contradictoryCompatibilityFlags,
+} from "./compatibility-flags.js";
+import {
   BINDING_KINDS,
   type BindingKind,
   bindingSupport,
@@ -678,45 +682,17 @@ export function createProjectRuntime(
   // workerd's Cloudflare.compatibilityFlags, in this realm (core/workerd-extensions.ts)
   enableCompatibilityFlags(config.compatibility_flags ?? []);
   const sqlExtensions: string[] = [];
-  let deleteAllPreservesAlarm = false;
+  // The flags CellB acts on are read where they act (KNOWN_COMPATIBILITY_FLAGS says where).
   for (const f of config.compatibility_flags ?? []) {
-    if (!(KNOWN_COMPATIBILITY_FLAGS as readonly string[]).includes(f)) {
+    if (!(KNOWN_COMPATIBILITY_FLAGS as readonly string[]).includes(f))
       unsupported.push(`compatibility_flags: ${f}`);
-      continue;
-    }
-    if (f === "delete_all_preserves_alarm") deleteAllPreservesAlarm = true;
-    else if (f === "delete_all_deletes_alarm")
-      continue; // the default
-    else if (f === "sqlite_vec")
-      sqlExtensions.push("sqlite_vec"); // vec0 virtual tables, as on celld
-    else if (f === "nodejs_compat" || f === "nodejs_compat_v2")
-      continue; // the host's bundler maps node:*
-    else if (
-      f === "websocket_standard_binary_type" ||
-      f === "pedantic_wpt" ||
-      f === "non_pedantic_wpt" ||
-      f === "websocket_close_reason_byte_limit" ||
-      f === "no_websocket_close_reason_byte_limit"
-    )
-      continue; // the host picks the project's WebSocketPair and WebSocket (webSocketFlagsOf)
-    else if (f === "web_socket_auto_reply_to_close")
-      continue; // the ends reply to a close frame unless accepted with allowHalfOpen
-    else if (
-      f === "nodejs_compat_populate_process_env" ||
-      f === "nodejs_compat_do_not_populate_process_env"
-    )
-      continue; // the host fills process.env or not (populatesProcessEnv)
-    else if (f === "allow_irrevocable_stub_storage")
-      continue; // ctx.exports stubs are stored either way; ctx.restore() is not provided
-    else if (f === "global_fetch_strictly_public")
-      continue; // the default: Worker code reaches public addresses only (core/network.ts)
-    else if (
-      f === "assets_navigation_prefers_asset_serving" ||
-      f === "assets_navigation_has_no_effect"
-    )
-      continue; // the static assets read it (navigationPrefersAssetServing)
-    else unsupported.push(`compatibility_flags: ${f}`);
+    else if (f === "sqlite_vec") sqlExtensions.push("sqlite_vec"); // vec0 virtual tables
   }
+  // What workerd refuses to start with.
+  for (const [enable, disable] of contradictoryCompatibilityFlags(config.compatibility_flags))
+    unsupported.push(
+      `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
+    );
 
   const runtime = createCellRuntime({
     worker,
@@ -731,7 +707,7 @@ export function createProjectRuntime(
     openSql: host.openSql,
     telemetry: host.telemetry,
     sqlExtensions,
-    deleteAllPreservesAlarm,
+    deleteAllPreservesAlarm: !deleteAllDeletesAlarm(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     scriptName: config.name ?? "worker",
     // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
@@ -1126,14 +1102,65 @@ export function checkRunnableConfig(config: WranglerConfig): void {
 }
 
 /**
- * Whether `config` asks for nodejs_compat: the `nodejs_compat` or `nodejs_compat_v2` flag, as in
- * workerd and Wrangler. Other `nodejs_compat_*` flags (the process.env ones) tune nodejs_compat
- * and do nothing without it.
+ * The enable names of the compatibility flags on for `config`, as workerd compiles its
+ * compatibility date and flags (compatibility-flags.ts).
+ */
+export function compatibilityFlagsOf(config: WranglerConfig): ReadonlySet<string> {
+  return compileCompatibilityFlags(config.compatibility_date, config.compatibility_flags);
+}
+
+/** Whether the flag `enable` (its enable name) is on for `config`. */
+export function compatibilityFlagOn(config: WranglerConfig, enable: string): boolean {
+  return compatibilityFlagsOf(config).has(enable);
+}
+
+/**
+ * Whether `config` has Node.js compatibility, as workerd's `isNodeJsCompatEnabled`: `nodejs_compat`
+ * or `nodejs_compat_v2` on, by flag or (from compatibility date 2026-08-04) by date; turning it
+ * off for such a date takes both `no_nodejs_compat` and `no_nodejs_compat_v2`. Other
+ * `nodejs_compat_*` flags (the process.env ones) tune it and do nothing without it.
  */
 export function hasNodeCompat(config: WranglerConfig): boolean {
-  return (config.compatibility_flags ?? []).some(
-    (f) => f === "nodejs_compat" || f === "nodejs_compat_v2",
+  return (
+    compatibilityFlagOn(config, "nodejs_compat") || compatibilityFlagOn(config, "nodejs_compat_v2")
   );
+}
+
+/**
+ * workerd's `nodejs_als` (by flag; `no_nodejs_als` turns it off): `node:async_hooks` without
+ * the rest of Node.js compatibility.
+ */
+export function hasNodeAls(config: WranglerConfig): boolean {
+  return compatibilityFlagOn(config, "nodejs_als");
+}
+
+/**
+ * Whether a browser bundle of the project gets CellB's Node.js polyfills: with Node.js
+ * compatibility, or `nodejs_als` alone, whose `node:async_hooks` needs the polyfill and its
+ * continuation tracking (the other polyfills come with them; workerd gives that module alone).
+ */
+export function bundlesNodePolyfills(config: WranglerConfig): boolean {
+  return hasNodeCompat(config) || hasNodeAls(config);
+}
+
+/**
+ * workerd's `delete_all_deletes_alarm` (on from compatibility date 2026-02-24, off with
+ * `delete_all_preserves_alarm`): a Durable Object's `storage.deleteAll()` also deletes its alarm.
+ */
+export function deleteAllDeletesAlarm(config: WranglerConfig): boolean {
+  return compatibilityFlagOn(config, "delete_all_deletes_alarm");
+}
+
+/**
+ * workerd's `navigator` global: `global_navigator` (on from compatibility date 2022-03-21, off
+ * with `no_global_navigator`) gives it, and `enable_navigator_language` (on from 2025-05-19, off
+ * with `disable_navigator_language`) its `language` and `languages` (workers-navigator.ts).
+ */
+export function navigatorFlagsOf(config: WranglerConfig): { global: boolean; language: boolean } {
+  return {
+    global: compatibilityFlagOn(config, "global_navigator"),
+    language: compatibilityFlagOn(config, "enable_navigator_language"),
+  };
 }
 
 /** The configuration files of a project folder, in the order celld reads them. */
@@ -1145,46 +1172,36 @@ export const WRANGLER_FILES = ["wrangler.jsonc", "wrangler.json"];
  * `not_found_handling` answers a navigation request.
  */
 export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
-  const flags = config.compatibility_flags ?? [];
-  if (flags.includes("assets_navigation_has_no_effect")) return false;
-  if (flags.includes("assets_navigation_prefers_asset_serving")) return true;
-  return (config.compatibility_date ?? "") >= "2025-04-01";
+  return compatibilityFlagOn(config, "assets_navigation_prefers_asset_serving");
 }
 
 /**
- * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`,
+ * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`
+ * (on from compatibility date 2026-03-17, `no_websocket_standard_binary_type` turns it off),
  * `pedantic_wpt` (`non_pedantic_wpt` turns it off) and `websocket_close_reason_byte_limit` (on
- * from compatibility date 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off).
+ * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off).
  */
 export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
 } {
-  const flags = config.compatibility_flags ?? [];
-  const reasonByteLimit = flags.includes("no_websocket_close_reason_byte_limit")
-    ? false
-    : flags.includes("websocket_close_reason_byte_limit") ||
-      (config.compatibility_date ?? "") >= "2026-03-03";
   return {
-    standardBinaryType: flags.includes("websocket_standard_binary_type"),
-    pedanticWpt: flags.includes("pedantic_wpt") && !flags.includes("non_pedantic_wpt"),
-    reasonByteLimit,
+    standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
+    pedanticWpt: compatibilityFlagOn(config, "pedantic_wpt"),
+    reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
   };
 }
 
 /**
- * workerd fills `process.env` with the project's text `vars` under nodejs_compat from
- * compatibility date 2025-04-01 (`nodejs_compat_populate_process_env`), unless
+ * workerd fills `process.env` with the project's text `vars` under Node.js compatibility when
+ * `nodejs_compat_populate_process_env` is on: by flag, or implied by `nodejs_compat` (not
+ * `nodejs_compat_v2`) from compatibility date 2025-04-01, unless
  * `nodejs_compat_do_not_populate_process_env` is set. Frameworks read their settings there
  * (EmDash's `EMDASH_SITE_URL`, for one).
  */
 export function populatesProcessEnv(config: WranglerConfig): boolean {
-  const flags = config.compatibility_flags ?? [];
-  if (!hasNodeCompat(config)) return false;
-  if (flags.includes("nodejs_compat_do_not_populate_process_env")) return false;
-  if (flags.includes("nodejs_compat_populate_process_env")) return true;
-  return (config.compatibility_date ?? "") >= "2025-04-01";
+  return hasNodeCompat(config) && compatibilityFlagOn(config, "nodejs_compat_populate_process_env");
 }
 
 /**
@@ -1193,10 +1210,7 @@ export function populatesProcessEnv(config: WranglerConfig): boolean {
  * its continuations in the context that made it.
  */
 export function handlesCrossRequestPromises(config: WranglerConfig): boolean {
-  const flags = config.compatibility_flags ?? [];
-  if (flags.includes("no_handle_cross_request_promise_resolution")) return false;
-  if (flags.includes("handle_cross_request_promise_resolution")) return true;
-  return (config.compatibility_date ?? "") >= "2024-10-14";
+  return compatibilityFlagOn(config, "handle_cross_request_promise_resolution");
 }
 
 /** The text `vars` of a project, as `process.env` holds them. */

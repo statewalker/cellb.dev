@@ -5,6 +5,7 @@
 // otherwise), whose ownership records `ownedCells` lists.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { HostedSiteBuilder } from "@statewalker/webrun-site-host";
+import { bundlesNodePolyfills } from "../../../src/project/wrangler.js";
 import { createProjectSite } from "../../../src/site.js";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -54,9 +55,8 @@ export async function startHost(
         .filter(([p]) => p.startsWith(`${assetsDir}/`))
         .map(([p, b]) => [p.slice(assetsDir.length), b64(b)])
     : [];
-  const nodeCompat = (config.compatibility_flags ?? []).some(
-    (f: string) => f === "nodejs_compat" || f === "nodejs_compat_v2",
-  );
+  // As the browser host reads the project's flags (by its compatibility date too).
+  const nodeCompat = bundlesNodePolyfills(config);
   const modules = await new HostedSiteBuilder()
     .setSiteKey(`host-modules-${Math.random().toString(36).slice(2, 8)}`)
     .setHandler(

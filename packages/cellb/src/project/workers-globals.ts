@@ -8,6 +8,8 @@
 import {
   closeReasonByteLimit,
   crossRequestPromises,
+  Navigator,
+  navigator,
   network,
   pedanticWpt,
   standardBinaryType,
@@ -45,12 +47,13 @@ const NativePromise = globalThis.Promise;
 export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
 
 /**
- * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError. Client
+ * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its
+ * `websocket_standard_binary_type`: a client starts as "blob", else "arraybuffer". Client
  * sockets reach the addresses the bundle's internet service allows ("cellb:compat"'s `network`,
  * core/network.ts; by default public ones only).
  */
 export const WebSocket = network
-  ? workersWebSocketWithin(network, pedanticWpt)
+  ? workersWebSocketWithin(network, pedanticWpt, standardBinaryType)
   : pedanticWpt
     ? PedanticWebSocket
     : WorkersWebSocket;
@@ -64,6 +67,13 @@ export const WebSocketPair = webSocketPairClass({
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
 });
+
+/**
+ * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):
+ * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
+ * `enable_navigator_language` flags ("cellb:compat", one per bundle).
+ */
+export const __cellbWritableGlobals = { navigator, Navigator };
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";
