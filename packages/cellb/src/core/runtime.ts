@@ -229,7 +229,10 @@ export interface CellRuntimeOptions {
    * through `log`), else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
    */
   format?: StorageFormat;
-  /** The host's diagnostics (a storage kept in celld's deprecated format); default `console.warn`. */
+  /**
+   * The host's diagnostics (a storage kept in celld's deprecated format, workerd's warning about a
+   * Worker without a `fetch()` handler); default `console.warn`.
+   */
   log?: (message: string) => void;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
@@ -816,6 +819,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   let cellsClosed = false;
   /** Aborts when close() starts: the signal of the Worker's requests in flight. */
   const closing = new AbortController();
+  /** Whether workerd's warning about a Worker without a fetch() handler went (once per isolate). */
+  let warnedNoFetch = false;
   const schedule = () => {
     if (!backup || closed) return;
     timer = clock.setTimeout(() => {
@@ -931,8 +936,14 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
       if (!handler) {
-        // workerd serve: an exception (global-scope.c++), logged, and answered with the bare 500
-        // that closes the connection.
+        // workerd serve: a warning (once per isolate, `logWarningOnce`), then an exception
+        // (global-scope.c++), logged, and answered with the bare 500 that closes the connection.
+        if (!warnedNoFetch) {
+          warnedNoFetch = true;
+          (opts.log ?? console.warn)(
+            "Received a FetchEvent but we lack a handler for FetchEvents. Did you remember to export a fetch() function?",
+          );
+        }
         const missing = new Error("Handler does not export a fetch() function.");
         missing.stack = `Error: ${missing.message}`;
         reportUncaught(opts.scriptName ?? "worker", missing);

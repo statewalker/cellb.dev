@@ -985,7 +985,17 @@ const w :Workerd.Worker = (
 );
 `,
     );
-    const proc = spawn(bin, ["serve", "config.capnp"], { cwd: dir, stdio: "ignore" });
+    const proc = spawn(bin, ["serve", "config.capnp"], {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    proc.stdout.on("data", (d: Buffer) => {
+      output += d.toString();
+    });
+    proc.stderr.on("data", (d: Buffer) => {
+      output += d.toString();
+    });
     for (let i = 0; i < 300; i++) {
       const up = await new Promise<boolean>((res) => {
         const s = connect(port, "127.0.0.1", () => (s.destroy(), res(true)));
@@ -996,6 +1006,7 @@ const w :Workerd.Worker = (
     }
     return {
       port,
+      logged: () => output.split("\n"),
       close: async () => {
         const exited = new Promise((r) => proc.once("exit", r));
         proc.kill("SIGKILL");
@@ -1004,6 +1015,7 @@ const w :Workerd.Worker = (
     };
   };
   const cellb = (format: "workerd" | "celld") => async () => {
+    const logs: string[] = [];
     const node = await startFleetNode({
       dir: empty(),
       store: memoryObjectStore(),
@@ -1011,9 +1023,17 @@ const w :Workerd.Worker = (
       listen: "127.0.0.1:0",
       clusterKey: "k".repeat(64),
       format,
+      log: (message) => logs.push(message),
     });
-    return { port: Number(new URL(node.url).port), close: () => node.close() };
+    return {
+      port: Number(new URL(node.url).port),
+      logged: () => logs,
+      close: () => node.close(),
+    };
   };
+  // workerd's warning, once per isolate (`logWarningOnce`)
+  const WARNING =
+    "Received a FetchEvent but we lack a handler for FetchEvents. Did you remember to export a fetch() function?";
   it.each([
     ["workerd serve (the judge)", judge],
     ["cellb serve, workerd format", cellb("workerd")],
@@ -1023,20 +1043,26 @@ const w :Workerd.Worker = (
     async (_, start) => {
       const target = await start();
       try {
-        const got = await exchange(target.port, [["GET", "/", []]]);
-        expect(got).toEqual({
-          answers: [
-            {
-              status: "500 Internal Server Error",
-              version: "HTTP/1.1",
-              headers: ["connection: close", "content-length: 21"],
-              body: "Internal Server Error",
-              framing: "length",
-              complete: true,
-            },
-          ],
-          connection: "ended",
-        });
+        for (let i = 0; i < 2; i++) {
+          const got = await exchange(target.port, [["GET", "/", []]]);
+          expect(got).toEqual({
+            answers: [
+              {
+                status: "500 Internal Server Error",
+                version: "HTTP/1.1",
+                headers: ["connection: close", "content-length: 21"],
+                body: "Internal Server Error",
+                framing: "length",
+                complete: true,
+              },
+            ],
+            connection: "ended",
+          });
+        }
+        const warnings = () => target.logged().filter((line) => line === WARNING).length;
+        for (let i = 0; i < 50 && warnings() === 0; i++)
+          await new Promise((r) => setTimeout(r, 50));
+        expect(warnings()).toBe(1);
       } finally {
         await target.close();
       }
