@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**90 of 92** scenarios `workerd serve` records get the same answers from CellB.
+**95 of 97** scenarios `workerd serve` records get the same answers from CellB.
 18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 6 | 6 | 6 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 11 | 10 | 10 | 0 | 1 |
+| Workers (stateless handlers) | 16 | 15 | 15 | 0 | 1 |
 
 ## By scenario
 
@@ -150,6 +150,11 @@ Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-expiry` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-encoding` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-gzip-empty` | alike | workerd serve; Chromium: Chromium's Response.text() rejects with its own `TypeError: Failed to fetch` when the body's stream errors, where workerd rejects with the stream's error (`Gzip compressed stream ended prematurely.`) (docs/gaps.md) |
+| Workers (stateless handlers) | `cache-api-brotli` | alike | workerd serve; Chromium: Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md) |
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `services` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |

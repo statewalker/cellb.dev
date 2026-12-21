@@ -241,7 +241,7 @@ file, and each starts on the other's (statewalker/cellb.dev#274):
 | `<uniqueKey>/metadata.sqlite` | the namespace's alarm index, `_cf_ALARM(actor_id, scheduled_time, actor_name)`, nanoseconds and the name the object was addressed by; made at start |
 | `d1/D1Database/`, `kv/KVNamespace/`, `kv/blobs/`, `queues/QueueShard/` | workerd's D1, KV and Queues services' objects, laid out the same way |
 | `r2/{blobs,lock,objects,tmp,uploads}` | R2's local bucket store ([R2](services/r2.md)) |
-| `cache/` | the Cache API's directory, made at start |
+| `cache/default/<key>`, `cache/<name>/<key>` | the Cache API's entries, `<name>` and `<key>` the SHA-256 (lowercase hex) of the cache's name and of the entry's URL or `cf.cacheKey`: a line with the expiry in ms since the epoch (the time of the put plus the entry's lifetime), then the response as HTTP/1.1, its body as it was put (still content-encoded); the directory is made at start |
 
 Databases are SQLite 3.54.1 on both (Node 22's `node:sqlite` and workerd's), page size 4096, WAL,
 checkpointed and without `-wal` once closed, `auto_vacuum` 0, `user_version` 0, workerd's tables
@@ -254,8 +254,7 @@ rows in other pages. Cron Triggers run workerd's own cron service (its `cron.js`
 unchanged): each Worker's schedule is the `Schedule` object `idFromName(<name>)` in
 `cron/Schedule/` (`name`, `at`, `owed`, `fired`), its alarm in that namespace's
 `metadata.sqlite`, byte for byte as workerd serve keeps it ([Cron Triggers](services/cron-triggers.md)).
-Not laid out yet: the Cache API's entries (kept in memory). Workflows' instances are objects of
-their namespace in `workflows/`.
+Workflows' instances are objects of their namespace in `workflows/`.
 
 A node of workerd's cluster (`workerdBucket`, as `workerd serve --cluster-addr`) keeps its
 objects in `do/<uniqueKey>/` instead, each such directory marked with workerd's empty `.cluster`

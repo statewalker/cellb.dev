@@ -45,8 +45,45 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   first, as in workerd, in Node and in browsers.
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
-- The Cache API (`caches`) always misses, as on celld, which has no shared edge cache. `put()`
-  consumes the response and stores nothing, and `match()` resolves to `undefined`.
+- The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as
+  `workerd serve` keeps it ([cellb.dev#534](https://github.com/statewalker/cellb.dev/issues/534)):
+  workerd's `caches` (api/cache.c++) over a port of the cache service `workerd serve` gives a
+  `wrangler.jsonc` (`CacheDirectory`, server/services/cache.rs; `src/bindings/cache-directory.ts`).
+  Entries are files of the project's data directory, as workerd serve keeps them (`<data>/cache`,
+  [workerd's format](../workerd-format.md); a celld-format directory's `files/cache`), so they
+  outlive a restart and either runtime reads the other's; without a data directory they are kept
+  in memory, and in a browser in OPFS (`cache/` of its `filesDir`). Named caches are separate,
+  `open("")` is the default one, and a name of 1024 UTF-8 bytes or more is refused (`Cache name
+  is too long.`). Each thread of `startProjectShards`, each node of a cluster and each shard or
+  tab in a browser keeps a cache of its own: what one stored, a request that another one serves
+  does not match ([Gaps](../gaps.md)).
+  - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
+    `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
+    `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call).
+    What is stored, and for how long, follows that service (http-cache-semantics as a shared
+    cache): nothing with `no-store`, `private`, `Set-Cookie` (`private=set-cookie` drops the
+    header instead), a request `Authorization` without `public`, `s-maxage` or
+    `must-revalidate`, a status it does not know, or a status it does not store by default
+    without freshness information; a lifetime of `s-maxage`, else `max-age`, else `Expires` less
+    `Date`, else a tenth of the time since `Last-Modified`, less `Age` (`immutable`: at least a
+    day; `no-cache` and `proxy-revalidate`: none, which deletes the entry). Bodies of more than
+    512 MiB and heads of more than 1 MiB are not stored. A body put with `Content-Encoding: gzip`
+    or `br` is stored compressed and decompressed again when matched (`encodeBody: "manual"`:
+    stored as given; Chromium has no Brotli, so there a `br` body is stored as given:
+    [Gaps](../gaps.md)).
+  - `match()` gives a fresh entry, else `undefined`; a request that is not a `GET` misses unless
+    `ignoreMethod`. The key is the request's URL as the URL standard writes it, fragment and query
+    included, or its `cf.cacheKey` when that is a non-empty string; a key that is no
+    `scheme://host` URL without user info is refused (`Invalid URL. Cache API keys must be
+    fully-qualified, valid URLs.`). The answer carries `cf-cache-status: HIT` and the body's
+    `Content-Length`, a `Range` gives a `206` (several ranges as `multipart/byteranges`, an
+    unsatisfiable one a `416`), `If-None-Match` or `If-Modified-Since` a `304`, and its headers
+    and its `clone()`'s are immutable. `delete()` is true when it removed a fresh entry.
+  - At global scope `put()` throws, and `match()` and `delete()` reject, with workerd's
+    `Disallowed operation called within global scope.`; Workers a Worker Loader loads have no
+    cache (`No Cache was configured`), as on workerd serve. `keys()`, `matchAll()`, `add()`,
+    `addAll()`, `caches.has()`/`delete()`/`keys()`/`match()` throw `the method is not
+    implemented.`
 - `HTMLRewriter` is lol-html compiled to WASM (Miniflare's `html-rewriter-wasm`), loaded on first use.
 - The constructors of `WorkerEntrypoint`, `DurableObject` and `WorkflowEntrypoint` check as
   workerd's: called without `new` they throw JSG's TypeError (`Failed to construct
