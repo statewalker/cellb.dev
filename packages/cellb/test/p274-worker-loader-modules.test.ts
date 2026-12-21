@@ -68,6 +68,27 @@ describe("P274 Worker Loader modules", () => {
     ).toEqual({ name: "TypeError", message: `${PREFIX}notes.txt` });
   }, 30_000);
 
+  it("takes a compiled WebAssembly.Module as a module", async () => {
+    expect(
+      await load(`{ compatibilityDate: "2026-01-01", mainModule: "main.js",
+        modules: {
+          "main.js": "import m from './m.wasm'; export default { fetch() { return Response.json({ isModule: m instanceof WebAssembly.Module, exports: WebAssembly.Module.exports(m).length }); } };",
+          "m.wasm": new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+        } }`),
+    ).toEqual({ isModule: true, exports: 0 });
+  }, 30_000);
+
+  it("refuses data that is no buffer", async () => {
+    expect(
+      await load(`{ compatibilityDate: "2026-01-01", mainModule: "main.js",
+        modules: { "main.js": "export default { fetch() { return new Response('ok'); } };", "d.bin": { data: "abc" } } }`),
+    ).toEqual({
+      name: "TypeError",
+      message:
+        "Incorrect type for the 'data' field on 'Module': the provided value is not of type 'ArrayBuffer or ArrayBufferView'.",
+    });
+  }, 30_000);
+
   it("refuses a module of two kinds", async () => {
     expect(
       await load(`{ compatibilityDate: "2026-01-01", mainModule: "main.js",
