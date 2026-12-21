@@ -11,8 +11,10 @@ export {
 export { type CelldBucketOptions, celldBucket } from "./bucket/celld-cells.js";
 export {
   filesApiObjectStore,
+  type MultipartUploads,
   memoryObjectStore,
   type ObjectStore,
+  ObjectStoreRefusal,
   PreconditionFailedError,
 } from "./bucket/object-store.js";
 export { type S3Options, s3ObjectStore } from "./bucket/s3-object-store.js";
