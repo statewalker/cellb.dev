@@ -1,5 +1,5 @@
 {
-  "recordedWith": "workerd 1.20261207.1 (2026-12-07), OTEL_EXPORTER_OTLP_PROTOCOL=http/json; requests: GET /hello?x=1, GET /err, POST /alarm (body hi), each with accept */* and user-agent probe/1; probe: telemetry-probe.js",
+  "recordedWith": "workerd 1.20261217.1 (2026-12-17), OTEL_EXPORTER_OTLP_PROTOCOL=http/json; requests: GET /hello?x=1, GET /err, POST /alarm (body hi), each with accept */* and user-agent probe/1; probe: telemetry-probe.js",
   "requests": [
     {
       "path": "/v1/traces",
@@ -42,13 +42,13 @@
                 },
                 "spans": [
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "3f67949091c0751c",
-                    "parentSpanId": "2300667c88e6cca6",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "fe680fdb43f9908f",
+                    "parentSpanId": "491d9ab831618004",
                     "name": "jsRpcCall",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460288802007",
-                    "endTimeUnixNano": "1796720460290835182",
+                    "startTimeUnixNano": "1797816864108430916",
+                    "endTimeUnixNano": "1797816864109495669",
                     "attributes": [
                       {
                         "key": "jsrpc.method",
@@ -71,7 +71,7 @@
                       {
                         "key": "jsrpc.caller_span_id",
                         "value": {
-                          "stringValue": "7c133c4df73d949a"
+                          "stringValue": "ec36bbd50b12a9f8"
                         }
                       },
                       {
@@ -96,13 +96,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "2300667c88e6cca6",
-                    "parentSpanId": "7c133c4df73d949a",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "491d9ab831618004",
+                    "parentSpanId": "ec36bbd50b12a9f8",
                     "name": "jsrpc",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720460287303498",
-                    "endTimeUnixNano": "1796720460291474326",
+                    "startTimeUnixNano": "1797816864108177839",
+                    "endTimeUnixNano": "1797816864109651635",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -215,8 +215,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720460288938547",
-                    "observedTimeUnixNano": "1796720460288938547",
+                    "timeUnixNano": "1797816864108488674",
+                    "observedTimeUnixNano": "1797816864108488674",
                     "severityNumber": 9,
                     "severityText": "log",
                     "body": {
@@ -255,8 +255,8 @@
                       }
                     ],
                     "flags": 1,
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "3f67949091c0751c"
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "fe680fdb43f9908f"
                   }
                 ]
               }
@@ -306,13 +306,13 @@
                 },
                 "spans": [
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "63bca4e9b6162b58",
-                    "parentSpanId": "8fde9d5211bbe5bc",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "4419573dfe4d563f",
+                    "parentSpanId": "3e0d87366cdc49ef",
                     "name": "GET",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720460291225426",
-                    "endTimeUnixNano": "1796720460292743955",
+                    "startTimeUnixNano": "1797816864109601466",
+                    "endTimeUnixNano": "1797816864110277075",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -339,30 +339,6 @@
                         }
                       },
                       {
-                        "key": "http.response.status_code",
-                        "value": {
-                          "intValue": "200"
-                        }
-                      },
-                      {
-                        "key": "cloudflare.outcome",
-                        "value": {
-                          "stringValue": "ok"
-                        }
-                      },
-                      {
-                        "key": "cpu_time_ms",
-                        "value": {
-                          "intValue": "0"
-                        }
-                      },
-                      {
-                        "key": "wall_time_ms",
-                        "value": {
-                          "intValue": "0"
-                        }
-                      },
-                      {
                         "key": "url.scheme",
                         "value": {
                           "stringValue": "http"
@@ -384,6 +360,30 @@
                         "key": "network.protocol.name",
                         "value": {
                           "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
                         }
                       },
                       {
@@ -455,8 +455,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720460292163316",
-                    "observedTimeUnixNano": "1796720460292163316",
+                    "timeUnixNano": "1797816864110010620",
+                    "observedTimeUnixNano": "1797816864110010620",
                     "severityNumber": 13,
                     "severityText": "warn",
                     "body": {
@@ -486,8 +486,8 @@
                       }
                     ],
                     "flags": 1,
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "63bca4e9b6162b58"
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "4419573dfe4d563f"
                   }
                 ]
               }
@@ -531,13 +531,13 @@
                 },
                 "spans": [
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "7c133c4df73d949a",
-                    "parentSpanId": "ff7de2b8404b03cf",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "ec36bbd50b12a9f8",
+                    "parentSpanId": "a5997a5e474fecd1",
                     "name": "jsRpcCall",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460286237286",
-                    "endTimeUnixNano": "1796720460291272313",
+                    "startTimeUnixNano": "1797816864106014079",
+                    "endTimeUnixNano": "1797816864109624273",
                     "attributes": [
                       {
                         "key": "jsrpc.target_kind",
@@ -567,13 +567,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "ff7de2b8404b03cf",
-                    "parentSpanId": "e27acfda00552f63",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "a5997a5e474fecd1",
+                    "parentSpanId": "7265fe004745eafe",
                     "name": "jsRpcSession",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460286230318",
-                    "endTimeUnixNano": "1796720460291454736",
+                    "startTimeUnixNano": "1797816864106012582",
+                    "endTimeUnixNano": "1797816864109645409",
                     "attributes": [
                       {
                         "key": "cloudflare.invocation.sequence.number",
@@ -585,13 +585,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "e27acfda00552f63",
-                    "parentSpanId": "b5adfd57e24115ea",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "7265fe004745eafe",
+                    "parentSpanId": "613b5d919162b047",
                     "name": "durable_object_subrequest",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460286206880",
-                    "endTimeUnixNano": "1796720460292510144",
+                    "startTimeUnixNano": "1797816864106007459",
+                    "endTimeUnixNano": "1797816864110174459",
                     "attributes": [
                       {
                         "key": "objectId",
@@ -609,13 +609,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "8fde9d5211bbe5bc",
-                    "parentSpanId": "a3ccb9d0a6a05f9c",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "3e0d87366cdc49ef",
+                    "parentSpanId": "8bfb521648c9089c",
                     "name": "fetch",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460291158271",
-                    "endTimeUnixNano": "1796720460292589316",
+                    "startTimeUnixNano": "1797816864109566436",
+                    "endTimeUnixNano": "1797816864110228047",
                     "attributes": [
                       {
                         "key": "network.protocol.name",
@@ -642,18 +642,6 @@
                         }
                       },
                       {
-                        "key": "http.response.status_code",
-                        "value": {
-                          "intValue": "200"
-                        }
-                      },
-                      {
-                        "key": "http.response.body.size",
-                        "value": {
-                          "intValue": "2"
-                        }
-                      },
-                      {
                         "key": "url.scheme",
                         "value": {
                           "stringValue": "http"
@@ -672,6 +660,18 @@
                         }
                       },
                       {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "http.response.body.size",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      },
+                      {
                         "key": "cloudflare.invocation.sequence.number",
                         "value": {
                           "intValue": "6"
@@ -681,13 +681,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "a3ccb9d0a6a05f9c",
-                    "parentSpanId": "b5adfd57e24115ea",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "8bfb521648c9089c",
+                    "parentSpanId": "613b5d919162b047",
                     "name": "durable_object_subrequest",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720460291149889",
-                    "endTimeUnixNano": "1796720460293062439",
+                    "startTimeUnixNano": "1797816864109563379",
+                    "endTimeUnixNano": "1797816864110436200",
                     "attributes": [
                       {
                         "key": "objectId",
@@ -705,12 +705,12 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "b5adfd57e24115ea",
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047",
                     "name": "GET",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720460281686250",
-                    "endTimeUnixNano": "1796720460293461759",
+                    "startTimeUnixNano": "1797816864103471226",
+                    "endTimeUnixNano": "1797816864110504287",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -734,6 +734,42 @@
                         "key": "url.full",
                         "value": {
                           "stringValue": "http://localhost:8799/hello?x=1"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "localhost"
+                        }
+                      },
+                      {
+                        "key": "server.port",
+                        "value": {
+                          "intValue": "8799"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/hello"
+                        }
+                      },
+                      {
+                        "key": "url.query",
+                        "value": {
+                          "stringValue": "x=1"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
                         }
                       },
                       {
@@ -770,42 +806,6 @@
                         "key": "wall_time_ms",
                         "value": {
                           "intValue": "0"
-                        }
-                      },
-                      {
-                        "key": "url.scheme",
-                        "value": {
-                          "stringValue": "http"
-                        }
-                      },
-                      {
-                        "key": "server.address",
-                        "value": {
-                          "stringValue": "localhost"
-                        }
-                      },
-                      {
-                        "key": "server.port",
-                        "value": {
-                          "intValue": "8799"
-                        }
-                      },
-                      {
-                        "key": "url.path",
-                        "value": {
-                          "stringValue": "/hello"
-                        }
-                      },
-                      {
-                        "key": "network.protocol.name",
-                        "value": {
-                          "stringValue": "http"
-                        }
-                      },
-                      {
-                        "key": "url.query",
-                        "value": {
-                          "stringValue": "x=1"
                         }
                       },
                       {
@@ -859,8 +859,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720460282434485",
-                    "observedTimeUnixNano": "1796720460282434485",
+                    "timeUnixNano": "1797816864103902981",
+                    "observedTimeUnixNano": "1797816864103902981",
                     "severityNumber": 5,
                     "severityText": "debug",
                     "body": {
@@ -873,12 +873,12 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "b5adfd57e24115ea"
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047"
                   },
                   {
-                    "timeUnixNano": "1796720460285211159",
-                    "observedTimeUnixNano": "1796720460285211159",
+                    "timeUnixNano": "1797816864105505233",
+                    "observedTimeUnixNano": "1797816864105505233",
                     "severityNumber": 9,
                     "severityText": "info",
                     "body": {
@@ -897,8 +897,8 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "0d62af0645022961e2388eca33725ef2",
-                    "spanId": "b5adfd57e24115ea"
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047"
                   }
                 ]
               }
@@ -942,12 +942,12 @@
                 },
                 "spans": [
                   {
-                    "traceId": "48f0392f1705f75511ffce9c30be14b0",
-                    "spanId": "9d28d1a463e07dbf",
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68",
                     "name": "GET",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720462304587509",
-                    "endTimeUnixNano": "1796720462306881603",
+                    "startTimeUnixNano": "1797816865624928960",
+                    "endTimeUnixNano": "1797816865626293769",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -971,36 +971,6 @@
                         "key": "url.full",
                         "value": {
                           "stringValue": "http://localhost:8799/err"
-                        }
-                      },
-                      {
-                        "key": "http.request.header.accept",
-                        "value": {
-                          "stringValue": "*/*"
-                        }
-                      },
-                      {
-                        "key": "user_agent.original",
-                        "value": {
-                          "stringValue": "probe/1"
-                        }
-                      },
-                      {
-                        "key": "cloudflare.outcome",
-                        "value": {
-                          "stringValue": "exception"
-                        }
-                      },
-                      {
-                        "key": "cpu_time_ms",
-                        "value": {
-                          "intValue": "0"
-                        }
-                      },
-                      {
-                        "key": "wall_time_ms",
-                        "value": {
-                          "intValue": "0"
                         }
                       },
                       {
@@ -1034,6 +1004,36 @@
                         }
                       },
                       {
+                        "key": "http.request.header.accept",
+                        "value": {
+                          "stringValue": "*/*"
+                        }
+                      },
+                      {
+                        "key": "user_agent.original",
+                        "value": {
+                          "stringValue": "probe/1"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "exception"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
                         "key": "cloudflare.invocation.sequence.number",
                         "value": {
                           "intValue": "1"
@@ -1048,7 +1048,7 @@
                     ],
                     "events": [
                       {
-                        "timeUnixNano": "1796720462306643092",
+                        "timeUnixNano": "1797816865626127941",
                         "name": "exception",
                         "attributes": [
                           {
@@ -1066,14 +1066,13 @@
                           {
                             "key": "exception.stacktrace",
                             "value": {
-                              "stringValue": "    at Object.fetch (index.js:17:87)"
+                              "stringValue": "    at Object.fetch (file:///bundle/index.js:37:13)"
                             }
                           }
                         ]
                       }
                     ],
                     "status": {
-                      "message": "uncaught!",
                       "code": 2
                     },
                     "flags": 1
@@ -1120,8 +1119,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720462304901195",
-                    "observedTimeUnixNano": "1796720462304901195",
+                    "timeUnixNano": "1797816865625145026",
+                    "observedTimeUnixNano": "1797816865625145026",
                     "severityNumber": 5,
                     "severityText": "debug",
                     "body": {
@@ -1134,12 +1133,12 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "48f0392f1705f75511ffce9c30be14b0",
-                    "spanId": "9d28d1a463e07dbf"
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
                   },
                   {
-                    "timeUnixNano": "1796720462305028439",
-                    "observedTimeUnixNano": "1796720462305028439",
+                    "timeUnixNano": "1797816865625210601",
+                    "observedTimeUnixNano": "1797816865625210601",
                     "severityNumber": 9,
                     "severityText": "info",
                     "body": {
@@ -1158,12 +1157,12 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "48f0392f1705f75511ffce9c30be14b0",
-                    "spanId": "9d28d1a463e07dbf"
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
                   },
                   {
-                    "timeUnixNano": "1796720462305140136",
-                    "observedTimeUnixNano": "1796720462305140136",
+                    "timeUnixNano": "1797816865625279049",
+                    "observedTimeUnixNano": "1797816865625279049",
                     "severityNumber": 17,
                     "severityText": "error",
                     "body": {
@@ -1203,7 +1202,7 @@
                                     {
                                       "key": "stack",
                                       "value": {
-                                        "stringValue": "    at Object.fetch (index.js:17:56)"
+                                        "stringValue": "    at Object.fetch (file:///bundle/index.js:36:29)"
                                       }
                                     }
                                   ]
@@ -1215,12 +1214,12 @@
                       }
                     ],
                     "flags": 1,
-                    "traceId": "48f0392f1705f75511ffce9c30be14b0",
-                    "spanId": "9d28d1a463e07dbf"
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
                   },
                   {
-                    "timeUnixNano": "1796720462306638828",
-                    "observedTimeUnixNano": "1796720462306638828",
+                    "timeUnixNano": "1797816865626123178",
+                    "observedTimeUnixNano": "1797816865626123178",
                     "severityNumber": 17,
                     "severityText": "error",
                     "body": {
@@ -1242,13 +1241,13 @@
                       {
                         "key": "exception.stacktrace",
                         "value": {
-                          "stringValue": "    at Object.fetch (index.js:17:87)"
+                          "stringValue": "    at Object.fetch (file:///bundle/index.js:37:13)"
                         }
                       }
                     ],
                     "flags": 1,
-                    "traceId": "48f0392f1705f75511ffce9c30be14b0",
-                    "spanId": "9d28d1a463e07dbf",
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68",
                     "eventName": "exception"
                   }
                 ]
@@ -1299,18 +1298,18 @@
                 },
                 "spans": [
                   {
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "8f4aeefeb659202d",
-                    "parentSpanId": "efd2c654ff3a9e0c",
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "25f00bbd7b4cbf72",
+                    "parentSpanId": "b3c523ab33f842df",
                     "name": "durable_object_storage_setAlarm",
                     "kind": 4,
-                    "startTimeUnixNano": "1796720464318467662",
-                    "endTimeUnixNano": "1796720464318772284",
+                    "startTimeUnixNano": "1797816867135754603",
+                    "endTimeUnixNano": "1797816867136134272",
                     "attributes": [
                       {
                         "key": "cloudflare.durable_object.alarm.scheduled_time",
                         "value": {
-                          "stringValue": "2026-12-08T09:01:04.368Z"
+                          "stringValue": "2026-12-21T01:34:27.185Z"
                         }
                       },
                       {
@@ -1335,13 +1334,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "efd2c654ff3a9e0c",
-                    "parentSpanId": "87f20afecf7ebf5a",
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "b3c523ab33f842df",
+                    "parentSpanId": "e7dd37369cccb982",
                     "name": "GET",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720464318305137",
-                    "endTimeUnixNano": "1796720464319868997",
+                    "startTimeUnixNano": "1797816867135571313",
+                    "endTimeUnixNano": "1797816867137194216",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -1368,30 +1367,6 @@
                         }
                       },
                       {
-                        "key": "http.response.status_code",
-                        "value": {
-                          "intValue": "200"
-                        }
-                      },
-                      {
-                        "key": "cloudflare.outcome",
-                        "value": {
-                          "stringValue": "ok"
-                        }
-                      },
-                      {
-                        "key": "cpu_time_ms",
-                        "value": {
-                          "intValue": "0"
-                        }
-                      },
-                      {
-                        "key": "wall_time_ms",
-                        "value": {
-                          "intValue": "0"
-                        }
-                      },
-                      {
                         "key": "url.scheme",
                         "value": {
                           "stringValue": "http"
@@ -1413,6 +1388,30 @@
                         "key": "network.protocol.name",
                         "value": {
                           "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
                         }
                       },
                       {
@@ -1484,8 +1483,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720464318784905",
-                    "observedTimeUnixNano": "1796720464318784905",
+                    "timeUnixNano": "1797816867136145553",
+                    "observedTimeUnixNano": "1797816867136145553",
                     "severityNumber": 13,
                     "severityText": "warn",
                     "body": {
@@ -1515,8 +1514,8 @@
                       }
                     ],
                     "flags": 1,
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "efd2c654ff3a9e0c"
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "b3c523ab33f842df"
                   }
                 ]
               }
@@ -1560,13 +1559,13 @@
                 },
                 "spans": [
                   {
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "87f20afecf7ebf5a",
-                    "parentSpanId": "717acb3f1ff3b794",
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "e7dd37369cccb982",
+                    "parentSpanId": "2d5ead8ed4b84187",
                     "name": "fetch",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720464318256797",
-                    "endTimeUnixNano": "1796720464319798607",
+                    "startTimeUnixNano": "1797816867135514493",
+                    "endTimeUnixNano": "1797816867137134433",
                     "attributes": [
                       {
                         "key": "network.protocol.name",
@@ -1593,18 +1592,6 @@
                         }
                       },
                       {
-                        "key": "http.response.status_code",
-                        "value": {
-                          "intValue": "200"
-                        }
-                      },
-                      {
-                        "key": "http.response.body.size",
-                        "value": {
-                          "intValue": "2"
-                        }
-                      },
-                      {
                         "key": "url.scheme",
                         "value": {
                           "stringValue": "http"
@@ -1623,6 +1610,18 @@
                         }
                       },
                       {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "http.response.body.size",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      },
+                      {
                         "key": "cloudflare.invocation.sequence.number",
                         "value": {
                           "intValue": "3"
@@ -1632,13 +1631,13 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "717acb3f1ff3b794",
-                    "parentSpanId": "a9301ea5bd02614b",
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "2d5ead8ed4b84187",
+                    "parentSpanId": "a59082fdfdaa57cf",
                     "name": "durable_object_subrequest",
                     "kind": 3,
-                    "startTimeUnixNano": "1796720464318249038",
-                    "endTimeUnixNano": "1796720464320024442",
+                    "startTimeUnixNano": "1797816867135508756",
+                    "endTimeUnixNano": "1797816867137321071",
                     "attributes": [
                       {
                         "key": "objectId",
@@ -1656,12 +1655,12 @@
                     "flags": 1
                   },
                   {
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "a9301ea5bd02614b",
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf",
                     "name": "POST",
                     "kind": 2,
-                    "startTimeUnixNano": "1796720464317775410",
-                    "endTimeUnixNano": "1796720464320107549",
+                    "startTimeUnixNano": "1797816867135119819",
+                    "endTimeUnixNano": "1797816867137397344",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -1685,6 +1684,36 @@
                         "key": "url.full",
                         "value": {
                           "stringValue": "http://localhost:8799/alarm"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "localhost"
+                        }
+                      },
+                      {
+                        "key": "server.port",
+                        "value": {
+                          "intValue": "8799"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/alarm"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
                         }
                       },
                       {
@@ -1730,36 +1759,6 @@
                         }
                       },
                       {
-                        "key": "url.scheme",
-                        "value": {
-                          "stringValue": "http"
-                        }
-                      },
-                      {
-                        "key": "server.address",
-                        "value": {
-                          "stringValue": "localhost"
-                        }
-                      },
-                      {
-                        "key": "server.port",
-                        "value": {
-                          "intValue": "8799"
-                        }
-                      },
-                      {
-                        "key": "url.path",
-                        "value": {
-                          "stringValue": "/alarm"
-                        }
-                      },
-                      {
-                        "key": "network.protocol.name",
-                        "value": {
-                          "stringValue": "http"
-                        }
-                      },
-                      {
                         "key": "cloudflare.invocation.sequence.number",
                         "value": {
                           "intValue": "1"
@@ -1810,8 +1809,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720464317995139",
-                    "observedTimeUnixNano": "1796720464317995139",
+                    "timeUnixNano": "1797816867135303065",
+                    "observedTimeUnixNano": "1797816867135303065",
                     "severityNumber": 5,
                     "severityText": "debug",
                     "body": {
@@ -1824,12 +1823,12 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "a9301ea5bd02614b"
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf"
                   },
                   {
-                    "timeUnixNano": "1796720464318089574",
-                    "observedTimeUnixNano": "1796720464318089574",
+                    "timeUnixNano": "1797816867135369902",
+                    "observedTimeUnixNano": "1797816867135369902",
                     "severityNumber": 9,
                     "severityText": "info",
                     "body": {
@@ -1848,8 +1847,8 @@
                       }
                     },
                     "flags": 1,
-                    "traceId": "2820d12a9a0531f8b6fdfb8dbeb3dd71",
-                    "spanId": "a9301ea5bd02614b"
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf"
                   }
                 ]
               }
@@ -1899,12 +1898,12 @@
                 },
                 "spans": [
                   {
-                    "traceId": "fede896f7cfb4896d2220bcd27c1bf0a",
-                    "spanId": "bf41006f0b057872",
+                    "traceId": "41b0b11791492d717c092f57f73d3586",
+                    "spanId": "cc488bbb5c0fcad4",
                     "name": "alarm",
                     "kind": 5,
-                    "startTimeUnixNano": "1796720464369439474",
-                    "endTimeUnixNano": "1796720464371593872",
+                    "startTimeUnixNano": "1797816867185249115",
+                    "endTimeUnixNano": "1797816867191372170",
                     "attributes": [
                       {
                         "key": "faas.trigger",
@@ -1921,7 +1920,7 @@
                       {
                         "key": "cloudflare.scheduled_time",
                         "value": {
-                          "stringValue": "2026-12-08T09:01:04.368Z"
+                          "stringValue": "2026-12-21T01:34:27.185Z"
                         }
                       },
                       {
@@ -2011,8 +2010,8 @@
                 },
                 "logRecords": [
                   {
-                    "timeUnixNano": "1796720464369911357",
-                    "observedTimeUnixNano": "1796720464369911357",
+                    "timeUnixNano": "1797816867185512078",
+                    "observedTimeUnixNano": "1797816867185512078",
                     "severityNumber": 9,
                     "severityText": "log",
                     "body": {
@@ -2059,8 +2058,8 @@
                       }
                     ],
                     "flags": 1,
-                    "traceId": "fede896f7cfb4896d2220bcd27c1bf0a",
-                    "spanId": "bf41006f0b057872"
+                    "traceId": "41b0b11791492d717c092f57f73d3586",
+                    "spanId": "cc488bbb5c0fcad4"
                   }
                 ]
               }

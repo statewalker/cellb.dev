@@ -187,6 +187,9 @@ const WD_TESTS = {
   },
   // Durable Objects are reached through ctx.exports; the bindings only declare the classes.
   // rpc and enable_ctx_exports (in the .wd-test): defaults at our compatibility_date.
+  // Kept at d7eca4b (re-vendor with WD_ONLY leaving it out): from v1.20261217.1 the file
+  // imports itself as `'worker'` (its module name in the .wd-test) to shard its cases across
+  // Bazel test shards, a name no wrangler project resolves; its cases are unchanged.
   "wd-worker-loader": {
     upstream: "worker-loader-test.js",
     durableObjects: {

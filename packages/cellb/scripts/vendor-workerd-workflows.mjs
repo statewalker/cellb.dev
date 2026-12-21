@@ -16,9 +16,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-/** workerd v1.20261207.1: the release of the `workerd` devDependency. */
-export const COMMIT = "39a8328857fc2ae9eee64e9f8301861d4098cab8";
-export const TAG = "v1.20261207.1";
+/** workerd v1.20261217.1: the release of the `workerd` devDependency. */
+export const COMMIT = "12d79f4236ce9115700f348e7fb9dbd31246c6fc";
+export const TAG = "v1.20261217.1";
 export const PATH = "src/workerd/server/workflows/workflows.js";
 
 export const IMPORT = `import {

@@ -223,7 +223,6 @@ interface OpenSpan {
   start: bigint;
   sequenceNumber: number;
   events: OtlpSpan["events"];
-  lastExceptionMessage?: string;
 }
 
 export class Invocation {
@@ -327,12 +326,12 @@ export class Invocation {
   exception(e: unknown): void {
     const info = errorInfoOf(e);
     const now = this.telemetry.now();
-    const attributes = new Attributes()
-      .push("exception.type", info.name)
-      .push("exception.message", info.message);
-    if (info.stack !== undefined) attributes.push("exception.stacktrace", info.stack);
+    // Each only when not empty (workerd 1.20261217's span and log buffers).
+    const attributes = new Attributes();
+    if (info.name !== "") attributes.push("exception.type", info.name);
+    if (info.message !== "") attributes.push("exception.message", info.message);
+    if (info.stack) attributes.push("exception.stacktrace", info.stack);
     this.#root.events.push({ time: now, name: "exception", attributes: attributes.list });
-    this.#root.lastExceptionMessage = info.message;
     this.#addLog(this.current.id, "error", { string: info.message }, attributes, "exception");
   }
 
@@ -377,16 +376,15 @@ export class Invocation {
 
   #write(span: OpenSpan, end: bigint, attributes: Attributes, status?: OtlpSpan["status"]) {
     const isRoot = span === this.#root;
-    addUrlAttributes(attributes);
     attributes.setDefaults(this.#defaults);
     attributes.set("cloudflare.invocation.sequence.number", span.sequenceNumber);
     let resolved = status;
     let errorType: string | undefined;
     if (!resolved || resolved.code === StatusCode.Unset) {
       errorType = derivedErrorType(attributes, isRoot);
-      if (span.lastExceptionMessage !== undefined)
-        resolved = { message: span.lastExceptionMessage, code: StatusCode.Error };
-      else if (errorType !== undefined)
+      // An exception sets no status of its own (workerd 1.20261217): an uncaught one ends the
+      // invocation with outcome `exception`, which gives ERROR with no message.
+      if (errorType !== undefined)
         resolved = { message: resolved?.message ?? "", code: StatusCode.Error };
     }
     if (errorType !== undefined) attributes.push("error.type", errorType);
@@ -463,7 +461,8 @@ function describeInvocation(a: Attributes, event: InvocationEvent) {
   switch (event.type) {
     case "fetch": {
       a.push("http.request.method", event.request.method);
-      a.push("url.full", event.request.url);
+      setUrlTags(a, event.request.url);
+      a.push("network.protocol.name", "http");
       // Header names lower-case and in order; only these, the rest may carry credentials.
       const headers = [...event.request.headers].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
       for (const [name, value] of headers) {
@@ -515,24 +514,26 @@ function derivedErrorType(a: Attributes, isRoot: boolean): string | undefined {
   return status >= 400 ? String(status) : undefined;
 }
 
-/** `add_url_attributes`: what `url.full` implies, keeping what the span already has. */
-export function addUrlAttributes(a: Attributes): void {
-  const full = a.string("url.full");
-  if (full === undefined) return;
+/**
+ * workerd's `setUrlTags` (io/span-url-tags.c++): `url.full` and, for an absolute URL, the parts
+ * it is made of, set where the runtime tags a span with a URL. workerd 1.20261217 no longer
+ * derives them from `url.full` when a span closes.
+ */
+export function setUrlTags(a: Attributes, full: string): Attributes {
+  a.push("url.full", full);
   let url: URL;
   try {
     url = new URL(full);
   } catch {
-    return;
+    return a;
   }
-  const scheme = url.protocol.replace(/:$/, "");
-  a.setDefault("url.scheme", scheme);
-  a.setDefault("server.address", url.hostname);
-  if (url.port !== "") a.setDefault("server.port", Number(url.port));
-  a.setDefault("url.path", url.pathname);
-  if (scheme === "http" || scheme === "https") a.setDefault("network.protocol.name", "http");
-  const query = url.search.replace(/^\?/, "");
-  if (query !== "") a.setDefault("url.query", query);
+  a.push("url.scheme", url.protocol.replace(/:$/, ""));
+  a.push("server.address", url.hostname);
+  // `port` is "" for the scheme's default, as workerd's OMITTED.
+  if (url.port !== "") a.push("server.port", Number(url.port));
+  a.push("url.path", url.pathname);
+  if (url.search.length > 1) a.push("url.query", url.search.slice(1));
+  return a;
 }
 
 // --- subrequests (the caller's side) -------------------------------------------------------
@@ -542,8 +543,8 @@ export function fetchSpanAttributes(req: Request): Attributes {
   const a = new Attributes()
     .push("network.protocol.name", "http")
     .push("network.protocol.version", "HTTP/1.1")
-    .push("http.request.method", req.method)
-    .push("url.full", req.url);
+    .push("http.request.method", req.method);
+  setUrlTags(a, req.url);
   const h = req.headers;
   const ua = h.get("user-agent");
   if (ua !== null) a.push("user_agent.original", ua);

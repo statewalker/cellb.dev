@@ -2,9 +2,10 @@
 
 CellB exports traces and logs as workerd does (cloudflare/workerd, from 2026-12; its `src/rust/otlp`
 and the bundled telemetry Worker). A collector that takes workerd's telemetry takes CellB's. The
-reference is a recording of `workerd serve` 1.20261207.1 (`test/fixtures/telemetry/`), and P93
-(`test/p93-telemetry-otlp.test.ts`) checks that CellB sends the same requests for the same Worker.
-Only ids, times and stacks may differ.
+reference is a recording of `workerd serve` 1.20261217.1 (`test/fixtures/telemetry/`, made by
+`scripts/record-workerd-telemetry.mjs`), and P93 (`test/p93-telemetry-otlp.test.ts`) checks that
+CellB sends the same requests for the same Worker, attributes in workerd's order. Only ids, times
+and stacks may differ.
 
 ## Turning it on
 
@@ -72,7 +73,14 @@ Within an invocation:
 - `console.debug/log/info/warn/error` become log records of the current span. The body is the JSON
   array of the arguments, as workerd serializes them. Errors get `cloudflare.log.error_info`.
 - An uncaught exception adds an `exception` log record and span event, and sets `error.type` and
-  status code 2 on the root.
+  status code 2 on the root, with no status message (from workerd 1.20261217 an exception sets no
+  status of its own; the outcome `exception` does). The bucket rows' `error` is then empty, as the
+  telemetry Worker's. Its `exception.type`, `exception.message` and `exception.stacktrace` are
+  left out when empty; a thrown object without a message is described as V8 does (`#<Object>`).
+- A URL's parts (`url.scheme`, `server.address`, `server.port` unless the scheme's default,
+  `url.path`, `url.query` when there is one) follow `url.full` where the runtime sets it: the fetch
+  root (then `network.protocol.name`) and `fetch` subrequests. They are no longer derived from
+  `url.full` when a span closes, as in workerd 1.20261217.
 
 The resource carries `service.name` (the wrangler `name`), `service.instance.id` (the node),
 `telemetry.sdk.name=workers-runtime` and `cloudflare.entrypoint`. The scope is `workers-runtime`.
