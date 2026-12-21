@@ -72,13 +72,21 @@ answers otherwise, CellB answers as workerd. Behaviours that only show in those 
   process's `unhandledRejection` listeners. As in workerd, the Worker's global
   `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
   browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
-- Errors crossing a Durable Object stub (`fetch()` and RPC) or a call into a `WorkerEntrypoint`
-  (`ctx.exports`, a loaded Worker's entrypoint) cross as workerd's V8 serialization carries them:
-  the standard error classes (`TypeError`, `RangeError`, ...) keep their class, any other becomes
-  an `Error`, with the message and `cause` kept and own properties such as `code` dropped (celld
-  wraps a fetch handler's error as `rejected: <name>: <message>`, and keeps a loaded Worker's
-  error's own properties). A missing RPC
-  method is workerd's `The RPC receiver does not implement the method "<name>".`
+- Errors crossing a Durable Object stub (`fetch()` and RPC), a call into a `WorkerEntrypoint`
+  (`ctx.exports`, a loaded Worker's entrypoint) or an `RpcTarget` cross as workerd serializes
+  them, in the mode the callee's compatibility settings choose
+  ([Gaps](gaps.md#other-gaps)). Before 2026-04-21 (or with `legacy_error_serialization`) what is
+  thrown is rebuilt from its description: the standard error classes (`TypeError`, `RangeError`,
+  ...) keep their class, any other becomes an `Error` whose message is `<name>: <message>`, own
+  properties such as `code` are dropped, and a result keeps its stack and `cause`. From
+  2026-04-21 (or with `enhanced_error_serialization`) every error keeps its name and own
+  properties but not its stack. Either way a thrown error is marked `remote: true`, and so is
+  what workerd raises in the callee (a missing method or `fetch()` handler, an answer that is no
+  `Response`). An error a Durable Object's RPC method throws also names the object
+  (`durableObjectId`): in enhanced mode only, except through an `RpcTarget` the object returned,
+  whose errors name it in both modes. (celld wraps a fetch handler's error as
+  `rejected: <name>: <message>`, and keeps a loaded Worker's error's own properties.) A missing
+  RPC method is workerd's `The RPC receiver does not implement the method "<name>".`
 - SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
   `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
   `sql.exec()` with several statements returns the last statement's cursor, as workerd.

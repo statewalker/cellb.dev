@@ -1,3 +1,4 @@
+import { enhancedErrorSerialization } from "../project/compat-flags.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { jsgInt, statusTextOf } from "./kv-workerd.js";
 
@@ -27,6 +28,8 @@ export interface QueueCompat {
   jsonMessages: boolean;
   /** `queue_expose_error_codes` (2026-03-12): a refusal names its cause and code. */
   exposeErrorCodes: boolean;
+  /** `enhanced_error_serialization` (2026-04-21): how a V8 body writes its errors. */
+  enhancedErrors?: boolean;
 }
 
 export function queueCompat(date = "2024-03-18", flags: string[] = []): QueueCompat {
@@ -35,6 +38,10 @@ export function queueCompat(date = "2024-03-18", flags: string[] = []): QueueCom
   return {
     jsonMessages: on("queues_json_messages", "no_queues_json_messages", "2024-03-18"),
     exposeErrorCodes: on("queue_expose_error_codes", "no_queue_expose_error_codes", "2026-03-12"),
+    enhancedErrors: enhancedErrorSerialization({
+      compatibility_date: date,
+      compatibility_flags: flags,
+    }),
   };
 }
 
@@ -48,7 +55,12 @@ function validateContentType(contentType: string): string {
 }
 
 /** queue.c++'s serialize: a body as the bytes of `contentType`. */
-function encode(body: unknown, contentType: string, detach: boolean): Uint8Array {
+function encode(
+  body: unknown,
+  contentType: string,
+  detach: boolean,
+  enhancedErrors = false,
+): Uint8Array {
   switch (contentType) {
     case "text":
       if (typeof body !== "string")
@@ -82,7 +94,7 @@ function encode(body: unknown, contentType: string, detach: boolean): Uint8Array
       // jsg's toJson: a value JSON.stringify drops (a function) is the text `undefined`.
       return encoder.encode(JSON.stringify(body) ?? "undefined");
     case "v8":
-      return serialize(body);
+      return serialize(body, undefined, { enhancedErrors });
     default:
       throw new TypeError(`Unsupported queue message content type: ${contentType}`);
   }
@@ -156,7 +168,7 @@ export class WorkerdQueue {
       type = "json";
       headers.append("X-Msg-Fmt", "json");
     }
-    const bytes = encode(body, type ?? "v8", true);
+    const bytes = encode(body, type ?? "v8", true, this.#compat.enhancedErrors);
     const r = await this.#service().fetch(
       new Request("https://fake-host/message", {
         method: "POST",
@@ -199,11 +211,11 @@ export class WorkerdQueue {
         const asked = String(message.contentType);
         type = validateContentType(asked);
         // sendBatch serializes with the type as written ("TEXT" passes the check, then fails).
-        bytes = encode(message.body, asked, false);
+        bytes = encode(message.body, asked, false, this.#compat.enhancedErrors);
       } else if (this.#compat.jsonMessages) {
         type = "json";
-        bytes = encode(message.body, type, false);
-      } else bytes = encode(message.body, "v8", false);
+        bytes = encode(message.body, type, false, this.#compat.enhancedErrors);
+      } else bytes = encode(message.body, "v8", false, this.#compat.enhancedErrors);
       total += bytes.byteLength;
       largest = Math.max(largest, bytes.byteLength);
       return (

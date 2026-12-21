@@ -1,0 +1,4369 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /clone",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cloned": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": true,
+                  "data": true,
+                  "enumerable": true
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": true,
+              "data": true,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        },
+        "fnProp": {
+          "fn": {
+            "threw": "DataCloneError"
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /rpc",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "arg": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "thrown": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        },
+        "fnProp": {
+          "echoed": ["fn", "~message"]
+        }
+      }
+    },
+    {
+      "request": "GET /do",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "arg": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "thrown": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["durableObjectId", "errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["durableObjectId", "error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["durableObjectId", "reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        },
+        "fnProp": {
+          "echoed": ["fn", "~message"]
+        }
+      }
+    },
+    {
+      "request": "GET /target",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "arg": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "thrown": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        },
+        "fnProp": {
+          "echoed": ["fn", "~message"]
+        }
+      }
+    },
+    {
+      "request": "GET /do-target",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "arg": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            }
+          }
+        },
+        "thrown": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["durableObjectId", "errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["durableObjectId", "error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["durableObjectId", "remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["durableObjectId", "~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["durableObjectId", "~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["durableObjectId", "reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        },
+        "fnProp": {
+          "echoed": ["fn", "~message"]
+        }
+      }
+    },
+    {
+      "request": "GET /fetch",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "svc": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        },
+        "do": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message", "remote"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": "E_RANGE",
+            "remote": true
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message", "remote"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": false,
+                  "data": false,
+                  "enumerable": false
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "remote", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message", "remote"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true,
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": false,
+                "data": false,
+                "enumerable": false
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message", "remote"],
+            "stack": {
+              "first": "Error: props",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 42,
+            "detail": "{\"a\":1}",
+            "remote": true
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["remote"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "code": 8,
+            "remote": true
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name", "remote"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "string": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "boom",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: boom",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "number": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "42",
+            "own": ["~message", "remote"],
+            "stack": {
+              "first": "Error: 42",
+              "origin": false,
+              "data": false,
+              "enumerable": false
+            },
+            "remote": true
+          },
+          "object": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["reason", "remote"],
+            "stack": "none",
+            "reason": "x",
+            "remote": true
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /storage",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "type": {
+          "proto": "TypeError",
+          "isError": true,
+          "name": "TypeError",
+          "message": "type",
+          "own": ["~message"],
+          "stack": {
+            "first": "TypeError: type",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "range": {
+          "proto": "RangeError",
+          "isError": true,
+          "name": "RangeError",
+          "message": "range",
+          "own": ["code", "~message"],
+          "stack": {
+            "first": "RangeError: range",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "code": "E_RANGE"
+        },
+        "eval": {
+          "proto": "EvalError",
+          "isError": true,
+          "name": "EvalError",
+          "message": "eval",
+          "own": ["~message"],
+          "stack": {
+            "first": "EvalError: eval",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "uri": {
+          "proto": "URIError",
+          "isError": true,
+          "name": "URIError",
+          "message": "uri",
+          "own": ["~message"],
+          "stack": {
+            "first": "URIError: uri",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "aggregate": {
+          "proto": "AggregateError",
+          "isError": true,
+          "name": "AggregateError",
+          "message": "aggregate",
+          "own": ["errors", "~message"],
+          "stack": {
+            "first": "AggregateError: aggregate",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "errors": [
+            {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: inner",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          ]
+        },
+        "suppressed": {
+          "proto": "SuppressedError",
+          "isError": true,
+          "name": "SuppressedError",
+          "message": "both",
+          "own": ["error", "~message", "suppressed"],
+          "stack": {
+            "first": "SuppressedError: both",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "error": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "error",
+            "own": ["~message"],
+            "stack": {
+              "first": "Error: error",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "suppressed": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "suppressed",
+            "own": ["~message"],
+            "stack": {
+              "first": "Error: suppressed",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        },
+        "custom": {
+          "proto": "Error",
+          "isError": true,
+          "name": "MyError",
+          "message": "custom",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "MyError: custom",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "proto": {
+          "proto": "Error",
+          "isError": true,
+          "name": "ProtoError",
+          "message": "proto",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "ProtoError: proto",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "cause": {
+          "proto": "Error",
+          "isError": true,
+          "name": "Error",
+          "message": "outer",
+          "own": ["cause", "~message"],
+          "stack": {
+            "first": "Error: outer",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "cause": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "inner",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: inner",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        },
+        "props": {
+          "proto": "Error",
+          "isError": true,
+          "name": "Error",
+          "message": "props",
+          "own": ["code", "detail", "~message"],
+          "stack": {
+            "first": "Error: props",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "code": 42,
+          "detail": "{\"a\":1}"
+        },
+        "dom": {
+          "proto": "DOMException",
+          "isError": true,
+          "name": "NotFoundError",
+          "message": "dom",
+          "own": ["extra"],
+          "stack": {
+            "first": "NotFoundError: dom",
+            "origin": true,
+            "data": true,
+            "enumerable": false
+          },
+          "code": 8,
+          "extra": "x"
+        },
+        "wasm": {
+          "proto": "Error",
+          "isError": true,
+          "name": "CompileError",
+          "message": "wasm",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "CompileError: wasm",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /ws",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "type": {
+          "proto": "TypeError",
+          "isError": true,
+          "name": "TypeError",
+          "message": "type",
+          "own": ["~message"],
+          "stack": {
+            "first": "TypeError: type",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "range": {
+          "proto": "RangeError",
+          "isError": true,
+          "name": "RangeError",
+          "message": "range",
+          "own": ["code", "~message"],
+          "stack": {
+            "first": "RangeError: range",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "code": "E_RANGE"
+        },
+        "eval": {
+          "proto": "EvalError",
+          "isError": true,
+          "name": "EvalError",
+          "message": "eval",
+          "own": ["~message"],
+          "stack": {
+            "first": "EvalError: eval",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "uri": {
+          "proto": "URIError",
+          "isError": true,
+          "name": "URIError",
+          "message": "uri",
+          "own": ["~message"],
+          "stack": {
+            "first": "URIError: uri",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "aggregate": {
+          "proto": "AggregateError",
+          "isError": true,
+          "name": "AggregateError",
+          "message": "aggregate",
+          "own": ["errors", "~message"],
+          "stack": {
+            "first": "AggregateError: aggregate",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "errors": [
+            {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: inner",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          ]
+        },
+        "suppressed": {
+          "proto": "SuppressedError",
+          "isError": true,
+          "name": "SuppressedError",
+          "message": "both",
+          "own": ["error", "~message", "suppressed"],
+          "stack": {
+            "first": "SuppressedError: both",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "error": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "error",
+            "own": ["~message"],
+            "stack": {
+              "first": "Error: error",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "suppressed": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "suppressed",
+            "own": ["~message"],
+            "stack": {
+              "first": "Error: suppressed",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        },
+        "custom": {
+          "proto": "Error",
+          "isError": true,
+          "name": "MyError",
+          "message": "custom",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "MyError: custom",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "proto": {
+          "proto": "Error",
+          "isError": true,
+          "name": "ProtoError",
+          "message": "proto",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "ProtoError: proto",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        },
+        "cause": {
+          "proto": "Error",
+          "isError": true,
+          "name": "Error",
+          "message": "outer",
+          "own": ["cause", "~message"],
+          "stack": {
+            "first": "Error: outer",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "cause": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "inner",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: inner",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        },
+        "props": {
+          "proto": "Error",
+          "isError": true,
+          "name": "Error",
+          "message": "props",
+          "own": ["code", "detail", "~message"],
+          "stack": {
+            "first": "Error: props",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          },
+          "code": 42,
+          "detail": "{\"a\":1}"
+        },
+        "dom": {
+          "proto": "DOMException",
+          "isError": true,
+          "name": "NotFoundError",
+          "message": "dom",
+          "own": ["extra"],
+          "stack": {
+            "first": "NotFoundError: dom",
+            "origin": true,
+            "data": true,
+            "enumerable": false
+          },
+          "code": 8,
+          "extra": "x"
+        },
+        "wasm": {
+          "proto": "Error",
+          "isError": true,
+          "name": "CompileError",
+          "message": "wasm",
+          "own": ["~message", "name"],
+          "stack": {
+            "first": "CompileError: wasm",
+            "origin": true,
+            "data": true,
+            "enumerable": true
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /queue/send",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sent": [
+          "type",
+          "range",
+          "eval",
+          "uri",
+          "aggregate",
+          "suppressed",
+          "custom",
+          "proto",
+          "cause",
+          "props",
+          "dom",
+          "wasm"
+        ]
+      }
+    },
+    {
+      "request": "GET /queue/log",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "json": {
+          "type": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "range": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["code"],
+            "stack": "none",
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "uri": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "aggregate": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "suppressed": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "custom": {
+            "proto": "Object",
+            "isError": false,
+            "name": "MyError",
+            "own": ["name"],
+            "stack": "none"
+          },
+          "proto": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "cause": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          },
+          "props": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["code", "detail"],
+            "stack": "none",
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "Object",
+            "isError": false,
+            "own": ["extra"],
+            "stack": "none",
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Object",
+            "isError": false,
+            "own": [],
+            "stack": "none"
+          }
+        },
+        "v8": {
+          "type": {
+            "proto": "TypeError",
+            "isError": true,
+            "name": "TypeError",
+            "message": "type",
+            "own": ["~message"],
+            "stack": {
+              "first": "TypeError: type",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "range": {
+            "proto": "RangeError",
+            "isError": true,
+            "name": "RangeError",
+            "message": "range",
+            "own": ["code", "~message"],
+            "stack": {
+              "first": "RangeError: range",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "code": "E_RANGE"
+          },
+          "eval": {
+            "proto": "EvalError",
+            "isError": true,
+            "name": "EvalError",
+            "message": "eval",
+            "own": ["~message"],
+            "stack": {
+              "first": "EvalError: eval",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "uri": {
+            "proto": "URIError",
+            "isError": true,
+            "name": "URIError",
+            "message": "uri",
+            "own": ["~message"],
+            "stack": {
+              "first": "URIError: uri",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "aggregate": {
+            "proto": "AggregateError",
+            "isError": true,
+            "name": "AggregateError",
+            "message": "aggregate",
+            "own": ["errors", "~message"],
+            "stack": {
+              "first": "AggregateError: aggregate",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "errors": [
+              {
+                "proto": "Error",
+                "isError": true,
+                "name": "Error",
+                "message": "inner",
+                "own": ["~message"],
+                "stack": {
+                  "first": "Error: inner",
+                  "origin": true,
+                  "data": true,
+                  "enumerable": true
+                }
+              }
+            ]
+          },
+          "suppressed": {
+            "proto": "SuppressedError",
+            "isError": true,
+            "name": "SuppressedError",
+            "message": "both",
+            "own": ["error", "~message", "suppressed"],
+            "stack": {
+              "first": "SuppressedError: both",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "error": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "error",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: error",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            },
+            "suppressed": {
+              "proto": "Error",
+              "isError": true,
+              "name": "Error",
+              "message": "suppressed",
+              "own": ["~message"],
+              "stack": {
+                "first": "Error: suppressed",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          },
+          "custom": {
+            "proto": "Error",
+            "isError": true,
+            "name": "MyError",
+            "message": "custom",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "MyError: custom",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "proto": {
+            "proto": "Error",
+            "isError": true,
+            "name": "ProtoError",
+            "message": "proto",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "ProtoError: proto",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          },
+          "cause": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "outer",
+            "own": ["cause", "~message"],
+            "stack": {
+              "first": "Error: outer",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "cause": {
+              "proto": "TypeError",
+              "isError": true,
+              "name": "TypeError",
+              "message": "inner",
+              "own": ["~message"],
+              "stack": {
+                "first": "TypeError: inner",
+                "origin": true,
+                "data": true,
+                "enumerable": true
+              }
+            }
+          },
+          "props": {
+            "proto": "Error",
+            "isError": true,
+            "name": "Error",
+            "message": "props",
+            "own": ["code", "detail", "~message"],
+            "stack": {
+              "first": "Error: props",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            },
+            "code": 42,
+            "detail": "{\"a\":1}"
+          },
+          "dom": {
+            "proto": "DOMException",
+            "isError": true,
+            "name": "NotFoundError",
+            "message": "dom",
+            "own": ["extra"],
+            "stack": {
+              "first": "NotFoundError: dom",
+              "origin": true,
+              "data": true,
+              "enumerable": false
+            },
+            "code": 8,
+            "extra": "x"
+          },
+          "wasm": {
+            "proto": "Error",
+            "isError": true,
+            "name": "CompileError",
+            "message": "wasm",
+            "own": ["~message", "name"],
+            "stack": {
+              "first": "CompileError: wasm",
+              "origin": true,
+              "data": true,
+              "enumerable": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

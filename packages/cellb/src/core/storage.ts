@@ -1,6 +1,7 @@
 import type { ValueCodec } from "../ports.js";
 import { serialize } from "../v8/serialize.js";
 import { asyncSlot, syncSlot } from "./async-context.js";
+import { cloneValue } from "./error-serialization.js";
 import type { InputGate } from "./gates.js";
 import { type Exec, type ObjectTables, objectTables } from "./object-tables.js";
 import type { SqlStorage } from "./sql-storage.js";
@@ -78,7 +79,7 @@ export class SyncKvStorage {
     // clone refuses is a DataCloneError, as on workerd.
     // ctx.exports.X({ props }) stubs are left to the codec, which stores them (workerd).
     try {
-      structuredClone(withoutStoredStubs(value));
+      cloneValue(withoutStoredStubs(value), !!this.#codec.enhancedErrors);
     } catch (e) {
       // A DataCloneError worded as V8 (workerd) words it, by cellb's V8 serializer:
       // SpiderMonkey says "Function object could not be cloned." for V8's "() => 1 could not be
@@ -537,6 +538,16 @@ const currentObject = asyncSlot("cellb.object") ?? syncSlot("cellb.object");
 /** The storage of the Durable Object whose event runs now, where async context tells. */
 export function currentStorage(): DurableObjectStorage | undefined {
   return currentObject.get() as DurableObjectStorage | undefined;
+}
+
+const objectIds = new WeakMap<DurableObjectStorage, string>();
+/** Records the id of the Durable Object `storage` is (object-host.ts). */
+export function setObjectIdOf(storage: DurableObjectStorage, id: string): void {
+  objectIds.set(storage, id);
+}
+/** The id of the Durable Object `storage` is: what workerd's errors of its RPCs name. */
+export function objectIdOf(storage: DurableObjectStorage | undefined): string | undefined {
+  return storage && objectIds.get(storage);
 }
 
 /**

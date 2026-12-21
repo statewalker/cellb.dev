@@ -7,8 +7,16 @@
 import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
+import { workersDOMException } from "../core/error-serialization.js";
 
 export { cellsCaches as caches } from "../bindings/cache.js";
+export { structuredCloneFor } from "../core/error-serialization.js";
+
+/**
+ * Worker code's `DOMException`: as workerd's, one made with `new` has a stack (a Proxy of a
+ * browser's, which captures none; the realm's own on Node).
+ */
+export const DOMException = workersDOMException();
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
   gatedClearInterval,
@@ -32,13 +40,16 @@ export {
   workersWebSocketWithin,
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";
-// Not bundled into each Worker: there `globalThis.MessageChannel` is the Worker's own global
-// (workersGlobalDefines), the guarded class built over this one.
-export { WorkerdMessageChannel } from "./workerd-message-channel.js";
 export {
+  CachelessRedirectErrorWorkersRequest,
+  CachelessWorkersRequest,
+  cachelessFetch,
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   WorkersRequest,
   WorkersResponse,
   workersFetch,
 } from "../ws/workers-fetch.js";
+// Not bundled into each Worker: there `globalThis.MessageChannel` is the Worker's own global
+// (workersGlobalDefines), the guarded class built over this one.
+export { WorkerdMessageChannel } from "./workerd-message-channel.js";

@@ -17,7 +17,8 @@ import {
 } from "../ports.js";
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
-import { type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { closingAnswer } from "../ws/body-length.js";
+import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -28,7 +29,12 @@ import { LOCAL_CLIENT_IP } from "./client-address.js";
 import { inStatelessEvent } from "./critical-sections.js";
 import { type WorkerDispatch, workerDispatch } from "./dispatch-exceptions.js";
 import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
-import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
+import {
+  ctxExports,
+  type DurableObjectClass,
+  defaultHandler,
+  type HostedFacets,
+} from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
@@ -130,6 +136,11 @@ export interface CellRuntimeOptions {
       /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
       env?: Record<string, unknown>;
       /**
+       * The objects' Worker's `enhanced_error_serialization`, when not this one's (a bundled
+       * service of workerd's own, dated 2026-01-01: legacy, as a Workflows engine's instances).
+       */
+      enhancedErrors?: boolean;
+      /**
        * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
        * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
        * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
@@ -168,6 +179,16 @@ export interface CellRuntimeOptions {
    * by `ctx.facets.get`): its storage, cell key and alarms stay the addressing id's.
    */
   ctxIdOf?: (cellKey: string) => DurableObjectId | undefined;
+  /**
+   * The `ctx.props` an object sees, when not its namespace's (a facet whose class handle carried
+   * props: an isolate's runtime takes them from the host).
+   */
+  ctxPropsOf?: (cellKey: string) => unknown;
+  /**
+   * Runs the facets an object starts from classes of another realm (an isolate's runtime: the
+   * host's realm), by this runtime's cell keys.
+   */
+  facetsElsewhere?: HostedFacets;
   /** The Worker script's name (wrangler `name`): object ids derive from it, as on celld. */
   scriptName?: string;
   /**
@@ -231,11 +252,25 @@ export interface CellRuntimeOptions {
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
+   * An incoming request's `signal`, as workerd's compatibility flags make it (ws/request-signal.ts):
+   * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
+   * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
+   * default false) lets subrequests made with the request take it. Either way it also aborts
+   * when the runtime closes.
+   */
+  requestSignal?: { enabled?: boolean; passthrough?: boolean };
+  /**
    * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
    * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
    * keeps it; a wrangler project follows its flags).
    */
   sqlExperimental?: boolean;
+  /**
+   * workerd's `enhanced_error_serialization` (on from compatibility date 2026-04-21): how errors
+   * cross JS RPC from this Worker and how its storage writes them (core/error-serialization.ts).
+   * Default false (V8's own error encoding); a wrangler project follows its settings.
+   */
+  enhancedErrors?: boolean;
   /**
    * Whose storage format the objects follow: `celld` or `workerd`. It decides their internal
    * tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key), and must
@@ -244,7 +279,10 @@ export interface CellRuntimeOptions {
    * through `log`), else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
    */
   format?: StorageFormat;
-  /** The host's diagnostics (a storage kept in celld's deprecated format); default `console.warn`. */
+  /**
+   * The host's diagnostics (a storage kept in celld's deprecated format, workerd's warning about a
+   * Worker without a `fetch()` handler); default `console.warn`.
+   */
   log?: (message: string) => void;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
@@ -394,17 +432,27 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
+  const enhancedErrors = !!opts.enhancedErrors;
   const exportsObj = ctxExports(
     opts.exportedModule ?? opts.worker,
     env,
     opts.workflowExports,
     opts.redirects,
+    enhancedErrors,
   );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
   const classOfStorage = new Map<string, string>();
   const classOf = (storage: string) => classOfStorage.get(storage) ?? storage;
-  const storageCodec = opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf));
+  const storageCodec =
+    opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf), enhancedErrors);
+  // A namespace of another Worker's mode (a bundled service) writes its values in that mode.
+  let otherCodec: typeof storageCodec | undefined;
+  const codecFor = (enhanced: boolean) => {
+    if (enhanced === enhancedErrors || opts.codec) return storageCodec;
+    otherCodec ??= v8CodecWith(storedExports(exportsObj, classOf), enhanced);
+    return otherCodec;
+  };
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
@@ -534,8 +582,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
   for (const [
     binding,
-    { className, storageName, exportsOnly, props, env: ownEnv, workerdState },
+    {
+      className,
+      storageName,
+      exportsOnly,
+      props,
+      env: ownEnv,
+      workerdState,
+      enhancedErrors: ownEnhanced,
+    },
   ] of Object.entries(opts.durableObjects ?? {})) {
+    const nsEnhanced = ownEnhanced ?? enhancedErrors;
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
     const storage =
@@ -559,12 +616,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         h = new ObjectHost({
           cellKey,
           id: opts.ctxIdOf?.(cellKey) ?? id,
+          facetsElsewhere: opts.facetsElsewhere,
           cls,
           env: ownEnv ?? env,
-          props,
+          props: opts.ctxPropsOf?.(cellKey) ?? props,
           openSql: opts.openSql,
           durability,
-          codec: storageCodec,
+          codec: codecFor(nsEnhanced),
           waitUntil,
           backup,
           onAlarmChange: (at) => {
@@ -585,6 +643,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           classOf,
           facet: opts.facets,
           asyncRoot: eventsRoot,
+          enhancedErrors: nsEnhanced,
           telemetry: opts.telemetry && {
             telemetry: opts.telemetry,
             service: opts.scriptName ?? "worker",
@@ -631,7 +690,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       const cellKey = `${storage}/${id.toString()}`;
       // A cell not open yet waits for room in its store before its first event (OPFS pool).
       const ready = () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey));
-      const local = localEndpoint(() => hostFor(id), ready);
+      const local = localEndpoint(() => hostFor(id), ready, nsEnhanced);
       const peers = opts.peers;
       if (!peers) return local;
       // Local first; a cell owned by another node is reached through that node.
@@ -764,6 +823,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         return localEndpoint(
           () => hostFor(id),
           () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
+          nsEnhanced,
         );
       }),
     );
@@ -839,6 +899,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   let cellsClosed = false;
   /** Aborts when close() starts: the signal of the Worker's requests in flight. */
   const closing = new AbortController();
+  /** Whether workerd's warning about a Worker without a fetch() handler went (once per isolate). */
+  let warnedNoFetch = false;
   const schedule = () => {
     if (!backup || closed) return;
     timer = clock.setTimeout(() => {
@@ -953,15 +1015,39 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
-      if (!handler)
-        return sentResponse(new Response("Worker has no fetch handler", { status: 500 }));
+      if (!handler) {
+        // workerd serve: a warning (once per isolate, `logWarningOnce`), then an exception
+        // (global-scope.c++), logged, and answered with the bare 500 that closes the connection.
+        if (!warnedNoFetch) {
+          warnedNoFetch = true;
+          (opts.log ?? console.warn)(
+            "Received a FetchEvent but we lack a handler for FetchEvents. Did you remember to export a fetch() function?",
+          );
+        }
+        const missing = new Error("Handler does not export a fetch() function.");
+        missing.stack = `Error: ${missing.message}`;
+        reportUncaught(opts.scriptName ?? "worker", missing);
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
+        );
+      }
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
-        return sentResponse(new Response("cellb: the runtime is closed", { status: 503 }));
-      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then. Worker
-      // code reads its headers as workerd decodes their bytes (statewalker/cellb.dev#530), and
-      // cannot change them, as an incoming request's on workerd (statewalker/cellb.dev#274).
-      req = receivedRequest(closingWith(req, closing.signal));
+        return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
+      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
+      // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
+      // when the client goes away). Without `request_signal_passthrough`, subrequests made with
+      // it do not take it. Worker code reads its headers as workerd decodes their bytes
+      // (statewalker/cellb.dev#530), and cannot change them, as an incoming request's on workerd
+      // (statewalker/cellb.dev#274).
+      req = receivedRequest(
+        closingWith(req, closing.signal, {
+          own: opts.requestSignal?.enabled ?? true,
+          ignoreForSubrequests: !(opts.requestSignal?.passthrough ?? false),
+        }),
+      );
       let passThrough = false;
       const ctx = asExecutionContext({
         waitUntil,
@@ -984,10 +1070,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
           const r = await rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
-          // A non-Response fails the request, as on workerd (its log says why).
+          // A non-Response fails the request, as on workerd (its log says why), and so does
+          // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
             throw new TypeError(
               "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
+            );
+          if (r.type === "error")
+            throw new TypeError(
+              "Return value from serve handler must not be an error response (like Response.error())",
             );
           // What the host sends: the UTF-8 of the text Worker code set, and workerd's reason
           // phrase where it set none (`404 Not Found`), as workerd sends it.
@@ -1001,12 +1092,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
             )
           : await call();
       } catch (e) {
-        // workerd serve: the error is logged and the client gets a bare 500 (no content type);
-        // after passThroughOnException(), with no origin to pass the request to, an empty one.
+        // workerd serve: the error is logged and the client gets a bare 500 (no content type),
+        // its connection closed after it; after passThroughOnException(), with no origin to pass
+        // the request to, an empty one.
         reportUncaught(opts.scriptName ?? "worker", e);
         if (passThrough) return sentResponse(new Response(null, { status: 500 }));
-        return sentResponse(
-          new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
         );
       }
     },

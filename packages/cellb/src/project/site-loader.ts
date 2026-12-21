@@ -89,6 +89,10 @@ export function workersHostRegistry(entries: {
   removeEventListener?: unknown;
   dispatchEvent?: unknown;
   reportError?: unknown;
+  /** Worker code's `structuredClone` (its errors in the project's mode); else the realm's. */
+  structuredClone?: unknown;
+  /** Worker code's `DOMException` (workers-globals-module.ts's); else the realm's. */
+  DOMException?: unknown;
 }): void {
   const map = new Map<string, unknown>([
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],
@@ -104,6 +108,8 @@ export function workersHostRegistry(entries: {
             (EVENT_GLOBAL_NAMES.has(n) ? (globalThis as Record<string, unknown>)[n] : undefined),
         ] as const,
     ),
+    ["structuredClone", entries.structuredClone ?? globalThis.structuredClone],
+    ["DOMException", entries.DOMException ?? globalThis.DOMException],
     ...Object.entries(entries.node ?? {}),
   ]);
   const { projectWorkersModule: project, loadedPrefix } = entries;

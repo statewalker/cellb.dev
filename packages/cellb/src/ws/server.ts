@@ -7,12 +7,14 @@ import {
   uncaughtMessage,
   workerDispatchOf,
 } from "../core/dispatch-exceptions.js";
+import { cloneValue } from "../core/error-serialization.js";
 import {
   internalError,
   refusedUrlNow,
   type WorkerNetwork,
   workerNetwork,
 } from "../core/network.js";
+import { noteBodyLength, noteInitLength, WHOLE } from "./body-length.js";
 import {
   byteSize,
   type CloseRules,
@@ -107,6 +109,8 @@ export class CfWebSocket extends ServerWebSocket {
   #peerClosed = false;
   /** The close codes and reasons `close()` takes: the project's flags (`webSocketPairClass`). */
   closeRules: CloseRules = DEFAULT_CLOSE_RULES;
+  /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
+  enhancedErrors = false;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -381,10 +385,10 @@ export class CfWebSocket extends ServerWebSocket {
   }
 
   serializeAttachment(v: unknown): void {
-    this.#attachment = structuredClone(v);
+    this.#attachment = cloneValue(v, this.enhancedErrors);
   }
   deserializeAttachment(): unknown {
-    return structuredClone(this.#attachment);
+    return cloneValue(this.#attachment, this.enhancedErrors);
   }
 
   /**
@@ -671,6 +675,8 @@ export class StandardWebSocketPair extends WebSocketPair {
 export interface WebSocketPairFlags extends CloseRules {
   /** `websocket_standard_binary_type`. */
   standardBinaryType: boolean;
+  /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
+  enhancedErrors?: boolean;
 }
 
 const pairClasses = new Map<string, typeof WebSocketPair>();
@@ -685,7 +691,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
     pedanticWpt: flags.pedanticWpt,
     reasonByteLimit: flags.reasonByteLimit,
   };
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}`;
+  const enhanced = !!flags.enhancedErrors;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${enhanced}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -694,6 +701,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         super();
         this[0].closeRules = rules;
         this[1].closeRules = rules;
+        this[0].enhancedErrors = enhanced;
+        this[1].enhancedErrors = enhanced;
       }
     };
     pairClasses.set(key, cls);
@@ -771,6 +780,8 @@ export class CellsResponse extends Response {
     });
     this.#status = init.status ?? 200;
     this.webSocket = init.webSocket ?? null;
+    // The length a server frames the body with, where workerd knows it (body-length.ts).
+    if (!upgrade) noteInitLength(this.body, body);
     if (dropsSetCookie) {
       // In a browser the platform's headers drop `Set-Cookie`, which Workers set (Astro appends
       // its cookies to the response): the response keeps its headers in a standalone `Headers`,
@@ -805,7 +816,12 @@ export class CellsResponse extends Response {
   // `Set-Cookie`: these build instances of this class there (`Response.json()` is how most
   // APIs answer, and their cookies are appended to it afterwards).
   static override json(data: unknown, init: ResponseInit = {}): Response {
-    if (!dropsSetCookie) return super.json(data, init);
+    if (!dropsSetCookie) {
+      const res = super.json(data, init);
+      // bytes in memory: their length is known once read (the platform keeps it to itself)
+      noteBodyLength(res.body, WHOLE);
+      return res;
+    }
     const headers = new Headers(init.headers);
     if (!headers.has("content-type")) headers.set("content-type", "application/json");
     return new CellsResponse(JSON.stringify(data), { ...init, headers });

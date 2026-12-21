@@ -6,6 +6,7 @@
  * (kj's flow control).
  */
 
+import { bodyLength, noteBodyLength } from "../ws/body-length.js";
 import { cellSocket } from "../ws/cell-socket.js";
 import { byteEntries, hostReasonBytes, utf8Bytes, utf8Text } from "../ws/fetch-text.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
@@ -321,26 +322,23 @@ export function fetchVia(http: HttpService$Client, req: Request): Promise<Respon
       async startResponse(params, results) {
         const r = params.response;
         const headers = readHeaders(r.headers);
-        const empty =
-          r.bodySize.which() === HttpResponse_BodySize_Which.FIXED && r.bodySize.fixed === 0n;
+        const fixed =
+          r.bodySize.which() === HttpResponse_BodySize_Which.FIXED ? r.bodySize.fixed : undefined;
+        const empty = fixed === 0n;
         const nullBody = [101, 204, 205, 304].includes(r.statusCode);
         const { stream, server } = byteStreamInto();
         results.body = new ByteStream$Client(server);
         answered = true;
+        const res = new Response(nullBody ? null : empty ? "" : stream, {
+          status: r.statusCode,
+          statusText: hostReasonBytes(utf8Bytes(r.statusText)),
+          headers,
+        });
+        // The length the peer announced: a server here frames the body with it (body-length.ts).
+        if (fixed !== undefined) noteBodyLength(res.body, Number(fixed));
         // Its status text the reason phrase the peer sent, an empty one too (a workerd peer
         // sends one for every response, statewalker/cellb.dev#274).
-        resolve(
-          withStatusText(
-            presentResponse(
-              new Response(nullBody ? null : empty ? "" : stream, {
-                status: r.statusCode,
-                statusText: hostReasonBytes(utf8Bytes(r.statusText)),
-                headers,
-              }),
-            ),
-            r.statusText,
-          ),
-        );
+        resolve(withStatusText(presentResponse(res), r.statusText));
       },
       async startWebSocket(params, results) {
         // The peer accepted the upgrade: a WebSocketPair whose server end is bridged to the
@@ -441,7 +439,9 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
         return;
       }
       const out = sendable(res.headers);
-      const length = res.headers.get("content-length");
+      // The body's length where it is known, as workerd's `Response::send` gives it
+      // (`tryGetLength`), not the Worker's Content-Length.
+      const length = bodyLength(res.body);
       const start = context.startResponse((p) => {
         const resp: HttpResponse = p._initResponse();
         resp.statusCode = res.status;
@@ -449,8 +449,7 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
         const reason = wireReason(res);
         if (reason) resp.statusText = utf8Text(reason);
         writeHeaders(resp._initHeaders(out.length), out);
-        if (res.body === null) resp.bodySize.fixed = 0n;
-        else if (length !== null) resp.bodySize.fixed = BigInt(length);
+        if (length !== undefined && length >= 0) resp.bodySize.fixed = BigInt(length);
         else resp.bodySize.unknown = true;
       });
       if (res.body === null) {
