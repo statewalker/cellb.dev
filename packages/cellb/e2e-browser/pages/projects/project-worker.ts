@@ -53,7 +53,7 @@ scope.onmessage = async (e) => {
     );
     return reply(results);
   }
-  const { project, scenario, wsServer, bucket, paths, pool, hold } = e.data as {
+  const { project, scenario, wsServer, format, bucket, paths, pool, hold } = e.data as {
     project: {
       name: string;
       config: WranglerConfig;
@@ -62,6 +62,7 @@ scope.onmessage = async (e) => {
     };
     scenario: string;
     wsServer?: string;
+    format?: "celld" | "workerd";
     bucket?: Parameters<typeof runProject>[0]["bucket"];
     paths?: string[];
     pool?: string;
@@ -77,6 +78,7 @@ scope.onmessage = async (e) => {
       isolateScript: new URL(isolateWorker, import.meta.url),
       assets: project.assets,
       wsServer,
+      format,
       bucket,
       paths,
       pool,

@@ -122,9 +122,9 @@ default delay for its sends.
 celld's `queues` example and CellB's `queues-api` and `queues-details` projects, on Node and in
 Chromium; the last two are judged by `workerd serve`'s recordings
 (`conformance/golden-workerd-serve/`), their logs too, in both storage formats
-(`test/p09-celld-conformance.test.ts` runs them once more in celld's, and
-`test/p73-workerd-serve-conformance.test.ts` runs `queues` too in celld's against `workerd
-serve`'s recording).
+(`test/p09-celld-conformance.test.ts` and `e2e-browser/celld-projects.spec.ts` run them once more
+in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `queues` too in celld's against
+`workerd serve`'s recording).
 `e2e/p11f-celld-one-bucket.test.ts` hands pending messages, delayed ones too, from celld to CellB
 and back through one bucket. `test/p08h-workerd-kv-queue-storage.test.ts` sends the same messages
 on `workerd serve --data-dir` and on CellB in workerd's format and compares the shards' files,

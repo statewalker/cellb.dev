@@ -97,9 +97,9 @@ up to 25 MiB, metadata up to 1 KiB (celld's own limits are the same).
 
 celld's `kv` example and CellB's `kv-values` and `kv-details` projects, on Node and in Chromium;
 `kv-details` is judged by `workerd serve`'s recording (`conformance/golden-workerd-serve/`), in
-both storage formats (`test/p09-celld-conformance.test.ts` runs it once more in celld's, and
-`test/p73-workerd-serve-conformance.test.ts` runs `kv` and `kv-details` in celld's against
-`workerd serve`'s recordings).
+both storage formats (`test/p09-celld-conformance.test.ts` and `e2e-browser/celld-projects.spec.ts`
+run it once more in celld's, and `test/p73-workerd-serve-conformance.test.ts` runs `kv` and
+`kv-details` in celld's against `workerd serve`'s recordings).
 `e2e/p11f-celld-one-bucket.test.ts` moves a namespace's data from celld to CellB and back through
 one bucket, and `test/p08f-celld-kv.test.ts` checks celld's large-value path.
 `test/p08h-workerd-kv-queue-storage.test.ts` runs the same requests on `workerd serve --data-dir`
