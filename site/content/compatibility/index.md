@@ -22,9 +22,10 @@ known differences, listed on [Known gaps](/compatibility/gaps/). All 98 recorded
 replayed in Node on every pull request and in Chromium. How the recorded answers are judged is in
 [Conformance](/compatibility/conformance/).
 
-Existing [celld](https://github.com/denoland/celld) 0.6.3 fleets keep working: CellB still stores
-cells in their format and joins them. How CellB compares with celld is in
-[Compatibility with celld](/compatibility/celld/).
+[celld](https://github.com/denoland/celld) is deprecated: CellB's target is full compatibility with
+workerd, not with celld. New data is stored in workerd's format. Data an older CellB stored in celld
+0.6.3's format still opens in that format, with a deprecation warning
+([Compatibility with celld](/compatibility/celld/)).
 
 Every name in the last column opens an example page or the test that checks it. An example page
 shows the project's code, and a button that runs it on CellB in this tab and shows its answers next
@@ -33,7 +34,7 @@ to the recorded ones.
 | Feature | workerd serve | CellB (Node / Chromium) | CellB vs workerd | How CellB is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | yes | yes | 6 of 6 alike | [hello](/compatibility/conformance/hello/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
-| Durable Objects / cells | yes, its own storage format | yes, same storage format and the same data directory as `workerd serve --data-dir` | 13 of 14 alike | [counter](/compatibility/conformance/counter/), [rpc](/compatibility/conformance/rpc/), [alarm](/compatibility/conformance/alarm/), [async](/compatibility/conformance/async/), [workerd's tests](/compatibility/conformance/examples/), [cells moved between celld and CellB](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/cellb/e2e) |
+| Durable Objects / cells | yes, its own storage format | yes, same storage format and the same data directory as `workerd serve --data-dir` | 13 of 14 alike | [counter](/compatibility/conformance/counter/), [rpc](/compatibility/conformance/rpc/), [alarm](/compatibility/conformance/alarm/), [async](/compatibility/conformance/async/), [workerd's tests](/compatibility/conformance/examples/), [cells moved between workerd and CellB](https://github.com/statewalker/cellb.dev/tree/HEAD/packages/cellb/e2e) |
 | Durable Object facets | not in workerd serve: no `worker_loaders` | yes | not recorded | [facets](/compatibility/conformance/facets/), [facets-api](/compatibility/conformance/facets-api/) |
 | KV | yes, its own KV | yes (workerd's KV engine, vendored unchanged) | 5 of 5 alike | [kv](/compatibility/conformance/kv/), [kv-details](/compatibility/conformance/kv-details/) |
 | Queues | yes, its own queues | yes (workerd's queues engine, vendored unchanged) | 3 of 3 alike | [queues](/compatibility/conformance/queues/), [queues-api](/compatibility/conformance/queues-api/), [queues-details](/compatibility/conformance/queues-details/) |
@@ -54,11 +55,10 @@ to the recorded ones.
 | Telemetry (OTLP traces and logs) | yes: `OTEL_EXPORTER_OTLP_*`, or `WORKERD_OTEL=1` into the bucket | the same requests and rows in Node; no export in Chromium | byte for byte, ids, times and stacks aside | [p93](https://github.com/statewalker/cellb.dev/blob/HEAD/packages/cellb/test/p93-telemetry-otlp.test.ts), [Telemetry](/compatibility/telemetry/) |
 
 `workerd serve` is workerd 1.20261217.1, run from each project's `wrangler.jsonc`. "CellB vs
-workerd" counts the row's scenarios recorded on it, and those where CellB gives the same answers
-("as celld": where celld and workerd differ, CellB still answers as celld). The browser is
-Chromium; `pnpm e2e:firefox` runs the browser suite in Firefox, where it passes too, with
-[known differences](/compatibility/gaps/); WebKit is not run. Where CellB follows celld, or
-Cloudflare, is in [Compatibility with celld](/compatibility/celld/).
+workerd" counts the row's scenarios recorded on it, and those where CellB gives the same answers.
+The browser is Chromium; `pnpm e2e:firefox` runs the browser suite in Firefox, where it passes too,
+with [known differences](/compatibility/gaps/); WebKit is not run. What data an older CellB stored
+in celld's format still gets is in [Compatibility with celld](/compatibility/celld/).
 
 workerd itself does not support Workers AI, AI Search, Vectorize, Hyperdrive, Browser Rendering,
 Images, Stream, Email Workers, Containers in `wrangler.json`, Pipelines, Workers for Platforms or
@@ -68,7 +68,7 @@ workerd answer to compare.
 
 ## Read more
 
-- [Compatibility with celld](/compatibility/celld/): where CellB and celld differ.
-- [Storage formats](/compatibility/workerd-format/): celld's or workerd's, and CellB nodes in a workerd cluster.
+- [Compatibility with celld](/compatibility/celld/): celld is deprecated; what its format still gets.
+- [Storage formats](/compatibility/workerd-format/): workerd's, the default for new data, or celld's, and CellB nodes in a workerd cluster.
 - [Conformance](/compatibility/conformance/): how the recorded answers are judged.
 - [Known gaps](/compatibility/gaps/): what CellB does not do yet.

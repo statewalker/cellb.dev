@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: Install CellB, load a Workers project in Node or in a browser, and join a workerd cluster or a celld fleet.
+description: Install CellB, load a Workers project in Node or in a browser, and join a workerd cluster.
 tags: [guide, node, browser]
 ---
 
@@ -13,8 +13,8 @@ Two words come up on every page. **workerd** is Cloudflare's open-source Workers
 `workerd serve` runs a wrangler project, alone or as a cluster of machines sharing one bucket, and
 CellB answers as it does and stores data in its format. A **cell** is one Durable Object instance:
 its name, its SQLite database, and exactly one owner at a time. The [glossary](/glossary/) defines
-the rest. workerd has absorbed celld, Deno's fleet server, whose bucket format CellB still supports
-for existing fleets.
+the rest. workerd has absorbed celld, Deno's fleet server. celld is deprecated: CellB still opens
+data in celld's format, with a warning, but new data and new features follow workerd.
 
 ## Install
 
@@ -245,7 +245,11 @@ With workerd's telemetry variables set (`OTEL_EXPORTER_OTLP_ENDPOINT`, or `WORKE
 `cellb serve` node sends the traces and logs `workerd serve` sends: see
 [Telemetry](/compatibility/telemetry/).
 
-## Join an existing celld fleet
+## Join an existing celld fleet (deprecated)
+
+celld is deprecated: start new deployments as a [workerd cluster](#join-a-workerd-cluster). CellB
+still joins a celld 0.6.3 fleet so that its Durable Objects, D1 databases and R2 buckets keep
+moving between celld and CellB, but KV and Queues no longer share their data with celld nodes.
 
 Give the runtime instance a `celldBucket` and it becomes a node of a celld fleet. It uses the same
 bucket layout, ownership records and LTX log, so a cell can move between celld and CellB with no
