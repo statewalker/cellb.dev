@@ -287,12 +287,18 @@ const isWebSocketUpgrade = (init: HeadersInit | undefined) =>
 export const hostFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
 /**
+ * The mark of a fetch to the host's network (ws/workers-fetch.ts's `HOST_NETWORK_FETCH`, the same
+ * registered symbol): Worker code's `fetch()` gives it a request's cache mode as the host's own.
+ */
+const HOST_NETWORK_FETCH = Symbol.for("cellb.hostNetworkFetch");
+
+/**
  * The global `fetch` of Worker code over `base` (the host's): an http(s) URL whose addresses the
  * filter refuses rejects as workerd's does, and every connection the host's client makes (a
  * redirect's too) goes through `network.fetchInit` where the host can check it.
  */
 export function guardedFetch(base: typeof fetch, network: WorkerNetwork): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const guarded = (async (input: RequestInfo | URL, init?: RequestInit) => {
     let url: URL | undefined;
     try {
       url = new URL(input instanceof Request ? input.url : String(input));
@@ -315,4 +321,5 @@ export function guardedFetch(base: typeof fetch, network: WorkerNetwork): typeof
       throw err;
     }
   }) as typeof fetch;
+  return Object.defineProperty(guarded, HOST_NETWORK_FETCH, { value: true });
 }

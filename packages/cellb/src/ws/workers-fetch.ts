@@ -216,9 +216,12 @@ const cacheModes = new WeakMap<Request, RequestCache>();
  */
 const cfs = new WeakMap<Request, object>();
 
-/** The `cf` Worker code reads on `req`: its own (an incoming request's), else its copy. */
+/**
+ * The `cf` Worker code reads on `req`: its own (an incoming request's), else its copy (a host copy
+ * of a request, `hostRequest`, keeps the copy's).
+ */
 const cfOf = (req: Request): object | undefined => {
-  const cf = (req as { cf?: unknown }).cf;
+  const cf = (req as { cf?: unknown }).cf ?? cfs.get(req);
   return cf !== null && typeof cf === "object" ? cf : undefined;
 };
 
@@ -943,7 +946,8 @@ export function rpcCopy<T extends Request | Response>(v: T): T {
 
 /**
  * `req` as the host holds it, for a transport: the request itself unless its headers present
- * text beyond ASCII, else a host Request with their bytes, its body moved to it.
+ * text beyond ASCII, else a host Request with their bytes, its body moved to it, and the cache
+ * mode and `cf` workerd's Request keeps (a Fetcher reads them).
  */
 export function hostRequest(req: Request): Request {
   const headers = req.headers;
@@ -953,6 +957,10 @@ export function hostRequest(req: Request): Request {
     const d = Object.getOwnPropertyDescriptor(req, k);
     if (d) Object.defineProperty(out, k, d);
   }
+  const cache = cacheModes.get(req);
+  if (cache !== undefined) cacheModes.set(out, cache);
+  const cf = cfs.get(req);
+  if (cf !== undefined) cfs.set(out, cf);
   return out;
 }
 
@@ -1284,18 +1292,37 @@ export async function fetchThrough(
 }
 
 /**
+ * The mark of a fetch to the host's network (core/network.ts's `guardedFetch`, which sets this
+ * registered symbol): it takes the host's RequestInit, so a request's cache mode goes to it as the
+ * host's "no-store", for which Node's fetch and a browser's add workerd's headers themselves
+ * (`Cache-Control` and `Pragma` "no-cache", each unless the request has its own), a browser
+ * without the CORS preflight the same headers set on the request would need cross-origin.
+ */
+export const HOST_NETWORK_FETCH: unique symbol = Symbol.for("cellb.hostNetworkFetch") as never;
+
+/** The mark of `workersFetch`'s fetch: it reads a request's cache mode itself. */
+const WORKERS_FETCH = Symbol("cellb.workersFetch");
+
+type MarkedFetch = typeof fetch & { [HOST_NETWORK_FETCH]?: boolean; [WORKERS_FETCH]?: boolean };
+
+/**
  * Worker code's `fetch()` over `base` (the host's, or a Fetcher's): the request read as workerd's
  * Request reads it under the project's flags (`policy`: its method, `cache`, `cf` and `redirect`,
  * refused with workerd's errors before anything is sent), headers of any text sent as their UTF-8,
  * and the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads
- * one). A request with a cache mode is sent with the headers workerd adds for it (the host's own
- * mode is never set: it would add others), its `cf` checked against the mode; one whose redirect
- * mode is "error" is sent as "manual", and a redirect answered to it is refused with workerd's
- * error (the host's own would be its "fetch failed"). Wrapping twice changes nothing.
+ * one). A request with a cache mode goes with the headers workerd adds for it, its `cf` checked
+ * against the mode: to the host's network (`HOST_NETWORK_FETCH`) as the host's "no-store", which
+ * adds them; to another `workersFetch` with the mode, which it reads; to anything else (a
+ * Fetcher, a host's own fetch) on the request, the mode kept for a Fetcher's `cf`. The host's
+ * own "no-cache" would add others (`max-age=0`). A request whose redirect mode is "error" is sent
+ * as "manual", and a redirect answered to it is refused with workerd's error (the host's own
+ * would be its "fetch failed"). Wrapping twice changes nothing.
  */
 export function workersFetch(base: typeof fetch, policy: RedirectPolicy = {}): typeof fetch {
   const Self = requestClassOf(policy);
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
+  const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const from = input instanceof HostRequest ? input : undefined;
     const checked = hostRequestInit(init, policy);
     const { mode, cache } = requestTraits(input, init, checked);
@@ -1308,13 +1335,16 @@ export function workersFetch(base: typeof fetch, policy: RedirectPolicy = {}): t
     // workerd's Request, as its fetch() sends it.
     const req = new Self(input as RequestInfo, init);
     cfBlobOf(cfOf(req), cache, policy);
-    addCacheHeaders(req.headers, cache);
-    cacheModes.delete(req);
-    const res = await base(hostRequest(req), mode === "error" ? { redirect: "manual" } : undefined);
+    if (!network && !nested) addCacheHeaders(req.headers, cache);
+    const hostInit: RequestInit = {};
+    if (network && cache !== undefined) hostInit.cache = "no-store";
+    if (mode === "error") hostInit.redirect = "manual";
+    const res = await base(nested ? req : hostRequest(req), hostInit);
     if (mode === "error" && (REDIRECT_STATUSES.has(res.status) || res.type === "opaqueredirect")) {
       res.body?.cancel().catch(() => {});
       throw new TypeError(REDIRECT_REFUSED);
     }
     return presentResponse(res, WorkersResponse, true);
-  }) as typeof fetch;
+  }) as MarkedFetch;
+  return Object.defineProperty(fetch, WORKERS_FETCH, { value: true });
 }

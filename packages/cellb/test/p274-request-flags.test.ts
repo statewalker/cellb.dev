@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entrypointStub } from "../src/core/handles.js";
+import { guardedFetch, workerNetwork } from "../src/core/network.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
 import { redirectsOf, type WranglerConfig } from "../src/project/wrangler.js";
 import { requestClassOf, WorkersRequest, workersFetch } from "../src/ws/workers-fetch.js";
@@ -264,5 +265,58 @@ describe("P274 workerd's Request by the project's compatibility flags", () => {
         { path: "/echo", cacheControl: "no-cache", cf, frozen: true },
       ]);
     }
+  });
+
+  it("leaves a cache mode's headers to the host's network, as its no-store", async () => {
+    // The host's fetch adds workerd's headers for its own "no-store" (Cache-Control and Pragma
+    // "no-cache", each unless the request has one: Node's and Chromium's alike), and a browser
+    // sends those cross-origin without a CORS preflight, which headers Worker code's request
+    // carried would need. So the internet service (guardedFetch) gets the host's mode, and the
+    // request no headers of the mode's.
+    const given: { cache?: RequestCache; cacheControl: string | null; pragma: string | null }[] =
+      [];
+    const host = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
+      given.push({
+        cache: init?.cache,
+        cacheControl: headers.get("cache-control"),
+        pragma: headers.get("pragma"),
+      });
+      return globalThis.fetch(input, init);
+    }) as typeof fetch;
+    const internet = guardedFetch(host, workerNetwork({ allow: ["public", "private", "local"] }));
+    const fetch = workersFetch(internet);
+    for (const cache of ["no-store", "no-cache"] as RequestCache[]) {
+      given.length = 0;
+      expect(await sent(() => fetch(`${origin}/a`, { cache }))).toMatchObject([
+        { cacheControl: "no-cache", pragma: "no-cache" },
+      ]);
+      expect(given).toEqual([{ cache: "no-store", cacheControl: null, pragma: null }]);
+    }
+    given.length = 0;
+    expect(
+      await sent(() =>
+        fetch(`${origin}/a`, { cache: "no-cache", headers: { "cache-control": "max-age=5" } }),
+      ),
+    ).toMatchObject([{ cacheControl: "max-age=5", pragma: "no-cache" }]);
+    expect(given).toEqual([{ cache: "no-store", cacheControl: "max-age=5", pragma: null }]);
+    // Wrapped twice (a bundle's fetch over the project's), the outer one hands the request on
+    // with its own mode, checked once, by the outer's flags: "reload" goes, and a cacheTtl
+    // "no-cache" takes is not refused as "no-store"'s.
+    const twice = workersFetch(fetch, { cacheReload: true });
+    for (const init of [
+      { cache: "reload" },
+      { cache: "no-cache", cf: { cacheTtl: 5 } },
+    ] as RequestInit[]) {
+      given.length = 0;
+      expect(await sent(() => twice(`${origin}/a`, init))).toMatchObject([
+        { cacheControl: "no-cache", pragma: "no-cache" },
+      ]);
+      expect(given).toEqual([{ cache: "no-store", cacheControl: null, pragma: null }]);
+    }
+    // No mode, no host mode.
+    given.length = 0;
+    await (await fetch(`${origin}/a`)).text();
+    expect(given).toEqual([{ cache: undefined, cacheControl: null, pragma: null }]);
   });
 });
