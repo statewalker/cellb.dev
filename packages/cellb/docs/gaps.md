@@ -383,7 +383,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   Function` builds from source. In a page whose policy forbids that, CellB makes the module's code
   the body of a strict-mode function: a module strict mode cannot parse (`with`, an octal literal)
   throws `EvalError` saying so, and one relying on sloppy mode at run time behaves as in strict
-  mode ([browser-host.md](browser-host.md)).
+  mode ([browser-host.md](browser-host.md)): assigning to the namespace `require()` gives for an
+  ES module throws `TypeError: Cannot assign to property`, where workerd leaves it unchanged
+  (`wd-loader-require` on cellb.dev's example pages, whose policy is the site kit's). A module
+  worker has no other way to run sloppy-mode code: `importScripts` exists only in classic
+  workers, and `import()` of a Blob URL is always strict.
 - **A class that extends the `WebSocket` global gets a host socket, not an instance of itself.**
   `new WebSocket(url)` returns the host's own client socket. Wrap the socket instead of extending
   the class. Details: the global is workerd's, built over the host's: its prototype is the

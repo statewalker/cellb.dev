@@ -174,7 +174,7 @@ Of those, 25 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `modules-create-require` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-namespace` | alike | workerd serve |
-| Workers (stateless handlers) | `wd-loader-require` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `wd-loader-require` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); Chromium without 'unsafe-eval': a loaded CommonJS module runs in strict mode under a Content Security Policy without 'unsafe-eval' (cellb.dev's own), so assigning to the namespace `require()` gives for an ES module throws `TypeError: Cannot assign to property`, where workerd's sloppy-mode module leaves it unchanged |
 | Workers (stateless handlers) | `wd-loader-meta` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `wd-loader-import` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `wd-loader-import-node` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); differs: code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md) |
