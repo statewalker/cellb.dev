@@ -805,6 +805,8 @@ export function workerdBucket(
     objects: store,
     /** workerd's services' objects, as its cluster keeps them: `v1/services/<path>/`. */
     services: { store, prefix: "v1/services/" },
+    /** Whether this node's lease holds now, short of its end by the margin (`validUntil`). */
+    authorized,
     /** Whether the bucket holds the object: its leader record or storage, by any node. */
     async holds(cellKey: string) {
       const prefix = await prefixOf(splitCellKey(cellKey).root);

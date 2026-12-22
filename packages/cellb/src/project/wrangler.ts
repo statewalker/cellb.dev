@@ -680,7 +680,12 @@ export function createProjectRuntime(
     durableObjects[CELLD_R2_OBJECTS] = {
       className: "__CelldR2Move",
       storageName: "__R2Move",
-      env: { objects: r2Cluster.objects, services: r2Cluster.services, log: host.log },
+      env: {
+        objects: r2Cluster.objects,
+        services: r2Cluster.services,
+        log: host.log,
+        authorized: host.storage?.authorized,
+      },
     };
   }
   // Workflows: workerd's own engine (vendor/workerd-workflows), as `workerd serve` runs it: a
