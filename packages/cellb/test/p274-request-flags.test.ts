@@ -340,6 +340,25 @@ describe("P274 workerd's Request by the project's compatibility flags", () => {
     expect(given).toEqual([{ cache: undefined, cacheControl: null, pragma: null }]);
   });
 
+  it("copies the cf it is given as JSON, refusing one that is no JSON as workerd's copy does", () => {
+    // workerd's Request constructor deep-clones `cf` through JSON (jsg::deepClone, util.c++): a
+    // value JSON cannot hold throws from the constructor; a later change to the given object, or a
+    // field JSON drops, is not the request's.
+    const cf = { cacheKey: "k", gone: undefined, n: { m: 1 } };
+    const req = new WorkersRequest("https://example.com/", { cf } as RequestInit);
+    cf.n.m = 2;
+    expect((req as unknown as { cf: unknown }).cf).toEqual({ cacheKey: "k", n: { m: 1 } });
+    expect(Object.keys((req as unknown as { cf: object }).cf)).toEqual(["cacheKey", "n"]);
+    expect(
+      () => new WorkersRequest("https://example.com/", { cf: { n: 1n } } as RequestInit),
+    ).toThrow(new TypeError("Do not know how to serialize a BigInt"));
+    const cycle: Record<string, unknown> = {};
+    cycle.self = cycle;
+    expect(() => new WorkersRequest("https://example.com/", { cf: cycle } as RequestInit)).toThrow(
+      TypeError,
+    );
+  });
+
   it("reads the flags of bodies as workerd's dates give them", () => {
     const flags = (c: WranglerConfig) => {
       const p = redirectsOf(c);
