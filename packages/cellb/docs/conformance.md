@@ -157,8 +157,9 @@ the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
 What a `Request` takes and sends by the project's compatibility flags is judged by `workerd serve`
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): `request-flags` (a new
 project), `request-flags-off` (the same date with `no_upper_case_all_http_methods`,
-`cache_no_cache_disabled`, `cache_option_overrides_cache_control` and the experimental
-`cache_reload_enabled`), `request-flags-2025-09`, `request-flags-2025` and `request-flags-early`
+`cache_no_cache_disabled`, `cache_option_overrides_cache_control`, the experimental
+`cache_reload_enabled` and `no_fetch_iterable_type_support`, without nodejs_compat),
+`request-flags-2025-09`, `request-flags-2025` and `request-flags-early`
 (dates either side of 2025-08-07, 2024-11-11 and 2024-10-14), and `request-flags-early-on` (the
 2024 date with each flag named): the methods taken and refused, the `cache` modes, `request.cache`
 and the `cf` a request keeps, and what a Fetcher's far side reads of a request with a cache mode
