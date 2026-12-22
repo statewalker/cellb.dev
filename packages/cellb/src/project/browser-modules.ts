@@ -215,7 +215,12 @@ export function browserModuleLoader(
       modules: names,
       load: (name) => import(/* @vite-ignore */ urlOf(name)),
       builtin: (spec) =>
-        import(/* @vite-ignore */ spec === "cloudflare:workers" && shimUrl ? shimUrl : spec),
+        import(
+          /* @vite-ignore */ spec === "cloudflare:workers" && shimUrl
+            ? shimUrl
+            : // a `node:*` one of its own flags: the polyfill a static import links (#595)
+              (spec.startsWith("node:") && nodeUrl(spec, code.mainModule)) || spec
+        ),
     });
     imports[importsKey] = importFrom;
     // Code built with `Function` has no module of its own: it resolves from the main module.
