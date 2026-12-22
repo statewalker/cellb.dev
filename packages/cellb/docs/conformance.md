@@ -170,8 +170,10 @@ values, a body's framing, credentials in a URL, `AbortSignal`'s own reasons),
 and sent on as it came: [cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574));
 by Miniflare, `fetcher-encoded-services` (the same through service bindings) and
 `fetcher-encoded-loader` (from a loaded Worker's isolate), and `loader-own-classes` (the
-`Headers`, `Request` and `Response` loaded code gets, by its own date and flags:
-[cellb.dev#590](https://github.com/statewalker/cellb.dev/issues/590)).
+`Headers`, `Request` and `Response` loaded code gets, and its `process`, `Buffer` and `global`, by
+its own date and flags: [cellb.dev#590](https://github.com/statewalker/cellb.dev/issues/590),
+[cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554); a site runs it with its code
+loaded into the site's realm as well).
 
 What a `Request` takes and sends by the project's compatibility flags is judged by `workerd serve`
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): `request-flags` (a new

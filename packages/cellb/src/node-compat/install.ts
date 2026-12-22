@@ -10,3 +10,11 @@ export function installNodeGlobals(): void {
   g.Buffer ??= Buffer;
   g.process ??= process;
 }
+
+/**
+ * The same `Buffer` and `process`, not installed: for code that reads them as globals of its own
+ * in a realm whose globals are another Worker's (a site's loaded Worker, site-loader.ts).
+ */
+export function nodeGlobalValues(): { Buffer: typeof Buffer; process: typeof process } {
+  return { Buffer, process };
+}

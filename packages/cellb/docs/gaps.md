@@ -143,8 +143,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   about a dozen for a project dated 2026-01-01, and three for a new one (2026-12-17), from flags
   dated after the release. A flag no date turns on (an experimental one, or one workerd has not
   dated yet) is not named: it differs for every project; nor is a project without a date
-  (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
-  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
+  (`workerd serve` refuses one). Code loaded by a Worker Loader follows its own
+  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat` (on a site, the `node:*`
+  modules it imports are those the project's `nodejs_compat` serves), `nodejs_compat_v2`,
   `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
   `redirect: "error"`, bodies: `requestPolicyOf`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the

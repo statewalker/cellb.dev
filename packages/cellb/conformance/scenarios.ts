@@ -964,12 +964,14 @@ export const scenarios: Record<string, Scenario> = {
   // The Headers, Request and Response of code a Worker Loader loads: workerd's, by the code's own
   // date and flags, before cache_option_enabled, with it alone and with cache_no_cache_enabled
   // (statewalker/cellb.dev#590); a module of it that declares those names (and `fetch`) at its top
-  // level has its own.
+  // level has its own. Its `process`, `Buffer` and `global` are its own nodejs_compat_v2's
+  // (statewalker/cellb.dev#554).
   "loader-own-classes": {
     project: "fetcher-redirects-services",
-    steps: ["2024-01-01", "2025-01-01", "2026-01-01"].map((date) => ({
-      path: `/loader-classes?date=${date}`,
-    })),
+    steps: [
+      ...["2024-01-01", "2025-01-01", "2026-01-01"].map((date) => `date=${date}`),
+      "date=2026-01-01&flag=nodejs_compat",
+    ].map((query) => ({ path: `/loader-classes?${query}` })),
     judge: "workerd",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.

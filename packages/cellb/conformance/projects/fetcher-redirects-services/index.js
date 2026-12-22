@@ -242,7 +242,8 @@ const LOADED_GZ = `export default {
 
 /**
  * A loaded Worker reporting what its own Headers, Request and Response take: workerd's, by its
- * own date and flags (statewalker/cellb.dev#590).
+ * own date and flags (statewalker/cellb.dev#590), and whether it has nodejs_compat_v2's globals
+ * (statewalker/cellb.dev#554).
  */
 const LOADED_CLASSES = `import { ownGlobals } from "./own.js";
 const tried = (f) => {
@@ -262,6 +263,7 @@ export default {
       cache: tried(() => new Request("http://x/", { cache: "no-store" }).cache),
       noCache: tried(() => new Request("http://x/", { cache: "no-cache" }).cache),
       own: ownGlobals(),
+      node: [typeof process, typeof Buffer, typeof global],
     });
   },
 };`;
@@ -299,8 +301,10 @@ export default {
         return encodedVia(url.searchParams.get("via"))("http://x/gz-manual");
       case "/loader-classes": {
         const date = url.searchParams.get("date");
-        return env.LOADER.get(`classes-${date}`, () => ({
+        const flags = url.searchParams.getAll("flag");
+        return env.LOADER.get(`classes-${date}-${flags.join(",")}`, () => ({
           compatibilityDate: date,
+          compatibilityFlags: flags,
           mainModule: "loaded.js",
           modules: { "loaded.js": LOADED_CLASSES, "own.js": LOADED_OWN },
         }))

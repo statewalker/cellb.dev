@@ -12,7 +12,8 @@
         "statusText": "€",
         "cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
         "noCache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
-        "own": ["own Response", "own Headers", "own Request", "own fetch"]
+        "own": ["own Response", "own Headers", "own Request", "own fetch"],
+        "node": ["undefined", "undefined", "undefined"]
       }
     },
     {
@@ -26,7 +27,8 @@
         "statusText": "€",
         "cache": "no-store",
         "noCache": "TypeError: Unsupported cache mode: no-cache",
-        "own": ["own Response", "own Headers", "own Request", "own fetch"]
+        "own": ["own Response", "own Headers", "own Request", "own fetch"],
+        "node": ["undefined", "undefined", "undefined"]
       }
     },
     {
@@ -40,7 +42,23 @@
         "statusText": "€",
         "cache": "no-store",
         "noCache": "no-cache",
-        "own": ["own Response", "own Headers", "own Request", "own fetch"]
+        "own": ["own Response", "own Headers", "own Request", "own fetch"],
+        "node": ["undefined", "undefined", "undefined"]
+      }
+    },
+    {
+      "request": "GET /loader-classes?date=2026-01-01&flag=nodejs_compat",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "headers": "€",
+        "requestHeader": "€",
+        "responseHeader": "€",
+        "statusText": "€",
+        "cache": "no-store",
+        "noCache": "no-cache",
+        "own": ["own Response", "own Headers", "own Request", "own fetch"],
+        "node": ["object", "function", "object"]
       }
     }
   ]
