@@ -497,6 +497,28 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
     siteGap: SITE_GLOBAL_OBJECT,
   },
+  // A project's own `Cloudflare.compatibilityFlags` (every enable flag, compiled from its date and
+  // flags) and `import.meta` (by the module registry its date picks), statewalker/cellb.dev#274.
+  "compat-cloudflare-flags": {
+    steps: [{ path: "/flags" }, { path: "/shape" }],
+    judge: "workerd-serve",
+  },
+  "compat-cloudflare-flags-early": {
+    steps: [{ path: "/flags" }, { path: "/shape" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta-legacy": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta-early": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",

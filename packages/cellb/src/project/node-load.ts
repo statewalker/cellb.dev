@@ -22,6 +22,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import type { WorkerModule } from "../core/runtime.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import type { CellStorage } from "../ports.js";
 import { workersFetch } from "../ws/workers-fetch.js";
 import {
@@ -41,6 +42,7 @@ import {
 import { assertNotHandedOver } from "./cell-files.js";
 import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { importMetaShaper } from "./import-meta.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import {
   loadNodeProject,
@@ -52,6 +54,8 @@ import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   createProjectRuntime,
   enhancedErrorSerialization,
   fetchGlobalOf,
@@ -264,7 +268,11 @@ async function runBuilt(
       : undefined,
     // workerd's navigator (workers-navigator.ts), whose beacons go through that fetch.
     ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(fetch, scope.waitUntil)),
+    // The project's own `Cloudflare`, and its bundle's `import.meta`, for its compiled flags.
+    Cloudflare: cloudflareGlobalOf(compatibilityFlagsOf(config)),
+    importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
+  setRealmCloudflare((g.__cellsGlobals as { Cloudflare: object }).Cloudflare);
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);
     g.__cellsProcessEnv = env;

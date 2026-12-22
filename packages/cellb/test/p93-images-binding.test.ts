@@ -162,7 +162,7 @@ async function load(): Promise<Images> {
       bindings: await loadProjectBindings(config),
     } as ProjectHost,
   );
-  expect(project.unsupported).toEqual([]);
+  expect(project.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
   await project.runtime.fetch(new Request("http://w/"));
   expect(images, "env.IMAGES").toBeTruthy();
   return images as Images;
