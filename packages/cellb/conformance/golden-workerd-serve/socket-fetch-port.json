@@ -1,0 +1,138 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "127.0.0.1:80": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "127.0.0.1:443": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "127.0.0.1:8080": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address"
+          }
+        },
+        "10.0.0.1:080": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "[::1]:443": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "localhost:80": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "127.0.0.1 80": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "127.0.0.1 443": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead"
+          }
+        },
+        "127.0.0.1 8443": {
+          "opened": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address"
+          },
+          "closed": {
+            "name": "Error",
+            "message": "proxy request failed, cannot connect to the specified address"
+          },
+          "write": {
+            "name": "Error",
+            "message": "jsg.Error: proxy request failed, cannot connect to the specified address"
+          }
+        }
+      }
+    }
+  ]
+}

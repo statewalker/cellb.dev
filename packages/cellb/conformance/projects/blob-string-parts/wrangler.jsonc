@@ -1,0 +1,7 @@
+{
+  // A new project, without blob_string_parts_usvstring (on from 2027-01-26)
+  // (statewalker/cellb.dev#591).
+  "name": "blob-string-parts",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

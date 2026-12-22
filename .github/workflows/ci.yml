@@ -41,12 +41,14 @@ jobs:
         run: pnpm exec biome check .
       - name: Typecheck
         run: pnpm run typecheck
+      # Data that names no format is kept in workerd's storage format; celld's, deprecated, is
+      # still read and written (data already kept in it stays in it), so the suite runs in both.
       - name: Unit tests
         run: pnpm run test:unit
-      - name: Unit tests in workerd's storage format
+      - name: Unit tests in celld's deprecated storage format
         run: pnpm run test:unit
         env:
-          CELLB_STORAGE_FORMAT: workerd
+          CELLB_STORAGE_FORMAT: celld
       - name: Build
         run: pnpm run build
       - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
@@ -168,7 +170,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - name: Lint
-        run: pnpm exec biome check src/outbound src/volumes.ts test/outbound-*.ts test/capabilities.test.ts test/volumes.test.ts test/fixtures/capability-guests.ts test/fixtures/capabilities-project e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts e2e-browser/capabilities.spec.ts e2e-browser/pages/capabilities.ts e2e-browser/pages/capabilities-cellb-worker.ts
+        run: pnpm exec biome check src/outbound src/volumes.ts test/outbound-*.ts test/capabilities.test.ts test/volumes.test.ts test/fixtures/capability-guests.ts test/fixtures/capabilities-project e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts e2e-browser/capabilities.spec.ts e2e-browser/pages/capabilities.ts e2e-browser/pages/capabilities-cellb-worker.ts test/e2e-dependencies.test.ts
       - name: Typecheck
         run: pnpm run typecheck
       - name: Outbound intercept tests (Node; workerd in Docker)
@@ -176,6 +178,10 @@ jobs:
       - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
       - name: Capabilities tests (Node)
         run: pnpm run test:capabilities
+      # The e2e server knows every dependency the pages and their workers import before they run:
+      # one found later re-bundles them under a running worker, which then hangs (#593).
+      - name: The e2e server's pre-bundled dependencies (Node)
+        run: pnpm exec vitest run test/e2e-dependencies.test.ts
       - name: Outbound intercept and capabilities tests (Chromium)
         run: pnpm exec playwright test e2e-browser/outbound.spec.ts e2e-browser/capabilities.spec.ts --trace off
 

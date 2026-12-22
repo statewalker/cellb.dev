@@ -1,0 +1,8 @@
+{
+  // A new project (no flags, the pinned workerd's date): spec_compliant_dispatch_exceptions by
+  // date (2026-09-15). A listener's exception is reported as the global's `error` event and the
+  // other listeners still run (statewalker/cellb.dev#274).
+  "name": "dispatch-exceptions",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

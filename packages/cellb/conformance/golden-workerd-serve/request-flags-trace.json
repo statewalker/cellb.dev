@@ -1,0 +1,21 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /trace",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": "TRACE",
+        "sent": {
+          "method": "TRACE",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        }
+      }
+    }
+  ]
+}

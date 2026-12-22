@@ -14,9 +14,12 @@ export interface CellRouterOptions {
   shards: number;
   /** Durable Object binding → class name, as in wrangler config. */
   bindings: Record<string, string>;
-  /** The Worker script's name: ids derive from it (default "worker", as the runtime's). */
-  /** The ids' derivation, as the runtime's `format` (default celld). */
+  /**
+   * The ids' derivation: the format the shards' runtimes keep their objects in, which the router
+   * does not see (their data does). Default: workerd's, unless `CELLB_STORAGE_FORMAT=celld`.
+   */
   format?: "celld" | "workerd";
+  /** The Worker script's name: ids derive from it (default "worker", as the runtime's). */
   scriptName?: string;
   /** Called when a request needs a shard that has no live link (e.g. ask pages to re-attach). */
   onMissingShard?: (shard: number) => void;
@@ -240,8 +243,8 @@ export class CellRouter {
   ingress = async (req: Request): Promise<Response> => {
     const shard = this.#pick();
     try {
-      // The page's cookies (x-cellb-cookie, set by the ServiceWorker) go on to the shard.
-      return await this.#forward(shard, stripControl(req, [H.cookie]));
+      // The page's cookies and fetch metadata (set by the ServiceWorker) go on to the shard.
+      return await this.#forward(shard, stripControl(req, [H.cookie, H.fetchMode, H.fetchDest]));
     } catch (e) {
       return new Response(`Cell shard ${shard} unavailable: ${(e as Error).message}`, {
         status: 503,

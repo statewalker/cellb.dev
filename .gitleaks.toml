@@ -13,14 +13,26 @@ condition = "AND"
 paths = ['''^packages/cellb/scripts/interop-env\.sh$''']
 regexes = ['''rustfsadmin:rustfssecret''']
 
-# packages/containers/test/lifo-websocket.test.ts sends a WebSocket handshake by hand; its
-# Sec-WebSocket-Key is the sample nonce of RFC 6455 section 1.3 (base64 of "the sample nonce"),
-# a public example value that guards nothing.
+# packages/containers/test/lifo-websocket.test.ts and packages/cellb/test/p535-fleet-node-wire.test.ts
+# send a WebSocket handshake by hand; its Sec-WebSocket-Key is the sample nonce of RFC 6455
+# section 1.3 (base64 of "the sample nonce"), a public example value that guards nothing.
 [[allowlists]]
 description = "RFC 6455's sample Sec-WebSocket-Key in a WebSocket test"
 condition = "AND"
-paths = ['''^packages/containers/test/lifo-websocket\.test\.ts$''']
+paths = [
+  '''^packages/containers/test/lifo-websocket\.test\.ts$''',
+  '''^packages/cellb/test/p535-fleet-node-wire\.test\.ts$''',
+]
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
+
+# packages/cellb/test/p534-cache-workerd.test.ts checks the Cache API's entry names: workerd names a
+# cached entry after the SHA-256 of its key, and the expected name is the SHA-256 of the test URL
+# "http://a/" (`printf 'http://a/' | sha256sum`), a public value that guards nothing.
+[[allowlists]]
+description = "SHA-256 of a test URL as a Cache API entry name"
+condition = "AND"
+paths = ['''^packages/cellb/test/p534-cache-workerd\.test\.ts$''']
+regexes = ['''282a35d7a0da6ae48eee116ad6193fa861bd88958a4c38a8042f6712ed9474f7''']
 
 # apps/matrix/src/durable-objects/PushDurableObject.ts (matrix-workers, vendored) strips the PEM
 # header and footer lines from an APNs key given at run time (APNS_PRIVATE_KEY); the match is the
@@ -30,3 +42,12 @@ description = "PEM header regexes in matrix-workers' APNs key import"
 condition = "AND"
 paths = ['''^apps/matrix/src/durable-objects/PushDurableObject\.ts$''']
 regexes = ['''-----BEGIN (EC )?PRIVATE KEY-----''']
+
+# packages/cellb/test/p564-cache-cluster-store.test.ts names a Cache API entry of a cluster's cache
+# by a made-up key: the cache's name and 64 hex digits counting 0 to f, a fixture that guards
+# nothing.
+[[allowlists]]
+description = "a counting hex fixture as a clustered Cache API key"
+condition = "AND"
+paths = ['''^packages/cellb/test/p564-cache-cluster-store\.test\.ts$''']
+regexes = ['''default/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''']

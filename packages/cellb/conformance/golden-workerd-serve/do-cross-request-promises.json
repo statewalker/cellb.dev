@@ -1,0 +1,55 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "asyncFunction": ["critical section done", "async function resumed v", "returned v"],
+        "onTheObject": ["critical section done", "settled v"],
+        "fromAnotherObject": ["settled", "critical section done", "settled w"],
+        "ownSettlement": ["settled", "critical section done"],
+        "asyncResultAcrossRequests": ["published", "from the object"],
+        "identityInObject": {
+          "instanceofPromise": true,
+          "asyncInstanceof": true,
+          "resolveIdentity": true,
+          "resolveOfAsync": true,
+          "prototype": true,
+          "resolvedPrototype": true,
+          "name": "Promise",
+          "length": 1,
+          "tag": "[object Promise]",
+          "subInstanceof": true,
+          "subResolve": true,
+          "subThen": true,
+          "thenOfPromise": true,
+          "species": true,
+          "callWithoutNew": "TypeError",
+          "badExecutor": "TypeError",
+          "statics": true
+        },
+        "identityInWorker": {
+          "instanceofPromise": true,
+          "asyncInstanceof": true,
+          "resolveIdentity": true,
+          "resolveOfAsync": true,
+          "prototype": true,
+          "resolvedPrototype": true,
+          "name": "Promise",
+          "length": 1,
+          "tag": "[object Promise]",
+          "subInstanceof": true,
+          "subResolve": true,
+          "subThen": true,
+          "thenOfPromise": true,
+          "species": true,
+          "callWithoutNew": "TypeError",
+          "badExecutor": "TypeError",
+          "statics": true
+        }
+      }
+    }
+  ]
+}

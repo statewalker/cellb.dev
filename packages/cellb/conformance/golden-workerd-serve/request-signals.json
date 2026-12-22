@@ -1,0 +1,33 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /signal",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "same": true,
+        "stable": true,
+        "mark": "set on request.signal",
+        "copied": true,
+        "cloned": true,
+        "asInit": true,
+        "kept": true,
+        "dropped": [false, true, false],
+        "replaced": true,
+        "none": [true, true, false],
+        "noneDistinct": false,
+        "noneCopied": false,
+        "noneCloned": false,
+        "noneAsInit": false,
+        "noneGiven": [true, false, false],
+        "asInitReplaces": [false, false],
+        "aborted": [true, true, "why"],
+        "any": true,
+        "incoming": [true, true, true, true, true],
+        "fired": ["request", "given"],
+        "reason": "stop"
+      }
+    }
+  ]
+}

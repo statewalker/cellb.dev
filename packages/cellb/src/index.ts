@@ -11,8 +11,10 @@ export {
 export { type CelldBucketOptions, celldBucket } from "./bucket/celld-cells.js";
 export {
   filesApiObjectStore,
+  type MultipartUploads,
   memoryObjectStore,
   type ObjectStore,
+  ObjectStoreRefusal,
   PreconditionFailedError,
 } from "./bucket/object-store.js";
 export { type S3Options, s3ObjectStore } from "./bucket/s3-object-store.js";
@@ -23,12 +25,18 @@ export type {
   SeedCell,
   SeedFn,
 } from "./core/cell-seed.js";
+export {
+  type ClientAddress,
+  clientIpOf,
+  withClientAddress,
+} from "./core/client-address.js";
 export { DurableObject, type ExecutionContext, WorkerEntrypoint } from "./core/durable-object.js";
 export {
   DurableObjectNamespace,
   type DurableObjectStub,
   runInDurableObject,
 } from "./core/namespace.js";
+export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
 export {
   BrokenObjectError,
   CellOwnedElsewhereError,
@@ -108,6 +116,12 @@ export {
   webSocketRelay,
 } from "./workerd-peer/browser-peers.js";
 export {
+  type ClusterCache,
+  type ClusterCacheBucket,
+  type ClusterCachePeers,
+  clusterCache,
+} from "./workerd-peer/cluster-cache.js";
+export {
   byteStreamDuplex,
   type ClusterTransport,
   duplexByteStream,
@@ -126,3 +140,8 @@ export { CellsResponse, takeClientPort, WebSocketPair } from "./ws/server.js";
  * `Sec-WebSocket-*`, so an embedder that hands a project a socket from a page sets them with this.
  */
 export { withUpgrade } from "./ws/upgrade.js";
+/**
+ * The compatibility flags a Fetcher follows redirects under (`CellRuntimeOptions.redirects`), from
+ * a project's compatibility date and flags.
+ */
+export { type RedirectPolicy, redirectPolicyOf } from "./ws/workers-fetch.js";

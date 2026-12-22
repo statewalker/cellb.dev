@@ -1,0 +1,95 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /keys",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "keys": ["default", "helper", "Entry", "Flow", "Obj", "Unbound"],
+        "types": {
+          "default": "function",
+          "helper": "function",
+          "Entry": "function",
+          "Flow": "object",
+          "Obj": "function",
+          "Unbound": "function"
+        },
+        "has": {
+          "Flow": true,
+          "Spare": false,
+          "Spare2": true
+        },
+        "fromObject": ["default", "helper", "Entry", "Flow", "Obj", "Unbound"]
+      }
+    },
+    {
+      "request": "GET /flow",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "same": false,
+        "stable": true,
+        "constructor": "WorkflowImpl",
+        "envConstructor": "WorkflowImpl",
+        "sameProto": true,
+        "methods": [["get", "create", "createBatch", "deleteBatch"], []],
+        "envMethods": [["get", "create", "createBatch", "deleteBatch"], []],
+        "own": [],
+        "tag": "[object WrappedBinding]",
+        "fetch": "undefined"
+      }
+    },
+    {
+      "request": "GET /tags",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "env": ["DB", "FLOW", "KV", "LABEL", "MODE", "OBJ", "QUEUE", "R2"],
+        "DB": ["[object WrappedBinding]", "D1Database"],
+        "FLOW": ["[object WrappedBinding]", "WorkflowImpl"],
+        "KV": ["[object KvNamespace]", "KvNamespace"],
+        "QUEUE": ["[object WorkerQueue]", "WorkerQueue"],
+        "R2": ["[object R2Bucket]", "R2Bucket"],
+        "OBJ": ["[object DurableObjectNamespace]", "DurableObjectNamespace"],
+        "stub": ["[object DurableObject]", "DurableObject"],
+        "id": ["[object DurableObjectId]", "DurableObjectId"],
+        "own": {
+          "KV": [],
+          "QUEUE": [],
+          "R2": [],
+          "OBJ": [],
+          "stub": ["name", "id"],
+          "id": ["jurisdiction", "name"]
+        },
+        "stubIsServiceStub": true,
+        "dbOwn": [],
+        "dbFetcher": false,
+        "statementOwn": ["params", "statement"],
+        "sessionOwn": [],
+        "session": ["[object Object]", "D1DatabaseSession"],
+        "statement": ["[object Object]", "D1PreparedStatement"]
+      }
+    },
+    {
+      "request": "GET /use",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "create": {
+          "ok": "made-by-exports"
+        },
+        "get": {
+          "ok": "made-by-exports"
+        },
+        "getBack": {
+          "ok": "made-by-exports"
+        },
+        "batch": {
+          "ok": ["batch-a", "batch-b"]
+        },
+        "missing": "Error: instance.not_found"
+      }
+    }
+  ]
+}

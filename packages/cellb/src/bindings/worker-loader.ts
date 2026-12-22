@@ -6,12 +6,20 @@ import {
   entrypointStub,
   ISOLATED,
   type IsolatedClass,
+  loadedEventScope,
   ON_ABORT,
   pipeTo,
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
-import { commonJsModule } from "./cjs-module.js";
+import {
+  type CompatConfig,
+  enhancedErrorSerialization,
+  requestPolicyOf,
+} from "../project/compat-flags.js";
+import { compileCompatibilityFlags } from "../project/compatibility-flags.js";
+import { fetcherUnder, type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
+import { type CommonJsRequire, commonJsModule, requirePolicyOf } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
 const DYNAMIC_ENTRYPOINT =
@@ -25,6 +33,7 @@ export interface WorkerCode {
   modules: Record<
     string,
     | string
+    | WebAssembly.Module
     | {
         js?: string;
         esModule?: string;
@@ -59,29 +68,82 @@ export interface TailEvent {
   diagnosticsChannelEvents: unknown[];
 }
 
+/** The kinds a `WorkerCode.modules` object names, one per module (CellB adds `esModule`). */
+const MODULE_KINDS = ["js", "cjs", "text", "data", "json", "py", "wasm", "esModule"];
+
+/**
+ * Refuses `code` where workerd's Worker Loader refuses it (api/worker-loader.c++'s
+ * `extractSource`): no modules, a string module whose name is not `.js` (or `.py`), an object
+ * naming no kind or more than one, `data` that is no buffer.
+ */
+export function checkWorkerCode(code: WorkerCode): void {
+  const entries = Object.entries(code.modules ?? {});
+  if (!entries.length) throw new TypeError("Dynamic Worker code must contain at least one module.");
+  const NAME =
+    "Module name must end with '.js' or '.py' (or the content must be an object indicating the type explicitly). Got: ";
+  for (const [name, m] of entries) {
+    if (typeof m === "string") {
+      if (name.endsWith(".js") || name.endsWith(".py")) continue;
+      if (name.endsWith(".ts") || name.endsWith(".tsx") || name.endsWith(".jsx"))
+        throw new TypeError(
+          `${NAME}${name}. If you're trying to load TypeScript, bundle it first with '@cloudflare/worker-bundler' and pass the generated JavaScript modules.`,
+        );
+      throw new TypeError(`${NAME}${name}`);
+    }
+    if (m instanceof WebAssembly.Module) continue;
+    const kinds = MODULE_KINDS.filter((k) => (m as Record<string, unknown>)[k] !== undefined);
+    if (kinds.length !== 1)
+      throw new TypeError(
+        `Each module must contain exactly one of 'js', 'cjs', 'text', 'data', 'json', 'py', or 'wasm'. Module '${name}' contained ${kinds.length} properties.`,
+      );
+    const data = (m as { data?: unknown }).data;
+    if (kinds[0] === "data" && !(data instanceof ArrayBuffer || ArrayBuffer.isView(data)))
+      throw new TypeError(
+        "Incorrect type for the 'data' field on 'Module': the provided value is not of type 'ArrayBuffer or ArrayBufferView'.",
+      );
+  }
+}
+
+/** `bytes` as base64 text. */
+function base64(bytes: BufferSource): string {
+  const view = ArrayBuffer.isView(bytes)
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes);
+  let bin = "";
+  for (const b of view) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
 /**
  * One `WorkerCode.modules` entry as ES module source; text and JSON become a default export,
- * wasm bytes a compiled `WebAssembly.Module`, and a CommonJS module's `module.exports` the
- * default export. `name` names a CommonJS module in stack traces.
+ * data bytes an `ArrayBuffer`, wasm bytes a compiled `WebAssembly.Module`, and a CommonJS
+ * module's `module.exports` the default export. `name` names a CommonJS module in stack traces;
+ * `names` and `require` (commonJsRequireOf) are the code's modules and what its `require()` does.
  */
 export function moduleText(
   entry: WorkerCode["modules"][string],
   name = "module.cjs",
   names?: ReadonlySet<string>,
+  require?: CommonJsRequire,
 ): string {
   if (typeof entry === "string") return entry;
-  const m = entry as Exclude<typeof entry, { data: BufferSource }>; // workerLoader refuses data
-  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names);
+  const m = (entry instanceof WebAssembly.Module ? { wasm: entry } : entry) as {
+    js?: string;
+    esModule?: string;
+    cjs?: string;
+    text?: string;
+    json?: unknown;
+    data?: BufferSource;
+    wasm?: BufferSource | WebAssembly.Module;
+  };
+  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names, { require });
   if (m.wasm instanceof WebAssembly.Module)
     return `export default globalThis.${WASM_TABLE}[${JSON.stringify(wasmModuleKey(m.wasm))}];`;
-  if (m.wasm) {
-    const bytes = ArrayBuffer.isView(m.wasm)
-      ? new Uint8Array(m.wasm.buffer, m.wasm.byteOffset, m.wasm.byteLength)
-      : new Uint8Array(m.wasm);
-    let bin = "";
-    for (const b of bytes) bin += String.fromCharCode(b);
-    return `export default new WebAssembly.Module(Uint8Array.from(atob("${btoa(bin)}"), (c) => c.charCodeAt(0)));`;
-  }
+  if (m.wasm)
+    return `export default new WebAssembly.Module(Uint8Array.from(atob("${base64(m.wasm)}"), (c) => c.charCodeAt(0)));`;
+  // workerd copies the bytes when the code is loaded: each load has its own ArrayBuffer.
+  if (m.data)
+    return `export default Uint8Array.from(atob("${base64(m.data)}"), (c) => c.charCodeAt(0)).buffer;`;
   return m.js ?? m.esModule ?? `export default ${JSON.stringify(m.text ?? m.json)};`;
 }
 
@@ -112,7 +174,8 @@ export function registerWasmModules(modules: Record<string, WebAssembly.Module>)
 export function wasmModulesOf(code: WorkerCode): Record<string, WebAssembly.Module> {
   const out: Record<string, WebAssembly.Module> = {};
   for (const m of Object.values(code.modules))
-    if (typeof m === "object" && "wasm" in m && m.wasm instanceof WebAssembly.Module)
+    if (m instanceof WebAssembly.Module) out[wasmModuleKey(m)] = m;
+    else if (typeof m === "object" && "wasm" in m && m.wasm instanceof WebAssembly.Module)
       out[wasmModuleKey(m.wasm)] = m.wasm;
   return out;
 }
@@ -178,7 +241,70 @@ export type ModuleLoader = (
  * The Worker Loader binding (`worker_loaders` in wrangler config): runtime-loaded code,
  * cached by id; the callback runs only when the id is not loaded yet.
  */
-export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader } = {}) {
+/**
+ * workerd's `enhanced_error_serialization` for loaded code: its own compatibility date and flags
+ * decide (on from 2026-04-21, off with `legacy_error_serialization`).
+ */
+export function loadedEnhancedErrors(code: WorkerCode): boolean {
+  return enhancedErrorSerialization(loadedCompat(code));
+}
+
+/** A loaded Worker's own compatibility date and flags, as a configuration (compat-flags.ts). */
+export function loadedCompat(code: WorkerCode): CompatConfig {
+  return {
+    compatibility_date: code.compatibilityDate,
+    compatibility_flags: code.compatibilityFlags,
+  };
+}
+
+/**
+ * What `require()` in the CommonJS modules of `code` does, as on workerd: by the code's own
+ * compatibility date and flags, and whether each module it requires is an ES module (a string
+ * or `{ js }` entry; `{ cjs }`, text, JSON, data and wasm modules are not).
+ */
+export function commonJsRequireOf(code: WorkerCode): CommonJsRequire {
+  const esModules = new Set<string>();
+  for (const [name, m] of Object.entries(code.modules))
+    if (
+      typeof m === "string" ||
+      (typeof m === "object" &&
+        !(m instanceof WebAssembly.Module) &&
+        ("js" in m || "esModule" in m))
+    )
+      esModules.add(name);
+  return {
+    policy: requirePolicyOf(
+      compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags),
+    ),
+    esModules,
+  };
+}
+
+/**
+ * The env code loaded into its loader's realm reads: each Fetcher in it builds its requests and
+ * follows their redirects under the code's own date and flags (`fetcherUnder`), as workerd's
+ * Fetcher does in the isolate that calls it (statewalker/cellb.dev#609). Code in an isolate of
+ * its own calls its loader's Fetchers through its port, which reads them (isolate/host.ts).
+ */
+function inRealmEnv(code: WorkerCode): Record<string, unknown> {
+  const policy = requestPolicyOf(loadedCompat(code));
+  return Object.fromEntries(
+    Object.entries(code.env ?? {}).map(([k, v]) => [k, fetcherUnder(v, policy)]),
+  );
+}
+
+export function workerLoader(
+  load: ModuleLoader,
+  opts: {
+    classes?: ModuleLoader;
+    /** The loading Worker's `enhanced_error_serialization`: how its arguments cross. */
+    enhancedErrors?: boolean;
+    /** The loading Worker's compatibility flags its entrypoints' `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
+  } = {},
+) {
+  const parentEnhanced = !!opts.enhancedErrors;
+  const LoaderRequest = requestClassOf(opts.redirects);
   // With isolated loading, Durable Object classes (facets) still load in this realm.
   const classCache = new Map<string, Promise<{ module: Record<string, unknown>; env: unknown }>>();
   type Loaded = {
@@ -223,10 +349,7 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
           const ctl = new AbortController();
           p = (async () => {
             const code = await getCode();
-            // celld takes module source and wasm bytes only, not `data` modules.
-            for (const [name, m] of Object.entries(code.modules))
-              if (typeof m === "object" && "data" in m)
-                throw new Error(`worker loader: module "${name}" must be a string or wasm bytes`);
+            checkWorkerCode(code);
             const logs: TailLog[] = [];
             const sink: LogSink = (level, message) =>
               logs.push({ level, message, timestamp: Date.now() });
@@ -240,8 +363,17 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
               forget(id, p!);
               if (own === p) own = undefined;
             });
-            const env = code.env ?? {};
-            return { module, env, exports: ctxExports(module, env), code, logs };
+            const isolated = (module as Record<symbol, unknown>)[ISOLATED] !== undefined;
+            const env = isolated ? (code.env ?? {}) : inRealmEnv(code);
+            // Its own Fetchers follow its own date and flags too (statewalker/cellb.dev#609).
+            const exports = ctxExports(
+              module,
+              env,
+              {},
+              requestPolicyOf(loadedCompat(code)),
+              loadedEnhancedErrors(code),
+            );
+            return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
           p.catch(() => forget(id, p!));
@@ -296,13 +428,17 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
         return r;
       };
       return {
-        getDurableObjectClass(name: string) {
+        getDurableObjectClass(name: string, options: { props?: unknown } = {}) {
+          // The facets made of the class get these props as `ctx.props` (workerd's
+          // DurableObjectClass with props); they cross now, as workerd serializes them.
+          const props = options.props === undefined ? undefined : cross(options.props);
           const classesLoaded = () => {
             let p = classCache.get(id);
             if (!p) {
               p = (async () => {
                 const code = await getCode();
-                return { module: await opts.classes!(id, code), env: code.env ?? {} };
+                checkWorkerCode(code);
+                return { module: await opts.classes!(id, code), env: inRealmEnv(code) };
               })();
               classCache.set(id, p);
             }
@@ -313,13 +449,17 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
               const iso = (await loaded()).module[ISOLATED as unknown as string] as
                 | ((name: string) => IsolatedClass)
                 | undefined;
-              if (iso) return { isolated: iso(name) };
+              if (iso) return { isolated: iso(name), ...(props === undefined ? {} : { props }) };
             }
             const { module, env } = opts.classes ? await classesLoaded() : await loaded();
             const cls = module[name];
             if (typeof cls !== "function")
               throw new Error(`Loaded worker "${id}" does not export class "${name}"`);
-            return { cls: cls as DurableObjectClass, env };
+            return {
+              cls: cls as DurableObjectClass,
+              env,
+              ...(props === undefined ? {} : { props }),
+            };
           });
         },
         /**
@@ -364,14 +504,25 @@ export function workerLoader(load: ModuleLoader, opts: { classes?: ModuleLoader 
                   // Boxed, so awaiting the load does not await the call: calls on its
                   // RpcPromise are pipelined.
                   const run = loaded().then((l) => {
-                    const stub = entrypointStub(l.module[name], l.env, options.props, l.exports);
+                    const stub = entrypointStub(
+                      l.module[name],
+                      l.env,
+                      options.props,
+                      l.exports,
+                      opts.redirects,
+                      { args: parentEnhanced, results: loadedEnhancedErrors(l.code) },
+                    );
+                    // The loading Worker's Request, which checks its `redirect` and keeps a
+                    // buffer to send again on a redirect (statewalker/cellb.dev#532).
                     const request =
                       prop === "fetch"
-                        ? new Request(args[0] as RequestInfo, args[1] as RequestInit)
+                        ? new LoaderRequest(args[0] as RequestInfo, args[1] as RequestInit)
                         : undefined;
+                    // An event of the loaded Worker, not of its caller (setLoadedEventScope).
+                    const scope = loadedEventScope(l.module);
                     return {
                       r: traced(l, request ? { request } : { rpcMethod: String(prop) }, () =>
-                        stub[prop as string](...(request ? [request] : args)),
+                        scope(() => stub[prop as string](...(request ? [request] : args))),
                       ),
                     };
                   });

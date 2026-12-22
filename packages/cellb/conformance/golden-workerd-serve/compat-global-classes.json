@@ -1,0 +1,37 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "atLoad": {
+          "MessageChannel": ["function", "function", "function"],
+          "MessagePort": ["function", "function", "function"],
+          "Performance": ["function", "function", "function"],
+          "PerformanceEntry": ["function", "function", "function"],
+          "PerformanceMark": ["function", "function", "function"],
+          "PerformanceMeasure": ["function", "function", "function"],
+          "PerformanceResourceTiming": ["function", "function", "function"],
+          "PerformanceObserver": ["function", "function", "function"],
+          "PerformanceObserverEntryList": ["function", "function", "function"],
+          "EventCounts": ["undefined", "undefined", "undefined"]
+        },
+        "inRequest": {
+          "MessageChannel": ["function", "function", "function"],
+          "MessagePort": ["function", "function", "function"],
+          "Performance": ["function", "function", "function"],
+          "PerformanceEntry": ["function", "function", "function"],
+          "PerformanceMark": ["function", "function", "function"],
+          "PerformanceMeasure": ["function", "function", "function"],
+          "PerformanceResourceTiming": ["function", "function", "function"],
+          "PerformanceObserver": ["function", "function", "function"],
+          "PerformanceObserverEntryList": ["function", "function", "function"],
+          "EventCounts": ["undefined", "undefined", "undefined"]
+        },
+        "ports": true
+      }
+    }
+  ]
+}

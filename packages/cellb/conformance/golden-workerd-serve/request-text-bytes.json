@@ -1,0 +1,183 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /text-bytes",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "high": {
+          "response": {
+            "hex": "61 ed a0 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "61 ed a0 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "a���b",
+          "sent": {
+            "hex": "61 ed a0 80 62",
+            "length": "5",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "low": {
+          "response": {
+            "hex": "61 ed b0 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "61 ed b0 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "a���b",
+          "sent": {
+            "hex": "61 ed b0 80 62",
+            "length": "5",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "atEnd": {
+          "response": {
+            "hex": "61 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "61 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "a���",
+          "sent": {
+            "hex": "61 ed a0 80",
+            "length": "4",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "reversed": {
+          "response": {
+            "hex": "ed b0 80 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "ed b0 80 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "������",
+          "sent": {
+            "hex": "ed b0 80 ed a0 80",
+            "length": "6",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "pair": {
+          "response": {
+            "hex": "61 f0 9f 98 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "61 f0 9f 98 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "a😀b",
+          "sent": {
+            "hex": "61 f0 9f 98 80 62",
+            "length": "6",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "stringObject": {
+          "response": {
+            "hex": "73 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "73 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "s���",
+          "sent": {
+            "hex": "73 ed a0 80",
+            "length": "4",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "toString": {
+          "response": {
+            "hex": "74 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "74 ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "t���",
+          "sent": {
+            "hex": "74 ed a0 80",
+            "length": "4",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "plain": {
+          "response": {
+            "hex": "70 6c 61 69 6e",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "request": {
+            "hex": "70 6c 61 69 6e",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "text": "plain",
+          "sent": {
+            "hex": "70 6c 61 69 6e",
+            "length": "5",
+            "type": "text/plain;charset=UTF-8"
+          }
+        },
+        "kept": {
+          "typed": {
+            "hex": "61 ed a0 80",
+            "type": "x/y"
+          },
+          "copied": [
+            "1",
+            {
+              "hex": "63 ed a0 80",
+              "type": "text/plain;charset=UTF-8"
+            }
+          ],
+          "replaced": [
+            "PUT",
+            "2",
+            {
+              "hex": "72 ed a0 80",
+              "type": "text/plain;charset=UTF-8"
+            }
+          ],
+          "cloned": {
+            "hex": "6b ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "responseOfResponse": {
+            "hex": "7a ed a0 80",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "blob": "62 ed a0 80",
+          "answer": {
+            "hex": "61 ed a0 80 62",
+            "type": "text/plain;charset=UTF-8"
+          },
+          "answerLength": null,
+          "json": {
+            "hex": "22 6a 5c 75 64 38 30 30 22",
+            "type": "application/json"
+          },
+          "searchParams": {
+            "hex": "71 3d 25 45 46 25 42 46 25 42 44",
+            "type": "application/x-www-form-urlencoded;charset=UTF-8"
+          }
+        }
+      }
+    }
+  ]
+}

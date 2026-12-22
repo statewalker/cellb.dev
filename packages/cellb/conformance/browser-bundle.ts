@@ -9,33 +9,34 @@ import { resolve } from "node:path";
 import type { WranglerConfig } from "../src/index.ts";
 import { bundleWorkerForBrowser } from "../src/project/browser-bundle.ts";
 import { readAssetDirectory, readWranglerConfig } from "../src/project/node-project.ts";
-import { hasNodeCompat } from "../src/project/wrangler.ts";
+import { bundlesNodePolyfills } from "../src/project/wrangler.ts";
+import { fixedTimeAssets } from "./asset-times.ts";
 import { projectDir } from "./projects.ts";
 
 export interface BrowserProject {
   name: string;
   config: WranglerConfig;
   code: string | null;
-  assets: [string, string][]; // path, base64
+  assets: [string, string, string][]; // path, base64, mtime in ns (asset-times.ts)
 }
 
 export async function bundleProjectForBrowser(name: string): Promise<BrowserProject> {
   const dir = projectDir(name);
   const config = readWranglerConfig(dir);
   let code: string | null = null;
-  const nodeCompat = hasNodeCompat(config);
+  const nodeCompat = bundlesNodePolyfills(config);
   if (config.main) code = await bundleWorkerForBrowser(resolve(dir, config.main), { nodeCompat });
-  const assets: [string, string][] = [];
+  const assets: [string, string, string][] = [];
   if (config.assets?.directory)
-    for (const [p, bytes] of readAssetDirectory(resolve(dir, config.assets.directory)))
-      assets.push([p, Buffer.from(bytes).toString("base64")]);
+    for (const [p, { bytes, modified }] of fixedTimeAssets(dir, config.assets.directory))
+      assets.push([p, Buffer.from(bytes).toString("base64"), String(modified)]);
   void readFileSync;
   return { name, config, code, assets };
 }
 
 /** All files of a project (sources, config, assets) as [path, base64] — what a site serves. */
 export function readProjectFiles(name: string): [string, string][] {
-  return [...readAssetDirectory(projectDir(name))].map(([p, bytes]) => [
+  return [...readAssetDirectory(projectDir(name))].map(([p, { bytes }]) => [
     p,
     Buffer.from(bytes).toString("base64"),
   ]);
@@ -45,10 +46,12 @@ export function readProjectFiles(name: string): [string, string][] {
 export function projectForSite(name: string) {
   const dir = projectDir(name);
   const config = readWranglerConfig(dir);
-  const assets: [string, string][] = config.assets?.directory
-    ? [...readAssetDirectory(resolve(dir, config.assets.directory))].map(([p, b]) => [
+  // With the fixed mtime, as bundleProjectForBrowser's: ETags are compared exactly.
+  const assets: [string, string, string][] = config.assets?.directory
+    ? [...fixedTimeAssets(dir, config.assets.directory)].map(([p, { bytes, modified }]) => [
         p,
-        Buffer.from(b).toString("base64"),
+        Buffer.from(bytes).toString("base64"),
+        String(modified),
       ])
     : [];
   return { name, config, files: readProjectFiles(name), assets };

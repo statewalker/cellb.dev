@@ -69,10 +69,18 @@ export interface ProjectTabsOptions {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project's `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   /** Each shard is its own fleet node, `<node>-s<shard>`. */
   bucket?: BrowserBucket;
+  /**
+   * The objects' storage format, in every shard, when the bucket names none. Default: the one
+   * the bucket holds, else the one the shards' pools hold together (celld's, deprecated, is kept
+   * with a warning), else workerd's (core/storage-format.ts). Every tab must give the same.
+   */
+  format?: BrowserProjectOptions["format"];
   /**
    * The active ServiceWorker that runs `installProjectRouter`. This page must be inside its scope
    * and controlled by it (webrun-http-browser's adapter asks the worker to claim the page if it
@@ -115,6 +123,8 @@ export interface ShardStarted {
   ok: boolean;
   error?: string;
   unsupported?: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  warnings?: string[];
 }
 
 /** Asks a shard worker: a message with a reply port, and the reply. */
@@ -155,9 +165,13 @@ export function joinProjectShards(opts: ProjectTabsOptions): Promise<ProjectTabs
         assetFiles: opts.assetFiles,
         ai: opts.ai,
         browser: opts.browser,
+        network: opts.network,
         bucket: opts.bucket && { ...opts.bucket, node: `${opts.bucket.node}-s${shard}` },
         pool: `${opts.name}-shard-${shard}`,
+        pools: Array.from({ length: opts.shards }, (_, i) => `${opts.name}-shard-${i}`),
+        ...(opts.format ? { format: opts.format } : {}),
         filesDir: `${opts.name}-files-${shard}`,
+        cacheDir: `${opts.name}-cache`,
       } satisfies TabShardInit),
   });
 }
@@ -235,6 +249,10 @@ export async function joinShardPool(opts: ShardPoolOptions): Promise<ProjectTabs
           if (started.unsupported?.length)
             console.warn(
               `cellb: ${opts.label ?? `project ${opts.name}`} shard ${shard}: unsupported: ${started.unsupported.join("; ")}`,
+            );
+          for (const warning of started.warnings ?? [])
+            console.warn(
+              `cellb: ${opts.label ?? `project ${opts.name}`} shard ${shard}: warning: ${warning}`,
             );
           if (!h.stop.signal.aborted) {
             links.set(
@@ -503,6 +521,10 @@ export function installProjectRouter(
     const headers = new Headers(req.headers);
     for (const h of Object.values(H)) if (h !== H.cookie) headers.delete(h);
     if (opts.stripBase && !root) headers.set(H.base, prefix);
+    // What a browser sends on the wire as `Sec-Fetch-Mode`/`Sec-Fetch-Dest` (Fetch Metadata):
+    // workerd's assets router answers a navigation with `not_found_handling`.
+    if (req.mode) headers.set(H.fetchMode, req.mode);
+    headers.set(H.fetchDest, req.destination || "empty");
     return headers;
   };
 

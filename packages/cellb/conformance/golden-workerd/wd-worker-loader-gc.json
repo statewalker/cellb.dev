@@ -1,5 +1,5 @@
 {
-  "workerd": "miniflare 4.20260730.0",
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
   "transcript": [
     {
       "request": "GET /",

@@ -9,6 +9,15 @@
  * Typed arrays use V8's own encoding ('B' + 'V'), as V8 embedders without a host-object
  * delegate (workerd, Deno, celld) write them — not Node's Buffer host objects.
  */
+import {
+  domExceptionOf,
+  ERROR_KINDS,
+  enhancedParts,
+  fromEnhancedParts,
+  isDomException,
+  isNativeError,
+} from "../core/error-serialization.js";
+
 const VERSION = 15;
 const T = {
   pad: 0x00,
@@ -58,22 +67,6 @@ export interface HostObjects {
   encode(v: object): Uint8Array | undefined;
   decode(bytes: Uint8Array): unknown;
 }
-
-/** workerd's ErrorTag (jsg/ser.c++), by number. */
-const WORKERD_ERRORS: Record<number, string> = {
-  1: "Error",
-  2: "TypeError",
-  3: "RangeError",
-  4: "ReferenceError",
-  5: "SyntaxError",
-  6: "CompileError",
-  7: "LinkError",
-  8: "RuntimeError",
-  10: "EvalError",
-  11: "URIError",
-  12: "AggregateError",
-  13: "SuppressedError",
-};
 
 /**
  * A view's intrinsic kind, as V8 reads it: "Uint8Array" for a subclass too (Node's Buffer), from
@@ -137,7 +130,12 @@ class Writer {
   }
 }
 
-export function serialize(value: unknown, host?: HostObjects): Uint8Array {
+export function serialize(
+  value: unknown,
+  host?: HostObjects,
+  options: { enhancedErrors?: boolean } = {},
+): Uint8Array {
+  const enhanced = !!options.enhancedErrors;
   const w = new Writer();
   w.byte(T.version);
   w.varint(VERSION);
@@ -194,6 +192,12 @@ export function serialize(value: unknown, host?: HostObjects): Uint8Array {
       new DataView(b8.buffer).setBigUint64(0, word, true);
       w.bytes(b8);
     }
+  };
+  /** jsg's writeLengthDelimited: a byte length, then the UTF-8 bytes. */
+  const lengthDelimited = (text: string) => {
+    const b = new TextEncoder().encode(text);
+    w.varint(b.length);
+    w.bytes(b);
   };
   const props = (o: object, keys: string[]) => {
     for (const k of keys) {
@@ -257,8 +261,43 @@ export function serialize(value: unknown, host?: HostObjects): Uint8Array {
       w.byte(T.date);
       return w.double(v.getTime());
     }
-    if (v instanceof Error) {
-      // V8's Error: 'r', the prototype tag (standard subclasses), 'm' message, 's' stack, '.'
+    if (isDomException(v)) {
+      // workerd's DOMException (jsg/ser.c++ writeDomException, host tag 24): its name, message
+      // and own stack; with enhanced error serialization, its other own properties too.
+      w.byte(T.host);
+      w.varint(24);
+      lengthDelimited(v.name);
+      lengthDelimited(v.message);
+      if (Object.hasOwn(v, "stack")) {
+        w.varint(1);
+        write((v as { stack?: unknown }).stack);
+      } else w.varint(0);
+      const keys = enhanced
+        ? Object.getOwnPropertyNames(v).filter((k) => k !== "stack" && !/^(0|[1-9]\d*)$/.test(k))
+        : [];
+      w.varint(keys.length);
+      for (const k of keys) {
+        str(k);
+        write((v as unknown as Record<string, unknown>)[k]);
+      }
+      return;
+    }
+    if (enhanced && isNativeError(v)) {
+      // workerd's enhanced error serialization (host tag 10): the kind, the name when no
+      // known kind's, the message, then an object of the other own properties.
+      const parts = enhancedParts(v);
+      w.byte(T.host);
+      w.varint(10);
+      w.varint(parts.kind === undefined ? 0 : ERROR_KINDS.indexOf(parts.kind as never) + 1);
+      if (parts.kind === undefined) write(parts.name);
+      write(parts.message);
+      const rest: Record<string, unknown> = {};
+      for (const [k, x] of parts.props) rest[k] = x;
+      return write(rest);
+    }
+    if (isNativeError(v)) {
+      // V8's Error (WriteJSError): 'r', the prototype tag by name, 'm' its own message, 's'
+      // the stack, 'c' its own cause, '.'
       w.byte(T.error);
       const proto: Record<string, number> = {
         EvalError: 0x45,
@@ -268,15 +307,21 @@ export function serialize(value: unknown, host?: HostObjects): Uint8Array {
         TypeError: 0x54,
         URIError: 0x55,
       };
-      const tag = proto[v.constructor?.name ?? ""];
+      const tag = proto[String(v.name)];
       if (tag) w.byte(tag);
-      if (v.message !== undefined && v.message !== "") {
+      const message = Object.getOwnPropertyDescriptor(v, "message");
+      if (message && "value" in message) {
         w.byte(0x6d);
-        str(String(v.message));
+        str(String(message.value));
       }
       if (typeof v.stack === "string") {
         w.byte(0x73);
         str(v.stack);
+      }
+      const cause = Object.getOwnPropertyDescriptor(v, "cause");
+      if (cause && "value" in cause) {
+        w.byte(0x63);
+        write(cause.value);
       }
       return w.byte(0x2e);
     }
@@ -439,23 +484,22 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
       o += len;
       return text;
     };
+    // Own, enumerable data properties (jsg's createDataProperty); the stack is kept (storage).
     const assign = (e: object, props: unknown) => {
       if (props && typeof props === "object")
         for (const [k, v] of Object.entries(props))
-          Object.defineProperty(e, k, { value: v, writable: true, configurable: true });
+          Object.defineProperty(e, k, {
+            value: v,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
     };
     if (tag === 10) {
       const kind = varint();
-      const name = kind === 0 ? String(read()) : undefined;
-      const message = String(read());
-      const g = globalThis as Record<string, unknown>;
-      const Ctor = (g[WORKERD_ERRORS[kind] ?? "Error"] ?? Error) as new (m: string) => Error;
-      const e =
-        kind === 12
-          ? new (AggregateError as never as new (a: [], m: string) => Error)([], message)
-          : new Ctor(message);
-      if (name !== undefined)
-        Object.defineProperty(e, "name", { value: name, writable: true, configurable: true });
+      const name = kind === 0 ? read() : undefined;
+      const message = read();
+      const e = fromEnhancedParts({ kind: ERROR_KINDS[kind - 1], name, message, props: [] }, true);
       objs[id] = e;
       assign(e, read());
       return e;
@@ -463,21 +507,24 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
     if (tag === 24 || tag === 25) {
       const name = str();
       const message = str();
-      const hasStack = varint();
-      const stack = hasStack === 1 ? read() : undefined;
+      const stack = varint() === 1 ? { value: read() } : undefined;
       if (tag === 25) {
         const flags = varint();
-        if (flags & 1) varint();
+        if (flags & 1) varint(); // its quota and the amount requested: a double's bits each
         if (flags & 2) varint();
       }
-      const e = new DOMException(message, name);
-      if (stack !== undefined)
-        Object.defineProperty(e, "stack", { value: stack, writable: true, configurable: true });
+      // The stack it was sent with (an own, non-enumerable data property), else a fresh one.
+      const e = domExceptionOf(name, message, stack, []);
       objs[id] = e;
       const count = varint();
       for (let i = 0; i < count; i++) {
         const k = String(read());
-        Object.defineProperty(e, k, { value: read(), writable: true, configurable: true });
+        Object.defineProperty(e, k, {
+          value: read(),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       }
       return e;
     }
@@ -646,9 +693,13 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
         return workerdHostObject();
       }
       case T.error: {
-        let message = "";
+        // V8 numbers the error before what it holds (its cause).
+        const id = objs.length;
+        objs.push(undefined);
+        let message: string | undefined;
         let name = "Error";
         let stack: string | undefined;
+        let cause: { value: unknown } | undefined;
         const proto: Record<number, string> = {
           69: "EvalError",
           82: "RangeError",
@@ -665,12 +716,18 @@ export function deserialize(bytes: Uint8Array, host?: HostObjects): unknown {
             message = read() as string; // 'm'
           else if (s === 0x73)
             stack = read() as string; // 's'
-          else if (s === 0x63) read(); // 'c' cause
+          else if (s === 0x63) cause = { value: read() }; // 'c' cause
         }
         const Ctor = (globalThis as Record<string, any>)[name] ?? Error;
-        const e = new Ctor(message);
-        if (stack) e.stack = stack;
-        objs.push(e);
+        const e = message === undefined ? new Ctor() : new Ctor(message);
+        if (stack !== undefined) e.stack = stack;
+        if (cause)
+          Object.defineProperty(e, "cause", {
+            value: cause.value,
+            writable: true,
+            configurable: true,
+          });
+        objs[id] = e;
         return e;
       }
       default:

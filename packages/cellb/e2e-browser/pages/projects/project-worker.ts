@@ -29,7 +29,7 @@ scope.onmessage = async (e) => {
         name: string;
         config: WranglerConfig;
         code: string | null;
-        assets: [string, string][];
+        assets: [string, string, string?][];
       };
       scenario: string;
       pool: string;
@@ -53,19 +53,22 @@ scope.onmessage = async (e) => {
     );
     return reply(results);
   }
-  const { project, scenario, wsServer, bucket, paths, pool, hold } = e.data as {
+  const { project, scenario, wsServer, format, bucket, paths, pool, hold, noIsolate } = e.data as {
     project: {
       name: string;
       config: WranglerConfig;
       code: string | null;
-      assets: [string, string][];
+      assets: [string, string, string?][];
     };
     scenario: string;
     wsServer?: string;
+    format?: "celld" | "workerd";
     bucket?: Parameters<typeof runProject>[0]["bucket"];
     paths?: string[];
     pool?: string;
     hold?: boolean;
+    /** Loaded Workers in this realm instead of isolates. */
+    noIsolate?: boolean;
   };
   const logs = captureLogs();
   try {
@@ -74,9 +77,10 @@ scope.onmessage = async (e) => {
       scenario,
       config: project.config,
       code: { bundle: project.code },
-      isolateScript: new URL(isolateWorker, import.meta.url),
+      isolateScript: noIsolate ? undefined : new URL(isolateWorker, import.meta.url),
       assets: project.assets,
       wsServer,
+      format,
       bucket,
       paths,
       pool,

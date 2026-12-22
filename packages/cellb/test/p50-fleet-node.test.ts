@@ -8,6 +8,7 @@ import { loadContainerEngine, parseServeArgs, startFleetNode } from "../src/node
 
 // `cellb serve`: a cellb node that joins a celld fleet the way a celld node does — one bucket,
 // celld's ownership records, celld's peer tunnel, a public HTTP listener (statewalker/cellb.dev#208).
+// celld's format is deprecated: a node takes it when named, or when its bucket holds a celld fleet.
 const examples = join(__dirname, "../conformance/celld-examples");
 const json = async (r: Response) => JSON.parse(await r.text());
 const dec = new TextDecoder();
@@ -63,8 +64,20 @@ describe("P50 cellb serve: a fleet node", () => {
   it("two nodes on one bucket serve every cell from its one owner, and hand it over on close", async () => {
     const store = memoryObjectStore();
     const dir = join(examples, "counter");
-    const a = await startFleetNode({ dir, store, node: "a", listen: "127.0.0.1:0" });
-    const b = await startFleetNode({ dir, store, node: "b", listen: "127.0.0.1:0" });
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
     try {
       expect((await json(await fetch(`${a.url}/increment?name=x`))).n).toBe(1);
       // b's request for a's cell crosses celld's peer tunnel to a
@@ -82,7 +95,44 @@ describe("P50 cellb serve: a fleet node", () => {
       await a.close();
       // a released its cell: b takes it at once
       expect((await json(await fetch(`${b.url}/increment?name=x`))).n).toBe(4);
-      expect(await store.get("nodes/a.json")).toBeUndefined();
+      // Its node record goes, unless it led a log tier session (b joined as its follower in
+      // time, which a loaded machine's timing decides): celld keeps such a record, expired and
+      // sealed, for followers and recoverers to read.
+      const left = await store.get("nodes/a.json");
+      if (left) {
+        const kept = JSON.parse(dec.decode(left.body));
+        expect(kept.expires_ms).toBeLessThanOrEqual(Date.now());
+        expect(kept.log?.state).toBe("sealed");
+      }
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  }, 60_000);
+
+  it("two nodes on one bucket serve a KV namespace, workerd's service, from its one owner", async () => {
+    // KV's namespaces are workerd's KVNamespace objects (`workerd-state:kv:KVNamespace`, a
+    // storage name with colons): b's call for a's namespace crosses celld's peer tunnel to a.
+    const store = memoryObjectStore();
+    const dir = join(examples, "kv");
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    try {
+      expect((await fetch(`${a.url}/k`, { method: "PUT", body: "from a" })).status).toBe(204);
+      const r = await fetch(`${b.url}/k`);
+      expect([r.status, await r.text()]).toEqual([200, "from a"]);
     } finally {
       await a.close();
       await b.close();
@@ -93,8 +143,20 @@ describe("P50 cellb serve: a fleet node", () => {
     const http = await import("node:http");
     const store = memoryObjectStore();
     const dir = join(examples, "counter");
-    const a = await startFleetNode({ dir, store, node: "a", listen: "127.0.0.1:0" });
-    const b = await startFleetNode({ dir, store, node: "b", listen: "127.0.0.1:0" });
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
     const agent = new http.Agent({ keepAlive: true, maxSockets: 4 });
     const { Server: NetServer } = await import("node:net");
     const closes = vi.spyOn(NetServer.prototype, "close");
@@ -135,8 +197,20 @@ describe("P50 cellb serve: a fleet node", () => {
   it("calls routed through a peer tunnel while the owner leaves are answered (statewalker/cellb.dev#228)", async () => {
     const store = memoryObjectStore();
     const dir = join(examples, "counter");
-    const a = await startFleetNode({ dir, store, node: "a", listen: "127.0.0.1:0" });
-    const b = await startFleetNode({ dir, store, node: "b", listen: "127.0.0.1:0" });
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
     const names = Array.from({ length: 8 }, (_, i) => `t${i}`);
     try {
       // a owns the cells; b reaches them through its pooled tunnels to a
@@ -170,8 +244,20 @@ describe("P50 cellb serve: a fleet node", () => {
   it("a WebSocket on the public listener reaches the cell, on its owner or through it", async () => {
     const store = memoryObjectStore();
     const dir = join(examples, "wsecho");
-    const a = await startFleetNode({ dir, store, node: "a", listen: "127.0.0.1:0" });
-    const b = await startFleetNode({ dir, store, node: "b", listen: "127.0.0.1:0" });
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
     const talk = (base: string, msg: string) =>
       new Promise<unknown>((resolve, reject) => {
         const ws = new WebSocket(`${base.replace("http", "ws")}/`);
@@ -194,8 +280,20 @@ describe("P50 cellb serve: a fleet node", () => {
   it("a node closes promptly while a peer's tunnel into it is still open", async () => {
     const store = memoryObjectStore();
     const dir = join(examples, "wsecho");
-    const a = await startFleetNode({ dir, store, node: "a", listen: "127.0.0.1:0" });
-    const b = await startFleetNode({ dir, store, node: "b", listen: "127.0.0.1:0" });
+    const a = await startFleetNode({
+      dir,
+      store,
+      node: "a",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
+    const b = await startFleetNode({
+      dir,
+      store,
+      node: "b",
+      listen: "127.0.0.1:0",
+      format: "celld",
+    });
     try {
       // a owns the cell; a WebSocket opened at b crosses a tunnel into a and stays open
       const first = new WebSocket(`${a.url.replace("http", "ws")}/`);
@@ -310,6 +408,7 @@ describe("P50 containers on fleet nodes", () => {
       store,
       node: "a",
       listen: "127.0.0.1:0",
+      format: "celld",
       containers: ea.engine,
     });
     const b = await startFleetNode({
@@ -317,6 +416,7 @@ describe("P50 containers on fleet nodes", () => {
       store,
       node: "b",
       listen: "127.0.0.1:0",
+      format: "celld",
       containers: eb.engine,
     });
     try {

@@ -1,0 +1,8 @@
+{
+  // A new project: MessageChannel, MessagePort and the Performance classes are globals
+  // (expose_global_message_channel from 2025-08-15; enable_global_performance_classes, implied
+  // by nodejs_compat from 2026-03-17), EventCounts never (statewalker/cellb.dev#585).
+  "name": "compat-global-classes",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

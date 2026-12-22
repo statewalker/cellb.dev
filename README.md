@@ -20,15 +20,20 @@ then by cellb, then by workerd again. It exports traces and logs as workerd does
 
 workerd has absorbed what [celld](https://github.com/denoland/celld) did: `workerd serve
 ./wrangler.json` runs a wrangler project, and its clusters share Durable Objects through one bucket.
-celld.dev now leads to workerd. cellb keeps celld 0.6.3's bucket format and peer protocol, so an
-existing celld fleet keeps working with cellb nodes.
+celld.dev now leads to workerd, and celld is deprecated: cellb's target is full compatibility with
+workerd, not with celld. New data is stored in workerd's format. Data an older cellb stored in celld
+0.6.3's format still opens in that format, with a deprecation warning, but KV and Queues no longer
+share their data with celld nodes ([celld](packages/cellb/docs/celld-compatibility.md)).
 
 Each scenario is recorded on the real runtimes and replayed against cellb in Node and in Chromium:
-celld's examples, cellb's own probe projects and workerd's Durable Object tests. P73 compares cellb
-with `workerd serve`; what still differs is listed in
-[`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)
-and is being aligned (statewalker/cellb.dev#274). Scenarios not yet aligned are still judged by
-celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md)). Each scenario has a page on
+celld's examples, cellb's own probe projects and workerd's Durable Object tests. workerd judges
+every scenario it can run: 92 are recorded by `workerd serve`, of which cellb answers 90 the same
+way (the two that differ are listed in
+[`packages/cellb/conformance/workerd-serve-differs.ts`](packages/cellb/conformance/workerd-serve-differs.ts)),
+and 17 that `workerd serve`'s `wrangler.jsonc` cannot express (`services`, `worker_loaders`) are
+recorded by the same workerd through Miniflare. Only `vectordb`, whose SQL needs sqlite-vec, which
+workerd lacks, is still judged by celld 0.6.3 ([Conformance](packages/cellb/docs/conformance.md),
+[compatibility matrix](packages/cellb/docs/workerd-matrix.md)). Each scenario has a page on
 [cellb.dev](https://cellb.dev/compatibility/conformance/examples/) that runs it in your browser and shows cellb's
 answers next to the recorded ones; [cellb.dev](https://cellb.dev/#supported-services-measured-against-workerd) shows, per feature, how
 many answer as workerd does.
@@ -36,15 +41,15 @@ many answer as workerd does.
 | Feature | workerd serve | cellb, Node | cellb, browsers | How cellb is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
-| Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ cellb |
+| Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross workerd ↔ cellb on one bucket (`p11o`–`p11q`) |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | experimental | yes (celld's code) | yes | `kv`, `kv-details` |
-| Queues | experimental | yes (celld's code) | yes | `queues`, `queues-api` |
-| D1 | experimental | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
-| R2 | experimental | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
+| KV | experimental | yes (workerd's engine, vendored unchanged) | yes | `kv`, `kv-details` |
+| Queues | experimental | yes (workerd's engine, vendored unchanged) | yes | `queues`, `queues-api` |
+| D1 | experimental | yes (workerd's engine, vendored unchanged) | yes | `d1`, D1 migrations |
+| R2 | experimental | yes (workerd's engine and `r2/` layout) | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | experimental | yes (workerd's engine, vendored unchanged) | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | experimental | yes | yes | `cron` |
-| Static assets | experimental | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
+| Static assets | experimental | yes (workerd's assets router, ported) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | experimental, config.capnp only | yes, a worker thread each | yes, a Dedicated Worker each | `dynamic-worker-tails`, the Worker Loader scenarios |
 | WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, cellb passes it) |
 | Vectorize-style search | not supported | yes | yes | `vectordb` |
@@ -52,12 +57,13 @@ many answer as workerd does.
 | Browser Run (`browser` binding) | not in workerd serve | yes, on a CDP browser endpoint the host names (Kitesurf), [Browser Run](packages/cellb/docs/services/browser-run.md) | yes | `p95-browser-run`, `p95-browser-run-kitesurf` |
 | Python Workers (Pyodide) | experimental, config.capnp only | no: refused with a clear message ([#400](https://github.com/statewalker/cellb.dev/issues/400)); Python runs in a container | no | `p94-python-workers` |
 | Containers | not in `wrangler.json` | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
-| Telemetry (OTLP traces and logs) | supported (`WORKERD_OTEL=1`: experimental) | yes, workerd's requests and rows | no export | `p93-telemetry-otlp` (a recording of workerd 1.20261207.1) |
+| Telemetry (OTLP traces and logs) | supported (`WORKERD_OTEL=1`: experimental) | yes, workerd's requests and rows | no export | `p93-telemetry-otlp` (a recording of workerd 1.20261217.1) |
 | Agent frameworks: Flue, pi, opencode | not run on it | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
 
-The workerd column is its README's status (1.20261207.1); "experimental" needs `workerd serve
---experimental`. Where cellb and celld differ, and where cellb still follows celld rather than
-workerd, is in
+The workerd column is its README's status (1.20261217.1); "experimental" needs `workerd serve
+--experimental`. Every scenario, by feature, is in the
+[compatibility matrix](packages/cellb/docs/workerd-matrix.md); what an older cellb's celld-format
+data still gets is in
 [`packages/cellb/docs/celld-compatibility.md`](packages/cellb/docs/celld-compatibility.md).
 
 ## Layout
@@ -123,11 +129,13 @@ run, refuses Node older than 22.23.4; the cellb package itself runs on Node 22.1
 cellb, at the root:
 
 1. `pnpm install`
-2. `cd packages/cellb && pnpm test`: the unit tests (`test/`) and the celld end-to-end tests
-   (`e2e/`), which skip without `CELLD_BIN`.
+2. `cd packages/cellb && pnpm test`: the unit tests (`test/`), with P73 replaying the real
+   `workerd serve`'s recordings, and the end-to-end tests (`e2e/`), which skip outside the interop
+   environment (step 4: `CELLD_BIN`, a RustFS bucket).
 3. `pnpm exec playwright test`: the Chromium end-to-end suite.
-4. `pnpm run interop`: the celld interop suite. `scripts/interop-env.sh` downloads the pinned celld
-   and RustFS releases and starts RustFS on `127.0.0.1:9200`.
+4. `pnpm run interop`: the interop suite (`workerd serve` and cellb on one bucket, and celld 0.6.3
+   for older cellb's celld-format data). `scripts/interop-env.sh` downloads the pinned celld and
+   RustFS releases and starts RustFS on `127.0.0.1:9200`.
 5. `node packages/cellb/scripts/pack-check.mjs`: the package as it would be published.
 6. The documentation site (`site/`), with the site kit from statewalker-knowledge:
    `npx -p @statewalker/site-astro sw-site dev site` serves it, `build site` writes it, and
@@ -161,10 +169,12 @@ in `examples/` (what the examples workflow does with `cellb: packed`; do not com
 
 - **One package, three entry points.** Callers differ by platform (isomorphic, Node, browser), not
   by internal module, so `@statewalker/cellb`, `/node` and `/browser` are the seams.
-- **CI runs against the real celld.** celld is the conformance judge, so the interop workflow
-  downloads the pinned celld and RustFS and runs the Node and Chromium interop suites on every pull
-  request. cellb's own checks (`ci.yml`: lint, typecheck, unit tests, the packed package) run
-  there too, and gate the release.
+- **CI runs against the real runtimes.** The real `workerd serve` is the conformance judge: its
+  recordings are replayed in every unit run (P73), and the interop workflow downloads RustFS and
+  the pinned celld and runs the Node and Chromium interop suites on every pull request (cells
+  moving between `workerd serve` and cellb on one bucket; celld 0.6.3, deprecated, for data an
+  older cellb stored in celld's format). cellb's own checks (`ci.yml`: lint, typecheck, unit
+  tests, the packed package) run there too, and gate the release.
 - **Examples pin a released cellb.** They show cellb as its users get it, so they run on npm's
   `@statewalker/cellb`, not on this repository's sources: a cellb pull request does not wait on
   them, and an example breaks only by a release it moves to.
@@ -183,7 +193,8 @@ in `examples/` (what the examples workflow does with `cellb: packed`; do not com
 
 ## What will surprise you
 
-- A green `pnpm test` without `CELLD_BIN` says nothing about celld compatibility: those tests skip.
+- A green `pnpm test` outside the interop environment says nothing about sharing a bucket with
+  `workerd serve` or celld: those end-to-end tests skip.
 - **`[cellb] …: unhandled rejection in Worker code` lines on stderr** during the conformance run are
   expected: workerd's vendored Durable Object tests leave `assert.rejects(…)` unawaited. A Worker's
   unhandled rejection is its own, as on workerd and celld; cellb reports it there and keeps it from

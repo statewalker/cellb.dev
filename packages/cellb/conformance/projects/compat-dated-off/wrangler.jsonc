@@ -1,0 +1,15 @@
+{
+  // The pinned workerd's date with each of those flags turned off (statewalker/cellb.dev#274).
+  "name": "compat-dated-off",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "no_global_navigator",
+    "no_websocket_standard_binary_type",
+    "delete_all_preserves_alarm",
+    "no_nodejs_compat",
+    "no_nodejs_compat_v2"
+  ],
+  "durable_objects": { "bindings": [{ "name": "ALARMED", "class_name": "Alarmed" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Alarmed"] }]
+}

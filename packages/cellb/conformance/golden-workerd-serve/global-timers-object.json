@@ -1,0 +1,17 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "setTimeout": [true, true],
+        "setInterval": [true, true],
+        "clearTimeout": [true, true],
+        "clearInterval": [true, true],
+        "scheduler": [true, true]
+      }
+    }
+  ]
+}

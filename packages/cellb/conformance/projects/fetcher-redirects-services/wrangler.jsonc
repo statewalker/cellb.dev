@@ -1,0 +1,10 @@
+{
+  "name": "fetcher-redirects-services",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "services": [
+    { "binding": "SELF", "service": "fetcher-redirects-services" },
+    { "binding": "HOP", "service": "fetcher-redirects-services", "entrypoint": "Hop" }
+  ],
+  "worker_loaders": [{ "binding": "LOADER" }]
+}

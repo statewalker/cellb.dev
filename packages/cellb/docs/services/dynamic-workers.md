@@ -88,19 +88,51 @@ does not protect.
 
 ## What a loaded Worker can do
 
-- Modules can be source code (`js`), CommonJS (`cjs`), `text`, `json` or `wasm` bytes. A CommonJS
-  module runs as on workerd: not in strict mode unless it says so, with `this` as `module.exports`,
-  and an import of it gives `module.exports` as the default export.
+- Modules can be source code (`js`), CommonJS (`cjs`), `text`, `json`, `data` bytes (an
+  `ArrayBuffer` as the default export) or `wasm` bytes (or a compiled `WebAssembly.Module`). A
+  module given as a string is source code, and its name must end with `.js`, as on workerd: any
+  other name is refused with workerd's `TypeError` (`Module name must end with '.js' or '.py' …`),
+  which for `.ts`, `.tsx` and `.jsx` suggests bundling with `@cloudflare/worker-bundler`. An
+  object naming no kind or more than one is refused too (`Each module must contain exactly one of
+  …`). A CommonJS module runs as on workerd: not in strict mode unless it says so, with `this` as
+  `module.exports`, and an import of it gives `module.exports` as the default export.
 - `globalOutbound: null` makes its global `fetch()` throw; a Fetcher as `globalOutbound` receives
   its fetches instead.
-- Its `ctx.exports` holds its own `WorkerEntrypoint` classes; `getEntrypoint(name, { props })`
-  passes `props` to `ctx.props`.
+- Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`);
+  `getEntrypoint(name, { props })` passes `props` to `ctx.props`, and
+  `getDurableObjectClass(name, { props })` gives them to each facet made of the class. A response
+  it answers without a status text reaches the caller with workerd's reason phrase
+  (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
+- Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
+  `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
+  `clearImmediate`, and its `node:*` modules; a browser has no `setImmediate` or `clearImmediate`
+  for it), `nodejs_als` (`node:async_hooks` alone; on Node the thread's own modules, in a browser
+  CellB's polyfills: [Gaps](../gaps.md)), the flags its `Request` and `fetch()` read
+  (`cache_option_enabled`: a `RequestInit`'s `cache` is refused without it; the methods, `cache`
+  modes, `redirect: "error"` and bodies of [Workers](workers.md)), `enhanced_error_serialization`
+  (how the errors it returns and throws cross to its caller), `spec_compliant_dispatch_exceptions`
+  (its listeners' exceptions reported at its own global scope, or propagated) and
+  `bind_asynclocalstorage_snapshot_to_request` (each call into it is a request of its own; in a
+  browser realm without an isolate, its loader's, [Gaps](../gaps.md)), on a site too
+  ([cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)). A Fetcher it calls (a
+  service binding or a Durable Object stub its loader gives it, one a call returns, its own
+  `ctx.exports`) builds the request and follows its redirects under them too, as workerd's
+  Fetcher does in the calling isolate (`fetch_redirect_error`,
+  `strip_authorization_on_cross_origin_redirect`, methods, `cache`;
+  [cellb.dev#609](https://github.com/statewalker/cellb.dev/issues/609)); what its loader's
+  Fetchers and entrypoints throw reaches it of its class (a `TypeError`, a `DOMException`), with
+  none of the host's frames in its stack.
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.
 - `Request`, `Response`, `Headers` and `ReadableStream` values cross in arguments and results, as
   on workerd. A body streams across when the receiver reads it, over a port of its own; one the
-  receiver cancels, or drops and is collected, is cancelled on the side that sent it.
+  receiver cancels, or drops and is collected, is cancelled on the side that sent it. An answer
+  keeps the length of its body where it is known, so a server sends it with its
+  `Content-Length`, and one made with `encodeBody: "manual"` its encoded bytes, as on workerd:
+  its caller reads a `fetch()` answer decoded and a Response an RPC method returns as those
+  bytes, and a server sends either on as they are
+  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574)).
 - `abortIsolate(reason)` of `cloudflare:workers` ends its isolate, as on workerd: the call rejects
   with `internal error; reference = …`, so do the calls in flight, and the next `get()` of the
   same id loads the code again. In a loaded Worker that runs in the project's realm (a browser
@@ -128,8 +160,7 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
 
 ## What breaks
 
-- **A `data` module is refused**, as on celld, with
-  `worker loader: module "x" must be a string or wasm bytes`.
+- **Python modules (`py`, a string named `.py`) do not run.** CellB has no Python.
 - **Hop-by-hop request headers (`Connection`, `TE`, `Keep-Alive`) do not reach it**, because a
   fetch into a loaded Worker crosses as HTTP/1.1. A WebSocket upgrade is the exception. It crosses
   on a channel of its own with all its headers, so a loaded Worker or its facet can accept
@@ -138,10 +169,12 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
   use up the isolate's multiplexed ports (4,096 at most by default, which
   `globalThis.__cellbMaxPorts` overrides). When the runtime instance closes, the isolate's sockets are closed with
   code 1001 before the isolate ends. [Benchmarks](../../bench/README.md) has the numbers.
-- **Some of workerd's Worker Loader features are missing**: `WorkerCode.compatibilityFlags`, the
-  props of `getDurableObjectClass(name, { props })`, and `inheritGlobalOutbound`
-  ([Gaps](../gaps.md)). `WorkerCode.limits` (CPU time, subrequests) is ignored: limits per object
-  are out of scope.
+- **`inheritGlobalOutbound` is missing** ([Gaps](../gaps.md)). `WorkerCode.limits` (CPU time,
+  subrequests) is ignored: limits per object are out of scope.
+- **On a site, the `node:*` modules loaded code imports are the project's**: those its
+  `nodejs_compat` serves (`createProjectSite`'s `nodeCompat`), whatever the code's own
+  `compatibilityFlags`, which decide its globals. Its `structuredClone()` and `WebSocketPair`
+  attachments, in every loader, serialize errors legacy ([Gaps](../gaps.md#other-gaps)).
 - **Stubs do not cross to another node.** Arguments to an object owned by another tab, worker or
   peer are V8-serialized, and a function, `RpcTarget` or stub among them is refused with
   `DataCloneError: Functions, RpcTargets and stubs cannot be sent to another node: …`.

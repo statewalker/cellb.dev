@@ -1,12 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import { Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import type { ObjectStore } from "../bucket/object-store.js";
@@ -14,7 +12,9 @@ import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
+import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
 import {
   type CloudflareImportOptions,
   cloudflareImport,
@@ -27,12 +27,13 @@ import {
   type TelemetrySettings,
   telemetryFromEnvironment,
 } from "../telemetry/index.js";
+import { clusterCache } from "../workerd-peer/cluster-cache.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
-import { withUpgrade } from "../ws/upgrade.js";
-import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
+import { celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";
 import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
+import { startPublicListener } from "./public-listener.js";
 
 /**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
@@ -61,12 +62,17 @@ export interface FleetNodeOptions {
   /** The node lease (default 10 s, celld's). */
   leaseTtlMs?: number;
   /**
-   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy) and
-   * the log-tier segments this node holds for celld leaders (default: a directory of its own under
-   * the OS temp dir). Give one on a disk that survives a restart.
+   * A directory for the cells' local SQLite files (default: memory; the bucket is the copy), the
+   * log-tier segments this node holds for celld leaders (default: a directory of its own under
+   * the OS temp dir), and the cache of the KV values over 64 KiB it read or wrote (`kv/blob-cache/`,
+   * as a workerd cluster node's state directory holds it; default: memory, at most 1 GiB, workerd's
+   * `kv.js` limit). Give one on a disk that survives a restart.
    */
   data?: string;
-  /** On close, how long requests in flight may take to finish (default 5 s). */
+  /**
+   * On close, how long the requests in flight and the open WebSockets may take to finish
+   * (default 5 s); workerd serve waits for them as long as they take.
+   */
   drainMs?: number;
   /**
    * celld's CELLD_DURABILITY: "fleet" (default, as celld) leads a log tier session, so commits
@@ -74,13 +80,22 @@ export interface FleetNodeOptions {
    */
   durability?: "fleet" | "bucket";
   /**
-   * The bucket's format: celld's fleet (default) or workerd's cluster (`workerd serve
-   * --cluster-addr`): then this node speaks workerd's cluster port at `internalListen`, with
-   * `clusterKey` (workerd's WORKERD_CLUSTER_KEY), and celld's log tier is not used.
+   * The bucket's format: workerd's cluster (`workerd serve --cluster-addr`): this node speaks
+   * workerd's cluster port at `internalListen`, with `clusterKey` (workerd's
+   * WORKERD_CLUSTER_KEY); or celld's fleet, deprecated (celld's peer tunnel and log tier).
+   * Default: the one the bucket holds (a celld fleet is kept, with a deprecation warning through
+   * `log`: its conversion to workerd's format is to come, statewalker/cellb.dev#326), else
+   * CELLB_STORAGE_FORMAT, else workerd's.
    */
   format?: "celld" | "workerd";
   /** The cluster's key, for the workerd format. */
   clusterKey?: string;
+  /**
+   * The node's own messages: the deprecation warning of a celld fleet (default console.warn), and
+   * the project host's diagnostics, such as what stays behind of the data CellB 0.30 left in the
+   * bucket (default stderr).
+   */
+  log?: (message: string) => void;
   /**
    * The engine that runs the project's `containers` classes (their images under
    * `cellb.containers`; Wasmer or Lifo from @statewalker/cellb-containers). A cell's container
@@ -101,6 +116,13 @@ export interface FleetNodeOptions {
    * cluster's bundled telemetry Worker writes them). Off by default.
    */
   telemetry?: TelemetrySettings;
+  /**
+   * The addresses the Worker's own fetch(), connect() and WebSocket may reach: public ones only
+   * by default, as `workerd serve` (`PRIVATE_NETWORK` opens private and loopback addresses, as
+   * workerd's `network = (allow = ["public", "private"])`; `--allow-private-network`). The
+   * bucket, the peers and the bindings are not filtered.
+   */
+  network?: NetworkOptions;
 }
 
 export interface FleetNode {
@@ -111,6 +133,8 @@ export interface FleetNode {
   addr: string;
   runtime: CellRuntime;
   unsupported: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  warnings: string[];
   /** Stops listening, releases every cell and deletes the node record. Idempotent. */
   close(): Promise<void>;
 }
@@ -136,6 +160,14 @@ function nodeTelemetry(o: FleetNodeOptions, node: string, store: ObjectStore) {
   });
 }
 
+/**
+ * A node's state directory, as a workerd cluster node's `<state>`: what workerd's services keep
+ * on the node's own disk (KV's blob cache, `kv/blob-cache/`). Without a data directory, the
+ * node's memory (its `files`).
+ */
+const stateFilesOf = (data: string | undefined) =>
+  data ? { stateFiles: new NodeFilesApi({ rootDir: resolve(data) }) } : {};
+
 const hostPort = (s: string, what: string): [string, number] => {
   const i = s.lastIndexOf(":");
   const port = Number(s.slice(i + 1));
@@ -144,21 +176,54 @@ const hostPort = (s: string, what: string): [string, number] => {
   return [s.slice(0, i).replace(/^\[|\]$/g, ""), port];
 };
 
+/** The S3 bucket of `o` (each caller gets a store of its own). */
+function s3StoreOf(o: FleetNodeOptions): ObjectStore {
+  if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
+  if (!o.credentials) throw new Error("an S3 bucket needs credentials");
+  return s3ObjectStore({
+    endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
+    bucket: o.bucket.name,
+    prefix: o.bucket.prefix,
+    region: o.region ?? "us-east-1",
+    ...o.credentials,
+  });
+}
+
+/** How `cellb serve` and startFleetNode name celld's deprecated format, in messages. */
+const NAME_CELLD = '--format celld, or format: "celld"';
+
+/**
+ * The format of a node that names none: the one its bucket holds (a celld fleet is kept, with a
+ * deprecation warning), else CELLB_STORAGE_FORMAT, else workerd's cluster, whose key it needs
+ * (core/storage-format.ts).
+ */
+async function fleetFormatOf(o: FleetNodeOptions): Promise<"celld" | "workerd"> {
+  const name = o.bucket
+    ? `bucket s3://${o.bucket.name}${o.bucket.prefix ? `/${o.bucket.prefix}` : ""}`
+    : "the fleet's bucket";
+  const held = await bucketFormatOf(o.store ?? s3StoreOf(o));
+  const format = chooseStorageFormat(
+    undefined,
+    () => (held ? { format: held, name } : undefined),
+    o.log,
+    NAME_CELLD,
+  );
+  if (format === "workerd" && !o.clusterKey)
+    throw new Error(
+      held === "workerd"
+        ? `${name} holds a workerd cluster: its nodes need the cluster key (--cluster-key or WORKERD_CLUSTER_KEY; clusterKey)`
+        : `${name} holds no fleet yet, so its objects are kept in workerd's storage format: a ` +
+            "workerd cluster's nodes need the cluster key (--cluster-key or WORKERD_CLUSTER_KEY; " +
+            `clusterKey). For a fleet in celld's deprecated format, name it (${NAME_CELLD}).`,
+    );
+  return format;
+}
+
 /** Starts a node of a fleet: it listens, records itself in the fleet bucket and serves the cells it owns. */
 export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
-  if (o.format === "workerd") return startWorkerdFleetNode(o);
+  if ((o.format ?? (await fleetFormatOf(o))) === "workerd") return startWorkerdFleetNode(o);
   const node = o.node ?? `cellb-${randomBytes(6).toString("hex")}`;
-  const s3 = () => {
-    if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
-    if (!o.credentials) throw new Error("an S3 bucket needs credentials");
-    return s3ObjectStore({
-      endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
-      bucket: o.bucket.name,
-      prefix: o.bucket.prefix,
-      region: o.region ?? "us-east-1",
-      ...o.credentials,
-    });
-  };
+  const s3 = () => s3StoreOf(o);
   // The bucket's close() closes its store: it gets one of its own.
   const store = o.store ?? s3();
   // celld's log tier: this node leads a session (its commits acknowledged by followers) unless
@@ -184,10 +249,13 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers: celldPeers({ store, node }),
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
+    network: o.network,
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -215,125 +283,32 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     leader.start();
   }
 
-  const toRequest = async (req: IncomingMessage, body?: Uint8Array) => {
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers))
-      if (typeof v === "string") headers.set(k, v);
-      else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-    return new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-      method: req.method,
-      headers,
-      body: body as BodyInit | undefined,
-    });
-  };
-  let inFlight = 0;
-  let drained: (() => void) | undefined;
-  let leaving = false;
-  const server: Server = createServer(async (req, res) => {
-    inFlight++;
-    // Leaving: answered, and the client told not to send more on this connection.
-    if (leaving) res.setHeader("connection", "close");
-    res.once("close", () => {
-      if (--inFlight === 0) drained?.();
-    });
-    try {
-      const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      const chunks: Buffer[] = [];
-      // Read whole: a stream the handler cancels unread can crash Node's adapter.
-      if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      const r = await ingress(
-        await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
-      );
-      const out: Record<string, string | string[]> = {};
-      r.headers.forEach((v, k) => {
-        if (k !== "content-length" && k !== "transfer-encoding" && k !== "set-cookie") out[k] = v;
-      });
-      const cookies = r.headers.getSetCookie?.() ?? [];
-      if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, out);
-      if (r.body) for await (const chunk of r.body) res.write(chunk);
-      res.end();
-    } catch (e) {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
-      res.end(String((e as Error)?.message ?? e));
-    }
-  });
-  server.keepAliveTimeout = 65_000;
-  const sockets = new Set<Socket>();
-  server.on("connection", (s: Socket) => {
-    sockets.add(s);
-    s.once("close", () => sockets.delete(s));
-  });
-  const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
-  // Upgraded sockets hold server.close() open and closeAllConnections() does not reach them.
-  const upgraded = new Set<Duplex>();
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    upgraded.add(socket);
-    socket.once("close", () => upgraded.delete(socket));
-    const fail = (status: number, body: string) =>
-      socket.end(
-        `HTTP/1.1 ${status} Error\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
-      );
-    if (String(req.headers.upgrade).toLowerCase() !== "websocket")
-      return fail(400, "only WebSocket upgrades are served");
-    const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
-    void bridgeUpgrade(
-      wss,
-      req,
-      socket,
-      head,
-      async () =>
-        runtime.fetch(
-          withUpgrade(
-            await toRequest(req),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
-          ),
-        ),
-      (e) => fail(500, String((e as Error)?.message ?? e)),
-      fail,
-    );
-  });
   const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve());
+  const listener = await startPublicListener({
+    host,
+    port,
+    ingress,
+    upgrade: (req) => runtime.fetch(req),
+    log: o.log ?? console.error,
+    drainMs: o.drainMs,
+    // A request a client sent as the node leaves is answered (statewalker/cellb.dev#222).
+    lingerMs: LINGER_MS,
   });
-  const bound = (server.address() as { port: number }).port;
   let closing: Promise<void> | undefined;
   return {
     node,
-    url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}`,
+    url: listener.url,
     addr,
     runtime,
     unsupported: project.unsupported ?? [],
+    warnings: project.warnings ?? [],
     close: () =>
       (closing ??= (async () => {
         // A graceful leave, as celld's hand-off: no new connections; requests in flight finish
         // (for at most the grace period); then the cells are released while the peer server
         // still answers, so a request routed here meanwhile is told to re-resolve the owner
         // (stale-owner) instead of finding no one; then the peer server stops.
-        // A request a client sent on a kept-alive connection just before the leave began is still
-        // on its way: the open connections stay a moment (http.Server's close() would drop the
-        // idle ones at once, resetting it), and every answer meanwhile closes its connection.
-        leaving = true;
-        const listening = new Promise<void>((r) =>
-          NetServer.prototype.close.call(server, () => r()),
-        );
-        if (sockets.size > 0)
-          await new Promise((r) => setTimeout(r, Math.min(LINGER_MS, o.drainMs ?? 5_000)));
-        // http.Server's own close(): drops the idle connections and stops its connection timer
-        server.close();
-        if (inFlight > 0)
-          await new Promise<void>((r) => {
-            drained = r;
-            setTimeout(r, o.drainMs ?? 5_000).unref?.();
-          });
-        server.closeAllConnections?.();
-        for (const c of wss.clients) c.terminate();
-        for (const u of upgraded) u.destroy();
-        await listening;
+        await listener.close();
         // releases every owned cell (own.json → released) and deletes the node record
         // no more shipping; the session sealed once the bucket holds what it shipped
         await leader?.close();
@@ -356,19 +331,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
 async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
   if (!o.clusterKey) throw new Error("a workerd cluster needs its key (--cluster-key)");
   const node = o.node ?? randomBytes(16).toString("hex");
-  const store =
-    o.store ??
-    (() => {
-      if (!o.bucket) throw new Error("startFleetNode needs `bucket` or `store`");
-      if (!o.credentials) throw new Error("an S3 bucket needs credentials");
-      return s3ObjectStore({
-        endpoint: o.endpoint ?? `https://s3.${o.region ?? "us-east-1"}.amazonaws.com`,
-        bucket: o.bucket.name,
-        prefix: o.bucket.prefix,
-        region: o.region ?? "us-east-1",
-        ...o.credentials,
-      });
-    })();
+  const store = o.store ?? s3StoreOf(o);
   const scriptName = readWranglerConfig(o.dir).name ?? "worker";
   // With a data directory, the cells' SQLite files persist there, and so does the record of which
   // of them the bucket still vouches for: a restart keeps them instead of restoring each object.
@@ -380,6 +343,9 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     localCopies: o.data ? sqliteObjectStore(join(o.data, "__cellb-copies.sqlite")) : undefined,
   });
   const peers = workerdPeers(bucket, { key: o.clusterKey, scriptName });
+  // The Cache API's one cache across the cluster, as workerd's `<script>-cache` in a cluster:
+  // nothing kept across a restart (statewalker/cellb.dev#564).
+  const cache = clusterCache(bucket, peers, { scriptName, leaseTtlMs: o.leaseTtlMs });
   const otel = nodeTelemetry(o, node, store);
   const project = await loadNodeProject(o.dir, {
     telemetry: otel?.telemetry,
@@ -387,10 +353,14 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     // copy is vouched for only after its close checkpointed (and synced) it.
     openSql: nodeSqliteOpener(o.data, { pageCapture: true, durability: "normal" }),
     files: new MemFilesApi(),
+    ...stateFilesOf(o.data),
     storage: bucket,
     peers,
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
+    network: o.network,
+    sharedServices: { cache: cache.service },
+    ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
   const ingress = ingressOf(runtime, o);
@@ -401,8 +371,17 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     port: peerPort,
     advertise: o.advertise,
     scriptName,
+    services: cache.services,
   });
-  const served = await serveRuntime(runtime, ingress, o);
+  const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
+  const served = await startPublicListener({
+    host,
+    port,
+    ingress,
+    upgrade: (req) => runtime.fetch(req),
+    log: o.log ?? console.error,
+    drainMs: o.drainMs,
+  });
   let closing: Promise<void> | undefined;
   return {
     node,
@@ -410,12 +389,18 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     addr: o.advertise ?? cluster.address,
     runtime,
     unsupported: project.unsupported ?? [],
+    warnings: project.warnings ?? [],
     close: () =>
       (closing ??= (async () => {
+        // The cache stops serving its keys; the node stays in the cluster until the leases it
+        // granted on them ran out (workerd's `leave_wait_ms`).
+        const left = cache.leave();
         await served.close();
         await flushTelemetry(otel);
+        await left;
         // releases every owned object while the cluster port still answers (moved)
         await runtime.close();
+        cache.close();
         await cluster.close();
         peers.close();
         await closeTelemetry(otel);
@@ -436,86 +421,6 @@ function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
   return (req: Request) => cloudflareWakeRoute(req, runtime, token) ?? runtime.fetch(req);
 }
 
-/** The public listener of a workerd-format node: requests and WebSocket upgrades to the runtime. */
-async function serveRuntime(
-  runtime: CellRuntime,
-  ingress: (req: Request) => Promise<Response>,
-  o: FleetNodeOptions,
-) {
-  const server = createServer(async (req, res) => {
-    try {
-      const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      const chunks: Buffer[] = [];
-      if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(req.headers))
-        if (typeof v === "string") headers.set(k, v);
-        else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-      const r = await ingress(
-        new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-          method: req.method,
-          headers,
-          body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-        }),
-      );
-      const out: Record<string, string | string[]> = {};
-      r.headers.forEach((v, k) => {
-        if (k !== "content-length" && k !== "transfer-encoding" && k !== "set-cookie") out[k] = v;
-      });
-      const cookies = r.headers.getSetCookie?.() ?? [];
-      if (cookies.length) out["set-cookie"] = cookies;
-      res.writeHead(r.status, out);
-      if (r.body) for await (const chunk of r.body) res.write(chunk);
-      res.end();
-    } catch (e) {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
-      res.end(String((e as Error)?.message ?? e));
-    }
-  });
-  const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const fail = (status: number, body: string) =>
-      socket.end(
-        `HTTP/1.1 ${status} Error\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
-      );
-    const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
-    void bridgeUpgrade(
-      wss,
-      req,
-      socket,
-      head,
-      async () =>
-        runtime.fetch(
-          withUpgrade(
-            new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, { headers }),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
-          ),
-        ),
-      (e) => fail(500, String((e as Error)?.message ?? e)),
-      fail,
-    );
-  });
-  const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve());
-  });
-  const bound = (server.address() as { port: number }).port;
-  return {
-    url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}`,
-    close: () =>
-      new Promise<void>((r) => {
-        for (const c of wss.clients) c.terminate();
-        server.closeAllConnections?.();
-        server.close(() => r());
-      }),
-  };
-}
-
 export interface ServeArgs {
   dir: string;
   bucket: { name: string; prefix: string };
@@ -530,20 +435,27 @@ export interface ServeArgs {
   durability?: "fleet" | "bucket";
   /** `--containers MODULE` (CELLB_CONTAINERS): a module whose default export makes the engine. */
   containers?: string;
-  /** `--format workerd`: a node of a workerd cluster (default celld's fleet). */
+  /**
+   * `--format workerd|celld`: a node of a workerd cluster, or of a celld fleet (deprecated).
+   * Default: the bucket's (startFleetNode), else CELLB_STORAGE_FORMAT, else workerd's.
+   */
   format?: "celld" | "workerd";
   /** `--cluster-key` (WORKERD_CLUSTER_KEY): the workerd cluster's key. */
   clusterKey?: string;
   /** `--migrate-from URL` (CELLB_MIGRATE_WORKER_URL), with WORKER_MIGRATOR_TOKEN. */
   migrateFrom?: { workerUrl: string; token: string };
   telemetry?: TelemetrySettings;
+  /** `--allow-private-network`: the Worker may reach private and loopback addresses too. */
+  network?: NetworkOptions;
 }
 
 /**
  * `cellb serve [PROJECT] --bucket s3://NAME[/PREFIX] [--endpoint URL] [--region R]
  * [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT] [--node NAME]
- * [--lease-ttl MS] [--data DIR]`, with celld's environment variables as defaults (CELLD_BUCKET,
- * S3_ENDPOINT, AWS_REGION / AWS_DEFAULT_REGION).
+ * [--lease-ttl MS] [--data DIR] [--format workerd|celld] [--cluster-key KEY]`, with workerd's
+ * and celld's environment variables as defaults (WORKERD_CLUSTER_BUCKET or CELLD_BUCKET,
+ * WORKERD_CLUSTER_KEY, S3_ENDPOINT or AWS_ENDPOINT_URL, AWS_REGION / AWS_DEFAULT_REGION). Without
+ * `--format` the node takes the bucket's when it starts.
  */
 export function parseServeArgs(args: string[], env: Record<string, string | undefined>): ServeArgs {
   const flags: Record<string, string> = {};
@@ -564,9 +476,11 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     "migrate-from",
   ];
   let dir: string | undefined;
+  let allowPrivateNetwork = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a.startsWith("--")) {
+    if (a === "--allow-private-network") allowPrivateNetwork = true;
+    else if (a.startsWith("--")) {
       const [k, inline] = a.slice(2).split(/=(.*)/s, 2);
       if (!names.includes(k)) throw new Error(`unknown option --${k}`);
       const v = inline ?? args[++i];
@@ -575,14 +489,22 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     } else if (dir === undefined) dir = a;
     else throw new Error("one project directory only");
   }
-  const format = flags.format ?? "celld";
-  if (format !== "celld" && format !== "workerd")
+  const format = flags.format;
+  if (format !== undefined && format !== "celld" && format !== "workerd")
     throw new Error(`--format must be celld or workerd, got ${JSON.stringify(format)}`);
   const workerd = format === "workerd";
-  const url = flags.bucket ?? (workerd ? env.WORKERD_CLUSTER_BUCKET : env.CELLD_BUCKET);
+  const celld = format === "celld";
+  // Each format's variables; without --format, workerd's first (the bucket tells the format).
+  const url =
+    flags.bucket ??
+    (workerd
+      ? env.WORKERD_CLUSTER_BUCKET
+      : celld
+        ? env.CELLD_BUCKET
+        : (env.WORKERD_CLUSTER_BUCKET ?? env.CELLD_BUCKET));
   if (!url)
     throw new Error(
-      `--bucket s3://NAME[/PREFIX] (or ${workerd ? "WORKERD_CLUSTER_BUCKET" : "CELLD_BUCKET"}) is required`,
+      `--bucket s3://NAME[/PREFIX] (or ${workerd ? "WORKERD_CLUSTER_BUCKET" : celld ? "CELLD_BUCKET" : "WORKERD_CLUSTER_BUCKET or CELLD_BUCKET"}) is required`,
     );
   const m = /^(?:([a-z0-9]+):\/\/)?([^/]+)(?:\/(.*))?$/.exec(url);
   if (!m || (m[1] && m[1] !== "s3"))
@@ -590,7 +512,7 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   const out: ServeArgs = {
     dir: dir ?? ".",
     bucket: { name: m[2], prefix: (m[3] ?? "").replace(/\/+$/, "") },
-    endpoint: flags.endpoint ?? env.S3_ENDPOINT ?? (workerd ? env.AWS_ENDPOINT_URL : undefined),
+    endpoint: flags.endpoint ?? env.S3_ENDPOINT ?? (celld ? undefined : env.AWS_ENDPOINT_URL),
     region: flags.region ?? env.AWS_REGION ?? env.AWS_DEFAULT_REGION ?? "us-east-1",
     listen: flags.listen ?? "127.0.0.1:8080",
   };
@@ -605,14 +527,16 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
       throw new Error(`--durability must be fleet or bucket, got ${JSON.stringify(durability)}`);
     out.durability = durability;
   }
-  if (workerd) {
-    out.format = "workerd";
+  if (format) out.format = format;
+  if (!celld) {
+    // workerd's cluster key: required with --format workerd; without --format, a bucket that
+    // turns out to hold a workerd cluster (or nothing yet) needs it when the node starts.
     const key = flags["cluster-key"] ?? env.WORKERD_CLUSTER_KEY;
-    if (!key || key.length < 32)
+    if ((workerd || key !== undefined) && (!key || key.length < 32))
       throw new Error(
-        "--format workerd needs --cluster-key (or WORKERD_CLUSTER_KEY), 32 bytes or more",
+        `${workerd ? "--format workerd needs " : ""}--cluster-key (or WORKERD_CLUSTER_KEY), 32 bytes or more`,
       );
-    out.clusterKey = key;
+    if (key) out.clusterKey = key;
   }
   const containers = flags.containers ?? env.CELLB_CONTAINERS;
   if (containers) out.containers = containers;
@@ -628,6 +552,7 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   // cellb serve has no --experimental: WORKERD_OTEL=1 is always allowed
   const telemetry = telemetryFromEnvironment(env);
   if (telemetry.kind !== "off") out.telemetry = telemetry;
+  if (allowPrivateNetwork) out.network = PRIVATE_NETWORK;
   if (out.endpoint === undefined) delete out.endpoint;
   return out;
 }

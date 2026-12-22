@@ -102,11 +102,25 @@ As `workerd serve` does for a wrangler project (`cli/wrangler.rs`):
   workerd's records (`meta`, one record per step it reached, its pending events and its history)
   in its cell, with its alarm, so it survives a restart of the runtime.
 - The binding is workerd's `cloudflare-internal:workflows-api` over the engine's `WorkflowBinding`
-  entrypoint.
+  entrypoint (a `WorkflowImpl`, `[object WrappedBinding]`).
+- `ctx.exports.<Class>` of a Workflow's class is a binding of that Workflow, an object of its own
+  (`ctx.exports.ReportBuilder !== env.REPORTS`, with the same methods), after the
+  `WorkerEntrypoint` classes. A `WorkflowEntrypoint` class no Workflow is declared of has no entry,
+  nor does the engine's class.
 - Errors cross between the Worker, the binding, the instances and `run()` as across workerd's
-  RPC: an error keeps its type if it is one of JavaScript's own, and any other arrives as an
-  `Error` whose message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
-  `Error: WorkflowFatalError: …`).
+  RPC, each side writing them in its own Worker's error serialization. The engine is a Worker of
+  its own dated 2026-01-01, so legacy whatever the project says: what an instance or a `step`
+  throws keeps its type if it is one of JavaScript's own, any other arrives as an `Error` whose
+  message is `<name>: <message>` (a `WorkflowFatalError` reaches `run()` as
+  `Error: WorkflowFatalError: …`), and all are marked `remote`, a `step`'s also with the
+  instance's `durableObjectId`. What `run()` and a step's callback return or throw is written in
+  the project's mode: under `enhanced_error_serialization` (from 2026-04-21) an error `run()`
+  throws keeps its own name in the instance's status, and an error a step returns loses its
+  stack.
+- `WorkflowEntrypoint`'s constructor takes only an ExecutionContext (the `ctx` of a handler or an
+  entrypoint, or an object inheriting from one) and an object or a function as `env`, and refuses
+  anything else with workerd's TypeError
+  (`Failed to construct 'WorkflowEntrypoint': constructor parameter 1 is not of type 'ExecutionContext'.`).
 
 `scripts/vendor-workerd-workflows.mjs` takes the engine from the workerd release cellb records its
 conformance with (`vendor/workerd-workflows/PROVENANCE`); `test/p99-workerd-workflows-vendor.test.ts`
@@ -129,9 +143,14 @@ Against the real `workerd serve` (`conformance/golden-workerd-serve/`), on Node 
 
 - `workflow`: celld's example;
 - `workflow-api`: replayed steps, sleeps, events sent before and after the wait, retries, errors,
-  pause, resume, terminate and deletes;
+  pause, resume, terminate and deletes, and what `WorkflowEntrypoint`'s constructor refuses;
 - `workflow-engine`: retries with the default and a linear backoff, durations and invalid configs,
   a step timeout, `NonRetryableError`, rollbacks on failure and on terminate, `sensitive`, a stream
   result, and `subscribe()` with a cursor and a filter;
 - `workflow-restart`: the runtime stops while an instance sleeps and starts again on the same
-  storage; the instance completes, and the step it had completed does not run again.
+  storage; the instance completes, and the step it had completed does not run again;
+- `error-serialization-workflows` and `-enhanced`: errors a step returns and throws, and the one
+  `run()` throws, without and with `enhanced_error_serialization`.
+- `workflow-exports`: `ctx.exports` of a project with a declared Workflow, a `WorkflowEntrypoint`
+  class no Workflow is declared of, and KV, D1, Queues and cron (whose services' classes are not
+  there), and instances created through `ctx.exports.<Class>`.

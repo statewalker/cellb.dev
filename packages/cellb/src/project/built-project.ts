@@ -4,15 +4,17 @@
  *   wrangler.json   the project's configuration (`main` → "worker.js", `assets.directory` → "assets")
  *   worker.js       `main` bundled for a browser realm (bundleWorkerForBrowser), if there is a `main`
  *   assets/…        the files of `assets.directory`, as they are
- *   cellb.json      this manifest: the format, and the asset paths (a static host cannot list a folder)
+ *   cellb.json      this manifest: the format, the asset paths (a static host cannot list a folder)
+ *                   and each asset's modification time in the sources (a copy's is another)
  *
  * Platform-neutral: it reads through a `ProjectReader` (Node's fs, `fetch` of a URL, a FilesApi).
  */
 import type { FilesApi } from "@statewalker/webrun-files";
-import type { AssetFiles } from "../bindings/assets.js";
+import type { AssetFile, AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import type { ContainerEngine } from "../container.js";
+import type { NetworkOptions } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { parseJsonc } from "./jsonc.js";
 import type { ServiceResolver } from "./service-bindings.js";
@@ -33,6 +35,14 @@ export interface BuildManifest {
   main: string | null;
   /** The asset files, as paths under `assets/` ("/index.html", "/css/site.css"). */
   assets: string[];
+  /**
+   * Each asset's modification time in the project's sources, in ns since the epoch, as a decimal
+   * string (`{ "/index.html": "1767225600000000000" }`): the time `workerd serve` hashes into the
+   * asset's ETag. A loaded folder's assets take it whatever reads them, not the copy's own time
+   * (a static host's, or none over HTTP). Builds made before it have none: their assets take the
+   * reader's time, or, where it has none, the SHA-256 of their bytes as their ETag.
+   */
+  modified?: Record<string, string>;
 }
 
 /** A built project in memory: what `browserProjectRuntime` takes. */
@@ -48,6 +58,23 @@ export interface ProjectReader {
   bytes(path: string): Promise<Uint8Array | undefined>;
   /** The files under `dir`, as paths relative to it ("/a/b.html"); only where the source can list. */
   list?(dir: string): Promise<string[]>;
+  /** A file's modification time in ns since the epoch; only where the source keeps one. */
+  modified?(path: string): Promise<bigint | undefined>;
+}
+
+/**
+ * An asset as `reader` gives it: its bytes, with its mtime: `modified` where it is known
+ * otherwise (a build's, from the sources), else the reader's when it has one.
+ */
+export async function readAsset(
+  reader: ProjectReader,
+  path: string,
+  modified?: bigint,
+): Promise<AssetFile | undefined> {
+  const bytes = await reader.bytes(path);
+  if (!bytes) return undefined;
+  modified ??= await reader.modified?.(path);
+  return modified === undefined ? bytes : { bytes, modified };
 }
 
 /** Where `loadProject` finds a project. */
@@ -69,8 +96,12 @@ export interface LoadProjectOptions<Bucket = unknown> {
   /** A fleet bucket: a `BrowserBucket` in browsers, a `CellStorage` on Node. */
   bucket?: Bucket;
   /**
-   * The objects' storage format: celld's (default) or workerd's (its ids and tables; with a
-   * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own.
+   * The objects' storage format: workerd's or celld's, deprecated (its ids and tables; with a
+   * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own. Default: the
+   * one the data (`data`, a browser's bucket) is in already: data CellB kept in celld's format
+   * (CellB 0.30's default) stays in it, with a deprecation warning through `log`, until it can
+   * be converted (statewalker/cellb.dev#326); `format: "celld"` keeps it without the warning.
+   * Else `CELLB_STORAGE_FORMAT` (Node), else workerd's.
    */
   format?: "celld" | "workerd";
   /** The OpenAI-compatible endpoint behind the project's `ai` binding (Workers AI). */
@@ -98,6 +129,21 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * gives a short one (#459).
    */
   closeGraceMs?: number;
+  /**
+   * The addresses Worker code's global `fetch()`, `connect()` and `new WebSocket(url)` may reach:
+   * workerd's internet service (`network = (allow = […], deny = […])`). Default `{ allow:
+   * ["public"] }`, as `workerd serve` with a wrangler configuration: loopback and private
+   * addresses (127.0.0.1, 10.0.0.5, `localhost`) are refused. `{ allow: ["public", "private"] }`
+   * (`PRIVATE_NETWORK`) reaches them too. A host's option only: the project's configuration
+   * cannot open it. Bindings and CellB's own traffic are not filtered.
+   */
+  network?: NetworkOptions;
+  /**
+   * The host's own log: what `workerd serve` prints about the config (the assets service's
+   * warnings about `_redirects` and `_headers`), and CellB's (data kept in celld's deprecated
+   * format), never the Worker's console. Default: stderr on Node, `console.warn` in a browser.
+   */
+  log?: (message: string) => void;
 }
 
 /** A running project. */
@@ -106,6 +152,8 @@ export interface LoadedProject {
   runtime: CellRuntime;
   /** Configuration entries cellb does not run (reported, not silently ignored). */
   unsupported: string[];
+  /** What CellB runs differently from workerd for this project (`ProjectRuntime.warnings`). */
+  warnings: string[];
   /** A request to the project, as its Worker (and assets) answer it. */
   fetch(req: Request): Promise<Response>;
   /**
@@ -132,6 +180,16 @@ export async function readBuildManifest(reader: ProjectReader): Promise<BuildMan
   if (!manifest) return undefined;
   if (manifest.format !== BUILD_FORMAT)
     throw new Error(`${BUILD_MANIFEST}: unknown format ${JSON.stringify(manifest.format)}`);
+  const { modified } = manifest;
+  if (modified !== undefined) {
+    if (typeof modified !== "object" || modified === null || Array.isArray(modified))
+      throw new Error(`${BUILD_MANIFEST}: modified is not an object of times`);
+    for (const [path, time] of Object.entries(modified))
+      if (typeof time !== "string" || !/^-?\d+$/.test(time))
+        throw new Error(
+          `${BUILD_MANIFEST}: modified[${JSON.stringify(path)}] is not a time in ns: ${JSON.stringify(time)}`,
+        );
+  }
   return manifest;
 }
 
@@ -153,9 +211,12 @@ export async function readBuiltProject(
   const assets: AssetFiles = new Map();
   await Promise.all(
     manifest.assets.map(async (p) => {
-      const bytes = await reader.bytes(`${BUILT_ASSETS}${p}`);
-      if (!bytes) throw new Error(`${BUILT_ASSETS}${p} is missing from the built folder`);
-      assets.set(p, bytes);
+      const path = `${BUILT_ASSETS}${p}`;
+      // Its time in the sources (workerd serve's ETag hashes it) before the copy's own.
+      const time = manifest.modified?.[p];
+      const file = await readAsset(reader, path, time === undefined ? undefined : BigInt(time));
+      if (!file) throw new Error(`${path} is missing from the built folder`);
+      assets.set(p, file);
     }),
   );
   return { config, code, assets };
@@ -173,6 +234,13 @@ export function filesApiReader(files: FilesApi, root = "/"): ProjectReader {
       const chunks: Uint8Array[] = [];
       for await (const c of files.read(full)) chunks.push(c);
       return concat(chunks);
+    },
+    async modified(path) {
+      const stats = await files.stats(at(path));
+      // FilesApi times are milliseconds.
+      return stats?.kind === "file" && Number.isFinite(stats.lastModified)
+        ? BigInt(Math.trunc(stats.lastModified)) * 1_000_000n
+        : undefined;
     },
     async list(dir) {
       const full = at(dir).replace(/\/+$/, "");

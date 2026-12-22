@@ -1,0 +1,15 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /executor",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "executorResolve": ["critical section done", "settled v"],
+        "executorReject": ["critical section done", "rejected no"],
+        "subclass": ["instanceof Sub true", "critical section done", "settled v"]
+      }
+    }
+  ]
+}

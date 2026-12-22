@@ -1,0 +1,8 @@
+{
+  // With nodejs_compat a browser bundle lowers `await` (so that AsyncLocalStorage stores survive
+  // it): its async generators must still make AsyncGenerator objects (statewalker/cellb.dev#587).
+  "name": "modules-async-generators",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"]
+}

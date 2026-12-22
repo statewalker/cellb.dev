@@ -47,8 +47,24 @@ fails, and what differs in Firefox and WebKit.
   dispatcher behind the tabs' router (`installProjectRouter`) come from
   `@statewalker/webrun-http-browser`. CellB adds the router's URLs, its shard routing, the page's
   cookies and the host page.
+- **A tab cannot resolve names.** Worker code reaches public addresses only, as on `workerd
+  serve`; a tab refuses a `fetch()`, `connect()` or `new WebSocket(url)` to a loopback or private
+  IP literal or `localhost` with workerd's errors, and lets names through. A page that serves the
+  project from its own `localhost` origin, and lets the Worker fetch from it, passes
+  `network: { allow: ["public", "private"] }` to `loadProject`, `browserProjectRuntime`,
+  `startProjectShards` or `joinProjectShards` ([Workers](services/workers.md)).
 - **Without an open page nothing runs.** No page means no Dedicated Worker and no SQLite. Cells
   that must stay reachable live on a fleet bucket that server nodes share.
+- **A page's Content Security Policy decides what CellB can compile.** SQLite is WebAssembly, so
+  `script-src` needs `'wasm-unsafe-eval'`, and code a Worker Loader loads from Blob URLs needs
+  `blob:`. A Worker Loader's `commonJsModule` runs, as on workerd, as a sloppy-mode function of
+  `module`, `exports` and `require`, which only `new Function` builds from source. Under a policy
+  without `'unsafe-eval'` (the realm building the module tries `new Function` once), the module's
+  code is instead the body of a strict-mode function in the ES module: nearly every CommonJS
+  module runs so unchanged, `this` still `module.exports`. One strict mode cannot parse (`with`,
+  an octal literal, `await` as a name) throws `EvalError` saying so, and one that relies on
+  sloppy mode at run time (assigning an undeclared name, `this` of a plain call) behaves as in
+  strict mode.
 
 ## Four topologies
 
@@ -123,6 +139,10 @@ serveProjectShard({ sqlite3: () => sqlite3InitModule({ print() {}, printErr() {}
   next topology.
 - `browserProjectRuntime({ route })` is the building block: any placement that maps a cell to the
   worker hosting it works the same way.
+- The shards keep one storage format, as ids depend on it: `format` if given, else the one their
+  pools hold together (each worker reads the others' file names without opening their pools,
+  `shardPools`), so a shard whose pool is empty keeps celld's format beside one whose pool holds
+  it, with one warning ([workerd-format.md](workerd-format.md)); else workerd's.
 
 ### A project shared by the tabs: `joinProjectShards` and `installProjectRouter`
 
@@ -158,7 +178,8 @@ shard worker, wherever it runs, with their URL unchanged, as a Worker on a Cloud
 them. With `stripBase: true` the Worker sees `/…` instead. The tabs split the shards evenly: each
 tab computes the same owners from the tabs present and takes its own. A project of 4 shards runs
 all 4 in one tab, 2 / 2 in two tabs and 2 / 1 / 1 in three, so more tabs bring more processes and
-more cores.
+more cores. The shards keep one storage format, decided as for `startProjectShards`: `format`
+(every tab gives the same), else the one the shards' pools hold together, else workerd's.
 
 - **A tab joins or leaves (`close()`):** the shards whose owner changes are handed over. The router
   stops sending the shard new requests (they wait for the next owner), lets the ones in flight
@@ -332,7 +353,12 @@ The cells then belong to the FilesApi, not to a shard: a different number of sha
 where the last ones left off (`e2e-browser/shards-files.spec.ts`). With more than one shard on
 one `ltx` storage, each runtime instance keeps its own databases apart, as `__cellb/s<shard>/alarms`
 (and `…/cron`). A single runtime instance keeps the plain `__cellb/alarms`, so its stored data stays
-where it was.
+where it was. KV's values over 64 KiB are kept beside the cells too, below `services/kv/` of the
+store's FilesApi, where every shard reads them (`e2e-browser/shards-kv.spec.ts`); a shard's own
+files (`<name>-files-<shard>`) still keep its R2 objects and Miniflare blobs, which another shard
+does not read ([Gaps](gaps.md)). The Cache API's cache is every shard's and tab's, in or out of a
+bucket: the OPFS directory `<name>-cache` (`browserProjectRuntime`'s `cacheDir`), each entry used
+under its Web Lock (`e2e-browser/shards-cache.spec.ts`).
 
 #### A project at the origin's root: `root`
 
@@ -377,9 +403,16 @@ ServiceWorker and the shard worker). The package provides `CellRouter`, `createS
 #### Exporting the cells: `exportCells()`
 
 A project loaded with an OPFS pool (no bucket) has `exportCells()` on its `LoadedProject`: each
-cell's database as `[file name, bytes]`, read from the pool. The names are the ones
-`nodeSqliteOpener(dir)` gives the same cells, so the files placed in a data directory make
-`loadProject(dir, { data })` on Node start where the browser's cells are. With a bucket it
+cell's database as `[path, bytes]`, read from the pool, by path. The paths are a Node data
+directory's for the same cells (`nodeSqliteOpener(dir)`): in workerd's storage format the pool is
+laid out as `workerd serve --data-dir` lays out its state directory
+([data directory](workerd-format.md#the-local-data-directory)), `<uniqueKey>/<id>.sqlite`, the
+facets' `<id>.<n>.sqlite` with their index `<id>.facets`, each namespace's `metadata.sqlite`, the
+bundled services' `d1/`, `kv/`, `queues/` directories; in celld's format the flat
+`<Class>_<id>.sqlite`. So the files placed in a data directory make `loadProject(dir, { data })` on
+Node start where the browser's cells are, and the tree is the same on both sides. A pool an
+earlier CellB wrote in workerd's format (flat names, CellB's alarm index) is moved into the layout
+on its first open, as a Node data directory is. With a bucket it
 returns nothing: the bucket already holds the cells. CellB's own databases (`__cellb_*`: cron
 state, the alarm index) are included, R2 objects are not. Call it between events: a database is
 read from the pool's file, and a transaction under way whose pages SQLite already spilled to it
@@ -389,7 +422,8 @@ would be read half done.
 
 The other way ([cellb.dev#199](https://github.com/statewalker/cellb.dev/issues/199)), `loadProject(url, { data, importCells: { files, overwrite } })` writes
 cells into the OPFS pool before the runtime instance opens any: `exportCells()`' files from another
-browser, or the `*.sqlite` files of a Node data directory (`exportCellFiles(dir)`). The objects
+browser, or the `*.sqlite` and `*.facets` files of a Node data directory (`exportCellFiles(dir)`),
+at their paths. The objects
 keep their ids (a name's `idFromName` is the same everywhere) and their data. The load fails when
 the pool already holds cells, unless `overwrite`, which deletes them and their journals first (a
 stale journal beside an imported database would be rolled back into it). Not with a bucket. Both
@@ -413,22 +447,28 @@ await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
 
 - `exportData(id, { handOver })` reads every shard's pool of the fragment, whichever tab runs the
   shard, in a worker of its own started with `spawn(-1)`. It refuses while any open tab has the
-  fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names. Each
-  shard keeps its own alarm index; the export holds one with every shard's rows, as a single
-  runtime keeps it. An empty database is left out.
+  fragment enabled, since no shard may hold its pools. The cells keep `exportCells()`' names
+  (workerd's layout's paths, or celld's flat names in a pool kept in celld's format). Each shard keeps
+  its own alarm index (CellB's `__cellb_alarms.sqlite`, or in workerd's format each namespace's
+  `metadata.sqlite`); the export holds one with every shard's rows, as a single runtime keeps it.
+  An empty database is left out.
 - `handOver` writes a marker in OPFS (`.cellb-fragment-handovers/<id>`). Every tab's `add` and
   `enable` refuse the fragment, and so does a shard worker asked to load it.
 - `importData(id, files, { overwrite })` writes each database into the pool of the shard that owns
-  its object (`shardOf(id)`), and each alarm into that shard's index. It runs before the fragment
+  its object (`shardOf(id)`), and each alarm into that shard's index (a namespace's
+  `metadata.sqlite` to each shard with only its own rows). It runs before the fragment
   is added, or while no tab has it enabled. It refuses a fragment that holds cells, or that was
   handed over, unless `overwrite`.
 - Not moved: R2 objects and the fragment's files directory.
 
 ## A fleet bucket on S3
 
-With `bucket`, a browser node keeps its cells in the same bucket as celld nodes, in celld's layout,
-so cells move between this browser, other browsers and celld
-([Ownership & durability](ownership-and-durability.md)). A browser node:
+With `bucket`, a browser node keeps its cells in its bucket in the format the bucket holds:
+workerd's cluster layout for a new bucket ([Storage formats](workerd-format.md#choosing-one)), or
+celld's layout on the bucket of a celld fleet (deprecated; `format: "celld"` names it, which a new
+bucket that celld nodes are to share needs). In celld's layout the cells move between this
+browser, other browsers and celld ([Ownership & durability](ownership-and-durability.md)). A
+browser node of a celld fleet:
 
 - writes a node record that celld reads, marked as pressured, with placement weight 0 and an
   unroutable address. celld never pushes cells to it, and while the browser node is alive celld
@@ -443,20 +483,22 @@ The page signs each S3 request with SigV4 itself. There are two ways to let it r
 
 ### Directly, with CORS on the bucket
 
-The bucket must accept the page's origin. The rules below list the headers the S3 store sends and
-reads. Conditional writes are used for ownership, and user metadata holds R2's `celld-r2` record:
+The bucket must accept the page's origin. The rules below list the methods and headers the S3
+store sends and reads. Conditional writes are used for ownership, user metadata holds R2's record
+(`workerd-r2` in workerd's cluster layout, `celld-r2` in celld's), and in workerd's cluster layout
+R2's multipart uploads (and puts over 8 MiB) are S3's own, which take `POST`:
 
 ```json
 [
   {
     "AllowedOrigins": ["https://your-app.example"],
-    "AllowedMethods": ["GET", "PUT", "DELETE", "HEAD"],
+    "AllowedMethods": ["GET", "PUT", "POST", "DELETE", "HEAD"],
     "AllowedHeaders": [
       "authorization", "content-type", "x-amz-date", "x-amz-content-sha256",
       "x-amz-meta-*", "if-match", "if-none-match",
       "cache-control", "content-disposition", "content-encoding", "content-language"
     ],
-    "ExposeHeaders": ["etag", "last-modified", "x-amz-meta-celld-r2", "content-type",
+    "ExposeHeaders": ["etag", "last-modified", "x-amz-meta-workerd-r2", "x-amz-meta-celld-r2", "content-type",
       "cache-control", "content-disposition", "content-encoding", "content-language"],
     "MaxAgeSeconds": 3600
   }
@@ -468,7 +510,7 @@ RustFS and MinIO accept the same rules through their S3 API.
 
 ```ts
 bucket: { s3: { endpoint: "https://s3.eu-west-1.amazonaws.com", bucket: "cells", prefix: "prod",
-  region: "eu-west-1", accessKeyId, secretAccessKey }, node: "browser-<id>" }
+  region: "eu-west-1", accessKeyId, secretAccessKey }, node: "browser-<id>", format: "celld" }
 ```
 
 `prefix` is the PREFIX in celld's `s3://BUCKET/PREFIX`. Credentials in a page are visible to its
@@ -588,7 +630,7 @@ Firefox 157 runs module ServiceWorkers, module Dedicated Workers, OPFS synchrono
   scheme restored on a node's link, a URL given back on an isolate's port), it reads the whole
   body there (browser test: `e2e-browser/peer-routing.spec.ts`).
 - **Storage errors use V8's wording.** When `storage.put` gets a value that structured clone
-  refuses, it throws CellB's own `TypeError` with the message from CellB's V8 serializer
+  refuses, it throws a `DataCloneError` (`DOMException`), as workerd does, with the message from CellB's V8 serializer
   (`() => 1 could not be cloned.`) instead of SpiderMonkey's (`Function object could not be
   cloned.`). The error then reads as it does on workerd and celld (conformance project:
   `storage-details`).

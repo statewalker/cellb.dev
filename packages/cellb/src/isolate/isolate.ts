@@ -3,14 +3,23 @@
  * `importCode` is realm specific (data: URL of a bundle on Node, a site URL in browsers).
  */
 import { registerWasmModules } from "../bindings/worker-loader.js";
-import { ctxExports, entrypointStub } from "../core/handles.js";
+import {
+  type DispatchExceptionPolicy,
+  setRealmWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+} from "../core/dispatch-exceptions.js";
+import { ctxExports, entrypointStub, type HostedFacets } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
+import { GLOBAL_SCOPE_MESSAGE, inIoContext, newIoContext } from "../core/io-context.js";
 import { runInDurableObject } from "../core/namespace.js";
+import type { StorageFormat } from "../core/object-tables.js";
 import { type CellRuntime, createCellRuntime, type WorkerModule } from "../core/runtime.js";
 import type { Lease, LeaseHandle, OpenCellSql } from "../ports.js";
 import { ABORT_ISOLATE } from "../project/cloudflare-workers.js";
-import { realmWorkerScope } from "../project/worker-scope.js";
+import { afterMicrotasks, realmWorkerScope } from "../project/worker-scope.js";
 import { CfWebSocket } from "../ws/server.js";
+import { WorkersRequest } from "../ws/workers-fetch.js";
 import { type FetchTarget, isolatePort, type PortLike } from "./protocol.js";
 
 export function serveIsolate(
@@ -22,14 +31,22 @@ export function serveIsolate(
   opts: {
     patchConsole?: boolean;
     /**
+     * The loaded Worker's global scope as an event target (a browser realm's `globalThis`), where
+     * its listeners' exceptions are reported; default, one of its own.
+     */
+    global?: EventTarget;
+    /**
      * Storage for Durable Object classes run INSIDE this isolate (facets of loaded code):
-     * each facet is a cell of an isolate-local runtime, with its own SQLite. `hostKey` gives
+     * each facet is a cell of an isolate-local runtime, with its own SQLite. `host.key` gives
      * an isolate-local cell key's key in the host (the parent's facet key,
-     * `<Class>/<id>/facets/<segment>`), once the host attached it.
+     * `<Class>/<id>/facets/<segment>`, and its own facets' beneath it), once the host attached
+     * it; `host.removesFacets` whether the host removes a deleted facet's files (its own
+     * facets' then go too, else they are emptied).
      */
     openSql?: (
       load: any,
       hostKey: (cellKey: string) => string | undefined,
+      host: { removesFacets(cellKey: string): boolean },
     ) => OpenCellSql | Promise<OpenCellSql>;
   } = {},
 ) {
@@ -37,10 +54,56 @@ export function serveIsolate(
   const runtimes = new Map<string, CellRuntime>();
   // Facet logging through the host: the isolate-local cell key → the facet's key in the
   // root's storage (celld: <root>/facets/<sha>) and the root's epoch.
-  const facetKeys = new Map<string, { key: string; epoch?: number }>();
+  const facetKeys = new Map<string, { key: string; epoch?: number; removesFacets?: boolean }>();
   const images = new Map<number, () => unknown>();
   let nextImage = 0;
-  const hostLogged = (internal: string) => facetKeys.get(internal);
+  // A facet of an attached facet (`<Class>/<id>/facets/<segment>…` here) is the same path below
+  // the attached one's key in the host, under its root's epoch.
+  const hostLogged = (internal: string) => {
+    const own = facetKeys.get(internal);
+    if (own) return own;
+    const at = internal.indexOf("/facets/");
+    const root = at < 0 ? undefined : facetKeys.get(internal.slice(0, at));
+    return root && { ...root, key: root.key + internal.slice(at) };
+  };
+  // What the host attached each facet with, by its isolate-local cell key: its `ctx.props` (its
+  // class handle's), and where the facets it starts from the host's classes run (the host).
+  const facetProps = new Map<string, unknown>();
+  const facetHosted = new Map<string, HostedFacets>();
+  /** The host's runner for the facets an object here starts from the host's classes. */
+  const hostedOf = (internal: string) => {
+    const at = internal.indexOf("/facets/");
+    const hosted = facetHosted.get(at < 0 ? internal : internal.slice(0, at));
+    const key = hostLogged(internal)?.key;
+    if (!hosted || key === undefined)
+      throw new Error("a facet of a class of the host's needs a parent the host attached");
+    return { hosted, key };
+  };
+  const facetsElsewhere: HostedFacets = {
+    call(parentKey, name, cls, method, args) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.call(key, name, cls, method, args);
+    },
+    fetch(parentKey, name, cls, req) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.fetch(key, name, cls, req);
+    },
+    abort(parentKey, name, reason) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.abort(key, name, reason);
+    },
+    delete(parentKey, name) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.delete(key, name);
+    },
+    close(parentKey, name) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.close(key, name);
+    },
+  };
+  // The format of the root the facets were first attached under: their tables and the segments
+  // of their own facets follow it.
+  let runtimeFormat: StorageFormat | undefined;
   const durability = {
     capturePages: true,
     async committed(cellKey: string, info: any) {
@@ -90,13 +153,28 @@ export function serveIsolate(
     },
   };
   let loadMsg: any;
+  // The loaded code's `enhanced_error_serialization` (the load names it): how errors cross its
+  // JS RPC and its facets' storage, here as in the host.
+  let enhancedErrors = false;
+  // This realm's Worker, by the loaded code's own flags (the load names them): its listeners'
+  // exceptions under its spec_compliant_dispatch_exceptions, and each call an I/O context of its
+  // own binding AsyncLocalStorage functions under its bind_asynclocalstorage_snapshot_to_request,
+  // as workerd runs each call into a loaded Worker (statewalker/cellb.dev#600).
+  let dispatch: WorkerDispatch | undefined;
+  let bindsAsyncLocalStorage = false;
+  const asEvent = <R>(fn: () => R): R =>
+    inIoContext(newIoContext({ actor: false, bindsAsyncLocalStorage }), fn);
   let sql: Promise<OpenCellSql> | undefined;
   const objectRuntime = async (className: string) => {
     let rt = runtimes.get(className);
     if (!rt) {
       if (!opts.openSql)
         throw new Error("this isolate cannot host Durable Object classes (no storage)");
-      sql ??= Promise.resolve(opts.openSql(loadMsg, (k) => hostLogged(k)?.key));
+      sql ??= Promise.resolve(
+        opts.openSql(loadMsg, (k) => hostLogged(k)?.key, {
+          removesFacets: (k) => !!hostLogged(k)?.removesFacets,
+        }),
+      );
       const openSql = await sql;
       if (runtimes.has(className)) return runtimes.get(className)!;
       if (typeof module[className] !== "function")
@@ -105,9 +183,15 @@ export function serveIsolate(
         worker: { ...(module as WorkerModule), default: {} },
         durableObjects: { [className]: { className } },
         openSql,
+        ...(runtimeFormat ? { format: runtimeFormat } : {}),
         vars: env, // the loaded Worker's env: plain values and host stubs
         storage: { durability, backup, ownership },
         facets: true, // rows move to this run's scope on open, as celld does for facets
+        ...(dispatch ? { dispatch } : {}),
+        bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorage,
+        ctxPropsOf: (key) => facetProps.get(key),
+        facetsElsewhere,
+        enhancedErrors,
         ctxIdOf: (key) => {
           const name = idNames.get(key);
           return name === undefined
@@ -139,16 +223,27 @@ export function serveIsolate(
   const exported = (name: string, props?: unknown) => {
     const target = module[name];
     if (target === undefined) throw new Error(`Loaded worker does not export "${name}"`);
-    return entrypointStub(target, env, props, exports);
+    return entrypointStub(target, env, props, exports, undefined, enhancedErrors);
   };
   const fetchTarget = async (t: FetchTarget, req: Request): Promise<Response> =>
     "className" in t
       ? (await facet(t.className, t.cellKey)).stub.fetch(req)
-      : exported(t.name, t.props).fetch(req);
+      : asEvent(() => exported(t.name, t.props).fetch(req));
   const handle = async (m: any) => {
     if (m.type === "load") {
       loadMsg = m;
       env = m.env; // host bindings arrive as stubs: every call goes back to the host
+      enhancedErrors = !!m.enhancedErrors;
+      bindsAsyncLocalStorage = m.bindsAsyncLocalStorage === true;
+      dispatch = workerDispatch({
+        policy: (m.dispatchExceptions as DispatchExceptionPolicy | undefined) ?? "report",
+        ...(opts.global ? { global: opts.global } : {}),
+        name: "loaded Worker",
+        // This realm's global object is the loaded Worker's: its `on<type>` properties are its
+        // global scope's handlers (statewalker/cellb.dev#598).
+        handlers: globalThis,
+      });
+      setRealmWorkerDispatch(dispatch);
       // Logs go to the host (Tail Workers, and the host prints them): through the global
       // console, or — where the realm has other code that logs — a console scoped to the
       // loaded modules (importCode receives the sink).
@@ -157,9 +252,10 @@ export function serveIsolate(
       if (opts.patchConsole !== false)
         for (const level of ["log", "info", "warn", "error", "debug"] as const)
           console[level] = (...args: unknown[]) => sink(level, args);
+      // A Request as workerd's: its headers may hold any text (statewalker/cellb.dev#530).
       if (m.outbound === "fetcher")
         globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
-          outbound(new Request(input, init))) as typeof fetch;
+          outbound(new WorkersRequest(input, init))) as typeof fetch;
       if (m.outbound === "blocked")
         globalThis.fetch = (async () => {
           throw new Error(
@@ -167,9 +263,19 @@ export function serveIsolate(
           );
         }) as typeof fetch;
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
-      scope.bind({ env, exports }); // read while the module is evaluated
+      // The realm's fetch(), as set for the load, is the loaded Worker's: refused at its global
+      // scope (until the scope is bound below), as workerd's.
+      const loadFetch = globalThis.fetch;
+      globalThis.fetch = function fetch(input: RequestInfo | URL, init?: RequestInit) {
+        if (scope.atGlobalScope) return Promise.reject(new Error(GLOBAL_SCOPE_MESSAGE));
+        return loadFetch(input, init);
+      } as typeof fetch;
+      scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
-      exports = ctxExports(module, env);
+      // The microtasks the module queued run at its global scope too.
+      await afterMicrotasks();
+      // Its own Fetchers follow its own date and flags (statewalker/cellb.dev#609).
+      exports = ctxExports(module, env, {}, m.requests, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));
     }
@@ -184,15 +290,30 @@ export function serveIsolate(
       return await new Promise((r) => setTimeout(r, 0));
     }
     if (m.type === "object") {
+      if (m.op === "attach" && m.format) runtimeFormat ??= m.format;
       const { rt, stub, key } = await facet(m.className, m.cellKey);
       if (m.op === "attach") {
-        facetKeys.set(key, { key: m.cellKey, epoch: m.epoch });
+        facetKeys.set(key, { key: m.cellKey, epoch: m.epoch, removesFacets: m.removesFacets });
         if (typeof m.idName === "string") idNames.set(key, m.idName);
+        if (m.props === undefined) facetProps.delete(key);
+        else facetProps.set(key, m.props);
+        if (m.hosted) facetHosted.set(key, m.hosted);
         return;
       }
       if (m.op === "call") return stub[m.method](...m.args);
       if (m.op === "restart") return rt.restartObject(key);
+      // The facet's next class runs elsewhere (#500): its database closes here, kept.
       if (m.op === "close") return rt.closeObject(key);
+      // Deleted in the host: the facet's database and its facets' close; the host removes their
+      // files, and attaches it again when it is next used.
+      if (m.op === "end") {
+        await rt.closeObject(key);
+        facetKeys.delete(key);
+        idNames.delete(key);
+        facetProps.delete(key);
+        facetHosted.delete(key);
+        return;
+      }
       if (m.op === "delete") {
         await runInDurableObject(
           stub,
@@ -203,7 +324,7 @@ export function serveIsolate(
       }
       throw new Error(`unknown object op ${m.op}`);
     }
-    if (m.type === "call") return exported(m.name, m.props)[m.method](...m.args);
+    if (m.type === "call") return asEvent(() => exported(m.name, m.props)[m.method](...m.args));
     throw new Error(`unknown isolate message ${m.type}`);
   };
   const { call, outbound } = isolatePort(port, handle, fetchTarget);

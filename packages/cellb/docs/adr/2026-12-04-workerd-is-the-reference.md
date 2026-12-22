@@ -58,3 +58,13 @@ workerd is the main reference for CellB's behaviour, and CellB is aligned with i
   data and calls cross between the runtimes.
 - **The site compares against workerd first** (`site/src/pages/index.astro`), and its numbers come
   from the recorded goldens.
+
+## Update, 2026-12-21
+
+The maintainer's rule since: CellB does not keep compatibility with celld, which is deprecated;
+the target is full compatibility with workerd. Every scenario is now judged by workerd
+(statewalker/cellb.dev#274): by `workerd serve`'s recording where it runs the project, else by the
+same workerd binary through Miniflare (`conformance/golden-workerd/`, which now also records the
+projects with service bindings to the Worker's own entrypoints). celld's recording judges only a
+scenario workerd cannot run at all, with the reason in `celldOnly`: today `vectordb`, whose SQL
+uses sqlite-vec ([conformance.md](../conformance.md)).

@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import workerdBinary from "workerd";
 import { cloudflareBackfill, memoryObjectStore } from "../src/index.js";
 import { type FleetNode, startFleetNode } from "../src/node.js";
@@ -109,6 +109,24 @@ const ok = async <T = Read>(base: string, path: string): Promise<T> => {
   if (r.status !== 200) throw new Error(`${path}: ${r.status} ${r.text}`);
   return r.json() as T;
 };
+/**
+ * A request whose Worker lets the stub's error go uncaught: as on workerd serve, the client gets
+ * a bare 500 "Internal Server Error" and the error's message is in the log (the node runs in this
+ * process, so its log is this process's stderr).
+ */
+const uncaught = async (base: string, path: string) => {
+  let log = "";
+  const write = process.stderr.write.bind(process.stderr);
+  const spy = vi.spyOn(process.stderr, "write").mockImplementation(((chunk: unknown, ...rest) => {
+    log += String(chunk);
+    return write(chunk as string, ...(rest as []));
+  }) as typeof process.stderr.write);
+  try {
+    return { ...(await get(base, path)), log };
+  } finally {
+    spy.mockRestore();
+  }
+};
 const cfId = async (name: string) =>
   (
     (await (
@@ -123,6 +141,8 @@ const node = (store = memoryObjectStore()) =>
     dir: join(FIXTURE, "cellb"),
     store,
     listen: "127.0.0.1:0",
+    // a celld fleet node, as this was written for (durability is celld's log tier's)
+    format: "celld",
     durability: "bucket",
     migrateFrom: { workerUrl: cf.base, token: TOKEN, retryDelayMs: 20 },
   });
@@ -273,9 +293,10 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
       // by name reaches it: #359.)
       await n.close();
       n = await node(store);
-      const r = await get(n.url, "/read/by-id");
+      const r = await uncaught(n.url, "/read/by-id");
       expect(r.status).toBe(500);
-      expect(r.text).toMatch(/has data on cellb that did not come from the migration/);
+      expect(r.text).toBe("Internal Server Error");
+      expect(r.log).toMatch(/has data on cellb that did not come from the migration/);
       // The Cloudflare copy is not orphaned: it still serves.
       expect(await ok(cf.base, "/read/by-id")).toMatchObject({ count: 1 });
     } finally {
@@ -291,15 +312,17 @@ describe("P11r migration from Cloudflare (@rivet-dev/durable-object-migrator)", 
       dir: join(FIXTURE, "cellb"),
       store,
       listen: "127.0.0.1:0",
+      format: "celld",
       durability: "bucket",
     });
     await ok(plain.url, "/hit/both/cellb");
     await plain.close();
     const n = await node(store);
     try {
-      const r = await get(n.url, "/read/both");
+      const r = await uncaught(n.url, "/read/both");
       expect(r.status).toBe(500);
-      expect(r.text).toMatch(/has data on cellb that did not come from the migration/);
+      expect(r.text).toBe("Internal Server Error");
+      expect(r.log).toMatch(/has data on cellb that did not come from the migration/);
       // The Cloudflare copy still serves: nothing was exported.
       expect(await ok(cf.base, "/read/both")).toMatchObject({ count: 1 });
     } finally {

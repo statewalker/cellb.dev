@@ -1,0 +1,7 @@
+{
+  "name": "fmt",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "kv_namespaces": [{ "binding": "KV", "id": "kv-2" }],
+  "queues": { "producers": [{ "binding": "Q", "queue": "jobs" }] }
+}

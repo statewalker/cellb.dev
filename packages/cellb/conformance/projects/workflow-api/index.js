@@ -44,10 +44,28 @@ export class Flow extends WorkflowEntrypoint {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const id = url.searchParams.get("id");
     const op = url.pathname.slice(1);
+    if (op === "construct") {
+      // WorkflowEntrypoint takes an ExecutionContext and an object, and refuses anything else.
+      const attempt = (c, e) => {
+        try {
+          const f = new Flow(c, e);
+          return `ok ${f.ctx === c} ${f.env === e}`;
+        } catch (err) {
+          return `${err.name}: ${err.message}`;
+        }
+      };
+      return Response.json({
+        plainObject: attempt({}, env),
+        missing: attempt(undefined, env),
+        executionContext: attempt(ctx, env),
+        badEnv: attempt(ctx, 1),
+        functionEnv: attempt(ctx, () => {}),
+      });
+    }
     if (op === "create") {
       const i = await env.FLOW.create({ id, params: { kind: url.searchParams.get("kind") } });
       return Response.json({ id: i.id });

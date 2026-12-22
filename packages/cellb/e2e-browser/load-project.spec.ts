@@ -1,6 +1,9 @@
-import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { setFixedTimes } from "../conformance/asset-times.ts";
+import { goldenDir } from "../conformance/scenarios.ts";
 import { buildProject } from "../src/project/build.ts";
 import { files as helloHono } from "../test/fixtures/hello-hono-sources.ts";
 
@@ -25,7 +28,7 @@ async function build(page: import("@playwright/test").Page, name: string, dir: s
   const project = `${name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const out = join(PUBLIC, project);
   built.push(out);
-  await buildProject(join(PKG, dir), out);
+  await buildProject(resolve(PKG, dir), out);
   const files: string[] = [];
   const walk = (d: string) => {
     for (const name of readdirSync(d)) {
@@ -48,14 +51,24 @@ async function build(page: import("@playwright/test").Page, name: string, dir: s
   return `/built/${project}/`;
 }
 
-type Run = { status: number; type: string | null; body: string }[];
+type Run = { status: number; type: string | null; etag: string | null; body: string }[];
 type Source = string | { sources: [string, string][]; compile?: "bundle" | "site" };
-async function load(page: import("@playwright/test").Page, source: Source, runs: string[][]) {
+async function load(
+  page: import("@playwright/test").Page,
+  source: Source,
+  runs: string[][],
+  options: { format?: "celld" | "workerd" } = {},
+) {
   await page.goto("/load-project/");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
   const data = `load-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const job = typeof source === "string" ? { url: source } : source;
-  const r = await page.evaluate((a) => (window as any).__loadProject(a), { ...job, data, runs });
+  const r = await page.evaluate((a) => (window as any).__loadProject(a), {
+    ...job,
+    ...options,
+    data,
+    runs,
+  });
   expect(r.ok, r.error).toBe(true);
   return { ...r, data } as { name: string; unsupported: string[]; out: Run[]; data: string };
 }
@@ -101,10 +114,18 @@ test("a fresh project's OPFS pool starts small and grows as its cells open", asy
   expect(await slots(page, r.data)).toBeGreaterThanOrEqual(2 * 25);
 });
 
-test("a built project with assets answers as celld does", async ({ page }) => {
-  const url = await build(page, "assets-api", "conformance/projects/assets-api");
+// Judged by the scenario's own golden (goldenDir: workerd serve's since assets-api moved to
+// workerd's router, which answers `/about/` with a 307 to `/about` where celld answers 299).
+// Built from a copy at the corpus's asset time, as workerd serve recorded it (asset-times.ts):
+// the folder's cellb.json keeps that time, so its ETags over HTTP are the recording's.
+test("a built project with assets answers as its scenario's judge does", async ({ page }) => {
+  const copy = mkdtempSync(join(tmpdir(), "assets-api-"));
+  built.push(copy);
+  cpSync(join(PKG, "conformance/projects/assets-api"), copy, { recursive: true });
+  setFixedTimes(copy);
+  const url = await build(page, "assets-api", copy);
   const golden = JSON.parse(
-    readFileSync(join(PKG, "conformance/golden/assets-api.json"), "utf8"),
+    readFileSync(join(PKG, `conformance/${goldenDir("assets-api")}/assets-api.json`), "utf8"),
   ).transcript.filter((s: { request?: string }) => s.request?.startsWith("GET "));
   const paths = [...new Set<string>(golden.map((s: { request: string }) => s.request.slice(4)))]
     .filter((p) => !p.includes(" "))
@@ -113,6 +134,7 @@ test("a built project with assets answers as celld does", async ({ page }) => {
   for (const [i, path] of paths.entries()) {
     const want = golden.find((s: { request: string }) => s.request === `GET ${path}`);
     expect(r.out[0][i].status, path).toBe(want.status);
+    expect(r.out[0][i].etag, path).toBe(want.headers.etag);
   }
 });
 
@@ -132,7 +154,10 @@ test("a built project importing .wasm, Text and Data files", async ({ page }) =>
 test("Worker Loader code runs in the package's own isolate worker", async ({ page }) => {
   const url = await build(page, "isolation-api", "conformance/projects/isolation-api");
   const golden = JSON.parse(
-    readFileSync(join(PKG, "conformance/golden/isolation-api.json"), "utf8"),
+    readFileSync(
+      join(PKG, "conformance", goldenDir("isolation-api"), "isolation-api.json"),
+      "utf8",
+    ),
   ).transcript;
   const r = await load(page, url, [["/"]]);
   expect(r.out[0][0].status).toBe(200);
@@ -152,6 +177,30 @@ test("a loaded Worker that replaces postMessage and location keeps answering fro
       { n: 2, href: "https://example.test/" },
     ],
   });
+});
+
+test("an exception a loaded Worker's timer throws stays in its isolate, which lives on", async ({
+  page,
+}) => {
+  const url = await build(page, "isolate-uncaught", "e2e-browser/projects/isolate-uncaught");
+  const r = await load(page, url, [["/"]]);
+  expect(r.out[0][0].status).toBe(200);
+  expect(JSON.parse(r.out[0][0].body)).toEqual({ first: "1", second: "2" });
+});
+
+test("a deleted facet of a loaded class starts empty again, in workerd's storage format", async ({
+  page,
+}) => {
+  const url = await build(
+    page,
+    "isolate-facet-delete",
+    "e2e-browser/projects/isolate-facet-delete",
+  );
+  for (const format of ["workerd", "celld"] as const) {
+    const r = await load(page, url, [["/"]], { format });
+    expect(r.out[0][0].status, format).toBe(200);
+    expect(JSON.parse(r.out[0][0].body), format).toEqual([1, 2, 1]);
+  }
 });
 
 test("an import() in code a loaded Worker builds with Function resolves against its modules", async ({

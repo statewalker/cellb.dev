@@ -55,6 +55,16 @@ export type InvocationEvent =
   | { type: "queue"; queueName: string; batchSize: number }
   | { type: "hibernatableWebSocket" };
 
+/**
+ * How an invocation that lasts beyond its handler's result ends (a request answered with a
+ * WebSocket lasts until the session does): its outcome, and the uncaught exception it reports.
+ */
+export interface InvocationEnd {
+  outcome: string;
+  /** Reported as the invocation's exception (an event of the root span and a log record). */
+  error?: unknown;
+}
+
 export interface InvocationOptions {
   /** `service.name`: the Worker's name. */
   service: string;
@@ -128,10 +138,26 @@ export function outsideSpans<R>(fn: () => R): R {
   return store ? store.run(undefined as unknown as Current, fn) : fn();
 }
 
+// The span of a caller on another node (workerd's `startEvent.userSpanContext`), for the call
+// it makes here: one store per realm too.
+const REMOTE_KEY = Symbol.for("cellb.telemetry.remoteParent");
+const remoteRealm = globalThis as unknown as Record<symbol, Store<unknown> | null | undefined>;
+if (remoteRealm[REMOTE_KEY] === undefined) remoteRealm[REMOTE_KEY] = makeStore() ?? null;
+const remoteStore = (remoteRealm[REMOTE_KEY] ?? undefined) as Store<SpanContext> | undefined;
+
+/**
+ * Runs `fn` as code called from span `parent` of another node, whose trace the calls `fn` makes
+ * continue (a cluster peer's `startEvent.userSpanContext`, statewalker/cellb.dev#515).
+ */
+export function withRemoteParent<R>(parent: SpanContext | undefined, fn: () => R): R {
+  return parent && remoteStore ? remoteStore.run(parent, fn) : fn();
+}
+
 /** The current span as the trace a call continues. */
 export function currentSpanContext(): SpanContext | undefined {
   const c = currentSpan();
-  return c && { traceId: c.invocation.traceId, spanId: c.spanId, flags: c.invocation.flags };
+  if (c) return { traceId: c.invocation.traceId, spanId: c.spanId, flags: c.invocation.flags };
+  return remoteStore?.getStore();
 }
 
 /**
@@ -195,18 +221,35 @@ export class Telemetry {
   /**
    * Runs one invocation: `run` gets the invocation and returns the handler's result; `outcome`
    * reads from the result what the root span reports (a fetch's status). A thrown error is the
-   * invocation's exception: its outcome is `exception`, and the error is thrown on.
+   * invocation's exception: its outcome is `exception`, and the error is thrown on. When the
+   * invocation lasts beyond the result (a request answered with a WebSocket lasts as long as
+   * the session), `outcome` returns a promise of how it ends: the result is returned at once,
+   * and the invocation ends when the promise settles.
    */
   async invocation<T>(
     opts: InvocationOptions,
     run: (invocation: Invocation) => Promise<T>,
-    outcome?: (result: T, root: Attributes) => void,
+    outcome?: (result: T, root: Attributes) => void | Promise<InvocationEnd>,
   ): Promise<T> {
     const inv = new Invocation(this, opts);
     try {
       const result = await inv.runIn(inv.current, () => run(inv));
-      outcome?.(result, inv.rootAttributes);
-      inv.end("ok");
+      const later = outcome?.(result, inv.rootAttributes);
+      if (later)
+        later
+          .then(
+            (end) => {
+              if (end.error !== undefined) inv.exception(end.error);
+              inv.end(end.outcome);
+            },
+            (e) => {
+              inv.exception(e);
+              inv.end("exception");
+            },
+          )
+          // Nothing waits for it: what fails in the telemetry is not the Worker's.
+          .catch(() => {});
+      else inv.end("ok");
       return result;
     } catch (e) {
       inv.exception(e);
@@ -223,7 +266,6 @@ interface OpenSpan {
   start: bigint;
   sequenceNumber: number;
   events: OtlpSpan["events"];
-  lastExceptionMessage?: string;
 }
 
 export class Invocation {
@@ -327,12 +369,12 @@ export class Invocation {
   exception(e: unknown): void {
     const info = errorInfoOf(e);
     const now = this.telemetry.now();
-    const attributes = new Attributes()
-      .push("exception.type", info.name)
-      .push("exception.message", info.message);
-    if (info.stack !== undefined) attributes.push("exception.stacktrace", info.stack);
+    // Each only when not empty (workerd 1.20261217's span and log buffers).
+    const attributes = new Attributes();
+    if (info.name !== "") attributes.push("exception.type", info.name);
+    if (info.message !== "") attributes.push("exception.message", info.message);
+    if (info.stack) attributes.push("exception.stacktrace", info.stack);
     this.#root.events.push({ time: now, name: "exception", attributes: attributes.list });
-    this.#root.lastExceptionMessage = info.message;
     this.#addLog(this.current.id, "error", { string: info.message }, attributes, "exception");
   }
 
@@ -377,16 +419,15 @@ export class Invocation {
 
   #write(span: OpenSpan, end: bigint, attributes: Attributes, status?: OtlpSpan["status"]) {
     const isRoot = span === this.#root;
-    addUrlAttributes(attributes);
     attributes.setDefaults(this.#defaults);
     attributes.set("cloudflare.invocation.sequence.number", span.sequenceNumber);
     let resolved = status;
     let errorType: string | undefined;
     if (!resolved || resolved.code === StatusCode.Unset) {
       errorType = derivedErrorType(attributes, isRoot);
-      if (span.lastExceptionMessage !== undefined)
-        resolved = { message: span.lastExceptionMessage, code: StatusCode.Error };
-      else if (errorType !== undefined)
+      // An exception sets no status of its own (workerd 1.20261217): an uncaught one ends the
+      // invocation with outcome `exception`, which gives ERROR with no message.
+      if (errorType !== undefined)
         resolved = { message: resolved?.message ?? "", code: StatusCode.Error };
     }
     if (errorType !== undefined) attributes.push("error.type", errorType);
@@ -463,7 +504,8 @@ function describeInvocation(a: Attributes, event: InvocationEvent) {
   switch (event.type) {
     case "fetch": {
       a.push("http.request.method", event.request.method);
-      a.push("url.full", event.request.url);
+      setUrlTags(a, event.request.url);
+      a.push("network.protocol.name", "http");
       // Header names lower-case and in order; only these, the rest may carry credentials.
       const headers = [...event.request.headers].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
       for (const [name, value] of headers) {
@@ -515,24 +557,26 @@ function derivedErrorType(a: Attributes, isRoot: boolean): string | undefined {
   return status >= 400 ? String(status) : undefined;
 }
 
-/** `add_url_attributes`: what `url.full` implies, keeping what the span already has. */
-export function addUrlAttributes(a: Attributes): void {
-  const full = a.string("url.full");
-  if (full === undefined) return;
+/**
+ * workerd's `setUrlTags` (io/span-url-tags.c++): `url.full` and, for an absolute URL, the parts
+ * it is made of, set where the runtime tags a span with a URL. workerd 1.20261217 no longer
+ * derives them from `url.full` when a span closes.
+ */
+export function setUrlTags(a: Attributes, full: string): Attributes {
+  a.push("url.full", full);
   let url: URL;
   try {
     url = new URL(full);
   } catch {
-    return;
+    return a;
   }
-  const scheme = url.protocol.replace(/:$/, "");
-  a.setDefault("url.scheme", scheme);
-  a.setDefault("server.address", url.hostname);
-  if (url.port !== "") a.setDefault("server.port", Number(url.port));
-  a.setDefault("url.path", url.pathname);
-  if (scheme === "http" || scheme === "https") a.setDefault("network.protocol.name", "http");
-  const query = url.search.replace(/^\?/, "");
-  if (query !== "") a.setDefault("url.query", query);
+  a.push("url.scheme", url.protocol.replace(/:$/, ""));
+  a.push("server.address", url.hostname);
+  // `port` is "" for the scheme's default, as workerd's OMITTED.
+  if (url.port !== "") a.push("server.port", Number(url.port));
+  a.push("url.path", url.pathname);
+  if (url.search.length > 1) a.push("url.query", url.search.slice(1));
+  return a;
 }
 
 // --- subrequests (the caller's side) -------------------------------------------------------
@@ -542,8 +586,8 @@ export function fetchSpanAttributes(req: Request): Attributes {
   const a = new Attributes()
     .push("network.protocol.name", "http")
     .push("network.protocol.version", "HTTP/1.1")
-    .push("http.request.method", req.method)
-    .push("url.full", req.url);
+    .push("http.request.method", req.method);
+  setUrlTags(a, req.url);
   const h = req.headers;
   const ua = h.get("user-agent");
   if (ua !== null) a.push("user_agent.original", ua);
@@ -554,8 +598,13 @@ export function fetchSpanAttributes(req: Request): Attributes {
   return a;
 }
 
-/** The response's attributes of an outgoing `fetch`. */
-export function fetchResponseAttributes(res: Response, a: Attributes): void {
+/**
+ * The response's attributes of an outgoing `fetch`: none for a request asking for a WebSocket
+ * (`Upgrade: websocket`), whatever it is answered with, as workerd's api/http.c++ takes its
+ * WebSocket path there and tags nothing.
+ */
+export function fetchResponseAttributes(res: Response, a: Attributes, req?: Request): void {
+  if (req?.headers.get("upgrade")?.toLowerCase() === "websocket") return;
   a.push("http.response.status_code", res.status);
   const length = res.headers.get("content-length");
   if (length !== null && /^\d+$/.test(length)) a.push("http.response.body.size", Number(length));

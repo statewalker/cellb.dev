@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import { bundleProjectForBrowser } from "../conformance/browser-bundle.ts";
 import { s3ObjectStore } from "../src/index.ts";
 import { freePorts } from "../test/free-port.ts";
+import { untilReady } from "../test/process-ready.ts";
 
 // A real celld fleet node and cellb IN CHROMIUM (SQLite WASM on OPFS) share one S3
 // bucket (a local RustFS, reached from the page through the dev server's /s3 proxy): cells
@@ -53,11 +54,14 @@ async function celldNode(prefix: string): Promise<{ p: ChildProcess; base: strin
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 150 && !log.includes("readiness is open"); i++)
-    await new Promise((r) => setTimeout(r, 200));
-  if (!log.includes("readiness is open")) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => log.includes("readiness is open"),
+  );
+  if (why) {
     p.kill("SIGKILL");
-    throw new Error(`celld node did not start:\n${log.slice(-1500)}`);
+    throw new Error(`celld node did not start (${why}):\n${log.slice(-1500)}`);
   }
   return { p, base: `http://127.0.0.1:${at}` };
 }
@@ -103,6 +107,7 @@ async function roundTrip(
       prefix,
       ...KEYS,
       node: `chromium-${prefix}`,
+      format: "celld", // celld's fleet: the format celld itself keeps (deprecated in CellB)
     },
   });
   expect(r.ok, r.error).toBe(true);

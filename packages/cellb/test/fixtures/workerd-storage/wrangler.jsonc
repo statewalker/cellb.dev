@@ -1,0 +1,7 @@
+{
+  "name": "store",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "kv_namespaces": [{ "binding": "KV", "id": "ns1" }, { "binding": "OTHER" }],
+  "queues": { "producers": [{ "binding": "Q", "queue": "jobs" }] }
+}

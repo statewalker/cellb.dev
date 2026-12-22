@@ -1,0 +1,12 @@
+{
+  "name": "fmt",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [{ "name": "C", "class_name": "Counter" }, { "name": "S", "class_name": "SqlOnly" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter", "SqlOnly"] }],
+  "kv_namespaces": [{ "binding": "KV", "id": "kv-1" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "db", "database_id": "db-1" }],
+  "r2_buckets": [{ "binding": "B", "bucket_name": "bucket" }]
+}

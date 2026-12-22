@@ -159,6 +159,7 @@ describe("P13 storage under the Agents SDK's write pattern", () => {
     await stub.add("1");
     expect(await stub.count()).toBe(1);
     await runInDurableObject(stub, async (_i, ctx) => {
+      ctx.storage.kv.put("k", 1); // _cf_KV exists from here on
       expect(() => ctx.storage.sql.exec("SELECT * FROM _cf_KV")).toThrow(/is prohibited/);
     });
     await runtime.close();

@@ -1,0 +1,8 @@
+{
+  // node:timers' timers whose callback throws (statewalker/cellb.dev#594): logged as the Worker's
+  // uncaught exception, as workerd runs them on its timers.
+  "name": "node-timers-module",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"]
+}

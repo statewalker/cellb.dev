@@ -1,0 +1,22 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /global-this-process",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["globalThis tick", "self tick 1"],
+        "same": [true, true],
+        "shadowed": true,
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: globalThis tick boom",
+            "cancelable": false
+          }
+        ]
+      }
+    }
+  ]
+}

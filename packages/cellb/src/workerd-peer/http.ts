@@ -6,8 +6,11 @@
  * (kj's flow control).
  */
 
+import { bodyLength, noteBodyLength } from "../ws/body-length.js";
 import { cellSocket } from "../ws/cell-socket.js";
+import { byteEntries, hostReasonBytes, utf8Bytes, utf8Text } from "../ws/fetch-text.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
+import { hostResponse, presentResponse, wireReason, withStatusText } from "../ws/workers-fetch.js";
 import { setPipeline } from "./rpc.js";
 import { ByteStream$Client, ByteStream$Server } from "./schema/capnp/compat/byte-stream.js";
 import {
@@ -130,6 +133,10 @@ function writeHeaders(list: { get(i: number): HttpHeader }, entries: [string, st
     }
   });
 }
+/**
+ * A peer's headers as a host Headers holds them: capnp's Text is the UTF-8 kj sends, a host
+ * Headers holds it one character per byte (fetch-text.ts, statewalker/cellb.dev#530).
+ */
 function readHeaders(list: { length: number; get(i: number): HttpHeader }): Headers {
   const out = new Headers();
   for (let i = 0; i < list.length; i++) {
@@ -142,21 +149,24 @@ function readHeaders(list: { length: number; get(i: number): HttpHeader }): Head
           c.which() === HttpHeader_Common_Which.COMMON_VALUE
             ? COMMON_VALUES[c.commonValue as number]
             : c.value;
-        if (name) out.append(name, value);
-      } else out.append(h.uncommon.name, h.uncommon.value);
+        if (name) out.append(name, utf8Bytes(value));
+      } else out.append(h.uncommon.name, utf8Bytes(h.uncommon.value));
     } catch {
       // a header the Fetch API refuses: dropped
     }
   }
   return out;
 }
-/** The headers to send (iteration yields each Set-Cookie on its own). */
+/**
+ * The headers to send (iteration yields each Set-Cookie on its own), as capnp's Text: the text
+ * whose UTF-8 the host holds.
+ */
 const sendable = (headers: Headers, upgrade = false): [string, string][] => {
   const out: [string, string][] = [];
-  headers.forEach((v, k) => {
-    // kj tells a WebSocket request by its Upgrade header.
-    if (!HOP.has(k) || (upgrade && (k === "upgrade" || k === "connection"))) out.push([k, v]);
-  });
+  // kj tells a WebSocket request by its Upgrade header.
+  for (const [k, v] of byteEntries(headers))
+    if (!HOP.has(k) || (upgrade && (k === "upgrade" || k === "connection")))
+      out.push([k, utf8Text(v)]);
   return out;
 };
 const isUpgrade = (h: Headers) => h.get("upgrade")?.toLowerCase() === "websocket";
@@ -312,19 +322,23 @@ export function fetchVia(http: HttpService$Client, req: Request): Promise<Respon
       async startResponse(params, results) {
         const r = params.response;
         const headers = readHeaders(r.headers);
-        const empty =
-          r.bodySize.which() === HttpResponse_BodySize_Which.FIXED && r.bodySize.fixed === 0n;
+        const fixed =
+          r.bodySize.which() === HttpResponse_BodySize_Which.FIXED ? r.bodySize.fixed : undefined;
+        const empty = fixed === 0n;
         const nullBody = [101, 204, 205, 304].includes(r.statusCode);
         const { stream, server } = byteStreamInto();
         results.body = new ByteStream$Client(server);
         answered = true;
-        resolve(
-          new Response(nullBody ? null : empty ? "" : stream, {
-            status: r.statusCode,
-            statusText: r.statusText || undefined,
-            headers,
-          }),
-        );
+        const res = new Response(nullBody ? null : empty ? "" : stream, {
+          status: r.statusCode,
+          statusText: hostReasonBytes(utf8Bytes(r.statusText)),
+          headers,
+        });
+        // The length the peer announced: a server here frames the body with it (body-length.ts).
+        if (fixed !== undefined) noteBodyLength(res.body, Number(fixed));
+        // Its status text the reason phrase the peer sent, an empty one too (a workerd peer
+        // sends one for every response, statewalker/cellb.dev#274).
+        resolve(withStatusText(presentResponse(res), r.statusText));
       },
       async startWebSocket(params, results) {
         // The peer accepted the upgrade: a WebSocketPair whose server end is bridged to the
@@ -400,7 +414,8 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
         duplex: hasBody ? "half" : undefined,
       } as RequestInit);
       // The response is sent while this call's return waits for the body (kj's order).
-      const res = await handler(req);
+      // The bytes of the answer, which go out as text (capnp's UTF-8).
+      const res = hostResponse(await handler(req));
       const ws = (res as Response & { webSocket?: CfWebSocket | null }).webSocket;
       if (res.status === 101 && ws) {
         // The object accepted the upgrade: its end of the pair is bridged to the peer's socket.
@@ -424,14 +439,17 @@ export function httpService(handler: (req: Request) => Promise<Response>): HttpS
         return;
       }
       const out = sendable(res.headers);
-      const length = res.headers.get("content-length");
+      // The body's length where it is known, as workerd's `Response::send` gives it
+      // (`tryGetLength`), not the Worker's Content-Length.
+      const length = bodyLength(res.body);
       const start = context.startResponse((p) => {
         const resp: HttpResponse = p._initResponse();
         resp.statusCode = res.status;
-        if (res.statusText) resp.statusText = res.statusText;
+        // Its reason phrase, as workerd sends one (statewalker/cellb.dev#274).
+        const reason = wireReason(res);
+        if (reason) resp.statusText = utf8Text(reason);
         writeHeaders(resp._initHeaders(out.length), out);
-        if (res.body === null) resp.bodySize.fixed = 0n;
-        else if (length !== null) resp.bodySize.fixed = BigInt(length);
+        if (length !== undefined && length >= 0) resp.bodySize.fixed = BigInt(length);
         else resp.bodySize.unknown = true;
       });
       if (res.body === null) {

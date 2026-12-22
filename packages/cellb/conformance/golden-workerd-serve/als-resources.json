@@ -1,0 +1,33 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /resources/make",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "outside": "ok ran",
+        "runUndefined": "ok ran",
+        "exit": "ok ran",
+        "nestedUndefined": "ok ran",
+        "otherUndefined": "ok ran",
+        "afterAwait": "ok ran",
+        "afterRun": "ok ran"
+      }
+    },
+    {
+      "request": "GET /resources/use",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "outside": "ok ran",
+        "runUndefined": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "exit": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "nestedUndefined": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "otherUndefined": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "afterAwait": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "afterRun": "ok ran"
+      }
+    }
+  ]
+}

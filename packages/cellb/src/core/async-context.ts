@@ -78,3 +78,58 @@ export function asyncRoot(): AsyncRoot {
     }
   };
 }
+
+export interface AsyncSlot {
+  get(): unknown;
+  run<R>(value: unknown, fn: () => R): R;
+}
+
+/** A value that follows async context, where the platform has it (Node, or AsyncContext). */
+export function asyncSlot(name: string): AsyncSlot | undefined {
+  const hooks = (
+    globalThis as { process?: { getBuiltinModule?(id: string): unknown } }
+  ).process?.getBuiltinModule?.("node:async_hooks") as
+    | {
+        AsyncLocalStorage?: new () => {
+          getStore(): unknown;
+          run<R>(store: unknown, fn: () => R): R;
+        };
+      }
+    | undefined;
+  if (hooks?.AsyncLocalStorage) {
+    const als = new hooks.AsyncLocalStorage();
+    return { get: () => als.getStore(), run: (v, fn) => als.run(v, fn) };
+  }
+  const native = nativeAsyncContext();
+  if (native) {
+    const v = new native.Variable<unknown>({ name });
+    return { get: () => v.get(), run: (value, fn) => v.run(value, fn) };
+  }
+  return undefined;
+}
+
+/**
+ * A value set for the synchronous part of `run()` only: where the platform has no async context
+ * (a browser without AsyncContext), what runs synchronously inside `run()` — an event handler up
+ * to its first `await`, a blockConcurrencyWhile() callback up to its own — is still known, and
+ * `get()` is undefined everywhere else (unknown, not "none"). One per name and realm, so the
+ * copies of cellb's modules a browser realm loads share it.
+ */
+export function syncSlot(name: string): AsyncSlot {
+  const key = Symbol.for(`cellb.syncSlot.${name}`);
+  const realm = globalThis as Record<symbol, { value: unknown } | undefined>;
+  realm[key] ??= { value: undefined };
+  const cell = realm[key];
+  return {
+    get: () => cell.value,
+    run(value, fn) {
+      const prev = cell.value;
+      cell.value = value;
+      try {
+        return fn();
+      } finally {
+        cell.value = prev;
+      }
+    },
+  };
+}

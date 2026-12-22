@@ -19,12 +19,10 @@
 import { serveHttpInWorker, type WorkerHttpService } from "@statewalker/webrun-http-browser/sw";
 import { sahpoolOpener, wasmMemoryOpener } from "../adapters/wasm-sqlite.js";
 import type { CellRuntimeOptions } from "../core/runtime.js";
-import { shardOf } from "../core/shard.js";
 import { isIsolatePoolOf } from "../isolate/pool-name.js";
-import type { SyncSqlDriver } from "../ports.js";
 import { cellsHttpHandler } from "../transport/cells-http.js";
 import { CfWebSocket } from "../ws/server.js";
-import { handedOverError, handOverOf, shardOfCellFile } from "./browser-fragment-handovers.js";
+import { handedOverError, handOverOf } from "./browser-fragment-handovers.js";
 import { clearRemoval, pendingRemovals, removalEpoch } from "./browser-fragment-removals.js";
 import { browserProjectRuntime } from "./browser-host.js";
 import { throughRouter, upgradeOverPort } from "./browser-shards.js";
@@ -43,34 +41,19 @@ import {
   INTERNAL_ORIGIN,
 } from "./browser-tab-protocol.js";
 import { hostOf, linkEndpoint, linkTo } from "./fragment-routes.js";
+import {
+  ALARMS_FILE,
+  type MemoryDatabase,
+  mergeShardFiles,
+  splitShardFiles,
+  writeAlarmRows,
+} from "./fragment-shard-files.js";
 import type { ServicePlacement, ServiceResolver } from "./service-bindings.js";
 
 const CLOSE = "cellb:shard-close";
 
-/** The runtime's alarm index (core/alarms.ts): its cell key, and its file in a pool. */
+/** The runtime's alarm index (core/alarms.ts): its cell key (its file: `ALARMS_FILE`). */
 const ALARMS_DB = "__cellb/alarms";
-const ALARMS_FILE = "__cellb_alarms.sqlite";
-const ALARM_COLUMNS = "cell_key, class_name, id_hex, at";
-
-/** An alarm index's rows; closes the driver. */
-function alarmRows(index: SyncSqlDriver): unknown[][] {
-  try {
-    const exists = index.exec("SELECT 1 FROM sqlite_master WHERE name = 'alarms'", []).rows.length;
-    return exists ? index.exec(`SELECT ${ALARM_COLUMNS} FROM alarms`, []).rows : [];
-  } finally {
-    index.close();
-  }
-}
-
-/** Adds rows to an alarm index, made as core/alarms.ts makes it. */
-function writeAlarmRows(index: SyncSqlDriver, rows: unknown[][]): void {
-  index.exec(
-    "CREATE TABLE IF NOT EXISTS alarms (cell_key TEXT PRIMARY KEY, class_name TEXT, id_hex TEXT, at INTEGER)",
-    [],
-  );
-  for (const row of rows)
-    index.exec(`INSERT OR REPLACE INTO alarms (${ALARM_COLUMNS}) VALUES (?, ?, ?, ?)`, row);
-}
 
 interface Loaded {
   host: Awaited<ReturnType<typeof browserProjectRuntime>>;
@@ -166,10 +149,14 @@ export function serveFragmentShard(opts: {
       return { kind: "runtime", runtime: target.host.runtime };
     };
 
-  async function add(msg: FragmentShardAdd): Promise<string[]> {
+  /** Loads a fragment; answers what its runtime reports (`unsupported`, `warnings`). */
+  async function add(
+    msg: FragmentShardAdd,
+  ): Promise<{ unsupported: string[]; warnings: string[] }> {
     if (!init) throw new Error("the shard is not started");
     if (closing) throw new Error("the shard is closing");
-    if (fragments.has(msg.id)) return fragments.get(msg.id)?.host.unsupported ?? [];
+    const loaded = fragments.get(msg.id)?.host;
+    if (loaded) return { unsupported: loaded.unsupported, warnings: loaded.warnings };
     // Handed over (statewalker/cellb.dev#261): another host writes its objects now.
     const handedOver = await handOverOf(msg.id);
     if (handedOver) throw handedOverError(msg.id, handedOver);
@@ -184,12 +171,18 @@ export function serveFragmentShard(opts: {
       assetFiles: msg.assetFiles,
       ai: msg.ai,
       browser: msg.browser,
+      network: msg.network,
       sqlite3: await sqlite3(),
       // Its own namespace: a pool and a files directory of its own, in every shard.
       pool: `${FRAGMENTS_STORAGE}-${msg.id}-shard-${init.shard}`,
+      shardPools: Array.from(
+        { length: init.shards },
+        (_, i) => `${FRAGMENTS_STORAGE}-${msg.id}-shard-${i}`,
+      ),
       filesDir: `${FRAGMENTS_STORAGE}-${msg.id}-files-${init.shard}`,
       isolateScript: opts.isolateScript,
       ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
+      ...(init.format ? { format: init.format } : {}),
       route,
       services: servicesOf(msg.id),
     });
@@ -210,7 +203,7 @@ export function serveFragmentShard(opts: {
       host,
       handler: cellsHttpHandler(host.runtime, { passUpgrades: true }),
     });
-    return host.unsupported;
+    return { unsupported: host.unsupported, warnings: host.warnings };
   }
 
   async function remove(id: string): Promise<void> {
@@ -315,67 +308,54 @@ export function serveFragmentShard(opts: {
     }
   }
 
+  /** A database in this worker's memory, for the alarm indexes an export merges or splits. */
+  const memory = async () => {
+    const opener = wasmMemoryOpener((await sqlite3()) as never);
+    return () => opener(ALARMS_DB) as unknown as MemoryDatabase;
+  };
+
   /**
-   * Every shard's cell databases of fragment `id` (statewalker/cellb.dev#261): `[file name,
-   * bytes]`, the names `exportCells()` gives. Each shard keeps its own alarm index
-   * (`__cellb_alarms.sqlite`, the alarms of the objects it owns): the export holds one, every
-   * shard's rows in it, as a single runtime keeps it. Another runtime database in several shards'
-   * pools (the cron state) is taken from the lowest.
+   * Every shard's cell databases of fragment `id` (statewalker/cellb.dev#261): `[path, bytes]`,
+   * the names `exportFiles()` gives (workerd's layout's paths in workerd's format). Each shard's
+   * alarm index (`__cellb_alarms.sqlite`, or each namespace's `metadata.sqlite`) holds the
+   * alarms of the objects it owns: the export holds one, every shard's rows in it, as a single
+   * runtime keeps it (`mergeShardFiles`). Another runtime database in several shards' pools is
+   * taken from the lowest.
    */
   async function exportPools(msg: FragmentPoolsExport): Promise<[string, Uint8Array][]> {
-    const out = new Map<string, Uint8Array>();
-    let alarms: unknown[][] | undefined;
+    const shards: [string, Uint8Array][][] = [];
     for (let shard = 0; shard < msg.shards; shard++) {
       if (!(await poolExists(msg.id, shard))) continue;
       await withPool(msg.id, shard, (pool) => {
         if (!pool.exportFiles)
           throw new Error("this SQLite WASM build cannot export a pool's files");
-        // Each cell opened and closed first: SQLite rolls back a hot journal a crashed commit
-        // left, as the export leaves journals out. A file's name is its cell key's.
+        // Each database opened and closed first: SQLite rolls back a hot journal a crashed
+        // commit left, as the export leaves journals out. A flat name is its cell key's; a
+        // layout's path (`<uniqueKey>/<id>.sqlite`) is opened by its path.
         for (const [name] of pool.exportFiles())
-          if (name !== ALARMS_FILE) pool(name.slice(0, -".sqlite".length)).close();
-        for (const [name, bytes] of pool.exportFiles()) {
-          if (name === ALARMS_FILE) {
-            alarms = [...(alarms ?? []), ...alarmRows(pool(ALARMS_DB))];
-          } else if (bytes.byteLength && !out.has(name)) out.set(name, bytes); // empty: no data
-        }
+          if (name !== ALARMS_FILE && name.endsWith(".sqlite"))
+            (name.includes("/")
+              ? pool.openPath(name)
+              : pool(name.slice(0, -".sqlite".length))
+            ).close();
+        shards.push(pool.exportFiles());
       });
     }
-    if (alarms?.length) {
-      const index = wasmMemoryOpener((await sqlite3()) as never)(ALARMS_DB);
-      try {
-        writeAlarmRows(index, alarms);
-        out.set(ALARMS_FILE, (index as SyncSqlDriver & { image(): Uint8Array }).image());
-      } finally {
-        index.close();
-      }
-    }
-    return [...out];
+    return mergeShardFiles(shards, await memory());
   }
 
   /**
    * Writes exported cell databases into the pools of the shards that own them
-   * (`shardOfCellFile`), before the fragment is added; the alarm index's rows go to the index of
-   * the shard that owns each object. All are checked first: a pool that already holds cells is
+   * (`splitShardFiles`), before the fragment is added; each alarm's row goes to the index of the
+   * shard that owns its object. All are checked first: a pool that already holds cells is
    * refused unless `overwrite`, which replaces each target pool's cells.
    */
   async function importPools(msg: FragmentPoolsImport): Promise<string[]> {
-    const byShard = new Map<number, [string, Uint8Array][]>();
-    const alarmsByShard = new Map<number, unknown[][]>();
-    for (const file of msg.files) {
-      if (file[0] === ALARMS_FILE) {
-        // A copy in memory, read and closed by alarmRows.
-        const index = wasmMemoryOpener((await sqlite3()) as never)(ALARMS_DB);
-        (index as SyncSqlDriver & { restore(image: Uint8Array): void }).restore(file[1]);
-        for (const row of alarmRows(index)) {
-          const shard = shardOf(String(row[2]), msg.shards);
-          alarmsByShard.set(shard, [...(alarmsByShard.get(shard) ?? []), row]);
-        }
-        continue;
-      }
-      const shard = shardOfCellFile(file[0], msg.shards);
-      byShard.set(shard, [...(byShard.get(shard) ?? []), file]);
-    }
+    const { files: byShard, alarms: alarmsByShard } = splitShardFiles(
+      msg.files,
+      msg.shards,
+      await memory(),
+    );
     // Every shard's pool counts, not only those the files go to: a fragment with cells in any
     // shard is refused without `overwrite`, and with it every shard's old cells go, so no stale
     // object (or its alarm) is left beside the imported ones, as a Node import replaces the
@@ -394,12 +374,13 @@ export function serveFragmentShard(opts: {
               `fragment "${msg.id}" already has cells in shard ${shard}: pass { overwrite: true } to replace them`,
             );
         });
-    const written: string[] = [];
+    const written = new Set<string>();
     for (const shard of targets)
       await withPool(msg.id, shard, async (pool) => {
         if (!pool.importFiles)
           throw new Error("this SQLite WASM build cannot import a pool's files");
-        written.push(...(await pool.importFiles(byShard.get(shard) ?? [], { overwrite: true })));
+        for (const n of await pool.importFiles(byShard.get(shard) ?? [], { overwrite: true }))
+          written.add(n);
         const rows = alarmsByShard.get(shard);
         if (rows) {
           const index = pool(ALARMS_DB);
@@ -408,10 +389,10 @@ export function serveFragmentShard(opts: {
           } finally {
             index.close();
           }
-          written.push(ALARMS_FILE);
+          written.add(ALARMS_FILE);
         }
       });
-    return written;
+    return [...written];
   }
 
   // One message at a time: loading a fragment sets the realm's `cloudflare:workers` scope and
@@ -455,9 +436,9 @@ export function serveFragmentShard(opts: {
       }
       if (data?.type === FRAGMENT_ADD) {
         await applyPendingRemovals((data as FragmentShardAdd).id);
-        const unsupported = await add(data as FragmentShardAdd);
+        const { unsupported, warnings } = await add(data as FragmentShardAdd);
         disabled.delete((data as FragmentShardAdd).id);
-        return reply.postMessage({ ok: true, unsupported });
+        return reply.postMessage({ ok: true, unsupported, warnings });
       }
       if (data?.type === FRAGMENT_EXPORT) {
         const files = await exportPools(data as FragmentPoolsExport);

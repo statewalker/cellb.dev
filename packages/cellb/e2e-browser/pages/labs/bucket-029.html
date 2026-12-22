@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — CellB 0.29's data in a browser's LTX directory</title>
+<body>
+  <script type="module">
+    // The bucket-029 runner, cross-origin isolated (the dev server sends COOP/COEP for /labs/):
+    // an `ltx` directory's VFS calls its store worker through a SharedArrayBuffer.
+    window.__run029 = (job) =>
+      new Promise((resolve) => {
+        const w = new Worker(new URL("./bucket-029-worker.ts", import.meta.url), {
+          type: "module",
+        });
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => {
+          resolve(e.data);
+          w.terminate();
+        };
+        w.onerror = (e) => resolve({ ok: false, error: e.message });
+        w.postMessage(job, [port2]);
+      });
+    document.body.dataset.ready = String(crossOriginIsolated);
+  </script>
+</body>

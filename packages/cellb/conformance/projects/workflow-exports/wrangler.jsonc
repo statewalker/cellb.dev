@@ -1,0 +1,17 @@
+{
+  "name": "workflow-exports",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "workflows": [{ "binding": "FLOW", "name": "exports-flow", "class_name": "Flow" }],
+  "durable_objects": { "bindings": [{ "name": "OBJ", "class_name": "Obj" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Obj", "Unbound"] }],
+  "kv_namespaces": [{ "binding": "KV", "id": "workflow-exports-kv" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "exports", "database_id": "workflow-exports-db" }],
+  "r2_buckets": [{ "binding": "R2", "bucket_name": "workflow-exports-bucket" }],
+  "queues": {
+    "producers": [{ "binding": "QUEUE", "queue": "exports-work" }],
+    "consumers": [{ "queue": "exports-work", "max_batch_timeout": 1 }]
+  },
+  "triggers": { "crons": ["0 0 1 1 *"] },
+  "vars": { "MODE": "test", "LABEL": "exports" }
+}

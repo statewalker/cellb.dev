@@ -1,0 +1,105 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "timeout": {
+          "type": "object",
+          "constructor": "Timeout",
+          "members": [
+            "constructor",
+            "refresh",
+            "unref",
+            "ref",
+            "hasRef",
+            "close",
+            "@@dispose",
+            "@@toPrimitive"
+          ],
+          "own": [],
+          "json": "{}",
+          "number": "number",
+          "asText": true,
+          "hasRef": true,
+          "unref": true,
+          "afterUnref": false,
+          "ref": true,
+          "afterRef": true
+        },
+        "interval": {
+          "type": "object",
+          "constructor": "Timeout",
+          "members": [
+            "constructor",
+            "refresh",
+            "unref",
+            "ref",
+            "hasRef",
+            "close",
+            "@@dispose",
+            "@@toPrimitive"
+          ],
+          "own": [],
+          "json": "{}",
+          "number": "number",
+          "asText": true,
+          "hasRef": true,
+          "unref": true,
+          "afterUnref": false,
+          "ref": true,
+          "afterRef": true
+        },
+        "idsDiffer": true,
+        "clearedByObject": false,
+        "clearedByNumber": false,
+        "clearedByText": true,
+        "intervalByClearTimeout": false,
+        "timeoutByClearInterval": false,
+        "closed": false,
+        "kept": true,
+        "textDelay": true,
+        "longDelay": true,
+        "longInterval": true,
+        "refreshed": {
+          "fired": true,
+          "newNumber": true
+        },
+        "thisValue": true,
+        "args": ["a", 2],
+        "text": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"callback\" argument must be of type function. Received type string ('x')",
+          "isTypeError": true
+        },
+        "none": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"callback\" argument must be of type function. Received undefined",
+          "isTypeError": true
+        },
+        "object": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"callback\" argument must be of type function. Received an instance of Object",
+          "isTypeError": true
+        },
+        "number": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"callback\" argument must be of type function. Received type number (5)",
+          "isTypeError": true
+        },
+        "longText": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"callback\" argument must be of type function. Received type string ('aaaaaaaaaaaaaaaaaaaaaaaa...)",
+          "isTypeError": true
+        }
+      }
+    }
+  ]
+}

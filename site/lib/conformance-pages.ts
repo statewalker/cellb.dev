@@ -24,7 +24,8 @@ interface Example {
   needsServer: boolean;
   judge: "celld" | "workerd";
   knownGap?: string;
-  workerdDiffers?: string;
+  /** Why celld judges it: workerd cannot run the project. */
+  celldOnly?: string;
   workerdServe?: { agrees: boolean; why?: string };
   recorded: unknown;
 }
@@ -151,15 +152,15 @@ export default function generate(ctx: GenerateContext): GenerateResult {
       e.knownGap
         ? `:::caution[A known difference]\nThe answers below are expected to differ: ${e.knownGap}.\n:::\n`
         : "",
-      e.judge === "workerd"
-        ? `:::note[Judged by workerd]\nCellB follows workerd here on purpose, so the answers are compared with workerd's run of the same project, not celld's.${e.workerdDiffers ? ` The difference: ${e.workerdDiffers}.` : ""}\n:::\n`
+      e.judge === "celld"
+        ? `:::note[Judged by celld]\nworkerd cannot run this project${e.celldOnly ? `: ${e.celldOnly}` : ""}. Its answers are compared with celld 0.6.3's run of the same project.\n:::\n`
         : "",
       others.length
         ? `The same project, other requests: ${others.map((x) => `[${x.name}](/${BASE}/${x.name}/)`).join(", ")}.\n`
         : "",
       "## Run it in this tab",
       "",
-      `The button starts a Dedicated Worker that loads the project with \`loadProject\`, from the folder \`cellb build\` made when this site was built, and runs it on CellB with SQLite WASM on OPFS. Then it sends the requests below and puts each answer next to the one ${e.judge} gave to the same request.${e.seconds > 0 ? ` The run takes about ${e.seconds} s, as the script waits for timers to fire.` : ""}${e.needsServer ? " The project talks to a small reference server, which runs inside the worker here." : ""}`,
+      `The button starts a Dedicated Worker that loads the project with \`loadProject\`, from the folder \`cellb build\` made when this site was built, and runs it on CellB with SQLite WASM on OPFS. Then it sends the requests below and puts each answer next to the one ${e.judge} gave to the same request.${e.seconds > 0 ? ` The run takes about ${e.seconds} s, as the script waits for timers to fire.` : ""}${e.needsServer ? " `{wsserver}` stands for a WebSocket server on 127.0.0.1, where the recording's ran: CellB's internet service refuses loopback addresses by default, as `workerd serve`'s does." : ""}`,
       "",
       fence(
         `import { runPanel } from "@site/lib/conformance-run.ts";\nimport example from "@generated/data/${e.name}.json";\ndisplay(runPanel(example));`,

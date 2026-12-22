@@ -1,7 +1,11 @@
 import { sha256 as nobleSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import type { ObjectStore } from "./object-store.js";
-import { type ObjectAttributes, PreconditionFailedError } from "./object-store.js";
+import type { MultipartUploads, ObjectStore } from "./object-store.js";
+import {
+  type ObjectAttributes,
+  ObjectStoreRefusal,
+  PreconditionFailedError,
+} from "./object-store.js";
 
 /**
  * An S3-compatible bucket over fetch with AWS Signature V4 (WebCrypto): Amazon S3, R2,
@@ -68,10 +72,15 @@ const signingKey = (secret: string, day: string, region: string): Promise<Crypto
   }
   return k;
 };
-const uriEncode = (s: string, slash = true) =>
-  encodeURIComponent(s)
-    .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
-    .replace(slash ? /%2F/g : /$^/, "/");
+const uriEncode = (s: string, slash = true) => {
+  const encoded = encodeURIComponent(s).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  // (A pattern that matches nothing else, `/$^/`, matches the empty string: `?uploads=` was
+  // signed as `uploads=/`.)
+  return slash ? encoded.replace(/%2F/g, "/") : encoded;
+};
 
 export async function signV4(
   method: string,
@@ -124,7 +133,9 @@ export async function signV4(
 }
 
 // A browser may answer a GET from its HTTP cache (heuristic freshness), so a record read back
-// (own.json after a commit) could be an old copy. Workers reject the field without a flag.
+// (own.json after a commit) could be an old copy. Workers reject the field without a flag. Only
+// reads: fetch() sends `Cache-Control: no-cache` with it, which S3 would store as a written
+// object's Cache-Control.
 const noStore: RequestInit =
   (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent ===
   "Cloudflare-Workers"
@@ -147,12 +158,93 @@ export function s3ObjectStore(o: S3Options): ObjectStore {
     body?: Uint8Array,
   ) =>
     f(url, {
-      ...noStore,
+      ...(method === "GET" || method === "HEAD" ? noStore : {}),
       method,
       headers: await signV4(method, signed(url), headers, body, o),
       body: body as BodyInit | undefined,
     });
+  const objectUrl = (key: string, query: [string, string][] = []) => {
+    const url = new URL(`${base}/${uriEncode(full(key))}`);
+    for (const [k, v] of query) url.searchParams.set(k, v);
+    return url;
+  };
+  // Content headers as headers, user metadata as x-amz-meta-* (celld's R2 record is the
+  // ASCII-escaped JSON under x-amz-meta-celld-r2, workerd's under x-amz-meta-workerd-r2).
+  const described = (attrs: ObjectAttributes | undefined) => {
+    const headers: Record<string, string> = {};
+    for (const [field, header] of S3_HEADERS)
+      if (attrs?.[field]) headers[header] = attrs[field] as string;
+    for (const [name, value] of Object.entries(attrs?.metadata ?? {}))
+      headers[`x-amz-meta-${name.toLowerCase()}`] = value;
+    return headers;
+  };
+  // S3's multipart calls, as workerd's S3 client makes them (cluster/client.rs `S3Multipart`).
+  const uploads: MultipartUploads = {
+    async begin(key, attrs) {
+      const r = await call("POST", objectUrl(key, [["uploads", ""]]), described(attrs));
+      const xml = await r.text();
+      if (r.status !== 200) throw refusal("BEGIN", key, r.status, xml);
+      const id = unxml(/<UploadId>([^<]*)<\/UploadId>/.exec(xml)?.[1] ?? "");
+      if (!id) throw new Error(`S3 BEGIN ${key}: 200 without an UploadId`);
+      return id;
+    },
+    async part(key, upload, n, body) {
+      const url = objectUrl(key, [
+        ["partNumber", String(n)],
+        ["uploadId", upload],
+      ]);
+      const r = await call("PUT", url, {}, body);
+      if (r.status !== 200) throw refusal("PART", key, r.status, await r.text());
+      await r.body?.cancel();
+      const etag = unquote(r.headers.get("etag") ?? "");
+      if (!etag) throw new Error(`S3 PART ${key}: 200 without an ETag`);
+      return etag;
+    },
+    async complete(key, upload, parts) {
+      let xml = "<CompleteMultipartUpload>";
+      for (const [n, etag] of parts)
+        xml += `<Part><PartNumber>${n}</PartNumber><ETag>"${unquote(etag)}"</ETag></Part>`;
+      xml += "</CompleteMultipartUpload>";
+      const r = await call("POST", objectUrl(key, [["uploadId", upload]]), {}, enc.encode(xml));
+      const text = await r.text();
+      // S3 sends its 200 before it assembles the object: a failure to assemble it comes as an
+      // error in the body.
+      if (r.status !== 200 || text.includes("<Error>"))
+        throw refusal("COMPLETE", key, r.status, text);
+      // S3 answers the ETag in the body alone.
+      return r.headers.get("etag") || unxml(/<ETag>([^<]*)<\/ETag>/.exec(text)?.[1] ?? "");
+    },
+    async abort(key, upload) {
+      const r = await call("DELETE", objectUrl(key, [["uploadId", upload]]));
+      if (r.status === 200 || r.status === 204) return void (await r.body?.cancel());
+      throw refusal("ABORT", key, r.status, await r.text());
+    },
+    async parts(key, upload) {
+      const out: { part: number; etag: string; size: number }[] = [];
+      let marker: string | undefined;
+      for (;;) {
+        const query: [string, string][] = [["uploadId", upload]];
+        if (marker) query.push(["part-number-marker", marker]);
+        const r = await call("GET", objectUrl(key, query));
+        const xml = await r.text();
+        if (r.status !== 200) throw refusal("PARTS", key, r.status, xml);
+        for (const m of xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+          const text = (name: string) =>
+            unxml(new RegExp(`<${name}>([^<]*)</${name}>`).exec(m[1])?.[1] ?? "");
+          const part = Number.parseInt(text("PartNumber"), 10);
+          if (!Number.isInteger(part)) continue;
+          out.push({ part, etag: unquote(text("ETag")), size: Number(text("Size")) || 0 });
+        }
+        if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) return out;
+        marker = unxml(
+          /<NextPartNumberMarker>([^<]*)<\/NextPartNumberMarker>/.exec(xml)?.[1] ?? "",
+        );
+        if (!marker) throw new Error(`S3 PARTS ${key}: truncated without a marker`);
+      }
+    },
+  };
   return {
+    uploads,
     async get(key) {
       const r = await call("GET", new URL(`${base}/${uriEncode(full(key))}`));
       if (r.status === 404) return undefined;
@@ -176,37 +268,36 @@ export function s3ObjectStore(o: S3Options): ObjectStore {
       };
     },
     async put(key, body, cond, attrs) {
-      const headers: Record<string, string> = {};
-      // Content headers as headers, user metadata as x-amz-meta-* (celld's R2 record is
-      // the ASCII-escaped JSON under x-amz-meta-celld-r2).
-      for (const [field, header] of S3_HEADERS)
-        if (attrs?.[field]) headers[header] = attrs[field] as string;
-      for (const [name, value] of Object.entries(attrs?.metadata ?? {}))
-        headers[`x-amz-meta-${name.toLowerCase()}`] = value;
+      const headers = described(attrs);
       if (cond?.ifNoneMatch) headers["if-none-match"] = "*";
       if (cond?.ifMatch !== undefined) headers["if-match"] = cond.ifMatch;
       const r = await call("PUT", new URL(`${base}/${uriEncode(full(key))}`), headers, body);
       // 409: a concurrent conditional write on some stores (R2, S3) — also a lost race.
       if (r.status === 412 || r.status === 409) throw new PreconditionFailedError(key);
-      if (!r.ok) throw new Error(`S3 PUT ${key}: ${r.status} ${await r.text()}`);
+      // A refusal (MetadataTooLarge, EntityTooLarge…) with S3's code, which R2 answers as is.
+      if (!r.ok) throw refusal("PUT", key, r.status, await r.text());
       return r.headers.get("etag") ?? "";
     },
-    async list(prefix) {
+    async list(prefix, opts) {
       const keys: string[] = [];
+      const limit = opts?.limit;
       let token: string | undefined;
       do {
         const url = new URL(`${base}/`);
         url.searchParams.set("list-type", "2");
         url.searchParams.set("prefix", full(prefix));
+        if (limit !== undefined) url.searchParams.set("max-keys", String(Math.max(1, limit)));
         if (token) url.searchParams.set("continuation-token", token);
         const r = await call("GET", url);
         if (!r.ok) throw new Error(`S3 LIST ${prefix}: ${r.status} ${await r.text()}`);
         const xml = await r.text();
         for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g))
           keys.push(unxml(m[1]).slice(root.length));
-        token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
-          ? unxml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "")
-          : undefined;
+        token =
+          /<IsTruncated>true<\/IsTruncated>/.test(xml) &&
+          !(limit !== undefined && keys.length >= limit)
+            ? unxml(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "")
+            : undefined;
       } while (token);
       return keys.sort();
     },
@@ -215,6 +306,28 @@ export function s3ObjectStore(o: S3Options): ObjectStore {
       if (!r.ok && r.status !== 404) throw new Error(`S3 DELETE ${key}: ${r.status}`);
     },
   };
+}
+
+const unquote = (etag: string) => etag.replace(/^(W\/)?"+|"+$/g, "");
+
+/** The S3 statuses of the codes a multipart call may answer in a 200 (CompleteMultipartUpload). */
+const CODE_STATUS: Record<string, number> = {
+  NoSuchUpload: 404,
+  InvalidPart: 400,
+  InvalidPartOrder: 400,
+  EntityTooSmall: 400,
+  MalformedXML: 400,
+};
+
+/** An S3 error answer as a refusal: its status (or its code's, for a 200) and its `<Code>`. */
+function refusal(call: string, key: string, status: number, xml: string): ObjectStoreRefusal {
+  const code = unxml(/<Code>([^<]*)<\/Code>/.exec(xml)?.[1] ?? "");
+  const at = status === 200 ? (CODE_STATUS[code] ?? 500) : status;
+  return new ObjectStoreRefusal(
+    at,
+    code,
+    `S3 ${call} ${key}: ${status} ${code || xml.slice(0, 200)}`,
+  );
 }
 
 const unxml = (s: string) =>

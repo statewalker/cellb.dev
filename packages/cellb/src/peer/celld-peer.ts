@@ -7,9 +7,21 @@ import { toAnotherNode } from "../core/handles.js";
 import { DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { deserialize, serialize } from "../v8/serialize.js";
-import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
-import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
+import {
+  cellSocket,
+  disconnect,
+  failCellSocket,
+  offeredProtocols,
+  passClose,
+} from "../ws/cell-socket.js";
+import {
+  CellsResponse,
+  type CfWebSocket,
+  WEBSOCKET_MAX_MESSAGE_SIZE,
+  WebSocketPair,
+} from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
+import { hostResponse, incomingRequest, wireReason } from "../ws/workers-fetch.js";
 
 export { cellSocket, offeredProtocols };
 
@@ -199,7 +211,9 @@ const readBody = async (req: IncomingMessage, limit = Number.POSITIVE_INFINITY) 
 
 /** The cell a scope names, as a local stub of this runtime (undefined: not a class we host). */
 function stubFor(runtime: CellRuntime, scope: string, name: string | undefined): any {
-  const m = /^([^:]+):([0-9a-f]{64})$/.exec(scope);
+  // The id is the part after the last colon: a bundled service's storage name has colons of its
+  // own (`workerd-state:kv:KVNamespace`, core/workerd-state.ts).
+  const m = /^(.+):([0-9a-f]{64})$/.exec(scope);
   if (!m) return undefined;
   const binding = Object.entries(runtime.durableObjectBindings).find(
     ([, cls]) => cls === m[1],
@@ -225,8 +239,9 @@ function reply(
   status: number,
   headers: Record<string, string>,
   body?: Uint8Array | string,
+  reason?: string,
 ) {
-  res.writeHead(status, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
+  res.writeHead(status, reason, { [PEER_HEADERS.version]: PROTOCOL, ...headers });
   res.end(body);
 }
 const stale = (res: ServerResponse) =>
@@ -245,11 +260,6 @@ export interface CelldPeerServer {
 
 /** RFC 7230 `token`: what a subprotocol name may be. */
 
-/**
- * Answers a WebSocket upgrade on a Node server with a cell's 101: `open()` asks the runtime (a
- * Request with Upgrade), the cell's WebSocketPair end is bridged to the raw connection, framed
- * by `ws`. `failed` answers an error thrown by `open()`, `fail` any other refusal.
- */
 /** What bridgeUpgrade needs of a `ws` WebSocketServer (structural: the published declarations
  * must not need `@types/ws`). */
 export interface UpgradeServer {
@@ -262,55 +272,217 @@ export interface UpgradeServer {
   ): void;
 }
 
+/**
+ * Watches the frames a client sends on a socket (its raw bytes, before `ws` reads them) for those
+ * kj-http refuses by their header, in its order (http.c++ `receive()`): RSV2 or RSV3 set, RSV1 on
+ * a control or continuation frame, a control frame over 125 bytes, a payload larger than the
+ * room its message has left (`limit` less its earlier fragments; a control frame is counted
+ * against it, not taken from it), a continuation frame with no message to continue, a data
+ * frame while one is unfinished, a fragmented control frame. `refused` gets the first such frame
+ * (kj-http's close code and reason, and how many messages came before it), and the watch ends;
+ * so it does at a reserved opcode, which kj-http refuses only once it read the payload, and `ws`
+ * at once. Every frame kj-http refuses by its header, `ws` refuses too, but for one: a control
+ * frame larger than the room left (`ws` counts only data frames).
+ */
+function watchFrames(
+  limit: number,
+  refused: (code: number, reason: string, messages: number) => void,
+): (chunk: Buffer) => void {
+  const headLength = (h: Buffer) =>
+    h.length < 2 ? 2 : 2 + ({ 126: 2, 127: 8 }[h[1] & 0x7f] ?? 0) + (h[1] & 0x80 ? 4 : 0);
+  let head = Buffer.alloc(0);
+  let skip = 0;
+  let room = limit;
+  let fragmented = false;
+  let messages = 0;
+  let done = false;
+  return (chunk) => {
+    let at = 0;
+    while (!done && at < chunk.length) {
+      if (skip > 0) {
+        const n = Math.min(skip, chunk.length - at);
+        skip -= n;
+        at += n;
+        continue;
+      }
+      const take = Math.min(headLength(head) - head.length, chunk.length - at);
+      head = Buffer.concat([head, chunk.subarray(at, at + take)]);
+      at += take;
+      if (head.length < headLength(head)) continue;
+      const [first, second] = [head[0], head[1]];
+      const fin = (first & 0x80) !== 0;
+      const opcode = first & 0x0f;
+      const control = opcode >= 8;
+      const short = second & 0x7f;
+      const length =
+        short === 126
+          ? BigInt(head.readUInt16BE(2))
+          : short === 127
+            ? head.readBigUInt64BE(2)
+            : BigInt(short);
+      head = Buffer.alloc(0);
+      const refusal: [number, string] | undefined =
+        first & 0x30
+          ? [1002, "Received frame had RSV bits 2 or 3 set"]
+          : first & 0x40 && (control || opcode === 0)
+            ? [1002, "Received frame had RSV1 set on a control or continuation frame"]
+            : control && length > 125n
+              ? [1002, "Received control frame with payload larger than 125 bytes"]
+              : length > BigInt(room)
+                ? [1009, `Message is too large: ${length} > ${room}`]
+                : opcode === 0 && !fragmented
+                  ? [1002, "Unexpected continuation frame"]
+                  : !control && opcode !== 0 && fragmented
+                    ? [1002, "Missing continuation frame"]
+                    : control && !fin
+                      ? [1002, "Received fragmented control frame"]
+                      : undefined;
+      if (refusal) {
+        done = true;
+        refused(...refusal, messages);
+      } else if ((opcode > 2 && opcode < 8) || opcode > 10) done = true;
+      else {
+        skip = Number(length);
+        if (control) continue;
+        fragmented = !fin;
+        room = fin ? limit : room - skip;
+        if (fin) messages++;
+      }
+    }
+  };
+}
+
+/** The close code `ws` sent for a frame it refused (its `WS_ERR_*` code). */
+const refusalCode = (code: string | undefined): number =>
+  code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH" || code === "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"
+    ? 1009
+    : code === "WS_ERR_INVALID_UTF8"
+      ? 1007
+      : 1002;
+
+/**
+ * Answers a WebSocket upgrade on a Node server with a cell's 101: `open()` asks the runtime (a
+ * Request with Upgrade), the cell's WebSocketPair end is bridged to the raw connection, framed
+ * by `ws` (the server `wss` gives for the end's `maxMessageSize`, which it takes as its
+ * `maxPayload`). `failed` answers an error thrown by `open()`, `refused` an answer other than a
+ * 101 with a WebSocket, `broken` a 101 that cannot be bridged (default: as `failed`).
+ *
+ * A message larger than the end takes from the network is refused as kj-http refuses it: close
+ * 1009 `Message is too large: <frame> > <room left>` at the frame whose header goes past the
+ * limit, and the end fails with workerd's error (statewalker/cellb.dev#580); so does any other
+ * frame `ws` refuses, with its close code and description.
+ */
 export async function bridgeUpgrade(
-  wss: UpgradeServer,
+  wss: (maxPayload: number) => UpgradeServer,
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
   open: () => Promise<Response>,
-  failed: (e: unknown) => void,
-  fail: (status: number, body: string) => void,
+  failed: (e: unknown) => unknown,
+  refused: (answer: Response) => unknown,
+  broken: (e: unknown) => unknown = failed,
 ): Promise<void> {
   const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
   let res: Response & { webSocket?: CfWebSocket | null };
   try {
     res = await open();
   } catch (e) {
-    return failed(e);
+    await failed(e);
+    return;
   }
-  if (res.status !== 101 || !res.webSocket) return fail(res.status, await res.text());
+  if (res.status !== 101 || !res.webSocket) {
+    await refused(res);
+    return;
+  }
+  const limit = res.webSocket.maxMessageSize ?? WEBSOCKET_MAX_MESSAGE_SIZE;
   let cell: WebSocket;
   try {
     cell = cellSocket(res as Response & { webSocket: CfWebSocket }, protocols);
   } catch (e) {
-    return fail(400, String((e as Error)?.message ?? e));
+    await broken(e);
+    return;
   }
   const pending: (string | ArrayBuffer)[] = [];
   let isOpen = false;
-  wss.handleUpgrade(req, socket, head, (client) => {
+  // A frame the socket refused fails the cell's end once the messages before it went there.
+  let failure: [code: number, description: string] | undefined;
+  const fail = (code: number, description: string) => {
+    if (failure) return;
+    failure = [code, description];
+    if (isOpen) failCellSocket(cell, code, description);
+  };
+  wss(limit).handleUpgrade(req, socket, head, (client) => {
+    // The watch sees each chunk before `ws` does: a frame kj-http refuses is closed at once,
+    // with its reason, and fails the end once `ws` has handed on the messages before it (it
+    // emits those of a chunk as it reads it), with no message after them. `ws` refuses the frame
+    // as well, with an error event of its own, and reads no more (but for a control frame
+    // larger than the room left, which it takes: the socket is ended then).
+    let refusal: { code: number; reason: string; messages: number } | undefined;
+    let messages = 0;
+    socket.prependListener(
+      "data",
+      watchFrames(limit, (code, reason, before) => {
+        refusal = { code, reason, messages: before };
+        client.close(code, reason);
+        setImmediate(() => {
+          fail(code, reason);
+          socket.end();
+        });
+      }),
+    );
+    client.on("error", (e: Error & { code?: string }) =>
+      refusal
+        ? fail(refusal.code, refusal.reason)
+        : fail(refusalCode(e.code), e.message.replace(/^Invalid WebSocket frame: /, "")),
+    );
     cell.onopen = () => {
       isOpen = true;
       for (const m of pending.splice(0)) cell.send(m);
+      if (failure) failCellSocket(cell, ...failure);
     };
     client.on("message", (data: Buffer, isBinary: boolean) => {
+      messages++;
+      if (refusal && messages > refusal.messages) return;
       const m = isBinary ? (new Uint8Array(data).buffer as ArrayBuffer) : data.toString();
       if (isOpen) cell.send(m);
       else pending.push(m);
     });
     cell.onmessage = (ev: MessageEvent) =>
       client.send(ev.data instanceof ArrayBuffer ? Buffer.from(ev.data) : ev.data);
+    // Each close passes as workerd serve passes it (statewalker/cellb.dev#599): the client's to
+    // the Worker's end as it came (passClose), unless a frame the socket refused fails it, and
+    // the Worker's end's to the client: a frame without a code goes without one (1005), an end
+    // that went away without a close frame (its listener failed it) drops the connection (1006).
     client.on("close", (code: number, reason: Buffer) =>
-      cell.close(
-        code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000,
-        reason.toString(),
-      ),
+      refusal ? fail(refusal.code, refusal.reason) : passClose(cell, code, reason.toString()),
     );
-    cell.onclose = (ev: CloseEvent) =>
-      client.close(
-        ev.code >= 1000 && ev.code !== 1005 && ev.code !== 1006 ? ev.code : 1000,
-        ev.reason,
-      );
+    cell.onclose = (ev: CloseEvent) => closeAs(client, ev.code, ev.reason);
   });
+}
+
+/**
+ * Closes a `ws` connection as workerd closes the one an end it bridges closed with `code`
+ * (statewalker/cellb.dev#599): a frame without a code goes without one (1005), an end that went
+ * away without a close frame (its listener failed it, 1006) drops the connection.
+ */
+function closeAs(
+  ws: { close(code?: number, reason?: string): void; terminate(): void },
+  code: number,
+  reason: string,
+): void {
+  if (code === 1005) ws.close();
+  else if (wsSendsCode(code)) ws.close(code, reason);
+  // 1006, or a code RFC 6455 reserves (1016–2999, which workerd's end takes and sends as is,
+  // and a client fails the connection on): `ws` sends none of them, the connection fails here.
+  else ws.terminate();
+}
+
+/** The close codes `ws` puts in a close frame (its isValidStatusCode). */
+function wsSendsCode(code: number): boolean {
+  return (
+    (code >= 1000 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006) ||
+    (code >= 3000 && code <= 4999)
+  );
 }
 
 /**
@@ -349,12 +521,17 @@ export async function startCelldPeerServer(opts: {
       ? (req.url as string)
       : `http://${req.headers.host ?? "cell"}${req.url ?? "/"}`;
     try {
-      const r: Response = await stub.fetch(new Request(url, { method, headers, body }));
+      // The bytes of the object's answer: the UTF-8 of what it set (statewalker/cellb.dev#530).
+      const r: Response = hostResponse(
+        // A request that arrived: the stub hands a redirect back (statewalker/cellb.dev#532).
+        await stub.fetch(incomingRequest(new Request(url, { method, headers, body }))),
+      );
       const out: Record<string, string> = {};
       r.headers.forEach((v, k) => {
         if (k !== "content-length" && k !== "transfer-encoding" && k !== "connection") out[k] = v;
       });
-      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()));
+      // Its reason phrase as workerd sends it (statewalker/cellb.dev#274).
+      reply(res, r.status, out, new Uint8Array(await r.arrayBuffer()), wireReason(r));
     } catch (e) {
       if (notOwner(e)) return stale(res);
       reply(res, 500, { "content-type": "text/plain" }, String((e as Error)?.message ?? e));
@@ -429,7 +606,16 @@ export async function startCelldPeerServer(opts: {
   // A tunneled WebSocket (celld: the client's own handshake crosses the tunnel and the owner
   // answers it): the cell's 101 + webSocket is bridged to the raw connection, framed by `ws`.
   const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
+  const servers = new Map<number, UpgradeServer>();
+  const wss = (maxPayload: number) => {
+    let server = servers.get(maxPayload);
+    if (!server) {
+      // Text that is not UTF-8 is taken, as kj-http takes it (a client's own frames, from celld).
+      server = new WebSocketServer({ noServer: true, maxPayload, skipUTF8Validation: true });
+      servers.set(maxPayload, server);
+    }
+    return server;
+  };
   inner.do.on("upgrade", async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const fail = (status: number, body: string, extra: Record<string, string> = {}) => {
       const lines = [
@@ -461,17 +647,20 @@ export async function startCelldPeerServer(opts: {
       head,
       () =>
         stub.fetch(
-          withUpgrade(
-            new Request(url, { headers }),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
+          incomingRequest(
+            withUpgrade(
+              new Request(url, { headers }),
+              "websocket",
+              protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
+            ),
           ),
         ),
       (e) =>
         notOwner(e)
           ? fail(409, "stale route", { "x-cells-route-error": "stale-owner" })
           : fail(500, String((e as Error)?.message ?? e)),
-      fail,
+      async (refusal) => fail(refusal.status, await refusal.text()),
+      (e) => fail(400, String((e as Error)?.message ?? e)),
     );
   });
 
@@ -830,11 +1019,16 @@ export function celldPeers(opts: { store: ObjectStore; node: string }) {
         remote.on("message", (d: Buffer, isBinary: boolean) =>
           server.send(isBinary ? new Uint8Array(d) : d.toString()),
         );
-        const code = (c: number) => (c >= 1000 && c !== 1005 && c !== 1006 ? c : 1000);
+        // Each close passes as it was made, as between a Worker and its object on workerd
+        // (statewalker/cellb.dev#599): 1005 without a code, a dropped connection as a disconnect.
         server.addEventListener("close", (e) =>
-          remote.close(code((e as CloseEvent).code), (e as CloseEvent).reason),
+          closeAs(remote, (e as CloseEvent).code, (e as CloseEvent).reason),
         );
-        remote.on("close", (c: number, reason: Buffer) => server.close(code(c), reason.toString()));
+        remote.on("close", (c: number, reason: Buffer) => {
+          if (c === 1006) disconnect(server);
+          else if (c === 1005) server.close();
+          else server.close(c, reason.toString());
+        });
         return new CellsResponse(null, {
           status: 101,
           webSocket: client,

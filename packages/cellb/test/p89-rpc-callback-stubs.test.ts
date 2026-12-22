@@ -12,7 +12,7 @@ import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 // workerd's RpcStub.prototype, by which capnweb passes it on.
 
 const WORKER = `
-import { DurableObject, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
+import { DurableObject, RpcTarget, ServiceStub, WorkerEntrypoint } from "cloudflare:workers";
 const describe = (v) => ({
   type: typeof v,
   dup: typeof v?.dup,
@@ -156,7 +156,9 @@ export default {
       // RpcStub is the global, as in workerd (also exported by cloudflare:workers).
       prototypes: [
         Object.getPrototypeOf(await keeper.target()) === RpcStub.prototype,
-        Object.getPrototypeOf(keeper) === RpcStub.prototype,
+        // A Durable Object's stub is workerd's DurableObject, a Fetcher (ServiceStub), as workerd
+        // serve 1.20261217.1 answers: capnweb passes it on by instanceof ServiceStub.
+        keeper instanceof ServiceStub && Object.getPrototypeOf(keeper) !== RpcStub.prototype,
         await keeper.prototypeOf(callableTarget()),
         // A plain function's stub stays a function (capnweb passes it as a callback).
         await keeper.prototypeOf(() => 1),

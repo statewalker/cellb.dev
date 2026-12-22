@@ -2,17 +2,35 @@
  * The `cloudflare:workers` module for Worker code run by cellb (mapped by the
  * bundler / webrun-modules). Exposes the classes Workers code imports.
  */
+import {
+  brandWorkflowEntrypoint,
+  isExecutionContext,
+  workersBaseClass,
+} from "../core/durable-object.js";
+
 export { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
 
-/** Base class of Workflows (`class X extends WorkflowEntrypoint { run(event, step) }`). */
-export class WorkflowEntrypoint<Env = unknown> {
+/** The type of `WorkflowEntrypoint`: the constructor is `workersBaseClass`'s. */
+declare class WorkflowEntrypointClass<Env = unknown> {
   protected ctx: unknown;
   protected env: Env;
-  constructor(ctx: unknown, env: Env) {
-    this.ctx = ctx;
-    this.env = env;
-  }
+  constructor(ctx: unknown, env: Env);
 }
+
+/**
+ * Base class of Workflows (`class X extends WorkflowEntrypoint { run(event, step) }`). As
+ * workerd's, it takes an ExecutionContext (a handler's or an entrypoint's `ctx`) and an object
+ * (functions included), and refuses anything else with JSG's TypeError.
+ */
+export const WorkflowEntrypoint = workersBaseClass(
+  "WorkflowEntrypoint",
+  "WorkflowEntrypoint",
+  "ExecutionContext",
+  isExecutionContext,
+) as unknown as typeof WorkflowEntrypointClass;
+export type WorkflowEntrypoint<Env = unknown> = WorkflowEntrypointClass<Env>;
+// `ctx.exports` holds a Workflow class only as the Workflow declared of it (core/handles.ts).
+brandWorkflowEntrypoint(WorkflowEntrypoint);
 
 export { RpcTarget } from "../core/durable-object.js";
 

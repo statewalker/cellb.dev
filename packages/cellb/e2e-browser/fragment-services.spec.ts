@@ -70,7 +70,7 @@ for (const sameShard of [true, false])
     const { gamma, delta } = ids(sameShard);
     await openPool(page);
     await add(page, gamma, await fragment("gamma"));
-    expect(await add(page, delta, await fragment("delta", gamma))).toEqual({ unsupported: [] });
+    expect((await add(page, delta, await fragment("delta", gamma))).unsupported).toEqual([]);
 
     expect(await get(page, `${delta}/hello`)).toEqual({
       status: 200,

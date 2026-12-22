@@ -1,0 +1,7 @@
+{
+  // A new project: nodejs_compat (on by date from 2026-08-04) implies enable_nodejs_global_timers
+  // (from 2026-02-10), so the global timers are node:timers' (statewalker/cellb.dev#582).
+  "name": "global-timers",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

@@ -1,24 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { D1DatabaseObject, d1Fetcher } from "../src/bindings/d1.js";
 import { createCellRuntime } from "../src/index.js";
-import { simulatorFetcher } from "../src/miniflare-compat/simulator-fetcher.js";
-import { D1DatabaseObject } from "../src/miniflare-compat/vendored.js";
 import { nodeSqliteOpener } from "../src/node.js";
 // @ts-expect-error — generated JS bundles (scripts/vendor-miniflare.mjs), no .d.ts
 import makeD1Binding from "../vendor/miniflare/d1-api.js";
 
-// Hypothesis: a complete D1 binding needs NO new code — workerd's own TypeScript client
-// (src/cloudflare/internal/d1-api.ts) talks to Miniflare's D1 simulator object, both
-// unchanged, with the simulator running on cellb's synchronous SQLite.
+// A complete D1 binding: workerd's own TypeScript client (src/cloudflare/internal/d1-api.ts,
+// unchanged) talks to workerd's D1 object (src/workerd/server/d1/d1.js, ported as
+// src/bindings/d1.ts; Miniflare's simulator until statewalker/cellb.dev#274), on cellb's
+// synchronous SQLite.
 function setup() {
   const rt = createCellRuntime({
     worker: { D1DatabaseObject, default: {} },
     durableObjects: { D1_OBJECTS: { className: "D1DatabaseObject" } },
     openSql: nodeSqliteOpener(),
   });
-  return makeD1Binding({ fetcher: simulatorFetcher(rt.env.D1_OBJECTS as never, "db-main") });
+  return makeD1Binding({ fetcher: d1Fetcher(rt.env.D1_OBJECTS as never, "db-main") });
 }
 
-describe("P08b D1 = workerd's d1-api.ts client + Miniflare's D1 simulator, both unchanged", () => {
+describe("P08b D1 = workerd's d1-api.ts client + workerd's D1 object", () => {
   it("exec, prepare/bind/run, all, first, raw", async () => {
     const db = setup();
     await db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)");

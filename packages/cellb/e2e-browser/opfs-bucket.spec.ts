@@ -4,6 +4,8 @@ import { bundleProjectForBrowser } from "../conformance/browser-bundle.ts";
 // A browser host on a celld fleet bucket kept in OPFS (browser-host.ts, `bucket: { opfs }`): a
 // worker serves the cells, releases them on close, and the next worker — another "node" —
 // takes them over through celld's ownership protocol and continues from the LTX logs. No server.
+// celld's format (deprecated) is named: a new bucket is otherwise kept in workerd's
+// (opfs-bucket-workerd.spec.ts).
 test("cells, facets and R2 objects continue across browser nodes through an OPFS bucket", async ({
   page,
 }) => {
@@ -18,7 +20,7 @@ test("cells, facets and R2 objects continue across browser nodes through an OPFS
       scenario: name,
       paths,
       pool,
-      bucket: { opfs: fleet, node },
+      bucket: { opfs: fleet, node, format: "celld" },
     });
     expect(r.ok, r.error).toBe(true);
     return (r.answers as string[]).map((t) => JSON.parse(t));

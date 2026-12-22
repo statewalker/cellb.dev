@@ -63,7 +63,7 @@ export function instrumentGlobals(): { fetch: typeof fetch; uninstall(): void } 
         "fetch",
         fetchSpanAttributes(req),
         () => originalFetch(req),
-        fetchResponseAttributes,
+        (res, a) => fetchResponseAttributes(res, a, req),
       );
     };
     globalThis.fetch = tracedFetch as typeof fetch;

@@ -1,0 +1,6 @@
+{
+  // A new project: workerd has `Temporal` from 2026-12-01 (`temporal`, statewalker/cellb.dev#584).
+  "name": "global-temporal",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

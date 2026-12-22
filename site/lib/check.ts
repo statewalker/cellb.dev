@@ -20,20 +20,45 @@ const examples = new Map(
 
 /**
  * What an example does on purpose, as the browser reports it. workerd's worker-loader test
- * aborts dynamic workers (`abortIsolate()`, a `ctx.abort("self-destruct")`), and CellB logs each
- * abort; the sqlite module error comes from the same scenario, a known difference.
+ * aborts dynamic workers (`abortIsolate()`, a `ctx.abort("self-destruct")`, run by
+ * `wd-worker-loader` and its cases left out by `wd-worker-loader-gaps`), and CellB logs each
+ * abort; the sqlite module error comes from the gaps' scenario, a known difference.
  */
 const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
+  "wd-worker-loader": {
+    console: [/aborted its isolate/, /^Uncaught Error: self-destruct/],
+    pageError: [/^self-destruct$/],
+  },
+  // console-levels writes at each level on purpose, its errors among them (statewalker/cellb.dev#537).
+  "console-levels": {
+    console: [/^error line %d of %s 2 two$/, /^\{desk: a desk, drawers: /, /^the object errs$/],
+  },
+  // loader-own-flags' loaded Worker throws from an event listener on purpose: with its own
+  // spec_compliant_dispatch_exceptions it is reported as the Worker's uncaught exception, as on
+  // workerd (statewalker/cellb.dev#600), under the loaded Worker's label, which has a space.
+  "loader-own-flags": {
+    console: [/^\[cellb\] loaded Worker: Uncaught Error: listener boom/],
+  },
   "wd-worker-loader-gaps": {
     console: [/aborted its isolate/, /^Exception loading sqlite3 module/],
     pageError: [/^self-destruct$/],
   },
 };
 
+/**
+ * An exception that failed a request (d1's `exec()` of a statement split over lines,
+ * worker-details' throwing handlers): workerd serve logs it on its stderr and answers 500, and
+ * CellB logs the same line on the console (`reportUncaught`, in
+ * packages/cellb/src/core/worker-rejections.ts). The 500 is one of the answers compared, so the
+ * line is expected on every conformance page.
+ */
+const UNCAUGHT = /^\[cellb\] \S+: Uncaught /;
+
 export default async function check({ page, path, expect }: CheckContext) {
   if (path === "/") return checkCounterDemo(page);
   const example = examples.get(/^\/compatibility\/conformance\/([^/]+)\/$/.exec(path)?.[1] ?? "");
   if (!example) return;
+  expect("console", UNCAUGHT);
   for (const message of EXPECTED[example.name]?.console ?? []) expect("console", message);
   for (const message of EXPECTED[example.name]?.pageError ?? []) expect("page-error", message);
   await page.click(".cr-button");
@@ -50,7 +75,33 @@ export default async function check({ page, path, expect }: CheckContext) {
   const status = (await page.textContent("[data-run-status]")) ?? "";
   if (state === "failed") throw new Error(`${example.name}: ${status}`);
   if (state === "differs" && !example.knownGap)
-    throw new Error(`${example.name}: ${status} (not a known difference)`);
+    throw new Error(
+      `${example.name}: ${status} (not a known difference)\n${await differingLines(page)}`,
+    );
+}
+
+/**
+ * The lines of each answer that differs from the recorded one, the recorded line first, so a
+ * failed check says what CellB answered (the panel's rows: recorded, then CellB's).
+ */
+async function differingLines(page: Page): Promise<string> {
+  const rows = await page.$$eval(".cr-row", (rows) =>
+    rows
+      .filter((r) => r.querySelector(".cr-differs"))
+      .map((r) => ({
+        title: r.querySelector(".cr-row-title")?.textContent ?? "",
+        texts: [...r.querySelectorAll(".cr-pre")].map((p) => p.textContent ?? ""),
+      })),
+  );
+  const out: string[] = [];
+  for (const { title, texts } of rows) {
+    const [theirs = "", ours = ""] = texts.map((t) => t.split("\n"));
+    out.push(`  ${title}:`);
+    for (let i = 0; i < Math.max(theirs.length, ours.length); i++)
+      if (theirs[i] !== ours[i])
+        out.push(`    recorded: ${theirs[i] ?? ""}`, `    cellb:    ${ours[i] ?? ""}`);
+  }
+  return out.join("\n");
 }
 
 type Page = CheckContext["page"];

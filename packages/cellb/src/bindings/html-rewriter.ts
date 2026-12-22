@@ -5,6 +5,8 @@
  * fetch() in browsers — so importing the runtime costs nothing until a Worker rewrites HTML.
  * The streaming wrapper follows Miniflare 2's (packages/html-rewriter/src/rewriter.ts).
  */
+import { WorkersResponse } from "../ws/workers-fetch.js";
+
 type Handlers = Record<string, unknown>;
 interface RawRewriter {
   on(selector: string, handlers: Handlers): void;
@@ -77,12 +79,10 @@ export class HTMLRewriter {
         }
       },
     });
-    const headers = new Headers(response.headers);
-    headers.delete("content-length"); // the rewritten body has another length
-    return new Response(body.pipeThrough(stream), {
-      status: response.status,
-      statusText: response.statusText,
-      headers,
-    });
+    // workerd's Response, with the status, status text and headers of the one given
+    // (statewalker/cellb.dev#530).
+    const out = new WorkersResponse(body.pipeThrough(stream), response);
+    out.headers.delete("content-length"); // the rewritten body has another length
+    return out;
   }
 }

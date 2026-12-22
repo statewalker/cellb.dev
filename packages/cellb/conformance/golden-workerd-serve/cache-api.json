@@ -1,0 +1,2734 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /outside",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "open": {
+          "resolved": "object"
+        },
+        "match": {
+          "rejected": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "put": {
+          "thrown": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "delete": {
+          "rejected": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "matchNoArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'match' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        },
+        "putError": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache is unable to store an error response",
+            "type": "TypeError"
+          }
+        },
+        "putRelative": {
+          "thrown": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "putPost": {
+          "thrown": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "matchPost": {
+          "rejected": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "deleteMailto": {
+          "rejected": {
+            "name": "Error",
+            "message": "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/",
+            "type": "Error"
+          }
+        },
+        "storedNothing": "miss"
+      }
+    },
+    {
+      "request": "GET /basic",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bodyUsedRightAfterPut": true,
+        "put": {
+          "resolved": "undefined"
+        },
+        "immutable": {
+          "set": {
+            "name": "TypeError",
+            "message": "Can't modify immutable headers.",
+            "type": "TypeError"
+          },
+          "append": {
+            "name": "TypeError",
+            "message": "Can't modify immutable headers.",
+            "type": "TypeError"
+          },
+          "delete": {
+            "name": "TypeError",
+            "message": "Can't modify immutable headers.",
+            "type": "TypeError"
+          }
+        },
+        "cloneImmutable": {
+          "name": "TypeError",
+          "message": "Can't modify immutable headers.",
+          "type": "TypeError"
+        },
+        "clone": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "ok": true,
+        "bodyUsedBefore": false,
+        "match": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "bodyUsedAfter": true,
+        "shape": {
+          "cf": "undefined",
+          "webSocket": null,
+          "bodyType": "[object ReadableStream]",
+          "isResponse": true,
+          "proto": true
+        },
+        "again": "body",
+        "overwritten": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "two"
+        },
+        "binary": {
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "5"]
+          ],
+          "bytes": [0, 1, 2, 255, 128]
+        },
+        "formData": {
+          "lengthKnown": true,
+          "lengthIsBody": true,
+          "multipart": true
+        },
+        "stream": {
+          "resolved": "undefined"
+        },
+        "streamMatch": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"]
+          ],
+          "bodyNull": false,
+          "body": "abcd"
+        },
+        "empty": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "emptyText": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "noContent": {
+          "status": 204,
+          "statusText": "No Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "putMatched": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["x-key", "value"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "statusTexts": {
+          "notFound": {
+            "status": 404,
+            "statusText": "Not Found",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "x"
+          },
+          "empty": {
+            "status": 200,
+            "statusText": "",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "x"
+          },
+          "own": {
+            "status": 200,
+            "statusText": "Fine",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "x"
+          },
+          "ownNotFound": {
+            "status": 404,
+            "statusText": "Gone away",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "1"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "x"
+          },
+          "redirect": {
+            "status": 301,
+            "statusText": "Moved Permanently",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "0"],
+              ["location", "/x"]
+            ],
+            "bodyNull": false,
+            "body": ""
+          },
+          "teapot": "undefined"
+        },
+        "duplicateHeaders": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["age", "5"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/html"],
+            ["x-a", "2"],
+            ["x-b", "1, 3"]
+          ],
+          "bodyNull": false,
+          "body": "x"
+        }
+      }
+    },
+    {
+      "request": "GET /refusals",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "post": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to non-GET request.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "head": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to non-GET request.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "put": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to non-GET request.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "partial": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to a range request (206 Partial Content).",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "varyStar": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response with 'Vary: *' header.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "varyListStar": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response with 'Vary: *' header.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "varyStarInside": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response with 'Vary: *' header.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "error": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache is unable to store an error response",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "used": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Body has already been used. It can only be used once. Use tee() first if you need to read it twice.",
+            "type": "TypeError"
+          },
+          "bodyUsed": true
+        },
+        "locked": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "The ReadableStream has been locked to a reader.",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "webSocket": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Worker tried to return a WebSocket in a response to a request which did not contain the header \"Upgrade: websocket\".",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "failingBody": {
+          "rejected": {
+            "name": "RangeError",
+            "message": "boom",
+            "type": "RangeError"
+          },
+          "bodyUsed": true
+        },
+        "mailto": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+            "type": "TypeError"
+          },
+          "bodyUsed": true
+        },
+        "relative": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: /a",
+            "type": "TypeError"
+          },
+          "bodyUsed": false
+        },
+        "userinfo": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+            "type": "TypeError"
+          },
+          "bodyUsed": true
+        },
+        "noResponse": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "plainObject": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "noArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        },
+        "failingBodyMatch": "undefined",
+        "nothingStored": "undefined",
+        "notModified": {
+          "resolved": "undefined"
+        },
+        "notModifiedBodyUsed": false,
+        "notModifiedMatch": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "old"
+        },
+        "notModifiedNew": "miss",
+        "notModifiedNewAfter": "miss"
+      }
+    },
+    {
+      "request": "GET /storable",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "plainExpires": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "private": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "privateQuoted": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "noStore": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "noStoreUpper": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "noCache": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "noCacheValued": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "proxyRevalidate": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "mustRevalidate": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "must-revalidate"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "setCookie": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "privateSetCookie": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "privateSetCookieKept": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "public, max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "privateSetCookieUpper": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "status500": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "status404": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 404,
+            "statusText": "Not Found",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status410": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 410,
+            "statusText": "Gone",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status302": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 302,
+            "statusText": "Found",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status302NoAge": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 302,
+            "statusText": "Found",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "public"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status307": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 307,
+            "statusText": "Temporary Redirect",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status201": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "status299": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "status501": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 501,
+            "statusText": "Not Implemented",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "status503": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "pragma": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "pragmaWithCacheControl": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["pragma", "no-cache"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "maxAgeZero": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "maxAgeText": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "maxAgeEmpty": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age="],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "maxAgeQuoted": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=\"60\""],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "maxAgeSpaced": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "Max-Age = 60 , foo"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "maxAgeNoCache": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": "undefined"
+        },
+        "vary": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["vary", "Accept-Encoding"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "hopByHop": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"],
+              ["x-hop", "1"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "contentLength": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "transferEncoding": {
+          "put": {
+            "resolved": "undefined"
+          },
+          "match": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=60"],
+              ["cf-cache-status", "HIT"],
+              ["content-length", "4"],
+              ["content-type", "text/plain;charset=UTF-8"],
+              ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+              ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+            ],
+            "bodyNull": false,
+            "body": "body"
+          }
+        },
+        "twice": "undefined",
+        "twiceNoStoreFirst": "undefined",
+        "twicePrivateSetCookie": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "twicePrivateSetCookieFirst": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone none": "undefined",
+        "alone immutable": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "immutable"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone public": "undefined",
+        "alone sMaxAge": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "s-maxage=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone lastModified": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+            ["last-modified", "Tue, 13 Sep 2022 11:43:20 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone lastModifiedAfterDate": "undefined",
+        "alone expiresPast": "undefined",
+        "alone expiresZero": "undefined",
+        "alone expiresInvalid": "undefined",
+        "alone expiresImmutable": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "immutable"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "Tue, 13 Sep 2022 12:00:00 GMT"],
+            ["expires", "Tue, 13 Sep 2022 12:01:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone dateInvalid": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["date", "yesterday"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone age": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["age", "30"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "alone ageOver": "undefined",
+        "alone ageText": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["age", "x"],
+            ["cache-control", "max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "authorization": "undefined",
+        "authorizationPublic": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "public, max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "a"
+        },
+        "authorizationSMaxAge": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "s-maxage=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "a"
+        },
+        "authorizationMustRevalidate": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "must-revalidate, max-age=60"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "a"
+        },
+        "replace zero": "miss",
+        "replace noCache": "miss",
+        "replace noStore": "kept",
+        "replace private": "kept",
+        "replace unfresh": "miss",
+        "replace status500": "kept"
+      }
+    },
+    {
+      "request": "GET /conditional",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "inm": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "inmWeak": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "inmList": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "inmOther": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "inmUnquoted": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "inmEmpty": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "inmStar": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "ims": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "imsEqual": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "imsBefore": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "imsInvalid": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "imsObsolete": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "imsAsctime": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "inmOtherIms": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "head": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"thing\""],
+            ["last-modified", "Tue, 13 Sep 2022 12:00:00 GMT"]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "noEtagStar": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "weakStrong": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain;charset=UTF-8"],
+            ["etag", "W/\"w\""]
+          ],
+          "bodyNull": true,
+          "body": ""
+        }
+      }
+    },
+    {
+      "request": "GET /ranges",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "single": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-range", "bytes 2-4/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "234"
+        },
+        "suffix": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "3"],
+            ["content-range", "bytes 7-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "789"
+        },
+        "open": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "5"],
+            ["content-range", "bytes 5-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "56789"
+        },
+        "multi": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "282"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-3/10\r\n\r\n123\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 5-6/10\r\n\r\n56\r\n--workerd-boundary-<random>--"
+        },
+        "overlapping": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "287"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-5/10\r\n\r\n12345\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 3-7/10\r\n\r\n34567\r\n--workerd-boundary-<random>--"
+        },
+        "unsatisfiable": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "wholeSuffix": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "0123456789"
+        },
+        "longSuffix": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "0123456789"
+        },
+        "zeroSuffix": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "0123456789"
+        },
+        "zeroSuffixAndOne": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "1"],
+            ["content-range", "bytes 2-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "2"
+        },
+        "otherUnit": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "noEquals": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "empty": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "0123456789"
+        },
+        "spaces": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 1-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "12"
+        },
+        "partSpaces": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "280"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 1-2/10\r\n\r\n12\r\n--workerd-boundary-<random>\r\nContent-Type: text/plain\r\nContent-Range: bytes 4-4/10\r\n\r\n4\r\n--workerd-boundary-<random>--"
+        },
+        "noDash": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "nonDigit": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "plusSign": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "reversed": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "endBeyond": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 8-9/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "89"
+        },
+        "startAtEnd": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "emptyBoth": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "oneOfTwoBad": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "trailingComma": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "withIfNoneMatch": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": true,
+          "body": ""
+        },
+        "unsatisfiableWithIfNoneMatch": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "withIfRange": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "2"],
+            ["content-range", "bytes 1-2/10"],
+            ["content-type", "text/plain"],
+            ["etag", "\"e\""]
+          ],
+          "bodyNull": false,
+          "body": "12"
+        },
+        "multiWithoutType": {
+          "status": 206,
+          "statusText": "Partial Content",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "226"],
+            ["content-type", "multipart/byteranges; boundary=workerd-boundary-<random>"]
+          ],
+          "bodyNull": false,
+          "body": "--workerd-boundary-<random>\r\nContent-Range: bytes 0-0/4\r\n\r\n0\r\n--workerd-boundary-<random>\r\nContent-Range: bytes 2-3/4\r\n\r\n23\r\n--workerd-boundary-<random>--"
+        },
+        "ofEmpty": {
+          "status": 416,
+          "statusText": "Range Not Satisfiable",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-range", "bytes */0"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": ""
+        },
+        "suffixOfEmpty": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "0"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": ""
+        }
+      }
+    },
+    {
+      "request": "GET /methods",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "matchPost": "undefined",
+        "matchHead": "undefined",
+        "matchPostIgnore": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "matchHeadIgnore": {
+          "status": 200,
+          "statusText": "OK",
+          "type": "default",
+          "url": "",
+          "redirected": false,
+          "headers": [
+            ["cache-control", "max-age=3600"],
+            ["cf-cache-status", "HIT"],
+            ["content-length", "4"],
+            ["content-type", "text/plain;charset=UTF-8"]
+          ],
+          "bodyNull": false,
+          "body": "body"
+        },
+        "matchPostTruthy": 200,
+        "matchPostFalsy": "miss",
+        "deletePost": false,
+        "deleteHead": false,
+        "stillThere": 200,
+        "deletePostIgnore": true,
+        "gone": "miss",
+        "deleteAgain": false,
+        "deleteNever": false
+      }
+    },
+    {
+      "request": "GET /options",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "ignoreSearch": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "ignoreSearchFalse": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "ignoreSearchNull": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "ignoreSearchUndefined": {
+          "resolved": 200
+        },
+        "ignoreVary": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreVary' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "cacheName": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'cacheName' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "both": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "optionsNull": {
+          "resolved": 200
+        },
+        "optionsUndefined": {
+          "resolved": 200
+        },
+        "optionsArray": {
+          "resolved": 200
+        },
+        "optionsFunction": {
+          "resolved": 200
+        },
+        "optionsString": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'match' on 'Cache': parameter 2 is not of type 'CacheQueryOptions'.",
+            "type": "TypeError"
+          }
+        },
+        "optionsNumber": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'delete' on 'Cache': parameter 2 is not of type 'CacheQueryOptions'.",
+            "type": "TypeError"
+          }
+        },
+        "optionsBeforeRequest": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "optionsBeforeRelative": {
+          "rejected": {
+            "name": "Error",
+            "message": "The 'ignoreSearch' field on 'CacheQueryOptions' is not implemented.",
+            "type": "Error"
+          }
+        },
+        "stringOptionsBeforeRequest": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'match' on 'Cache': parameter 2 is not of type 'CacheQueryOptions'.",
+            "type": "TypeError"
+          }
+        },
+        "noArgsBeforeOptions": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'match' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /keys",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "exact": "frag",
+        "otherFragment": "miss",
+        "noFragment": "miss",
+        "noQuery": "miss",
+        "requestWithFragment": "frag",
+        "cacheKeyElsewhere": "ck",
+        "cacheKeyUrl": "miss",
+        "cacheKeyAsUrl": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: custom",
+            "type": "TypeError"
+          }
+        },
+        "emptyKeyByUrl": "empty-key",
+        "numberKeyByUrl": "number-key",
+        "byUrlObject": "url",
+        "byUrlString": "url",
+        "pathCase": "miss",
+        "hostCase": "host",
+        "dotted": "dotted",
+        "space": "space",
+        "explicitPort": "port",
+        "validity": {
+          "file:///x": {
+            "resolved": 200
+          },
+          "foo://bar/": {
+            "resolved": 200
+          },
+          "foo:bar": {
+            "rejected": {
+              "name": "TypeError",
+              "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+              "type": "TypeError"
+            }
+          },
+          "http://[::1]/": {
+            "resolved": 200
+          },
+          "http://a/%zz": {
+            "resolved": 200
+          },
+          "http://a/ä": {
+            "resolved": 200
+          },
+          "ws://a/": {
+            "resolved": 200
+          },
+          "http://a/#a b": {
+            "resolved": 200
+          },
+          "http://user@a/": {
+            "rejected": {
+              "name": "TypeError",
+              "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+              "type": "TypeError"
+            }
+          },
+          "http://:@a/": {
+            "resolved": 200
+          },
+          "https://a/?q=ä": {
+            "resolved": 200
+          },
+          "about:blank": {
+            "rejected": {
+              "name": "TypeError",
+              "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+              "type": "TypeError"
+            }
+          },
+          "data:text/plain,x": {
+            "rejected": {
+              "name": "TypeError",
+              "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+              "type": "TypeError"
+            }
+          },
+          "blob:https://a/x": {
+            "rejected": {
+              "name": "TypeError",
+              "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+              "type": "TypeError"
+            }
+          },
+          "http://a:8080/": {
+            "resolved": 200
+          },
+          "http://1.2.3.4/": {
+            "resolved": 200
+          },
+          "http://a_b/": {
+            "resolved": 200
+          },
+          "http://a/|": {
+            "resolved": 200
+          },
+          "http://a/{}": {
+            "resolved": 200
+          },
+          "http://a/^": {
+            "resolved": 200
+          },
+          "https://xn--caf-dma.example/": {
+            "resolved": 200
+          },
+          "https://café.example/": {
+            "resolved": 200
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /named",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "default": "d",
+        "one": "1",
+        "oneAgain": "1",
+        "two": "miss",
+        "empty": "d",
+        "namedDefault": "named default",
+        "defaultNotNamed": "miss",
+        "sameObject": false,
+        "defaultSame": true,
+        "emptyIsDefault": false,
+        "tooLong": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache name is too long.",
+            "type": "TypeError"
+          }
+        },
+        "tooLongUtf8": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache name is too long.",
+            "type": "TypeError"
+          }
+        },
+        "longest": {
+          "resolved": "object"
+        },
+        "noArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'open' on 'CacheStorage': parameter 1 is not of type 'string'.",
+            "type": "TypeError"
+          }
+        },
+        "openNull": {
+          "resolved": "object"
+        },
+        "openUndefined": {
+          "resolved": "object"
+        },
+        "openNumber": {
+          "resolved": "object"
+        },
+        "openObject": {
+          "resolved": "object"
+        },
+        "openSymbol": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot convert a Symbol value to a string",
+            "type": "TypeError"
+          }
+        },
+        "nullName": "null",
+        "undefinedName": "undefined",
+        "encoded": {
+          "\"café %41\"": "\"caf\\u00e9 %41\"",
+          "\"%41\"": "\"%41\"",
+          "\"A\"": "\"A\"",
+          "\"\\ud800\"": "\"\\ud800\"",
+          "\"a/b\"": "\"a/b\"",
+          "\"😀\"": "\"\\ud83d\\ude00\"",
+          "\"�\"": "miss"
+        },
+        "deleteOne": true,
+        "deleteTwo": false,
+        "deleteDefault": true,
+        "deleteDefaultAgain": false
+      }
+    },
+    {
+      "request": "GET /args",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "putObject": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: [object Object]",
+            "type": "TypeError"
+          }
+        },
+        "putNumber": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: 123",
+            "type": "TypeError"
+          }
+        },
+        "putNull": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: null",
+            "type": "TypeError"
+          }
+        },
+        "putUndefined": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: undefined",
+            "type": "TypeError"
+          }
+        },
+        "putOneArg": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "putUndefinedResponse": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "putNullResponse": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "putStringResponse": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'.",
+            "type": "TypeError"
+          }
+        },
+        "putNoArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'put' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        },
+        "matchObject": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: [object Object]",
+            "type": "TypeError"
+          }
+        },
+        "matchNull": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: null",
+            "type": "TypeError"
+          }
+        },
+        "matchNumber": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: 123",
+            "type": "TypeError"
+          }
+        },
+        "matchUndefined": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: undefined",
+            "type": "TypeError"
+          }
+        },
+        "matchNoArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'match' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        },
+        "matchSymbol": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot convert a Symbol value to a string",
+            "type": "TypeError"
+          }
+        },
+        "matchRelative": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: /a",
+            "type": "TypeError"
+          }
+        },
+        "matchMailto": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+            "type": "TypeError"
+          }
+        },
+        "deleteUndefined": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: undefined",
+            "type": "TypeError"
+          }
+        },
+        "deleteNoArgs": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Failed to execute 'delete' on 'Cache': parameter 1 is not of type 'Request or string'.",
+            "type": "TypeError"
+          }
+        },
+        "deleteRelative": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: /a",
+            "type": "TypeError"
+          }
+        },
+        "deleteMailto": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL. Cache API keys must be fully-qualified, valid URLs.",
+            "type": "TypeError"
+          }
+        },
+        "deletePostMailto": {
+          "resolved": false
+        },
+        "putErrorRelative": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache is unable to store an error response",
+            "type": "TypeError"
+          }
+        },
+        "putErrorPost": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cache is unable to store an error response",
+            "type": "TypeError"
+          }
+        },
+        "putUsedPost": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to non-GET request.",
+            "type": "TypeError"
+          }
+        },
+        "putUsedPartial": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response to a range request (206 Partial Content).",
+            "type": "TypeError"
+          }
+        },
+        "putUsedVary": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Cannot cache response with 'Vary: *' header.",
+            "type": "TypeError"
+          }
+        },
+        "putUsedRelative": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Invalid URL: /rel",
+            "type": "TypeError"
+          }
+        },
+        "putUsedMailto": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Body has already been used. It can only be used once. Use tee() first if you need to read it twice.",
+            "type": "TypeError"
+          }
+        },
+        "putWrongThis": {
+          "thrown": {
+            "name": "TypeError",
+            "message": "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.",
+            "type": "TypeError"
+          }
+        },
+        "matchWrongThis": {
+          "thrown": {
+            "name": "TypeError",
+            "message": "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.",
+            "type": "TypeError"
+          }
+        },
+        "deleteWrongThis": {
+          "thrown": {
+            "name": "TypeError",
+            "message": "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.",
+            "type": "TypeError"
+          }
+        },
+        "openWrongThis": {
+          "thrown": {
+            "name": "TypeError",
+            "message": "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.",
+            "type": "TypeError"
+          }
+        },
+        "openSync": {
+          "resolved": "promise"
+        },
+        "matchUrl": 200
+      }
+    },
+    {
+      "request": "GET /shape",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "caches": "[object CacheStorage]",
+        "cache": "[object Cache]",
+        "cacheConstructor": "Cache",
+        "cachesConstructor": "CacheStorage",
+        "cacheProto": [
+          "add",
+          "addAll",
+          "delete",
+          "match",
+          "put",
+          "matchAll",
+          "keys",
+          "constructor"
+        ],
+        "cachesProto": ["open", "delete", "match", "has", "keys", "constructor"],
+        "cacheGlobal": "function",
+        "cacheStorageGlobal": "function",
+        "newCache": {
+          "name": "TypeError",
+          "message": "Illegal constructor",
+          "type": "TypeError"
+        },
+        "callCache": {
+          "name": "TypeError",
+          "message": "Illegal constructor",
+          "type": "TypeError"
+        },
+        "newCacheStorage": {
+          "name": "TypeError",
+          "message": "Illegal constructor",
+          "type": "TypeError"
+        },
+        "instances": [true, true, true],
+        "defaultOwn": {
+          "writable": false,
+          "enumerable": true,
+          "configurable": true,
+          "get": "undefined",
+          "value": "object"
+        },
+        "cachesKeys": ["default"],
+        "cacheKeys": [],
+        "match": {
+          "writable": true,
+          "enumerable": true,
+          "configurable": true,
+          "get": "undefined",
+          "value": "function"
+        },
+        "open": {
+          "writable": true,
+          "enumerable": true,
+          "configurable": true,
+          "get": "undefined",
+          "value": "function"
+        },
+        "tag": {
+          "writable": true,
+          "enumerable": false,
+          "configurable": true,
+          "get": "undefined",
+          "value": "string"
+        },
+        "tagValue": ["Cache", "CacheStorage"],
+        "lengths": [0, 0, 0, 0, 0, 0],
+        "names": ["match", "put", "delete", "open", "matchAll"],
+        "forInCache": ["add", "addAll", "delete", "match", "put", "matchAll", "keys"],
+        "forInCaches": ["default", "open", "delete", "match", "has", "keys"],
+        "json": "{\"default\":{}}",
+        "defaultAssign": {
+          "name": "TypeError",
+          "message": "Cannot assign to read only property 'default' of object '#<CacheStorage>'",
+          "type": "TypeError"
+        },
+        "unimplemented": {
+          "CacheStorage.match": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'match' on 'CacheStorage': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "CacheStorage.has": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'has' on 'CacheStorage': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "CacheStorage.delete": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'delete' on 'CacheStorage': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "CacheStorage.keys": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'keys' on 'CacheStorage': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "Cache.add": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'add' on 'Cache': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "Cache.addAll": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'addAll' on 'Cache': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "Cache.matchAll": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'matchAll' on 'Cache': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "Cache.keys": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'keys' on 'Cache': the method is not implemented.",
+              "type": "Error"
+            }
+          },
+          "Cache.add no args": {
+            "thrown": {
+              "name": "Error",
+              "message": "Failed to execute 'add' on 'Cache': the method is not implemented.",
+              "type": "Error"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

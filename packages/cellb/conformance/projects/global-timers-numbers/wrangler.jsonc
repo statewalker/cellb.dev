@@ -1,0 +1,7 @@
+{
+  // Before nodejs_compat is on by date (2026-08-04), and without it: no
+  // enable_nodejs_global_timers, so the global timers return numbers (statewalker/cellb.dev#582).
+  "name": "global-timers-numbers",
+  "main": "index.js",
+  "compatibility_date": "2026-08-03"
+}

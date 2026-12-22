@@ -39,7 +39,9 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
     });
     const ns: any = rt.env.COUNTER;
     expect(await ns.getByName("r").value()).toBe(5);
-    await expect(ns.getByName("r").nope()).rejects.toThrow(/nope is not a function/); // celld's wording
+    await expect(ns.getByName("r").nope()).rejects.toThrow(
+      'The RPC receiver does not implement the method "nope".',
+    ); // workerd's wording
     // stubs must not look like thenables
     expect(typeof ns.getByName("r").then).toBe("undefined");
     // own enumerable keys are id and name only, as in workerd and celld
@@ -58,23 +60,57 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
     expect(await stub.kept()).toEqual([1, 99]);
   });
 
-  it("an object's fetch() returning a non-Response answers with it as text (celld)", async () => {
+  // workerd raises both TypeErrors in the object, whose request tunnels them back as `remote`
+  // (worker-entrypoint.c++'s exceptionToPropagate).
+  it("an object's fetch() returning a non-Response fails the stub's fetch (workerd)", async () => {
     const rt = createCellRuntime({
       worker: {
         Plain: class {
           fetch = () => ({ not: "a response" });
+        },
+        Later: class {
+          fetch = async () => "a string";
+        },
+        default: {},
+      },
+      durableObjects: { PLAIN: { className: "Plain" }, LATER: { className: "Later" } },
+      openSql: nodeSqliteOpener(),
+    });
+    await expect((rt.env.PLAIN as any).getByName("p").fetch("https://x/")).rejects.toThrow(
+      Object.assign(new TypeError("Callback returned incorrect type; expected 'Promise'"), {
+        remote: true,
+      }),
+    );
+    await expect((rt.env.LATER as any).getByName("p").fetch("https://x/")).rejects.toThrow(
+      Object.assign(
+        new TypeError("Incorrect type for Promise: the Promise did not resolve to 'Response'."),
+        { remote: true },
+      ),
+    );
+  });
+
+  it("a stub's fetch() refuses what workerd's does, and its response headers are immutable", async () => {
+    const rt = createCellRuntime({
+      worker: {
+        Plain: class {
+          fetch = () => new Response("ok", { headers: { "x-a": "1" } });
         },
         default: {},
       },
       durableObjects: { PLAIN: { className: "Plain" } },
       openSql: nodeSqliteOpener(),
     });
-    const res = await (rt.env.PLAIN as any).getByName("p").fetch("https://x/");
-    expect([res instanceof Response, res.status, await res.text()]).toEqual([
-      true,
-      200,
-      "[object Object]",
-    ]);
+    const stub = (rt.env.PLAIN as any).getByName("p");
+    await expect(stub.fetch("/x")).rejects.toThrow(new TypeError("Invalid URL: /x"));
+    await expect(stub.fetch("ftp://x/")).rejects.toThrow(
+      new TypeError("Fetch API cannot load: ftp://x/"),
+    );
+    const res = await stub.fetch("https://x/");
+    expect(res.headers.get("x-a")).toBe("1");
+    expect(() => res.headers.set("x-b", "2")).toThrow(
+      new TypeError("Can't modify immutable headers."),
+    );
+    expect(await res.text()).toBe("ok");
   });
 
   it("idFromName is deterministic and namespaced; idFromString round-trips", () => {
@@ -84,6 +120,30 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
     expect(a1.toString()).not.toBe(ns.idFromName("b").toString());
     expect(ns.idFromString(a1.toString()).equals(a1)).toBe(true);
     expect(ns.newUniqueId().toString()).not.toBe(ns.newUniqueId().toString());
+  });
+
+  it("get() and getByName() validate a retry policy as workerd does", () => {
+    const ns: any = newRuntime().env.COUNTER;
+    const id = ns.idFromName("a");
+    expect(ns.get(id, { retry: { maxRetries: 2, timeoutMs: 1000 } }).name).toBe("a");
+    expect(ns.getByName("a", { retry: {} }).name).toBe("a");
+    for (const maxRetries of [11, -1, 1.5, Number.NaN])
+      expect(() => ns.get(id, { retry: { maxRetries } })).toThrow(
+        new RangeError("retry.maxRetries must be an integer between 0 and 10"),
+      );
+    for (const timeoutMs of [499, 60_001, 1000.5])
+      expect(() => ns.getByName("a", { retry: { timeoutMs } })).toThrow(
+        new RangeError("retry.timeoutMs must be an integer between 500 and 60000"),
+      );
+    expect(() => ns.get(id, { retry: { timeoutMs: "1000" } })).toThrow(TypeError);
+  });
+
+  it("idFromString of another namespace's id throws workerd's TypeError", async () => {
+    const { validateId, idFromName } = await import("../src/core/id.js");
+    const other = idFromName("other-ns", "a").toString();
+    expect(() => validateId("this-ns", other)).toThrow(
+      new TypeError("Durable Object ID is not valid for this namespace."),
+    );
   });
 
   it("state survives eviction when the SQL opener persists (file per cell)", async () => {
@@ -106,8 +166,12 @@ describe("P01 walking skeleton: Request → Worker → DO stub → SQLite → Re
       },
       openSql: nodeSqliteOpener(),
     });
+    // As workerd serve: the error is logged, the client gets a bare 500.
     const r = await rt.fetch(new Request("http://x/"));
-    expect(r.status).toBe(500);
-    expect(await r.text()).toMatch(/boom/);
+    expect([r.status, r.headers.get("content-type"), await r.text()]).toEqual([
+      500,
+      null,
+      "Internal Server Error",
+    ]);
   });
 });

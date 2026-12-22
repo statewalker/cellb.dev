@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "GET /",
@@ -7,5 +7,6 @@
       "contentType": "text/plain;charset=UTF-8",
       "body": "The cron runs once a minute.\n"
     }
-  ]
+  ],
+  "logs": ["cron <scheduledTime>"]
 }

@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "WS /?tag=red [\"hello\",\"ping\",\"info\"]",
@@ -31,6 +31,18 @@
       "body": {
         "readyState": 1,
         "sendBeforeAccept": "TypeError"
+      }
+    },
+    {
+      "request": "GET /close-before-accept",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "plain": "TypeError: You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.",
+        "coded": "TypeError: You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.",
+        "badCode": "InvalidAccessError: Invalid WebSocket close code: 1005.",
+        "readyState": 1,
+        "afterAccept": "ok"
       }
     }
   ]

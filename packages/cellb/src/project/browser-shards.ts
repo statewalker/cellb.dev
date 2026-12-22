@@ -15,6 +15,7 @@ import {
   type WorkerHttpService,
   webSocketUpgradeResponse,
 } from "@statewalker/webrun-http-browser/sw";
+import type { StorageFormat } from "../core/object-tables.js";
 import { withUrl } from "../core/request-body.js";
 import type { CellRuntimeOptions } from "../core/runtime.js";
 import { shardOf } from "../core/shard.js";
@@ -43,11 +44,18 @@ interface ShardInit {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   bucket?: BrowserBucket;
   pool: string;
+  /** Every shard's pool, for the format their data holds together (`shardPools`). */
+  pools: string[];
+  format?: StorageFormat;
   filesDir: string;
+  /** The Cache API's cache, every shard's (`browserProjectRuntime`'s `cacheDir`). */
+  cacheDir?: string;
   /** For ports[2..]: the shard each port links to (`link`) or is served to (`serve`). */
   peers: { shard: number; role: "link" | "serve" }[];
 }
@@ -101,10 +109,14 @@ export function serveProjectShard(opts: {
           assetFiles: init.assetFiles,
           ai: init.ai,
           browser: init.browser,
+          network: init.network,
           bucket: init.bucket,
           sqlite3: await sqlite3(),
           pool: init.pool,
+          ...(init.pools ? { shardPools: init.pools } : {}),
+          ...(init.format ? { format: init.format } : {}),
           filesDir: init.filesDir,
+          ...(init.cacheDir ? { cacheDir: init.cacheDir } : {}),
           isolateScript: opts.isolateScript,
           ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
           route: throughRouter(
@@ -119,7 +131,11 @@ export function serveProjectShard(opts: {
         const handler = cellsHttpHandler(host.runtime, { passUpgrades: true });
         service = serveHttpInWorker(async (req) => upgradeOverPort(await handler(req)));
         ready(service);
-        return reply.postMessage({ ok: true, unsupported: host.unsupported });
+        return reply.postMessage({
+          ok: true,
+          unsupported: host.unsupported,
+          warnings: host.warnings,
+        });
       }
       const init = e.data as ShardInit;
       const links = new Map<number, (req: Request) => Promise<Response>>();
@@ -135,10 +151,14 @@ export function serveProjectShard(opts: {
         assetFiles: init.assetFiles,
         ai: init.ai,
         browser: init.browser,
+        network: init.network,
         bucket: init.bucket,
         sqlite3: await sqlite3(),
         pool: init.pool,
+        shardPools: init.pools,
+        ...(init.format ? { format: init.format } : {}),
         filesDir: init.filesDir,
+        ...(init.cacheDir ? { cacheDir: init.cacheDir } : {}),
         isolateScript: opts.isolateScript,
         ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
         route: (_key, id) => {
@@ -147,7 +167,7 @@ export function serveProjectShard(opts: {
         },
       });
       for (const port of served) await serveRuntime(port, host.runtime);
-      reply.postMessage({ ok: true, unsupported: host.unsupported });
+      reply.postMessage({ ok: true, unsupported: host.unsupported, warnings: host.warnings });
     } catch (err) {
       reply.postMessage({ ok: false, error: String((err as Error)?.stack ?? err) });
     }
@@ -231,6 +251,8 @@ export interface ProjectShards {
   readonly shards: RemoteRuntime[];
   /** Configuration entries the runtime does not support (as `browserProjectRuntime` reports). */
   readonly unsupported: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  readonly warnings: string[];
   /** Closes every shard's runtime (releasing bucket leases), then its worker. */
   close(): Promise<void>;
 }
@@ -245,6 +267,8 @@ export async function startProjectShards(opts: {
   assetFiles?: BrowserProjectOptions["assetFiles"];
   /** The OpenAI-compatible endpoint behind the project's `ai` binding. */
   ai?: BrowserProjectOptions["ai"];
+  /** The addresses the Worker\'s fetch(), connect() and WebSocket may reach (public by default). */
+  network?: BrowserProjectOptions["network"];
   /** The CDP browser endpoint behind the project\'s `browser` binding (Browser Run). */
   browser?: BrowserProjectOptions["browser"];
   /**
@@ -256,6 +280,12 @@ export async function startProjectShards(opts: {
   bucket?: BrowserBucket | ((shard: number) => BrowserBucket);
   /** Prefix of the shards' OPFS pools and files directories (`<name>-<shard>`). */
   name: string;
+  /**
+   * The objects' storage format, in every shard, when the bucket names none. Default: the one
+   * the bucket holds, else the one the shards' pools hold together (celld's, deprecated, is kept
+   * with a warning), else workerd's (core/storage-format.ts).
+   */
+  format?: StorageFormat;
 }): Promise<ProjectShards> {
   const bucketOf = (i: number): BrowserBucket | undefined =>
     typeof opts.bucket === "function"
@@ -263,14 +293,16 @@ export async function startProjectShards(opts: {
       : opts.bucket && { ...opts.bucket, node: `${opts.bucket.node}-s${i}` };
   const workers = Array.from({ length: opts.shards }, (_, i) => opts.spawn(i));
   const ask = (w: Worker, data: unknown, ports: MessagePort[] = []) =>
-    new Promise<{ ok: boolean; error?: string; unsupported?: string[] }>((resolve) => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = (e) => {
-        port1.close();
-        resolve(e.data);
-      };
-      w.postMessage(data, [port2, ...ports]);
-    });
+    new Promise<{ ok: boolean; error?: string; unsupported?: string[]; warnings?: string[] }>(
+      (resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => {
+          port1.close();
+          resolve(e.data);
+        };
+        w.postMessage(data, [port2, ...ports]);
+      },
+    );
   // A channel between every two shards: one end links (sends to), the other is served.
   const wiring = workers.map(() => ({
     peers: [] as ShardInit["peers"],
@@ -301,9 +333,13 @@ export async function startProjectShards(opts: {
             assetFiles: opts.assetFiles,
             ai: opts.ai,
             browser: opts.browser,
+            network: opts.network,
             bucket: buckets[i],
             pool: `${opts.name}-${i}`,
+            pools: workers.map((_, j) => `${opts.name}-${j}`),
+            ...(opts.format ? { format: opts.format } : {}),
             filesDir: `${opts.name}-files-${i}`,
+            cacheDir: `${opts.name}-cache`,
             peers: wiring[i].peers,
           } satisfies ShardInit,
           // The bucket's own ports last: the shard reads ingress and peers by index.
@@ -319,6 +355,7 @@ export async function startProjectShards(opts: {
       fetch: (req) => remotes[next++ % remotes.length].fetch(req),
       shards: remotes,
       unsupported: started[0].unsupported ?? [],
+      warnings: started[0].warnings ?? [],
       async close() {
         await Promise.all(remotes.map((r) => r.close()));
         await Promise.all(workers.map((w) => ask(w, { type: CLOSE })));

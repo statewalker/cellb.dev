@@ -1,0 +1,8 @@
+{
+  // Before expose_global_message_channel, with enable_global_performance_classes: the
+  // Performance classes, but no MessageChannel (statewalker/cellb.dev#585).
+  "name": "compat-global-classes-flags",
+  "main": "index.js",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["enable_global_performance_classes"]
+}

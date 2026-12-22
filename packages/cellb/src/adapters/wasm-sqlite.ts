@@ -1,5 +1,23 @@
 import { splitSqlStatements } from "../core/sql-split.js";
+import { type StoredData, storedFormatOf } from "../core/storage-format.js";
+import {
+  DataDirLayout,
+  FACET_INDEX_MAGIC,
+  isPathComponent,
+  moveLegacyAlarms,
+  moveLegacyDatabases,
+  openAlarmTable,
+  removeLegacyRecord,
+} from "../core/workerd-layout.js";
+import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
+import {
+  layoutPath,
+  type PoolFiles,
+  poolLayoutFiles,
+  poolName,
+  writeVfsFile,
+} from "./pool-layout-files.js";
 import { type DirtyPages, installPageHook } from "./wasm-page-hook.js";
 import { type WasmSqlite3, wasmSessionCapture } from "./wasm-session.js";
 import { coalesceWrites } from "./wasm-write-coalescing.js";
@@ -151,7 +169,10 @@ export class WasmSqliteDriver implements SyncSqlDriver {
     this.#hookPages(); // a new database file behind the connection
   }
   exec(sql: string, params: unknown[]): SqlResult {
-    const statements = params.length === 0 ? splitSqlStatements(sql) : [sql];
+    // One statement is prepared as written, its `;` included: SQLite's errors then read as
+    // workerd's (`SELECT ;` is a syntax error at the `;`, not "incomplete input").
+    const split = params.length === 0 ? splitSqlStatements(sql) : [sql];
+    const statements = split.length === 1 ? [sql] : split;
     // Several statements: the result of the last one, with the rows written by all of them.
     let last: SqlResult = { columnNames: [], rows: [], rowsWritten: 0 };
     let written = 0;
@@ -246,7 +267,8 @@ export function tuneCellConnection(sqlite3: unknown, db: Oo1Db): void {
 
 let memdbCounter = 0;
 /** The runtime's own databases (alarm index, cron state): no log takes their pages. */
-const ownDatabase = (cellKey: string) => cellKey.startsWith("__cellb/");
+const ownDatabase = (cellKey: string) =>
+  cellKey.startsWith("__cellb/") || isWorkerdAlarmIndex(cellKey);
 
 export function wasmMemoryOpener(sqlite3: {
   oo1: { DB: new (path: string, mode?: string) => Oo1Db };
@@ -300,6 +322,8 @@ export async function sahpoolOpener(
   OpenCellSql & {
     reserve(n: number): Promise<number>;
     release(): void;
+    /** A database of the pool by its path (`exportFiles()`' names), not a cell's. */
+    openPath(path: string): SyncSqlDriver;
     exportFiles?(): [string, Uint8Array][];
     importFiles?(
       files: readonly [string, Uint8Array][],
@@ -308,6 +332,7 @@ export async function sahpoolOpener(
   }
 > {
   const name = opts.name ?? "cellb";
+  const vfsName = name;
   // The same pool, released earlier in this worker and not paused yet: wanted again, it stays.
   poolReleases.get(name)?.cancel();
   poolReleases.delete(name);
@@ -344,6 +369,9 @@ export async function sahpoolOpener(
   const STALL_MS = opts.stallMs ?? 30_000; // a slot request still pending then no longer counts
   const reserved = new Set<string>();
   const opened = new Map<string, { path: string }>(); // the open cells' databases
+  // The placed namespaces' metadata.sqlite (workerd's layout), by pool name: the runtime opens
+  // each at start, so they count, with their journals, until they are made.
+  const metadataFiles = new Set<string>();
   // Slot requests under way, each tracked on its own: at most STEP slots are asked for at once,
   // and slots already asked for count toward what a waiter still needs. A waiter checks again
   // whenever a request settles, so it goes on as soon as the slots it needs are there. A request
@@ -419,14 +447,18 @@ export async function sahpoolOpener(
     for (let i = 0; i < n; i++) track(1, pool.addCapacity(1));
   };
   const needed = () => {
-    // Journals not made yet. Without the pool's file names (older SQLite WASM builds) none
-    // is counted, as before: the files that exist are.
-    let journals = 0;
+    // Journals and namespace metadata not made yet. Without the pool's file names (older
+    // SQLite WASM builds) none is counted, as before: the files that exist are.
+    let toCome = 0;
     if (pool.getFileNames) {
       const files = new Set(pool.getFileNames());
-      for (const { path } of opened.values()) if (!files.has(`${path}-journal`)) journals++;
+      for (const { path } of opened.values()) if (!files.has(`${path}-journal`)) toCome++;
+      for (const path of metadataFiles) {
+        if (!files.has(path)) toCome++;
+        if (!files.has(`${path}-journal`)) toCome++;
+      }
     }
-    return pool.getFileCount() + journals + SLOTS_PER_CELL * reserved.size;
+    return pool.getFileCount() + toCome + SLOTS_PER_CELL * reserved.size;
   };
   /**
    * Grows until `target()` fits. After a request fails, adds nothing or stalls, it asks for more
@@ -478,8 +510,26 @@ export async function sahpoolOpener(
     db.exec("PRAGMA journal_mode=PERSIST; PRAGMA locking_mode=EXCLUSIVE");
     return db;
   };
+  // workerd's layout (workerd's format), for the namespaces the runtime places, as on Node: the
+  // pool's file names are the data directory's paths (`/<uniqueKey>/<id>.sqlite`).
+  const layout =
+    pool.getFileNames && pool.exportFile && pool.importDb && pool.unlink
+      ? new DataDirLayout(poolLayoutFiles(sqlite3 as never, name, pool as PoolFiles))
+      : undefined;
+  // Objects of workerd serve's bundled services: at workerd serve's paths, as on Node.
+  const pathOf = (cellKey: string, create = true) => {
+    const placed = layout?.databasePath(cellKey, { create });
+    if (placed) return poolName(placed);
+    const statePath = workerdStatePath(cellKey);
+    return statePath ? `/${statePath}` : `/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+  };
+  /** A database of the pool by its path, not a cell's (an alarm index, a moved database). */
+  const openFile = (path: string) =>
+    new WasmSqliteDriver(openDb(poolName(path)), undefined, sqlite3 as never, undefined, {
+      pageHook: false,
+    });
   const open: OpenCellSql = (cellKey) => {
-    const path = `/${cellKey.replace(/[^\w.-]/g, "_")}.sqlite`;
+    const path = pathOf(cellKey);
     reserved.delete(cellKey);
     // Counted from now on, with its journal until it has one; no longer once it is closed.
     const entry = { path };
@@ -516,6 +566,88 @@ export async function sahpoolOpener(
   };
   return Object.assign(open, {
     room,
+    openPath: openFile,
+    has: (cellKey: string) => (pool.getFileNames?.() ?? []).includes(pathOf(cellKey, false)),
+    // What the pool holds already, for the format of a runtime that names none.
+    ...(pool.getFileNames
+      ? {
+          storedData: (scriptName: string): StoredData => ({
+            name: `OPFS pool "${name}"`,
+            format: storedFormatOf((pool.getFileNames?.() ?? []).map(layoutPath), scriptName),
+          }),
+        }
+      : {}),
+    removeOwn: (cellKey: string) => {
+      if (!cellKey.startsWith("__cellb/") || !pool.unlink) return;
+      flushWrites?.();
+      const path = pathOf(cellKey, false);
+      for (const n of pool.getFileNames?.() ?? [])
+        if (n === path || n === `${path}-journal`) pool.unlink(n);
+    },
+    ...(layout
+      ? {
+          /**
+           * workerd's layout for namespace `uniqueKey` (statewalker/cellb.dev#274), as on Node:
+           * the cells CellB kept under its earlier flat names (and `formerStorages`') move in, its
+           * alarms into the namespace's metadata.sqlite, its class record goes.
+           */
+          namespace(
+            storage: string,
+            uniqueKey: string,
+            o: {
+              dir?: string;
+              formerStorages?: readonly string[];
+              adopt?: boolean;
+              cluster?: boolean;
+              service?: boolean;
+            } = {},
+          ) {
+            if (!o.dir && !isPathComponent(uniqueKey)) return false;
+            if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
+            const metadata = layout.metadataPath(storage);
+            if (metadata) metadataFiles.add(poolName(metadata));
+            if (o.adopt) return true;
+            flushWrites?.();
+            const former = [storage, ...(o.formerStorages ?? [])];
+            const moved = moveLegacyDatabases(layout, storage, former);
+            // A service's namespace, placed in either format: the project's alarm index and
+            // class record stay (live in celld's format; the project's namespaces retire them).
+            if (o.service) return true;
+            moveLegacyAlarms(
+              layout,
+              storage,
+              moved,
+              openFile,
+              () =>
+                openAlarmTable(openFile(layout.metadataPath(storage) as string), { wal: false }),
+              former,
+            );
+            removeLegacyRecord(layout.files);
+            return true;
+          },
+          openNamespaceMetadata(storage: string) {
+            const path = layout.metadataPath(storage);
+            // The pool has no shared memory: a rollback journal, as its cells'.
+            return path ? openAlarmTable(openFile(path), { wal: false }) : undefined;
+          },
+          /** Room for the placed namespaces' metadata.sqlite, which the runtime opens next. */
+          metadataRoom() {
+            const target = needed();
+            if (target <= pool.getCapacity()) return undefined;
+            return growTo(() => target);
+          },
+          deleteFacet(cellKey: string) {
+            const remove = layout.facetDeleter(cellKey);
+            return (
+              remove &&
+              (() => {
+                flushWrites?.();
+                remove();
+              })
+            );
+          },
+        }
+      : {}),
     reserve: (n: number) => pool.reserveMinimumCapacity(n),
     /**
      * Gives the pool's OPFS files back once every database is closed, so that another worker
@@ -557,9 +689,10 @@ export async function sahpoolOpener(
       })();
     },
     /**
-     * Every cell database in the pool, as `[file name, bytes]` (`<cell key with [^\w.-] as _>.sqlite`,
-     * the name `nodeSqliteOpener(dir)` gives the same cell): what a deployment needs to start
-     * from this browser's data. Journals are left out; a database with a transaction under way
+     * Every cell database in the pool, as `[path, bytes]` by path: the path `nodeSqliteOpener(dir)`
+     * gives the same cell (workerd's layout in workerd's format, `<uniqueKey>/<id>.sqlite` with
+     * the facets' `<id>.<n>.sqlite` and `<id>.facets`; `<cell key with [^\w.-] as _>.sqlite` in
+     * celld's): what a deployment needs to start from this browser's data. Journals are left out; a database with a transaction under way
      * is read as of its last commit only if the transaction is still in its journal (call it
      * between events).
      */
@@ -568,11 +701,12 @@ export async function sahpoolOpener(
         ? () => {
             flushWrites?.();
             return (pool.getFileNames?.() ?? [])
-              .filter((name) => name.endsWith(".sqlite"))
+              .filter((name) => name.endsWith(".sqlite") || name.endsWith(".facets"))
               .map((name): [string, Uint8Array] => [
-                name.replace(/^\/+/, ""),
+                layoutPath(name),
                 pool.exportFile?.(name) as Uint8Array,
-              ]);
+              ])
+              .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
           }
         : undefined,
     /**
@@ -592,8 +726,20 @@ export async function sahpoolOpener(
             // database (SQLite's header, as importDb checks it), and room for all of them.
             const header = "SQLite format 3\0";
             const names = files.map(([name, bytes]) => {
-              if (!/^[\w.-]+\.sqlite$/.test(name) || name.startsWith("."))
+              // workerd serve's services keep theirs in directories (`kv/KVNamespace/<id>.sqlite`).
+              const segments = name.split("/");
+              // A namespace's directory is its unique key (`layout-Gone~1`).
+              if (
+                !/\.(sqlite|facets)$/.test(name) ||
+                segments.some((g) => !/^[\w~-][\w.~-]*$/.test(g))
+              )
                 throw new Error(`"${name}" is not a cell's database (<name>.sqlite)`);
+              if (name.endsWith(".facets")) {
+                // workerd's facet tree index: its magic number, then its entries.
+                if (FACET_INDEX_MAGIC.some((b, k) => bytes[k] !== b))
+                  throw new Error(`"${name}" is not a facet tree index`);
+                return name;
+              }
               if (
                 bytes.byteLength % 512 !== 0 ||
                 header.split("").some((c, k) => bytes[k] !== c.charCodeAt(0))
@@ -603,7 +749,7 @@ export async function sahpoolOpener(
             });
             if (new Set(names).size !== names.length) throw new Error("a database is given twice");
             const held = (pool.getFileNames?.() ?? []).filter((n) =>
-              /\.sqlite(-journal)?$/.test(n),
+              /\.(sqlite(-journal)?|facets)$/.test(n),
             );
             if (held.some((n) => n.endsWith(".sqlite")) && !overwrite)
               throw new Error(
@@ -617,7 +763,10 @@ export async function sahpoolOpener(
               throw new Error(`the pool has room for ${pool.getCapacity()} files, not ${after}`);
             flushWrites?.();
             for (const n of held) pool.unlink?.(n);
-            for (const [name, bytes] of files) pool.importDb?.(`/${name}`, bytes);
+            for (const [name, bytes] of files)
+              if (name.endsWith(".facets"))
+                writeVfsFile(sqlite3 as never, vfsName, poolName(name), bytes);
+              else pool.importDb?.(poolName(name), bytes);
             return names;
           }
         : undefined,

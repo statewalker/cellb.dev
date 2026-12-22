@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { s3ObjectStore } from "../src/index.js";
 import { freePorts } from "../test/free-port.js";
+import { untilReady } from "../test/process-ready.js";
 
 // A hybrid cluster (statewalker/cellb.dev#208): celld fleet nodes and `cellb serve` nodes on ONE
 // bucket of a local RustFS, under concurrent load through every node. They must behave as one
@@ -47,10 +48,14 @@ async function spawnNode(
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 300 && !ready.test(log) && p.exitCode === null; i++) await sleep(100);
-  if (!ready.test(log)) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => ready.test(log),
+  );
+  if (why) {
     p.kill("SIGKILL");
-    throw new Error(`${name} did not start:\n${log.slice(-2000)}`);
+    throw new Error(`${name} did not start (${why}):\n${log.slice(-2000)}`);
   }
   return { kind, name, p, base, log: () => log };
 }
@@ -113,6 +118,9 @@ async function fleet(prefix: string, counts: { celld: number; cellb: number }) {
           CLI,
           "serve",
           dir,
+          // a node of the celld fleet (celld's format is deprecated: named, not detected)
+          "--format",
+          "celld",
           "--bucket",
           bucket,
           "--endpoint",
@@ -142,6 +150,32 @@ async function fleet(prefix: string, counts: { celld: number; cellb: number }) {
 }
 
 /**
+ * Why a cellb node answered a bare 500: a Worker that lets an error go uncaught gets workerd
+ * serve's "Internal Server Error", the error only in the node's log. The uncaught errors the node
+ * logged while the request ran (other requests' too, under load: each is an error of that node
+ * during the run, so none is hidden).
+ */
+const why = async (node: Node, from: number) => {
+  if (node.kind !== "cellb") return "";
+  // the log comes through another pipe than the answer: give it a moment to arrive
+  for (let i = 0; i < 10 && !/Uncaught/.test(node.log().slice(from)); i++) await sleep(50);
+  const errors = new Set(
+    [
+      ...node
+        .log()
+        .slice(from)
+        .matchAll(/Uncaught (.*)/g),
+    ].map((m) =>
+      m[1].replace(
+        /^BrokenObjectError: Durable Object reset because its initialization failed: /,
+        "",
+      ),
+    ),
+  );
+  return errors.size ? `: ${[...errors].join(" | ")}` : "";
+};
+
+/**
  * Increments `names` counters from `clients` concurrent clients, each request to a random live
  * node, until `until()` says stop. Returns every acknowledged value per counter and the errors.
  */
@@ -154,19 +188,21 @@ async function load(nodes: Node[], o: { names: number; clients: number; until: (
         const name = `k${Math.floor(Math.random() * o.names)}`;
         const live = nodes.filter((n) => !n.dead);
         const node = live[Math.floor(Math.random() * live.length)];
+        const logFrom = node.log().length;
         try {
           const r = await fetch(`${node.base}/increment?name=${name}`, {
             signal: AbortSignal.timeout(30_000),
           });
           const text = await r.text();
-          if (r.status !== 200) throw new Error(`${r.status} ${text.slice(0, 160)}`);
+          if (r.status !== 200)
+            throw new Error(`${r.status} ${text.slice(0, 160)}${await why(node, logFrom)}`);
           const list = acks.get(name) ?? [];
           list.push(JSON.parse(text).n);
           acks.set(name, list);
         } catch (e) {
           const k = `${node.kind}: ${String((e as Error).message)
             .replace(/[0-9a-f]{64}/g, "<id>")
-            .slice(0, 160)}`;
+            .slice(0, 400)}`;
           errors.set(k, (errors.get(k) ?? 0) + 1);
         }
       }

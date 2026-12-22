@@ -14,6 +14,7 @@
  */
 import type { FilesApi } from "@statewalker/webrun-files";
 import { serveFilesApi } from "./files-rpc.js";
+import { isLtxObjectsOpen, serveLtxObjects } from "./ltx-objects.js";
 import { ltxCellStore } from "./ltx-page-server.js";
 
 /** A port to `files` for a worker (transfer it); `close()` stops serving it. */
@@ -55,7 +56,9 @@ export function serveLtxStore(files: FilesApi, opts: ServeLtxStoreOptions) {
     room: opts.room ?? (async () => undefined),
   });
   const ch = new MessageChannel();
-  ch.port1.onmessage = (e) => store.handle(e.data);
+  ch.port1.onmessage = (e) =>
+    // The objects beside the cells (`services/`), on a port of their own (ltx-objects.ts).
+    isLtxObjectsOpen(e.data) ? serveLtxObjects(files, e.data.port) : store.handle(e.data);
   return {
     sab,
     port: ch.port2,

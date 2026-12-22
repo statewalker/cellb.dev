@@ -1,6 +1,8 @@
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-workflows.mjs)
 import { workflowsEngine } from "../../vendor/workerd-workflows/workflows.js";
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "../core/durable-object.js";
+import { stubWithModes } from "../core/rpc-stub.js";
+import { WrappedBinding } from "../miniflare-compat/shims/workerd-internal.js";
 
 /**
  * Workflows as workerd runs them: workerd's own engine (`/workerd/workflows.js`, vendored
@@ -43,7 +45,10 @@ export function engineFlags(compatibilityDate = "", flags: readonly string[] = [
   return preserve ? [PRESERVE] : [];
 }
 
-/** Why `workerd serve` refuses a `workflows` entry, or undefined. */
+/**
+ * Why `workerd serve` refuses a `workflows` entry, or undefined. `script` is the Worker's name as
+ * `workerd serve` serves it (its `name`, else "main"), which a `script_name` may give.
+ */
 export function refusal(w: WorkflowConfig, script: string): string | undefined {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(w.name))
     return `workflows: "${w.name}": Workflow names must be 1-64 characters long, start with a letter, number, or underscore, and may only contain letters, numbers, underscores, or hyphens.`;
@@ -53,14 +58,60 @@ export function refusal(w: WorkflowConfig, script: string): string | undefined {
   return undefined;
 }
 
+/** What `workerd serve` compares of two `workflows` entries of one name (wrangler.rs). */
+const settingsOf = (w: WorkflowConfig): string =>
+  JSON.stringify([
+    w.class_name,
+    w.limits?.steps ?? null,
+    w.default_retention?.success_retention ?? null,
+    w.default_retention?.error_retention ?? null,
+  ]);
+
+/**
+ * The entries of `workflows` `workerd serve` keeps, and why it refuses the others: it reads the
+ * entries of one name as one Workflow (another binding of it), refusing two different ones
+ * (wrangler.rs), and its configuration refuses a second Workflow of one class (config.rs's
+ * `collect_workflow_configs`), naming the served Worker (`served`: its `name`, else "main").
+ */
+export function workflowConflicts(
+  workflows: readonly WorkflowConfig[],
+  served: string,
+): { kept: WorkflowConfig[]; refused: string[] } {
+  const byName = new Map<string, string>();
+  const classes = new Set<string>();
+  const refused: string[] = [];
+  const kept = workflows.filter((w) => {
+    const settings = settingsOf(w);
+    const known = byName.get(w.name);
+    if (known !== undefined) {
+      if (known === settings) return true;
+      refused.push(`workflows: "${w.name}" has two different settings`);
+      return false;
+    }
+    if (classes.has(w.class_name)) {
+      refused.push(
+        `Worker service "${served}" configures multiple Workflows for class "${w.class_name}".`,
+      );
+      return false;
+    }
+    byName.set(w.name, settings);
+    classes.add(w.class_name);
+    return true;
+  });
+  return { kept, refused };
+}
+
 // ---- Errors across RPC ------------------------------------------------------------------
 // Each of the engine's boundaries is an RPC in workerd (the Worker and the engine's binding, the
 // binding and an instance, an instance and the Workflow's `run()`, its steps and their
-// callbacks). An error thrown across one keeps its type only if it is one of JavaScript's own;
-// any other becomes an `Error` whose message is `<name>: <message>`: a `WorkflowFatalError`
-// reaches the Workflow as `Error: WorkflowFatalError: …`, and the engine recognises a
-// `NonRetryableError` by its message. cellb keeps errors as they are within one realm, so the
-// boundaries do it here.
+// callbacks), and each side writes what crosses in its own Worker's error serialization: the
+// engine is a bundled Worker dated 2026-01-01, so legacy whatever the project's flags; the
+// Workflow's `run()` and its step callbacks write theirs in the project's
+// (`enhanced_error_serialization`). An error the engine throws keeps its type only if it is one
+// of JavaScript's own; any other becomes an `Error` whose message is `<name>: <message>`: a
+// `WorkflowFatalError` reaches the Workflow as `Error: WorkflowFatalError: …`, and the engine
+// recognises a `NonRetryableError` by its name or its message. cellb keeps errors as they are
+// within one realm, so the boundaries do it here.
 
 const OWN_TYPES = new Set([
   "Error",
@@ -106,47 +157,52 @@ function tunneled<T extends object>(stub: T): T {
   });
 }
 
-/** A function the Workflow gave a step (a callback, a rollback, a delay), as the engine calls it. */
-const callback = (f: unknown) =>
-  typeof f === "function" ? (...args: unknown[]) => call(() => f(...args)) : f;
-
-/** A step's `do()` arguments, their functions as the engine calls them. */
-function doArgs(args: unknown[]): unknown[] {
-  return args.map((a) => {
-    if (typeof a === "function") return callback(a);
-    if (typeof a !== "object" || a === null) return a;
-    const o = a as { rollback?: unknown; retries?: { delay?: unknown } };
-    let out: Record<string, unknown> = { ...o };
-    if (typeof o.rollback === "function") out.rollback = callback(o.rollback);
-    if (typeof o.retries?.delay === "function")
-      out = { ...out, retries: { ...o.retries, delay: callback(o.retries.delay) } };
-    return out;
-  });
-}
-
-/** The engine's `step`, as the Workflow's `run()` calls it. */
-function stepAcross(step: Record<string, (...a: unknown[]) => unknown>): RpcTarget {
-  return new (class Step extends RpcTarget {
+/**
+ * The engine's `step`, as the Workflow's `run()` holds it: a stub from the Workflow (`enhanced`
+ * writes the arguments; the callbacks it passes are stubs of its own, whose results and errors
+ * it writes) to the engine's instance, whose legacy mode writes the results and what its methods
+ * throw. Those errors carry the instance's `durableObjectId` in either mode, as workerd marks the
+ * errors of every RpcTarget a Durable Object sent (worker-rpc.c++, `JsRpcTargetBase`).
+ */
+function stepAcross(
+  step: Record<string, (...a: unknown[]) => unknown>,
+  enhanced: boolean,
+  durableObjectId: string | undefined,
+): unknown {
+  const target = new (class Step extends RpcTarget {
     do(...args: unknown[]) {
-      return call(() => step.do(...doArgs(args)));
+      return step.do(...args);
     }
     sleep(name: unknown, duration: unknown) {
-      return call(() => step.sleep(name, duration));
+      return step.sleep(name, duration);
     }
     sleepUntil(name: unknown, timestamp: unknown) {
-      return call(() => step.sleepUntil(name, timestamp));
+      return step.sleepUntil(name, timestamp);
     }
     waitForEvent(name: unknown, options: unknown) {
-      return call(() => step.waitForEvent(name, options));
+      return step.waitForEvent(name, options);
     }
   })();
+  return stubWithModes(target, { args: enhanced, results: false }, durableObjectId);
 }
 
-/** `ctx.props.workflowClass`: the Workflow's entrypoint, as the engine calls it. */
-export function workflowClassAcross(stub: { run(event: unknown, step: unknown): unknown }) {
+/**
+ * `ctx.props.workflowClass`: the Workflow's entrypoint, as the engine calls it. `stub` is the
+ * class's stub with the engine writing the arguments (legacy) and the Workflow its results and
+ * what `run()` throws (`enhancedErrors`); `objectId` names the instance's object, whose id
+ * marks the errors its `step` throws.
+ */
+export function workflowClassAcross(
+  stub: { run(event: unknown, step: unknown): unknown },
+  opts: { enhancedErrors?: boolean; objectId?: (instanceId: string) => string | undefined } = {},
+) {
+  const enhanced = !!opts.enhancedErrors;
   return {
-    run: (event: unknown, step: Record<string, (...a: unknown[]) => unknown>) =>
-      call(() => stub.run(event, stepAcross(step))),
+    run: (event: { instanceId?: unknown }, step: Record<string, (...a: unknown[]) => unknown>) => {
+      const id =
+        typeof event?.instanceId === "string" ? opts.objectId?.(event.instanceId) : undefined;
+      return stub.run(event, stepAcross(step, enhanced, id));
+    },
   };
 }
 
@@ -226,7 +282,7 @@ export function workerdWorkflows(opts: {
       workflowClassName: w.class_name,
       workflowName: w.name,
     }),
-    binding: (fetcher: WorkflowFetcher) => new Workflow(tunneled(fetcher)),
+    binding: (fetcher: WorkflowFetcher) => new WorkflowImpl(tunneled(fetcher)),
     namespaceAcross,
     workflowClassAcross,
   };
@@ -251,7 +307,7 @@ export interface WorkflowFetcher {
 // workerd's src/cloudflare/internal/workflows-api.ts (Apache-2.0), the binding a Worker sees.
 
 /** A Workflow instance (workflows-api.ts `InstanceImpl`). */
-class WorkflowInstance {
+export class InstanceImpl {
   readonly #fetcher: WorkflowFetcher;
   readonly id: string;
   constructor(id: string, fetcher: WorkflowFetcher) {
@@ -285,30 +341,31 @@ class WorkflowInstance {
 }
 
 /** A `workflows` binding (workflows-api.ts `WorkflowImpl`). */
-class Workflow {
+export class WorkflowImpl extends WrappedBinding {
   readonly #fetcher: WorkflowFetcher;
   constructor(fetcher: WorkflowFetcher) {
+    super(fetcher);
     this.#fetcher = fetcher;
   }
-  async get(id: string): Promise<WorkflowInstance> {
+  async get(id: string): Promise<InstanceImpl> {
     const result = await this.#fetcher.getInstance(id);
-    return new WorkflowInstance(result.id, this.#fetcher);
+    return new InstanceImpl(result.id, this.#fetcher);
   }
-  async create(options?: unknown): Promise<WorkflowInstance> {
+  async create(options?: unknown): Promise<InstanceImpl> {
     const result = await this.#fetcher.create(options);
-    return new WorkflowInstance(result.id, this.#fetcher);
+    return new InstanceImpl(result.id, this.#fetcher);
   }
   async createBatch(options: unknown): Promise<unknown> {
     if (Array.isArray(options)) {
       const results = (await this.#fetcher.createBatch(options)) as { id: string }[];
-      return results.map((r) => new WorkflowInstance(r.id, this.#fetcher));
+      return results.map((r) => new InstanceImpl(r.id, this.#fetcher));
     }
     const result = (await this.#fetcher.createBatch(options)) as {
       created: { id: string }[];
       errors: unknown;
     };
     return {
-      created: result.created.map(({ id }) => new WorkflowInstance(id, this.#fetcher)),
+      created: result.created.map(({ id }) => new InstanceImpl(id, this.#fetcher)),
       errors: result.errors,
     };
   }
@@ -316,3 +373,7 @@ class Workflow {
     return await this.#fetcher.deleteBatch({ instances: instanceIds });
   }
 }
+// Named explicitly: a host that bundles CellB with a minifier (a site's Vite build) renames
+// classes, and Worker code reads `constructor.name` (test/p274-minified-names).
+Object.defineProperty(InstanceImpl, "name", { value: "InstanceImpl" });
+Object.defineProperty(WorkflowImpl, "name", { value: "WorkflowImpl" });

@@ -1,0 +1,13 @@
+{
+  "name": "do-cross-request-promises",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["handle_cross_request_promise_resolution"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "A", "class_name": "Holder" },
+      { "name": "B", "class_name": "Settler" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Holder", "Settler"] }]
+}

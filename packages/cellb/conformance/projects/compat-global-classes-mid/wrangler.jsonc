@@ -1,0 +1,8 @@
+{
+  // After expose_global_message_channel (2025-08-15), without nodejs_compat (on by date from
+  // 2026-08-04): MessageChannel and MessagePort, but no Performance class
+  // (statewalker/cellb.dev#585).
+  "name": "compat-global-classes-mid",
+  "main": "index.js",
+  "compatibility_date": "2026-03-17"
+}

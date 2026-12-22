@@ -115,8 +115,12 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
   `ctx.exports.Notes.getByName("a")` works with no `durable_objects` binding, and a binding to the
   class reaches the same objects. Such a class gets no name in `env`. The `workers-module`
   scenario is judged against workerd.
-- **A timer set before `blockConcurrencyWhile()` fires while its callback runs**, as on celld;
-  workerd holds it.
+- **The input lock holds timers and other requests' settlements, as on workerd**: sibling
+  `blockConcurrencyWhile()` sections run in turn, a timer set outside the open sections fires once
+  they end, and a `Promise.withResolvers()` promise the object made and another request settles
+  (`handle_cross_request_promise_resolution`) settles once they end, in Node and in Chromium.
+  Not `new Promise(executor)`'s own resolvers (Worker code's `Promise` stays the realm's), nor an
+  object's `await` of another request's promise ([gaps](../gaps.md)).
 
 ## How it is checked
 

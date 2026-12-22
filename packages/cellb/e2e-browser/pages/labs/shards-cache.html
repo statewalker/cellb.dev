@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — one Cache API cache for a project's shards</title>
+<body>
+  <script type="module">
+    import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
+    import { CacheDirectory, entryName } from "../../../src/bindings/cache-directory.ts";
+    import { opfsCacheOpener, webCacheLocks } from "../../../src/bindings/cache-locks.ts";
+    import { startProjectShards } from "../../../src/project/browser-shards.ts";
+
+    // Runs the project over `shards` workers and sends `requests` one at a time (ingress goes
+    // round robin, so each shard serves one in turn); their answers.
+    window.__run = async ({ project, shards, name, requests }) => {
+      const app = await startProjectShards({
+        shards,
+        spawn: () =>
+          new Worker(new URL("./shards-files-worker.ts", import.meta.url), { type: "module" }),
+        config: project.config,
+        code: { bundle: project.code },
+        name,
+      });
+      try {
+        const answers = [];
+        for (const path of requests) {
+          const res = await app.fetch(new Request(`http://browser${path}`));
+          answers.push(res.ok ? await res.json() : `${res.status} ${await res.text()}`);
+        }
+        return { ok: true, answers };
+      } catch (err) {
+        return { ok: false, error: String(err?.stack ?? err) };
+      } finally {
+        await app.close();
+      }
+    };
+
+    const dirOf = async (path, create = false) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const s of path) dir = await dir.getDirectoryHandle(s, { create });
+      return dir;
+    };
+    /** The files below the OPFS directory `path`, relative to it. */
+    const filesIn = async (path) => {
+      const out = [];
+      const walk = async (dir, at) => {
+        for await (const [n, h] of dir.entries())
+          if (h.kind === "directory") await walk(h, `${at}${n}/`);
+          else out.push(`${at}${n}`);
+      };
+      await walk(await dirOf(path), "");
+      return out.sort();
+    };
+    window.__filesIn = (path) => filesIn(path).catch(() => null);
+    /** Moves the file `from` (OPFS path segments) to `to`, as an earlier CellB kept it there. */
+    window.__moveFile = async (from, to) => {
+      const src = await (await dirOf(from.slice(0, -1))).getFileHandle(from.at(-1));
+      const bytes = await (await src.getFile()).arrayBuffer();
+      const dst = await (await dirOf(to.slice(0, -1), true)).getFileHandle(to.at(-1), {
+        create: true,
+      });
+      const w = await dst.createWritable();
+      await w.write(bytes);
+      await w.close();
+      await (await dirOf(from.slice(0, -1))).removeEntry(from.at(-1));
+    };
+
+    // Two runtimes' caches over one OPFS directory, as two shards' (with `locked`, under the
+    // entries' Web Locks, as browserProjectRuntime's `cacheDir` gives them).
+    window.__concurrent = async ({ dir, locked }) => {
+      const handle = await dirOf([dir], true);
+      const files = new BrowserFilesApi({ rootHandle: handle });
+      const lock = locked ? webCacheLocks(`cellb:cache:${dir}`) : undefined;
+      const open = opfsCacheOpener(handle);
+      const a = new CacheDirectory(files, { root: "", lock, open });
+      const b = new CacheDirectory(files, { root: "", lock, open });
+      const key = entryName(new Uint8Array(0), new TextEncoder().encode("https://cache.test/a"));
+      const put = (cache, size, fill) =>
+        cache.put(
+          key,
+          (async function* () {
+            yield new TextEncoder().encode(
+              `HTTP/1.1 200 OK\r\ncache-control: max-age=3600\r\ncontent-length: ${size}\r\n\r\n`,
+            );
+            yield new Uint8Array(size).fill(fill);
+          })(),
+        );
+      await put(a, 1024 * 1024, 1);
+      const hit = await a.get(key);
+      const reader = hit.body.getReader();
+      const chunks = [(await reader.read()).value];
+      // The other runtime replaces the entry while the body is read.
+      let putDone = false;
+      const replaced = put(b, 100, 2).then((s) => {
+        putDone = true;
+        return s;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const putDoneWhileRead = putDone;
+      let error;
+      try {
+        for (;;) {
+          const r = await reader.read();
+          if (r.done) break;
+          chunks.push(r.value);
+        }
+      } catch (err) {
+        error = String(err?.message ?? err);
+      }
+      const read = chunks.reduce((n, c) => n + c.length, 0);
+      const allOld = chunks.every((c) => c.every((x) => x === 1));
+      const status = await replaced;
+      const after = await b.get(key);
+      const now = new Uint8Array(await new Response(after.body).arrayBuffer());
+      return { putDoneWhileRead, read, allOld, error, status, now: [now.length, now[0]] };
+    };
+    document.body.dataset.ready = "true";
+  </script>
+</body>

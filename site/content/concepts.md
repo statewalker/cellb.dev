@@ -5,7 +5,7 @@ tags: [concepts]
 ---
 
 CellB has one runtime core that does not know where it runs, plus a host adapter for each host.
-The same core runs a cell in a tab, in a Node process, or as one node of a workerd cluster or a celld fleet.
+The same core runs a cell in a tab, in a Node process, or as one node of a workerd cluster (or of a celld fleet, deprecated).
 
 ## One core, ports for what differs
 
@@ -76,7 +76,7 @@ display(html`<p>${counts.length} concurrent requests → ${new Set(counts).size}
 | One process | nothing to share | none needed |
 | A browser origin, sharded | a shard | one Web Lock per shard, held by one shard worker |
 | A workerd cluster bucket (workerd, CellB, browsers) | an object | workerd's `leader.json` per object, a node lease per node, epochs and self-fencing |
-| A celld fleet bucket (celld, CellB, browsers) | a cell | celld's `own.json` per cell, a node lease per node, epochs and self-fencing |
+| A celld fleet bucket (celld, CellB, browsers; deprecated) | a cell | celld's `own.json` per cell, a node lease per node, epochs and self-fencing |
 
 ## Durability
 

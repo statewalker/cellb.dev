@@ -60,7 +60,25 @@ function base64url(b: Uint8Array): string {
 }
 
 /** workerd's `uniqueKey` of a wrangler.json Durable Object class (workerd `cli/wrangler.rs`). */
-export const workerdUniqueKey = (script: string, className: string) => `${script}-${className}`;
+export const workerdUniqueKey = (script: string, className: string) =>
+  SERVICE_UNIQUE_KEYS[className] ?? `${script}-${className}`;
+
+/**
+ * The `uniqueKey`s of the objects of workerd's own services that CellB runs, by the name CellB
+ * stores them under: workerd's D1 Worker's `D1Database` (cli/project.rs, a bundled Worker's
+ * namespace is keyed by its class); and of CellB's own, of no script.
+ */
+export const SERVICE_UNIQUE_KEYS: Readonly<Record<string, string>> = {
+  // D1's, KV's and Queues' objects (core/workerd-state.ts `workerdStateStorage`).
+  "workerd-state:d1:D1Database": "D1Database",
+  // The storage name D1's objects had before (statewalker/cellb.dev#274): the same namespace.
+  __D1Database_workerd: "D1Database",
+  "workerd-state:kv:KVNamespace": "KVNamespace",
+  "workerd-state:queues:QueueShard": "QueueShard",
+  // CellB's own: the move of the R2 objects an older CellB kept in celld's layout into workerd's
+  // (bindings/r2-cluster.ts), one object per R2 bucket, whichever script binds the bucket.
+  __R2Move: "CellbR2Move",
+};
 
 /** A namespace's part of its objects' keys (workerd `namespace_hash`): the tenant is empty. */
 export async function workerdNamespaceHash(uniqueKey: string): Promise<string> {

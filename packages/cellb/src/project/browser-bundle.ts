@@ -7,14 +7,33 @@
 
 import { builtinModules, createRequire } from "node:module";
 import { resolve } from "node:path";
-import { type BuildOptions, build } from "esbuild";
+import { type BuildOptions, build, type Metafile } from "esbuild";
+import { prefixModule, routeComputedImports } from "../bindings/module-registry.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
 import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import {
+  BUNDLE_BUILTINS,
+  BUNDLE_GLOBALS,
+  bundleBuiltinsPlugin,
+  publishBundleExports,
+  staticBuiltinImports,
+} from "./bundle-builtins.js";
+import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
+import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
+import { nativeAsyncGenerators } from "./native-async-generators.js";
 import { ownModule } from "./own-module.js";
-import { SCHEDULER_EXPRESSION } from "./scheduler.js";
-import { WORKERS_GLOBAL_NAMES, workersGlobalDefines } from "./workers-global-names.js";
+import { timersModuleSource } from "./scheduler.js";
+import {
+  OWN_GLOBAL_NAMES,
+  ownGlobalsSource,
+  PROCESS_GLOBAL_DEFINES,
+  SELF_GLOBAL_SOURCE,
+  WORKERS_GLOBAL_NAMES,
+  WRITABLE_GLOBALS_SOURCE,
+  workersGlobalDefines,
+} from "./workers-global-names.js";
 
 const pkg = resolve(import.meta.dirname, "../..");
 const requireFromPkg = createRequire(resolve(pkg, "package.json"));
@@ -49,7 +68,9 @@ function nodeStub(name: string): string {
   ].join("\n");
 }
 
-const GLOBALS_SHIM = `${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = globalThis.__cellsGlobals.${n};`).join(" ")} export const scheduler = ${SCHEDULER_EXPRESSION};`;
+// The realm's own global, where the host gives none (a host older than the bundle), through an
+// alias: `globalThis.<name>` here would be the substituted global (workersGlobalDefines) itself.
+const GLOBALS_SHIM = `const __cellbRealm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = __cellbRealm.__cellsGlobals.${n} ?? __cellbRealm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${timersModuleSource("__cellbRealm")} ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(OWN_GLOBAL_NAMES)}`;
 
 /** A bare Node.js built-in name ("path", "fs/promises"): nodejs_compat takes it as `node:…`. */
 const bareBuiltin = new Set(builtinModules.filter((m) => !m.startsWith("_") && !m.includes(":")));
@@ -87,7 +108,15 @@ export async function bundleWorkerForBrowser(
       ? { supported: { "async-await": false, "async-generator": false, "for-await": false } }
       : {}),
     logLevel: "silent",
-    define: workersGlobalDefines(),
+    // Which built-in modules it imports (staticBuiltinImports).
+    metafile: true,
+    // workerd's `import.meta`, for the project's flags (import-meta.ts).
+    banner: { js: IMPORT_META_PRELUDE },
+    define: {
+      ...workersGlobalDefines(),
+      // nodejs_compat: the bundle's own process, through the global object too, as on workerd.
+      ...(opts.nodeCompat ? PROCESS_GLOBAL_DEFINES : {}),
+    },
     inject: [
       "cells:globals",
       ...(opts.nodeCompat ? [ownModule(import.meta.dirname, "../node-compat/globals")] : []),
@@ -137,14 +166,50 @@ export async function bundleWorkerForBrowser(
       moduleRulesPlugin(opts.rules),
     ],
   });
+  // An `import()` esbuild leaves to run time (a computed specifier) goes to the realm's
+  // `__cellsGlobals.importFrom` (dynamic-import.ts: as workerd serve's one module `index.js`
+  // resolves it, statewalker/cellb.dev#557), and the `require()` of node:module's createRequire()
+  // to its `createRequire` (workerd-require.ts, statewalker/cellb.dev#558): the built-in modules
+  // the bundle imports are its own instances of them (bundle-builtins.ts: the bundle built once
+  // more with them), and a `require()` finds the bundle itself (publishBundleExports).
+  const bundle = async (esbuildLowers: boolean, post: (text: string) => string) => {
+    const o = options(esbuildLowers);
+    const first = await build(o);
+    const text = post(first.outputFiles[0].text);
+    const requires = Object.keys((first.metafile as Metafile).inputs).some((p) =>
+      /node-compat\/module\.[jt]s$/.test(p),
+    );
+    if (!requires && routeComputedImports(text, BUNDLE_IMPORT) === undefined) return text;
+    const specs = staticBuiltinImports(
+      first.metafile as Metafile,
+      (name) => !!opts.nodeCompat && bareBuiltin.has(name),
+    );
+    const again = await build({
+      ...o,
+      inject: [...(o.inject ?? []), BUNDLE_BUILTINS],
+      plugins: [
+        bundleBuiltinsPlugin(
+          specs,
+          `${BUNDLE_GLOBALS}.bundleBuiltins`,
+          requires ? `${BUNDLE_GLOBALS}.bundleRequires` : undefined,
+        ),
+        ...(o.plugins ?? []),
+      ],
+    });
+    const lowered = post(again.outputFiles[0].text);
+    const routed = routeComputedImports(lowered, BUNDLE_IMPORT);
+    const out = routed === undefined ? lowered : prefixModule(routed, `${BUNDLE_IMPORT_PRELUDE}\n`);
+    return (requires && publishBundleExports(out)) || out;
+  };
   try {
-    return (await build(options(!!lower))).outputFiles[0].text;
+    // Its lowered async generators' objects as workerd's (native-async-generators.ts).
+    return await bundle(!!lower, nativeAsyncGenerators);
   } catch (err) {
     // esbuild cannot lower a top-level await, and refuses to keep one while it lowers the rest
     // (Astro's builds have one: `await import(…)` of the live content config). Such code is
     // bundled as it is, then lowered by lowerAwait, which leaves top-level awaits native: module
     // evaluation runs in no request's context, so they carry no store anyway.
     if (!lower || !/Top-level await is not available/.test(String(err))) throw err;
-    return lowerAwait((await build(options(false))).outputFiles[0].text);
+    return await bundle(false, lowerAwait);
   }
 }

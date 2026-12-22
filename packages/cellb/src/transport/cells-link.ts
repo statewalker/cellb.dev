@@ -4,6 +4,7 @@ import type { DurableObjectId } from "../core/id.js";
 import type { ObjectEndpoint } from "../core/namespace.js";
 import type { ValueCodec } from "../ports.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import { withStatusText } from "../ws/workers-fetch.js";
 
 /** Control headers that mark internal requests on a cells-http link (see cells-http.ts). */
 export const H = {
@@ -27,12 +28,20 @@ export const H = {
   // Set-Cookie values come back URI-encoded and comma-separated (browser-cookies.ts).
   cookie: "x-cellb-cookie",
   setCookie: "x-cellb-set-cookie",
+  // …and its fetch metadata: a browser sends `Sec-Fetch-Mode`/`Sec-Fetch-Dest` on the wire (the
+  // assets router reads them), but a ServiceWorker sees them as the request's `mode` and
+  // `destination`, and a rebuilt Request drops them; they travel here.
+  fetchMode: "x-cellb-sec-fetch-mode",
+  fetchDest: "x-cellb-sec-fetch-dest",
   // A call through a service binding (project/service-bindings.ts): the target's entrypoint
   // ("" for its default export), the binding's props (URI-encoded JSON), and a fetch's url (the
   // routers between shards and hosts rewrite the request's own url, and H.url with it).
   entrypoint: "x-cellb-entrypoint",
   props: "x-cellb-props",
   serviceUrl: "x-cellb-service-url",
+  // A service fetch's answer: its status text, URI-encoded (an HTTP hop may drop a reason phrase,
+  // or read it as UTF-8 or as Latin-1; it may hold any text, statewalker/cellb.dev#530).
+  statusText: "x-cellb-status-text",
   // A call over a link between fragment hosts (statewalker/cellb.dev#447): the fragment it is for.
   // The link's URL is the other host's endpoint, whatever its path: the engine routes no path.
   fragment: "x-cellb-fragment",
@@ -62,8 +71,8 @@ export function httpEndpoint(
   const target = id.name !== undefined ? `name:${id.name}` : `id:${id}`;
   const base = { [H.binding]: binding, [H.target]: target };
   return {
-    // Not the caller's abort signal: an aborted caller does not cancel a local object's
-    // fetch() either (the object answers, nobody reads), so neither does a remote one.
+    // Not the caller's abort signal: an aborted caller stops waiting (fetchThrough, as workerd's
+    // Fetcher), and a local object's fetch() runs on (its answer discarded), so a remote one's too.
     fetch: (req) => {
       // `Cookie` does not survive a rebuilt Request in a browser: it travels as H.cookie.
       const cookie = req.headers.get("cookie");
@@ -71,9 +80,11 @@ export function httpEndpoint(
         addHeaders(
           req,
           { [H.kind]: "fetch", ...base, ...(cookie ? { [H.cookie]: cookie } : {}) },
-          { detach: true },
+          // The link frames the body as its transport does: the `transfer-encoding` a Fetcher's
+          // request names for a stream (workers-fetch.ts) stays behind (undici refuses one).
+          { detach: true, drop: ["transfer-encoding"] },
         ),
-      ).then(restoreSetCookies);
+      ).then(restoreTunnelled);
     },
     async call(method, args) {
       const res = await post(
@@ -99,9 +110,10 @@ export function control(kind: string, headers: Record<string, string>, body?: Ui
 function addHeaders(
   req: Request,
   extra: Record<string, string>,
-  opts: { detach?: boolean } = {},
+  opts: { detach?: boolean; drop?: readonly string[] } = {},
 ): Request {
   const headers = new Headers(req.headers);
+  for (const name of opts.drop ?? []) headers.delete(name);
   for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   return keepUpgrade(req, new Request(req, opts.detach ? { headers, signal: null } : { headers }));
 }
@@ -117,15 +129,20 @@ export function withScheme(req: Request): Request {
 
 /**
  * The object's Set-Cookie back on its answer, from H.setCookie (`cellsHttpHandler` carries it so:
- * a browser drops `Set-Cookie` from every Response it builds). The headers are replaced, not the
+ * a browser drops `Set-Cookie` from every Response it builds), and its reason phrase from
+ * H.statusText (one its status line would not carry as it is). The headers are replaced, not the
  * Response, so its body and status stay as they are.
  */
-function restoreSetCookies(res: Response): Response {
+function restoreTunnelled(res: Response): Response {
   const tunnelled = res.headers.get(H.setCookie);
-  if (tunnelled === null) return res;
+  const reason = res.headers.get(H.statusText);
+  if (tunnelled === null && reason === null) return res;
   const headers = new Headers();
-  for (const [k, v] of res.headers) if (k !== H.setCookie) headers.append(k, v);
-  for (const c of tunnelled.split(",")) if (c) headers.append("set-cookie", decodeURIComponent(c));
+  for (const [k, v] of res.headers)
+    if (k !== H.setCookie && k !== H.statusText) headers.append(k, v);
+  if (tunnelled !== null)
+    for (const c of tunnelled.split(","))
+      if (c) headers.append("set-cookie", decodeURIComponent(c));
   Object.defineProperty(res, "headers", { value: headers, configurable: true, enumerable: true });
-  return res;
+  return reason === null ? res : withStatusText(res, decodeURIComponent(reason));
 }

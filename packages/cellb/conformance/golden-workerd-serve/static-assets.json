@@ -1,5 +1,5 @@
 {
-  "workerd": "workerd 2026-11-29",
+  "workerd": "workerd 2026-12-17",
   "transcript": [
     {
       "request": "GET /",
@@ -8,7 +8,7 @@
         "location": null,
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "261",
-        "etag": "<etag:\"f11705f5580fc877-105-18ed2afdda2b6105\">"
+        "etag": "\"f11705f5580fc877-105-18867251edfa0000\""
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",
@@ -60,7 +60,7 @@
         "location": null,
         "cache-control": "public, max-age=0, must-revalidate",
         "content-length": "261",
-        "etag": "<etag:\"f11705f5580fc877-105-18ed2afdda2b6105\">"
+        "etag": "\"f11705f5580fc877-105-18867251edfa0000\""
       },
       "status": 200,
       "contentType": "text/html; charset=utf-8",

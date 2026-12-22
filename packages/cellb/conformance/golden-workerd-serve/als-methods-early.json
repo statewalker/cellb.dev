@@ -1,0 +1,20 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /methods",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "enterWith": "Error: asyncLocalStorage.enterWith() is not implemented",
+        "enterWithIn": ["Error: asyncLocalStorage.enterWith() is not implemented", "2"],
+        "afterEnterWith": "undefined",
+        "disable": "Error: asyncLocalStorage.disable() is not implemented",
+        "disableIn": ["Error: asyncLocalStorage.disable() is not implemented", "4"],
+        "exit": "ok undefined arg",
+        "exitAwaits": "undefined",
+        "afterExit": "7"
+      }
+    }
+  ]
+}

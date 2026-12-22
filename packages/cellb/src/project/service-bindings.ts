@@ -29,6 +29,14 @@ import {
 import type { CellRuntime, WorkerModule } from "../core/runtime.js";
 import { H, type Send, withScheme } from "../transport/cells-link.js";
 import { v8Codec } from "../v8/codec.js";
+import { copyHostHeaders, nonAscii } from "../ws/fetch-text.js";
+import {
+  hostResponse,
+  incomingRequest,
+  type RedirectPolicy,
+  reasonPhrase,
+  WorkersResponse,
+} from "../ws/workers-fetch.js";
 
 /** A call through a binding whose project is not active (removed, never added, or unreachable). */
 export class ServiceUnavailableError extends Error {
@@ -83,7 +91,17 @@ function entrypointOf(
         ? `the project exports no entrypoint "${entrypoint}"`
         : "the project has no default export",
     );
-  return entrypointStub(target, project.env, props, runtime.exports);
+  // Each call a request of the target's own (its flags, its I/O context), as on workerd (#597).
+  return entrypointStub(
+    target,
+    project.env,
+    props,
+    runtime.exports,
+    undefined,
+    undefined,
+    undefined,
+    (fn) => runtime.runEvent(fn),
+  );
 }
 
 /** `services[B] → "s"` and the method: how errors name a call. */
@@ -269,11 +287,13 @@ const SERVICE_FETCH = "service-fetch";
 
 /**
  * A service binding: `fetch` and JS RPC on the target project's entrypoint, wherever `resolve`
- * places it at the time of each call.
+ * places it at the time of each call. Its `fetch` follows redirects under `redirects`, the
+ * compatibility flags of the project that holds it.
  */
 export function serviceBinding(
   config: ServiceBindingConfig,
   resolve: ServiceResolver,
+  redirects?: RedirectPolicy,
 ): Record<string, any> {
   const where = async (
     method: string,
@@ -320,7 +340,8 @@ export function serviceBinding(
       const placement = await where("fetch");
       if (placement.kind === "runtime")
         return entrypointOf(placement.runtime, config.entrypoint, props).fetch(req);
-      const headers = new Headers(req.headers);
+      // The bytes the request holds (fetch-text.ts): Worker code's text as its UTF-8.
+      const headers = copyHostHeaders(req.headers);
       for (const [k, v] of Object.entries(linkHeaders(config))) headers.set(k, v);
       headers.set(H.kind, SERVICE_FETCH);
       headers.set(H.serviceUrl, req.url);
@@ -337,6 +358,7 @@ export function serviceBinding(
       );
     },
     true, // a ServiceStub, as on workerd
+    redirects,
   );
   // The contract is checked before the stub copies the arguments (structured clone would refuse
   // some first, without naming the call).
@@ -393,10 +415,22 @@ async function sendOver(send: Send, req: Request, call: string): Promise<Respons
       `${call}: the link answered ${res.status}${text ? ` (${text.slice(0, 200)})` : ""}`,
     );
   }
-  // The answer as the entrypoint gave it: without the marker.
+  // The answer as the entrypoint gave it, as workerd's Response: without the markers, its status
+  // text the one it set (statewalker/cellb.dev#530), else the reason phrase if it is ASCII.
   const headers = new Headers(res.headers);
   headers.delete(H.kind);
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  const statusText = headers.get(H.statusText);
+  headers.delete(H.statusText);
+  return new WorkersResponse(res.body, {
+    status: res.status,
+    statusText:
+      statusText !== null
+        ? decodeURIComponent(statusText)
+        : nonAscii(res.statusText)
+          ? ""
+          : res.statusText,
+    headers,
+  });
 }
 
 /** Whether a request on a link is a service call (`serveServiceCall` answers it). */
@@ -445,9 +479,16 @@ export async function serveServiceCall(
         body: req.body,
         ...(req.body ? { duplex: "half" } : {}),
       } as RequestInit);
-      const res = (await target.fetch(inner)) as Response;
+      // A request that arrived: the caller's own stub follows a redirect, not this one
+      // (statewalker/cellb.dev#532).
+      const answer = (await target.fetch(incomingRequest(inner))) as Response;
+      // The bytes of the answer: the UTF-8 of what Worker code set (statewalker/cellb.dev#530).
+      const res = hostResponse(answer);
       const out = new Headers(res.headers);
       out.set(H.kind, "service");
+      // Its reason phrase, an empty one too (statewalker/cellb.dev#274): the caller reads it
+      // whatever the link's status line says.
+      out.set(H.statusText, encodeURIComponent(reasonPhrase(answer)));
       return new Response(res.body, {
         status: res.status,
         statusText: res.statusText,

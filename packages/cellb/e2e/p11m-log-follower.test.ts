@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { s3ObjectStore } from "../src/index.js";
 import { freePorts } from "../test/free-port.js";
+import { untilReady } from "../test/process-ready.js";
 
 // celld's log tier (CELLD_DURABILITY=fleet, the default) copies each commit's LTX segments to
 // follower nodes and acknowledges once they hold them on disk, before the bucket does. A celld
@@ -35,11 +36,15 @@ async function spawnNode(cmd: string, args: string[], ready: RegExp, base: strin
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 300 && !ready.test(log) && p.exitCode === null; i++) await sleep(100);
-  if (!ready.test(log)) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => ready.test(log),
+  );
+  if (why) {
     p.kill("SIGKILL");
     throw new Error(
-      `node did not start (${args.slice(0, 3).join(" ")} … exit ${p.exitCode}):\n${log.slice(-2500)}`,
+      `node did not start (${args.slice(0, 3).join(" ")} … ${why}):\n${log.slice(-2500)}`,
     );
   }
   return { p, base, log: () => log };
@@ -97,6 +102,9 @@ async function setup(prefix: string) {
         CLI,
         "serve",
         dir,
+        // a node of the celld fleet (celld's format is deprecated: named, not detected)
+        "--format",
+        "celld",
         "--bucket",
         bucket,
         "--endpoint",

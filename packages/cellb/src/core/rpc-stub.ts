@@ -16,18 +16,25 @@
 import { RpcTarget } from "./durable-object.js";
 import {
   cross,
+  crossedError,
+  type ErrorModes,
+  Fetcher,
   getStubPrototype,
+  pipeTo,
   RPC_PROMISE,
   RPC_PROPERTY,
   rpcCall,
-  SERVICE_STUB,
+  rpcPromise,
   STUB,
   STUB_OF,
   setStubPrototype,
   setTargetStub,
 } from "./handles.js";
+import { currentIoContext, type IoContext } from "./io-context.js";
+import { currentStorage, type DurableObjectStorage, objectIdOf, runAsObject } from "./storage.js";
 
 const disposedError = () => new Error("RPC stub used after being disposed.");
+const NO_MODES: ErrorModes = { args: false, results: false };
 const LOCAL = Symbol("cellb.local-rpc-stub");
 
 interface Holder {
@@ -41,6 +48,23 @@ interface Holder {
    */
   foreign?: boolean;
   owns?: boolean;
+  /**
+   * The Durable Object (its storage) whose event made the stub: on workerd a call on it re-enters
+   * that I/O context, so the target reads its own object's cursors whoever calls it.
+   */
+  home?: DurableObjectStorage;
+  /**
+   * Made outside every object: the I/O context of the request that made it (a stateless one),
+   * which a call on it re-enters as workerd's (statewalker/cellb.dev#597).
+   */
+  request?: IoContext;
+  /**
+   * The `enhanced_error_serialization` of the stub's two ends (handles.ts ErrorModes): `args`
+   * the holder's, which calls it, `results` the target's Worker's, which answers.
+   */
+  modes?: ErrorModes;
+  /** The id of the Durable Object that sent the target, when the host knows it (else `home`'s). */
+  objectId?: string;
 }
 
 function release(holder: Holder): void {
@@ -54,6 +78,43 @@ function localStub(holder: Holder): any {
   const live = () => {
     if (disposed) throw disposedError();
   };
+  // A result crosses from the target's object: what it passes by reference belongs there.
+  const { args: argsMode, results: resultsMode } = holder.modes ?? NO_MODES;
+  const crossHome = (v: unknown) =>
+    runAsObject(
+      holder.home,
+      () => cross(v, undefined, undefined, resultsMode, argsMode),
+      holder.request,
+    );
+  // What the target throws reaches the caller as workerd tunnels it (worker-rpc.c++): in the
+  // target's Worker's mode, marked `remote`, with the id of the Durable Object that sent the
+  // target in either mode. A stub made without modes (`new RpcStub(target)`: cellb does not know
+  // the Worker's) passes it as it is.
+  const tunnel = holder.modes
+    ? (e: unknown): never => {
+        const id = holder.objectId ?? objectIdOf(holder.home);
+        throw crossedError(
+          e,
+          resultsMode,
+          id === undefined ? undefined : { durableObjectId: id, inEveryMode: true },
+        );
+      }
+    : undefined;
+  /** Runs a call in the target's object; what it throws, tunneled. */
+  const answered = (fn: () => unknown): unknown => {
+    if (!tunnel) return runAsObject(holder.home, fn, holder.request);
+    let r: unknown;
+    try {
+      r = runAsObject(holder.home, fn, holder.request);
+    } catch (e) {
+      tunnel(e);
+    }
+    if ((r as Record<symbol, unknown> | null)?.[RPC_PROMISE])
+      return rpcPromise(Promise.resolve(r).catch(tunnel), (path, a) => pipeTo(r, path, a));
+    return typeof (r as { then?: unknown } | null)?.then === "function"
+      ? Promise.resolve(r).catch(tunnel)
+      : r;
+  };
   // A property path from the target (`stub.a.b`), pipelined as on workerd: awaiting it reads
   // the value at the path, calling it calls the last name on the object before it.
   const property = (path: string[]): any => {
@@ -64,20 +125,25 @@ function localStub(holder: Holder): any {
     const read = () => at(path.length);
     const method = (...args: unknown[]) =>
       rpcCall(() => {
-        const receiver = at(path.length - 1);
-        const v = receiver?.[path[path.length - 1]];
-        if (typeof v !== "function")
-          throw new TypeError(
-            `The RPC receiver does not implement the method "${path.join(".")}".`,
-          );
-        return Reflect.apply(v, receiver, cross(args)); // not v.apply: a remote method reads `apply` as a property
-      }, cross);
+        live();
+        const crossed = cross(args, undefined, undefined, argsMode, resultsMode);
+        return answered(() => {
+          const receiver = at(path.length - 1);
+          const v = receiver?.[path[path.length - 1]];
+          if (typeof v !== "function")
+            throw new TypeError(
+              `The RPC receiver does not implement the method "${path.join(".")}".`,
+            );
+          // not v.apply: a remote method reads `apply` as a property
+          return Reflect.apply(v, receiver, crossed);
+        });
+      }, crossHome);
     return new Proxy(method, {
       get(t, prop) {
         if (prop === RPC_PROPERTY) return true;
         // Awaiting a property reads it (stub.ownProperty).
         if (prop === "then" || prop === "catch" || prop === "finally") {
-          const value = rpcCall(read, cross);
+          const value = rpcCall(read, crossHome);
           return value[prop].bind(value);
         }
         if (typeof prop === "symbol") return Reflect.get(t, prop);
@@ -95,8 +161,9 @@ function localStub(holder: Holder): any {
     apply: (_t, _this, args) =>
       rpcCall(() => {
         live();
-        return holder.target(...cross(args));
-      }, cross),
+        const crossed = cross(args, undefined, undefined, argsMode, resultsMode);
+        return answered(() => holder.target(...crossed));
+      }, crossHome),
     get(_t, prop) {
       if (prop === STUB || prop === LOCAL) return true;
       if (prop === STUB_OF) return holder.of;
@@ -128,16 +195,40 @@ function localStub(holder: Holder): any {
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
 // A function or an RpcTarget crossing a call in one realm becomes a stub over it, as on workerd.
-setTargetStub((target) => {
+/** Where a stub made now lives: the object whose event makes it, else the request's I/O context. */
+function madeIn(): Pick<Holder, "home" | "request"> {
+  const home = currentStorage();
+  return home ? { home } : { request: currentIoContext() };
+}
+
+setTargetStub((target, modes) => {
   const of =
     typeof target === "function" && !(target instanceof RpcTarget) ? "a function" : "an RpcTarget";
   return localStub({
     target,
     refs: 1,
     of,
+    ...madeIn(),
+    modes,
     ...(isForeignStub(target) && { foreign: true, owns: false }),
   });
 });
+
+/**
+ * A stub over `target` whose ends serialize errors in `modes` (handles.ts ErrorModes), sent by
+ * the Durable Object `objectId` if given, for a host that knows both Workers
+ * (bindings/workflows.ts: an engine's `step`, which the Workflow holds).
+ */
+export function stubWithModes(target: object, modes: ErrorModes, objectId?: string): unknown {
+  return localStub({
+    target,
+    refs: 1,
+    of: "an RpcTarget",
+    ...madeIn(),
+    modes,
+    ...(objectId !== undefined && { objectId }),
+  });
+}
 
 /**
  * Another RPC system's stub, by capnweb's shape: a callable RpcTarget with its own `dup()` and
@@ -162,7 +253,7 @@ export class RpcStub {
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
     if (t[LOCAL] === true) return (target as { dup(): RpcStub }).dup();
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
-    return localStub({ target, refs: 1 });
+    return localStub({ target, refs: 1, ...madeIn() });
   }
   static [Symbol.hasInstance](v: unknown): boolean {
     return (
@@ -193,9 +284,8 @@ export class RpcProperty {
   }
 }
 
-/** workerd's `ServiceStub`: a service binding. */
-export class ServiceStub {
-  static [Symbol.hasInstance](v: unknown): boolean {
-    return v != null && (v as Record<symbol, unknown>)[SERVICE_STUB] === true;
-  }
-}
+/**
+ * workerd's `ServiceStub`, which is its `Fetcher` (core/handles.ts): a service binding, and a
+ * Durable Object's stub.
+ */
+export const ServiceStub = Fetcher;

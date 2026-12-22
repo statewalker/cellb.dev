@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { RpcTarget } from "../src/core/durable-object.js";
+import { RpcTarget, WorkerEntrypoint } from "../src/core/durable-object.js";
 import { entrypointStub } from "../src/core/handles.js";
 import { RpcProperty, RpcStub, ServiceStub } from "../src/core/rpc-stub.js";
 import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
@@ -103,7 +103,13 @@ describe("P88 workerd's RPC globals: RpcStub, RpcPromise, RpcProperty, ServiceSt
       }
     }
     const counter = new Counter();
-    const svc = entrypointStub({ getCounter: () => counter }, {}, {});
+    // A class's methods, as workerd's CounterService (a plain object's take exactly one argument).
+    class CounterService extends WorkerEntrypoint {
+      getCounter() {
+        return counter;
+      }
+    }
+    const svc = entrypointStub(CounterService, {}, {});
     const got = await svc.getCounter();
     expect(got).not.toBe(counter);
     expect(got instanceof RpcStub).toBe(true);
@@ -114,7 +120,12 @@ describe("P88 workerd's RPC globals: RpcStub, RpcPromise, RpcProperty, ServiceSt
     class Nested extends RpcTarget {
       a = { b: 42, c: { twice: (x: number) => x * 2 } };
     }
-    const nested = entrypointStub({ make: () => new Nested() }, {}, {});
+    class Maker extends WorkerEntrypoint {
+      make() {
+        return new Nested();
+      }
+    }
+    const nested = entrypointStub(Maker, {}, {});
     expect(await nested.make().a.b).toBe(42);
     expect(await (await nested.make()).a.b).toBe(42);
     expect(await (await nested.make()).a.c.twice(4)).toBe(8);

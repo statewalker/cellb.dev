@@ -1,0 +1,7 @@
+{
+  // The day before, with the flag.
+  "name": "import-scripts-early-on",
+  "main": "index.js",
+  "compatibility_date": "2024-03-03",
+  "compatibility_flags": ["no_global_importscripts"]
+}

@@ -23,10 +23,34 @@ export default defineConfig({
   optimizeDeps: {
     // Both find their .wasm and worker scripts next to their modules.
     exclude: ["@wasmer/sdk", "@statewalker/cellb", "@sqlite.org/sqlite-wasm"],
+    // Every dependency CellB's browser modules import, listed: CellB is excluded, so the scan
+    // never sees them, and one found while a test runs re-optimizes the dependencies. With HMR
+    // off nothing reloads, and a worker that already imported the old chunks fails its next
+    // import (504 Outdated Optimize Dep) and never answers: the first test to start a CellB
+    // project on a cold cache hung (capabilities.spec.ts, "a Durable Object starts its container").
+    // test/e2e-dependencies.test.ts fails when one is missing.
     include: [
-      ...["assert", "buffer", "events", "path-browserify", "util", "acorn"].map(
-        (d) => `@statewalker/cellb > ${d}`,
-      ),
+      ...[
+        "assert",
+        "buffer",
+        "events",
+        "path-browserify",
+        "util",
+        "acorn",
+        "capnp-es",
+        "@noble/hashes/hmac.js",
+        "@noble/hashes/legacy.js",
+        "@noble/hashes/sha2.js",
+        "@noble/hashes/utils.js",
+        "@statewalker/webrun-files-browser",
+        "@statewalker/webrun-http-browser/sw",
+        "@statewalker/webrun-http-streams",
+        "@statewalker/webrun-msgpack",
+        "@statewalker/webrun-rpc",
+        "@statewalker/webrun-streams",
+        "@statewalker/webrun-streams-ws",
+        "urlpattern-polyfill/urlpattern",
+      ].map((d) => `@statewalker/cellb > ${d}`),
       // imported by the engine RPC, first in a worker
       "@statewalker/webrun-http-browser",
     ],

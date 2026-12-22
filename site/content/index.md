@@ -69,9 +69,8 @@ writes: see [Getting started](/getting-started/#load-a-project).
 
 ## Matches workerd
 
-`workerd serve` records answers for 71 scenarios, and CellB matches 37 of them. Most of the other
-34 differ because CellB still answers as celld did, and they are being aligned. 15 scenarios are
-known differences, listed on [Known gaps](/compatibility/gaps/). All 88 recorded scenarios are
+`workerd serve` records answers for 205 scenarios, and CellB matches 195 of them. 10 scenarios are
+known differences, listed on [Known gaps](/compatibility/gaps/). All 233 recorded scenarios are
 replayed in Node on every pull request and in Chromium; the per-feature table, with a runnable page
 for each check, is on [Compatibility](/compatibility/).
 
@@ -100,8 +99,9 @@ package has one entry point per host.
 - **In a cluster, with workerd** (`workerdBucket(…)`): workerd's ids, tables and bucket layout, so
   objects and their alarms move between `workerd serve` and CellB nodes, and live nodes call each
   other over workerd's cluster port. Browser tabs join through a relay that holds no key.
-- **On a celld fleet's bucket** (`celldBucket(…)`): existing celld 0.6.3 fleets keep working:
-  CellB still reads and writes their bucket format, with exactly one owner per cell.
+- **On a celld fleet's bucket** (`celldBucket(…)`, deprecated): celld is deprecated, and CellB
+  keeps its bucket format for data already there. Durable Objects, D1 and R2 still move between
+  celld 0.6.3 and CellB nodes, with exactly one owner per cell; KV and Queues no longer do.
 
 Read more in [Running in a browser](/guides/browser/), [Architecture](/architecture/) and
 [Ownership and durability](/architecture/ownership-and-durability/).
@@ -188,8 +188,7 @@ See [all examples and demos](/examples/).
 
 ## Read further
 
-- **In a cluster.** Join a workerd cluster, or an existing celld fleet, from code or with
-  `cellb serve`: [Getting started](/getting-started/#join-a-workerd-cluster).
+- **In a cluster.** Join a workerd cluster from code or with `cellb serve`: [Getting started](/getting-started/#join-a-workerd-cluster).
 - **One writer, no lost writes.** How a cell keeps one owner and every acknowledged write:
   [Ownership and durability](/architecture/ownership-and-durability/).
 - **Measured.** CellB's own costs on Node and in Chromium, and workerd and CellB under the same
@@ -199,6 +198,6 @@ See [all examples and demos](/examples/).
 
 ## Build once, place every cell where it belongs
 
-Start from a Worker you have, run it in Node or a tab, and join a workerd cluster (or an existing
-celld fleet) when you need servers. [Read the docs](/getting-started/) or
+Start from a Worker you have, run it in Node or a tab, and join a workerd cluster when you need
+servers. [Read the docs](/getting-started/) or
 [view the code on GitHub](https://github.com/statewalker/cellb.dev).

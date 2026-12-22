@@ -11,11 +11,51 @@ import {
   serveDuplexOverPort,
   structuredCodec,
 } from "@statewalker/webrun-rpc";
-import { cross, pipeTo, rpcPromise, STUB } from "../core/handles.js";
+import {
+  domExceptionOf,
+  ERROR_KINDS,
+  fromEnhancedParts,
+  isDomException,
+  isNativeError,
+} from "../core/error-serialization.js";
+import {
+  type ClassHandle,
+  cross,
+  isClassHandle,
+  pipeTo,
+  rpcPromise,
+  STUB,
+} from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
+import { bodyCodingOf, decodedOnRead, encodedSourceOf } from "../ws/body-codings.js";
+import { bodyLength, noteBodyLength } from "../ws/body-length.js";
+import {
+  byteEntries,
+  hostGet,
+  immutableHeaders,
+  isImmutableHeaders,
+  presentHeaders,
+} from "../ws/fetch-text.js";
 import type { Frame } from "../ws/frames.js";
 import { CellsResponse, CfWebSocket, takeClientEnd } from "../ws/server.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
+import {
+  encodesBodyManually,
+  hasStatusText,
+  hostRedirectOf,
+  hostRequest,
+  hostResponse,
+  incomingRequest,
+  isFetcherAnswer,
+  presentRequest,
+  presentResponse,
+  presentSentResponse,
+  type RedirectPolicy,
+  redirectModeOf,
+  withManualEncoding,
+  withRedirectMode,
+  withStatusText,
+} from "../ws/workers-fetch.js";
 
 /**
  * Isolation for loaded Workers (celld runs each in its own V8 isolate): the loaded code runs
@@ -65,6 +105,16 @@ type Fetch = (target: FetchTarget, req: Request) => Promise<Response>;
 export type Call = <T = unknown>(msg: object) => Promise<T>;
 type Handle = (msg: any) => Promise<unknown>;
 
+/** What the host's end of an isolate's port knows of the code the isolate runs. */
+export interface HostPortOptions {
+  /**
+   * The loaded code's request policy (its date and flags): a Fetcher of the host's it calls
+   * builds the request and follows its redirects under it, as workerd's Fetcher does in the
+   * calling isolate (statewalker/cellb.dev#609).
+   */
+  readonly requests?: RedirectPolicy;
+}
+
 /**
  * The host's end of an isolate's port: one webrun-rpc multiplexer over it, a calls port on
  * which each side calls the other (`callPort`/`listenPort`, no timeout: a call lasts as long
@@ -75,6 +125,7 @@ export async function hostPort(
   port: PortLike,
   handle: Handle,
   outbound?: (req: Request) => Promise<Response>,
+  options: HostPortOptions = {},
 ): Promise<{ call: Call; fetch: Fetch; close(reason: unknown): Promise<void> }> {
   const bodies = new Bodies();
   const mux = multiplexPort(messageTarget(port), {
@@ -82,18 +133,23 @@ export async function hostPort(
     side: "initiator",
     maxPorts: maxPorts(),
     onPort(p, meta) {
-      const m = meta as { kind?: string; url: string; id: number } | undefined;
+      const m = meta as
+        | { kind?: string; url: string; id: number; redirect?: RequestRedirect }
+        | undefined;
       if (m?.kind === "body") return bodies.serve(p, m.id);
       if (m?.kind !== "outbound" || !outbound) return false;
-      serveFetch(p, m.url, outbound);
+      serveFetch(p, m.url, outbound, false, m.redirect);
       return true;
     },
   });
-  const call = callsOver(await mux.openPort({ kind: "calls" }), handle, mux, bodies);
+  const call = callsOver(await mux.openPort({ kind: "calls" }), handle, mux, bodies, {
+    keepsStacks: true,
+    caller: options.requests,
+  });
   const fetch: Fetch = (target, req) =>
     isUpgrade(req)
       ? upgradeOver(mux, { kind: "upgrade", target }, req)
-      : fetchOver(mux, { kind: "fetch", target }, req);
+      : fetchOver(mux, { kind: "fetch", target }, req, true);
   // Closing the multiplexer rejects every call in flight, and every later one, with `reason`.
   return { call, fetch, close: (reason) => mux.close(reason) };
 }
@@ -115,10 +171,18 @@ export function isolatePort(
     side: "responder",
     maxPorts: maxPorts(),
     onPort(p, meta) {
-      const m = meta as { kind?: string; target: FetchTarget; url: string; id: number } | undefined;
+      const m = meta as
+        | {
+            kind?: string;
+            target: FetchTarget;
+            url: string;
+            id: number;
+            redirect?: RequestRedirect;
+          }
+        | undefined;
       if (m?.kind === "body") return bodies.serve(p, m.id);
       if (m?.kind === "fetch") {
-        serveFetch(p, m.url, (r) => fetch(m.target, r), true);
+        serveFetch(p, m.url, (r) => fetch(m.target, r), true, m.redirect);
         return true;
       }
       if (m?.kind === "upgrade") {
@@ -126,44 +190,145 @@ export function isolatePort(
         return true;
       }
       if (m?.kind !== "calls" || calls) return false;
-      calls = callsOver(p, handle, mux, bodies);
+      calls = callsOver(p, handle, mux, bodies, { keepsStacks: false });
       return true;
     },
   });
   return {
     call: (msg) => calls!(msg),
-    outbound: (req) => fetchOver(mux, { kind: "outbound" }, req),
+    outbound: (req) => fetchOver(mux, { kind: "outbound" }, req, false),
   };
 }
 
-/** A fetch over a new port of `mux`; the URL rides in the meta (the HTTP/1.1 wire drops its scheme). */
-function fetchOver(mux: PortMux, meta: object, req: Request): Promise<Response> {
-  return fetchOverDuplex(
-    (input) =>
-      (async function* () {
-        yield* duplexOverPort(await mux.openPort({ ...meta, url: req.url }))(input);
-      })(),
-    req,
+/**
+ * A fetch over a new port of `mux`; the URL rides in the meta (the HTTP/1.1 wire drops its scheme),
+ * and so does the redirect mode Worker code reads (statewalker/cellb.dev#532).
+ * The wire carries the bytes the host holds; Worker code reads the answer as workerd's Response
+ * (statewalker/cellb.dev#530), its status text the reason phrase it was sent with, an empty one
+ * too (statewalker/cellb.dev#274), and its body as `fromPort` reads it (`asSent`: as the far side
+ * sent it, for the host, whose stub reads it as its caller's).
+ */
+async function fetchOver(
+  mux: PortMux,
+  meta: object,
+  req: Request,
+  asSent: boolean,
+): Promise<Response> {
+  const sent = hostRequest(req);
+  return presentSentResponse(
+    fromPort(
+      await fetchOverDuplex(
+        (input) =>
+          (async function* () {
+            yield* duplexOverPort(
+              await mux.openPort({ ...meta, url: sent.url, redirect: redirectModeOf(req) }),
+            )(input);
+          })(),
+        sent,
+      ),
+      asSent,
+    ),
   );
 }
 
 /**
- * Serves the fetch on port `p` (its URL from the meta) with `fetch`. An error crosses with its
- * own properties; with its stack only when `includeErrorStack` (webrun-http-streams leaves it
- * out of the error header by default). The isolate sets it, so the host sees where loaded code
- * threw; the host does not, so loaded code never sees the host's frames and file paths.
+ * The header in which an answer tells the other side of a fetch port what its body is (`toPort`):
+ * `length=<n>` where its length is known, `coded` when its bytes are encoded as its
+ * `Content-Encoding` says. A Worker's own header whose name starts so crosses under the name
+ * prefixed with `x-cellb-body-`, given back on the other side (`fromPort`).
+ */
+const BODY_HEADER = "x-cellb-body";
+
+/**
+ * `res` as it goes over a fetch port: its body's length where known, and the bytes of a body in a
+ * coding workerd knows that was made with `encodeBody: "manual"`, or came in that coding and was
+ * not read (`encodedSourceOf`), as they are (`BODY_HEADER`). On workerd such an answer keeps its
+ * length and its encoded bytes as it crosses, and a server sends it on as it came
+ * (statewalker/cellb.dev#574); the other side's `fromPort` reads it so.
+ */
+function toPort(res: Response): Response {
+  const body = res.body;
+  const entries = byteEntries(res.headers);
+  const own = entries.some(([name]) => name.startsWith(BODY_HEADER));
+  if ((!body && !own) || res.bodyUsed || body?.locked || res.status < 200 || res.status > 599)
+    return res;
+  const coding = body ? bodyCodingOf(hostGet(res.headers, "content-encoding")) : undefined;
+  const coded =
+    body && coding ? (encodesBodyManually(res) ? body : encodedSourceOf(body, coding)) : undefined;
+  const sent = coded ?? body;
+  const length = sent ? knownLength(sent).length : undefined;
+  const said = [
+    ...(length === undefined ? [] : [`length=${length}`]),
+    ...(coded ? ["coded"] : []),
+  ].join(";");
+  if (!said && !own) return res;
+  const headers = new NativeHeaders();
+  for (const [name, value] of entries)
+    headers.append(name.startsWith(BODY_HEADER) ? `${BODY_HEADER}-${name}` : name, value);
+  if (said) headers.set(BODY_HEADER, said);
+  return new NativeResponse(sent, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
+ * An answer from a fetch port, read as `toPort` sent it: its body's length noted (body-length.ts),
+ * its Worker's own headers under their names, and coded bytes read as the side that receives them
+ * reads them: `asSent`, as the far side's answer made with `encodeBody: "manual"` (the host's stub
+ * then reads it as its caller's, `crossedResponse`), else read decoded, with the bytes as they
+ * came for a server that sends them on (an isolate's `fetch()` through its globalOutbound,
+ * `decodedOnRead`).
+ */
+function fromPort(res: Response, asSent: boolean): Response {
+  const said = res.headers.get(BODY_HEADER);
+  const escaped = byteEntries(res.headers).filter(([name]) => name.startsWith(`${BODY_HEADER}-`));
+  if (said === null && !escaped.length) return res;
+  res.headers.delete(BODY_HEADER);
+  for (const [name] of escaped) res.headers.delete(name);
+  for (const [name, value] of escaped)
+    res.headers.append(name.slice(BODY_HEADER.length + 1), value);
+  const body = res.body;
+  if (!body || said === null) return res;
+  const parts = said.split(";");
+  const length = Number(parts.find((p) => p.startsWith("length="))?.slice("length=".length));
+  if (Number.isSafeInteger(length)) noteBodyLength(body, length);
+  const coding = parts.includes("coded")
+    ? bodyCodingOf(hostGet(res.headers, "content-encoding"))
+    : undefined;
+  if (!coding) return res;
+  if (asSent) return withManualEncoding(res);
+  return new NativeResponse(decodedOnRead(body, coding), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
+
+/**
+ * Serves the fetch on port `p` (its URL and redirect mode from the meta) with `fetch`. An error
+ * crosses with its own properties; with its stack only when `includeErrorStack`
+ * (webrun-http-streams leaves it out of the error header by default). The isolate sets it, so the
+ * host sees where loaded code threw; the host does not, so loaded code never sees the host's
+ * frames and file paths.
  */
 function serveFetch(
   p: MessageTarget,
   url: string,
   fetch: (req: Request) => Promise<Response>,
   includeErrorStack = false,
+  redirect?: RequestRedirect,
 ) {
   serveDuplexOverPort(
     p,
-    serveFetchOverDuplex((req) => withUrl(req, url).then(fetch).catch(throwOwn), {
-      includeErrorStack,
-    }),
+    serveFetchOverDuplex(
+      (req) =>
+        withUrl(req, url)
+          // The mode the sender's Worker code reads: a request delivered to the isolate arrived
+          // ("manual"), so its stubs hand a redirect back to the caller's, which follows it
+          // (statewalker/cellb.dev#532).
+          .then((r) => fetch(withRedirectMode(presentRequest(r), redirect)))
+          .then((r) => toPort(hostResponse(r)))
+          .catch(throwOwn),
+      { includeErrorStack },
+    ),
   );
 }
 
@@ -207,7 +372,7 @@ async function upgradeOver(mux: PortMux, meta: object, req: Request): Promise<Re
     ...meta,
     url: req.url,
     method: req.method,
-    headers: [...req.headers],
+    headers: byteEntries(req.headers),
   } satisfies UpgradeMeta);
   return new Promise((resolve, reject) => {
     // A port closed without an answer (the isolate refused it, or could not post one)
@@ -229,18 +394,22 @@ async function upgradeOver(mux: PortMux, meta: object, req: Request): Promise<Re
         if ("error" in head) throw head.error;
         if (head.status === 101 && head.socket)
           return resolve(
-            new CellsResponse(null, {
-              status: 101,
-              headers: head.headers,
-              webSocket: new CfWebSocket(head.socket, head.frames),
-            }),
+            presentResponse(
+              new CellsResponse(null, {
+                status: 101,
+                headers: head.headers,
+                webSocket: new CfWebSocket(head.socket, head.frames),
+              }),
+            ),
           );
         resolve(
-          new Response(nullBody(head.status) ? null : head.body, {
-            status: head.status,
-            statusText: head.statusText,
-            headers: head.headers,
-          }),
+          presentSentResponse(
+            new Response(nullBody(head.status) ? null : head.body, {
+              status: head.status,
+              statusText: head.statusText,
+              headers: head.headers,
+            }),
+          ),
         );
       } catch (err) {
         reject(err);
@@ -259,9 +428,10 @@ function serveUpgrade(
 ) {
   // A browser drops `Upgrade` and `Sec-WebSocket-*` from `new Request()`: carried over here.
   const headers = new Headers(meta.headers);
-  const req = carryWebSocketHeaders(
-    headers,
-    new Request(meta.url, { method: meta.method, headers }),
+  const req = incomingRequest(
+    presentRequest(
+      carryWebSocketHeaders(headers, new Request(meta.url, { method: meta.method, headers })),
+    ),
   );
   const answer = (head: UpgradeHead, transfer: Transferable[] = []) => {
     try {
@@ -281,7 +451,8 @@ function serveUpgrade(
   };
   void (async () => {
     try {
-      const res = await fetch(req);
+      // The host's bytes of the answer: the UTF-8 of what Worker code set.
+      const res = hostResponse(await fetch(req));
       const ws = (res as { webSocket?: CfWebSocket | null }).webSocket;
       if (res.status === 101 && ws) {
         const { port: socket, frames } = takeClientEnd(ws);
@@ -369,33 +540,75 @@ class Bodies {
  * when read. Anything else is returned as it is.
  */
 function toWire(v: unknown, bodies: Bodies): unknown {
-  if (v instanceof NativeHeaders) return { [WIRE]: "headers", entries: [...v] };
-  if (v instanceof NativeReadableStream) return { [WIRE]: "stream", body: bodies.add(v) };
+  // The bytes the host holds, whichever class presents them (fetch-text.ts); Headers Worker code
+  // cannot change stay so (workerd keeps their guard, statewalker/cellb.dev#274).
+  if (v instanceof NativeHeaders)
+    return {
+      [WIRE]: "headers",
+      entries: byteEntries(v),
+      ...(isImmutableHeaders(v) ? { immutable: true } : {}),
+    };
+  if (v instanceof NativeReadableStream)
+    return { [WIRE]: "stream", body: bodies.add(v), ...knownLength(v) };
   if (v instanceof NativeResponse) {
     if ((v as { webSocket?: unknown }).webSocket)
       throw new DOMException(
         "A WebSocket response cannot be passed in an RPC call; return it from fetch().",
         "DataCloneError",
       );
+    // As workerd serializes one: its status text if it has one (an empty one too), no URL; a
+    // Fetcher's answer to a stub's fetch() also its URL and redirect (`fetchAnswers`), and its
+    // headers stay immutable, as the caller's own Fetcher would give it on workerd.
+    const res = hostResponse(v);
+    const fetched = fetchAnswers.has(v);
     return {
       [WIRE]: "response",
-      status: v.status,
-      statusText: v.statusText,
-      url: v.url,
-      headers: [...v.headers],
-      body: v.body ? bodies.add(v.body) : null,
+      status: res.status,
+      statusText: res.statusText,
+      ...(res.statusText === "" && hasStatusText(v) ? { emptyStatusText: true } : {}),
+      headers: [...res.headers],
+      body: res.body ? bodies.add(res.body) : null,
+      ...(res.body ? knownLength(res.body) : {}),
+      // Made with `encodeBody: "manual"`, which workerd's serialization keeps
+      // (statewalker/cellb.dev#574).
+      ...(encodesBodyManually(res) ? { manual: true } : {}),
+      ...(fetched ? { url: v.url, redirected: v.redirected, immutable: true } : {}),
     };
   }
-  if (v instanceof NativeRequest)
+  if (v instanceof NativeRequest) {
+    const req = hostRequest(v);
     return {
       [WIRE]: "request",
-      url: v.url,
-      method: v.method,
-      headers: [...v.headers],
-      redirect: v.redirect,
-      body: v.body ? bodies.add(v.body) : null,
+      url: req.url,
+      method: req.method,
+      headers: [...req.headers],
+      redirect: hostRedirectOf(v),
+      // The mode Worker code reads (an incoming request's "manual", statewalker/cellb.dev#532).
+      mode: redirectModeOf(v),
+      body: req.body ? bodies.add(req.body) : null,
     };
+  }
   return v;
+}
+
+/**
+ * The answers of a Fetcher's fetch() called through a stub of the other side's (a service binding
+ * or `ctx.exports` given to a loaded Worker): on workerd the caller's isolate runs that Fetcher's
+ * fetch() itself, so its answer keeps its URL and redirect (statewalker/cellb.dev#532).
+ */
+const fetchAnswers = new WeakSet<Response>();
+
+/** `r`, marked as a Fetcher's answer if it is one to `m`, a stub's fetch() call. */
+function asFetchAnswer(m: { type?: string; path?: string[] }, r: unknown): unknown {
+  if (m.type === "ref" && m.path?.at(-1) === "fetch" && r instanceof NativeResponse)
+    if (isFetcherAnswer(r)) fetchAnswers.add(r);
+  return r;
+}
+
+/** A body's length where it is known (body-length.ts): the other side's server frames with it. */
+function knownLength(body: ReadableStream): { length?: number } {
+  const length = bodyLength(body);
+  return length !== undefined && length >= 0 ? { length } : {};
 }
 
 /** Releases a body that was never read, once its stream is collected. */
@@ -438,15 +651,21 @@ const NULL_BODY = [101, 103, 204, 205, 304];
 function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown {
   const body = (id: number | null) => (id === null ? null : remoteBody(mux, id, release));
   switch (v[WIRE]) {
-    case "headers":
-      return new Headers(v.entries);
-    case "stream":
-      return body(v.body);
+    // Worker code reads them as workerd's (statewalker/cellb.dev#530).
+    case "headers": {
+      const headers = presentHeaders(new Headers(v.entries));
+      return v.immutable ? immutableHeaders(headers) : headers;
+    }
+    case "stream": {
+      const stream = body(v.body);
+      if (v.length !== undefined) noteBodyLength(stream, v.length);
+      return stream;
+    }
     case "response": {
       // `Response.error()` (status 0) is rebuilt as one.
       if (v.status === 0) {
         if (v.body !== null) release(v.body);
-        return NativeResponse.error();
+        return presentResponse(NativeResponse.error());
       }
       // The constructor takes statuses 200-599 only: another one (a 1xx) comes back as a response
       // with no body that still reports its status.
@@ -461,38 +680,72 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
       if (!constructible) {
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
-      }
-      if (v.url) Object.defineProperty(res, "url", { value: v.url, enumerable: true });
-      return res;
+      } else if (!noBody && v.length !== undefined) noteBodyLength(res.body, v.length);
+      if (typeof v.url === "string")
+        Object.defineProperty(res, "url", { value: v.url, enumerable: true, configurable: true });
+      if (v.redirected)
+        Object.defineProperty(res, "redirected", {
+          value: true,
+          enumerable: true,
+          configurable: true,
+        });
+      presentResponse(res);
+      if (v.manual) withManualEncoding(res);
+      if (v.immutable) immutableHeaders(res.headers);
+      return v.emptyStatusText ? withStatusText(res, "") : res;
     }
     case "request":
-      return new Request(v.url, {
-        method: v.method,
-        headers: v.headers,
-        redirect: v.redirect,
-        body: body(v.body),
-        duplex: "half",
-      } as RequestInit);
+      return withRedirectMode(
+        presentRequest(
+          new Request(v.url, {
+            method: v.method,
+            headers: v.headers,
+            redirect: v.redirect,
+            body: body(v.body),
+            duplex: "half",
+          } as RequestInit),
+        ),
+        v.mode,
+      );
   }
   return v;
 }
 
 /** Marks a value passed by reference in a message: `{ [REF]: id }`. */
 const REF = "\u0000cellb.ref";
+/** Beside REF: the value is a class handle (`ctx.exports.X(...)`, a loader's class). */
+const CLASS_REF = "\u0000cellb.class";
+/** A class handle the other side passed in, going back: `{ [BACK]: id }`, its own value again. */
+const BACK = "\u0000cellb.back";
+/** On a class handle of the other side's: its port's token and id there. */
+const HOME = Symbol.for("cellb.class-home");
+/** On a class handle of the other side's: the stub that holds its id until it is collected. */
+const HELD = Symbol.for("cellb.class-held");
 
 /**
  * The calls of one port, with values passed by reference: each side keeps the values it
  * passed (by id, and how many ids hold each); the other side calls them through stubs. A
  * stub's `Symbol.dispose` (or its garbage collection) releases its id; the last release of a
  * value runs the value's own `Symbol.dispose`, as workerd does for an `RpcTarget`. A call
- * returns an RpcPromise: calls on it go to the other side at once, naming its answer.
+ * returns an RpcPromise: calls on it go to the other side at once, naming its answer. What a
+ * call throws reaches its caller of its kind (`thrownAcross`), with the other side's stack where
+ * `keepsStacks`; a Fetcher's `fetch` the other side calls reads `caller`, that side's request
+ * policy (`pipeTo`).
  */
-function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bodies): Call {
+function callsOver(
+  port: MessageTarget,
+  handle: Handle,
+  mux: PortMux,
+  bodies: Bodies,
+  sides: { keepsStacks: boolean; caller?: RedirectPolicy },
+): Call {
   const values = new Map<number, any>();
   const answers = new Map<number, unknown>();
   let lastAnswer = 0;
   const holders = new Map<unknown, number>();
   let lastId = 0;
+  // This port's own: a class handle that came from the other side goes back as its own value.
+  const token = {};
   const encode = (v: unknown) => {
     const mark = bodies.mark();
     try {
@@ -500,9 +753,12 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
         cross(
           v,
           (x) => {
+            const home = (x as Record<symbol, { token: object; id: number } | undefined>)[HOME];
+            if (home?.token === token) return { [BACK]: home.id };
             values.set(++lastId, x);
             holders.set(x, (holders.get(x) ?? 0) + 1);
-            return { [REF]: lastId };
+            // A class handle stays one on the other side (a facet's class): its facets run here.
+            return isClassHandle(x) ? { [REF]: lastId, [CLASS_REF]: 1 } : { [REF]: lastId };
           },
           (x) => toWire(x, bodies), // Requests, Responses, Headers, streams; the port copies the rest
         ),
@@ -570,23 +826,41 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
     collected.register(stub, id, stub);
     return stub;
   };
+  /**
+   * A class handle of the other side's: a facet started from it runs there (`{ remote }`); passed
+   * back, it is that side's own handle again.
+   */
+  const classHandleOf = (id: number): ClassHandle => {
+    const handle: ClassHandle & Record<symbol, unknown> = {
+      __cellsClassHandle: true,
+      resolve: async () => ({ remote: handle }),
+      [HOME]: { token, id },
+      [HELD]: stubOf(id),
+    };
+    return handle;
+  };
   // Messages arrive as fresh copies: stubs replace the markers in place.
   const decode = (v: any): any => {
     if (Array.isArray(v)) for (let i = 0; i < v.length; i++) v[i] = decode(v[i]);
     else if (v && Object.getPrototypeOf(v) === Object.prototype) {
       if (typeof v[WIRE] === "string")
         return fromWire(v, mux, (body) => send({ type: "release", body }));
-      if (typeof v[REF] === "number") return stubOf(v[REF]);
+      if (typeof v[BACK] === "number") {
+        const own = values.get(v[BACK]);
+        if (own === undefined) throw new Error("A stub was used after it was disposed.");
+        return own;
+      }
+      if (typeof v[REF] === "number") return v[CLASS_REF] ? classHandleOf(v[REF]) : stubOf(v[REF]);
       for (const k of Object.keys(v)) v[k] = decode(v[k]);
     }
     return v;
   };
   const run = (m: any): unknown => {
     if (m.type !== "ref") return handle(m);
-    if (m.on !== undefined) return pipeTo(answers.get(m.on), m.path, m.args);
+    if (m.on !== undefined) return pipeTo(answers.get(m.on), m.path, m.args, sides.caller);
     const v = values.get(m.id);
     if (v === undefined) throw new Error("A stub was used after it was disposed.");
-    return pipeTo(v, m.path, m.args);
+    return pipeTo(v, m.path, m.args, sides.caller);
   };
   // The answer is kept as the message arrives: a pipelined call on it may arrive before it
   // settles.
@@ -606,17 +880,75 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
     answers.set(m.answer, r);
     return r;
   };
-  listenPort(port, (msg) => serve(decode(msg)).then(encode).catch(throwOwn));
+  listenPort(port, (msg) => {
+    const m = decode(msg);
+    return serve(m)
+      .then((r) => encode(asFetchAnswer(m, r)))
+      .catch(thrownAcross);
+  });
   const call: Call = (msg) => {
     const answer = ++lastAnswer;
     const result = (async () =>
-      decode(await callPort(port, encode({ ...msg, answer }), { timeout: NO_TIMEOUT })))();
+      decode(
+        await callPort(port, encode({ ...msg, answer }), { timeout: NO_TIMEOUT }).catch((e) => {
+          throw caughtAcross(e, sides.keepsStacks);
+        }),
+      ))();
     // Calls on the answer sent before now are ahead of this release on the port.
     const done = () => send({ type: "release", answer });
     result.then(done, done);
     return rpcPromise(result, (path, args) => call({ type: "ref", on: answer, path, args }));
   };
   return call;
+}
+
+/** The key that marks what a served call threw as an error of a kind (`thrownAcross`). */
+const THROWN = "__cellsThrown";
+
+/**
+ * What crosses for what a served call threw: an error as webrun-rpc carries an object (its
+ * message, stack and own enumerable properties, so `code` and `remote` cross), with its name and
+ * whether it is a DOMException, so the caller makes it again of its kind (`caughtAcross`): a
+ * TypeError stays one. The error itself is left as it is; any other value crosses as it is.
+ */
+function thrownAcross(e: unknown): never {
+  if (isDomException(e) || isNativeError(e))
+    throw {
+      ...e,
+      message: e.message,
+      stack: e.stack,
+      name: e.name,
+      [THROWN]: isDomException(e) ? "DOMException" : "Error",
+    };
+  throw e;
+}
+
+/**
+ * The error a call's caller gets for what `thrownAcross` sent (webrun-rpc gives it as an `Error`
+ * holding those properties): of its kind again (an Error, a TypeError, a RangeError..., a
+ * DOMException), its name inherited unless it is no kind's, and its own properties. Its stack is
+ * the other side's where `keepStack` (the host sees where loaded code threw); else a fresh one,
+ * so loaded code never sees the host's frames and file paths. Anything else is as it came (a
+ * port's closing reason).
+ */
+function caughtAcross(e: unknown, keepStack: boolean): unknown {
+  const kind = (e as Record<string, unknown> | null)?.[THROWN];
+  if (kind !== "Error" && kind !== "DOMException") return e;
+  const { [THROWN]: _, message, stack, name, ...own } = e as Record<string, unknown>;
+  const text = typeof message === "string" ? message : String(message ?? "");
+  const props = Object.entries(own);
+  if (kind === "DOMException")
+    return domExceptionOf(String(name), text, keepStack ? { value: stack } : undefined, props);
+  const known = ERROR_KINDS.find((k) => k === name);
+  const out = fromEnhancedParts({ kind: known, name, message: text, props }, false);
+  if (keepStack)
+    Object.defineProperty(out, "stack", {
+      value: stack,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+  return out;
 }
 
 /** Errors cross with their own properties (so `code` does); `name` is inherited, so copy it. */

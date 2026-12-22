@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
-// Which runtime answers: workerd says so in navigator.userAgent.
-const runtime = () => (globalThis.navigator?.userAgent === "Cloudflare-Workers" ? "workerd" : "cellb");
+// Which runtime answers. CellB gives Worker code workerd's navigator, so nothing in the code
+// tells the two apart: the interop tests start workerd with RUNTIME=workerd in its vars
+// (e2e/workerd-interop.ts, wrangler.workerd.json).
+const runtime = (env) => env.RUNTIME ?? "cellb";
 
 // Values of several kinds, carried through every hop and returned.
 const PAYLOAD = () => ({
@@ -27,13 +29,13 @@ export class Hop extends DurableObject {
   /** Pins where the object was created (which node first served it). */
   place(where) {
     this.ctx.storage.kv.put("where", where);
-    return { name: this.ctx.id.name, where, runtime: runtime() };
+    return { name: this.ctx.id.name, where, runtime: runtime(this.env) };
   }
   /** Records this hop, then calls the next object of `path` (object to object), and so on. */
   async hop(path, payload, trail = []) {
     const n = (this.ctx.storage.kv.get("n") ?? 0) + 1;
     this.ctx.storage.kv.put("n", n);
-    const me = { name: this.ctx.id.name, where: this.ctx.storage.kv.get("where") ?? null, runtime: runtime(), n };
+    const me = { name: this.ctx.id.name, where: this.ctx.storage.kv.get("where") ?? null, runtime: runtime(this.env), n };
     const next = [...trail, me];
     if (!path.length) return { trail: next, payload };
     return this.env.HOP.getByName(path[0]).hop(path.slice(1), payload, next);
@@ -74,6 +76,20 @@ export default {
           () => new Response("no error"),
           (e) => new Response(`${e.name}: ${e.message}`),
         );
+      if (op === "cache") {
+        // The Cache API, one cache across the cluster's nodes: `v` puts, `delete` deletes, else
+        // a match.
+        const key = new Request(`https://cache.example/${url.searchParams.get("k")}`);
+        const v = url.searchParams.get("v");
+        if (v !== null) {
+          const headers = { "cache-control": "max-age=3600" };
+          await caches.default.put(key, new Response(v, { headers }));
+          return new Response("put");
+        }
+        if (url.searchParams.has("delete")) return new Response(String(await caches.default.delete(key)));
+        const hit = await caches.default.match(key);
+        return new Response(hit ? `hit ${await hit.text()}` : "miss");
+      }
       if (op === "fetch") {
         const next = new URL("http://do/");
         if (path.length > 1) next.searchParams.set("path", path.slice(1).join(","));

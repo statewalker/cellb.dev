@@ -1,0 +1,14 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /order",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "order": ["setTimeout 1", "setImmediate", "setTimeout 2"],
+        "reported": []
+      }
+    }
+  ]
+}

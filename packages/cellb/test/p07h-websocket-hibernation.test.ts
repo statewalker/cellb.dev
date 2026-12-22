@@ -25,8 +25,11 @@ class Hub extends DurableObject {
     const n = ((await this.ctx.storage.get<number>("n")) ?? 0) + 1;
     await this.ctx.storage.put("n", n);
   }
-  async webSocketClose(_ws: any, code: number, reason: string, wasClean: boolean) {
+  async webSocketClose(ws: any, code: number, reason: string, wasClean: boolean) {
     Hub.closes.push({ code, reason, wasClean });
+    // As on workerd, a hibernatable socket does not answer a close frame by itself: this is the
+    // reply that completes the client's close.
+    ws.close();
   }
 }
 

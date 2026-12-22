@@ -4,6 +4,7 @@
 // gets it before the Worker answers its first request, in Node and in a browser tab alike.
 // The files are recorded in `d1_migrations`, the table `wrangler d1 migrations` uses.
 import app from "../src/index";
+import { execLines } from "./exec-lines";
 import { MIGRATIONS } from "./migrations";
 
 export * from "../src/index";
@@ -22,7 +23,7 @@ export async function migrate(db: D1Database): Promise<string[]> {
   const applied: string[] = [];
   for (const [name, sql] of MIGRATIONS) {
     if (done.has(name)) continue;
-    await db.exec(sql);
+    await db.exec(execLines(sql));
     await db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(name).run();
     applied.push(name);
   }

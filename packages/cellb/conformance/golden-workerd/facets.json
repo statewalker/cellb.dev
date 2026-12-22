@@ -1,0 +1,17 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "0:hello, facet"
+    },
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "1:hello, facet"
+    }
+  ]
+}

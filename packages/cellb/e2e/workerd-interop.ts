@@ -1,12 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import workerdBinary from "workerd";
-import { browserClusterNode, s3ObjectStore, workerdBucket } from "../src/index.js";
+import { browserClusterNode, clusterCache, s3ObjectStore, workerdBucket } from "../src/index.js";
 import {
   attachClusterBridge,
   loadNodeProject,
@@ -21,12 +21,14 @@ import { freePorts } from "../test/free-port.js";
 // (test/test-bucket.ts) provides RustFS (RUSTFS_ENDPOINT) and the bucket (TEST_BUCKET) for the
 // interop run (`pnpm interop`), or with WORKERD_INTEROP=1 alone.
 // The binary itself: node_modules/.bin/workerd is a Node wrapper that a signal would stop
-// without stopping workerd.
+// without stopping workerd. WORKERD_BIN runs another release's binary instead (to tell a
+// regression of a new release from one of CellB's).
 // (Under Playwright's loader the default import arrives as the CommonJS module object.)
 const WORKERD: string =
-  typeof workerdBinary === "string"
+  process.env.WORKERD_BIN ||
+  (typeof workerdBinary === "string"
     ? workerdBinary
-    : (workerdBinary as unknown as { default: string }).default;
+    : (workerdBinary as unknown as { default: string }).default);
 export const ENDPOINT = process.env.RUSTFS_ENDPOINT ?? "";
 export const BUCKET = process.env.TEST_BUCKET ?? "";
 export const KEYS = { accessKeyId: "rustfsadmin", secretAccessKey: "rustfssecret" };
@@ -61,7 +63,13 @@ export function conformanceProject(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), `${name}-`));
   cpSync(from, dir, { recursive: true });
   const jsonc = readFileSync(join(dir, "wrangler.jsonc"), "utf8");
-  writeFileSync(join(dir, "wrangler.json"), jsonc.replace(/^\s*\/\/.*$/gm, ""));
+  const json = jsonc.replace(/^\s*\/\/.*$/gm, "");
+  writeFileSync(join(dir, "wrangler.json"), json);
+  // workerd's own copy says which runtime it is (RUNTIME): CellB gives Worker code workerd's
+  // navigator, so a project cannot tell the two apart by itself (cluster-calls reports it).
+  const config = JSON.parse(json);
+  config.vars = { ...config.vars, RUNTIME: "workerd" };
+  writeFileSync(join(dir, "wrangler.workerd.json"), `${JSON.stringify(config, null, 2)}\n`);
   rmSync(join(dir, "wrangler.jsonc"));
   return dir;
 }
@@ -100,7 +108,9 @@ async function startWorkerd(dir: string, prefix: string, key: string) {
     [
       "serve",
       "--experimental",
-      join(dir, "wrangler.json"),
+      existsSync(join(dir, "wrangler.workerd.json"))
+        ? join(dir, "wrangler.workerd.json")
+        : join(dir, "wrangler.json"),
       "-s",
       `http=127.0.0.1:${http}`,
       "--cluster-addr",
@@ -204,6 +214,8 @@ export async function cellb(
   const peers = clusterKey
     ? (relayed?.peers ?? workerdPeers(bucket, { key: clusterKey, scriptName }))
     : undefined;
+  // In a live cluster, the cluster's one Cache API cache, as a fleet node has it.
+  const cache = peers && clusterCache(bucket, peers, { scriptName, leaseTtlMs });
   const { runtime } = await loadNodeProject(dir, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
     files: new MemFilesApi(),
@@ -211,12 +223,14 @@ export async function cellb(
     wakePollMs,
     // In a live cluster with workerd: reach workerd's objects, and serve ours to it.
     peers,
+    ...(cache && { sharedServices: { cache: cache.service } }),
   });
+  const services = cache?.services;
   const port = !clusterKey
     ? undefined
     : relayed
-      ? await relayed.serve(runtime)
-      : await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName });
+      ? await relayed.serve(runtime, { services })
+      : await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName, services });
   return {
     bucket,
     runtime,
@@ -228,7 +242,9 @@ export async function cellb(
     },
     /** A clean stop: final snapshots, objects released, the node record removed. */
     stop: async () => {
+      await cache?.leave();
       await runtime.close();
+      cache?.close();
       await port?.close();
       peers?.close();
       await relayed?.close();
@@ -239,6 +255,7 @@ export async function cellb(
      * stay claimed by a node that is no longer live.
      */
     crash: async () => {
+      cache?.close();
       await bucket.flush();
       await bucket.close();
     },

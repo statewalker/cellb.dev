@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sahpoolOpener } from "../src/adapters/wasm-sqlite.js";
+import { DurableObject } from "../src/core/durable-object.js";
+import { createCellRuntime } from "../src/index.js";
 
 // sahpoolOpener (src/adapters/wasm-sqlite.ts) keeps cells' OPFS pool ahead of need. Each new
 // slot is an OPFS file with a sync access handle, made one at a time, and once a worker is busy
@@ -21,6 +23,8 @@ async function fakePool(
     /** An older SQLite WASM build: no `addCapacity`, only `reserveMinimumCapacity`. */
     older?: boolean;
     stallMs?: number;
+    /** The pool's file calls workerd's layout uses (export, import, unlink). */
+    layout?: boolean;
   } = {},
 ) {
   const s = await sqlite();
@@ -80,6 +84,12 @@ async function fakePool(
     },
   };
   if (opts.older) delete (pool as { addCapacity?: unknown }).addCapacity;
+  if (opts.layout)
+    Object.assign(pool, {
+      exportFile: () => new Uint8Array(0),
+      importDb: (name: string) => files.add(name),
+      unlink: (name: string) => files.delete(name),
+    });
   const sqlite3 = { ...s, installOpfsSAHPoolVfs: async () => pool };
   const openSql = await sahpoolOpener(sqlite3 as never, {
     initialCapacity,
@@ -274,6 +284,47 @@ describe("P46 the cells' OPFS pool grows ahead of need", () => {
     await p.settle();
     expect(p.growths.length).toBe(grown);
     again.close();
+  });
+});
+
+// In workerd's format each namespace keeps its alarms in its own metadata.sqlite, which the
+// runtime opens at start, as workerd serve does (statewalker/cellb.dev#274). The Matrix
+// homeserver (8 classes, 2 Workflows, KV, D1) made more of them, with their journals, than a new
+// pool's 16 slots: its runtime failed to start ("SAH pool is full"), each time it was started
+// again. The pool now grows for them before the runtime opens them.
+describe("P46 a project's namespaces in workerd's layout", () => {
+  it("the pool grows for each namespace's metadata.sqlite before the runtime opens it", async () => {
+    const p = await fakePool(16, { layout: true });
+    const classes: Record<string, unknown> = {};
+    const durableObjects: Record<string, { className: string }> = {};
+    for (let i = 0; i < 20; i++) {
+      classes[`C${i}`] = class extends DurableObject {
+        hi() {
+          return i;
+        }
+      };
+      durableObjects[`B${i}`] = { className: `C${i}` };
+    }
+    const rt = createCellRuntime({
+      worker: { ...classes, default: {} },
+      durableObjects,
+      scriptName: "pool",
+      openSql: p.openSql,
+      format: "workerd",
+    });
+    try {
+      const metadata = Array.from({ length: 20 }, (_, i) => `/pool-C${i}/metadata.sqlite`);
+      for (let n = 0; n < 20 && !metadata.every((m) => p.files.has(m)); n++) await p.settle();
+      expect(metadata.filter((m) => !p.files.has(m))).toEqual([]);
+      expect(p.capacity()).toBeGreaterThanOrEqual(p.files.size);
+      for (let i = 0; i < 20; i++) {
+        // biome-ignore lint/suspicious/noExplicitAny: a namespace of the runtime
+        const stub = (rt.env[`B${i}`] as any).getByName("a");
+        expect(await stub.hi()).toBe(i);
+      }
+    } finally {
+      await rt.close();
+    }
   });
 });
 

@@ -33,6 +33,8 @@ export function browserIsolatedLoader(opts: {
       : undefined;
   return isolatedModuleLoader({
     storage: opts.storage,
+    // Each isolate keeps its facets in an OPFS pool of its own (isolate-worker.ts).
+    ownFacetFiles: true,
     spawn: () => {
       const script = opts.isolateScript;
       const w = typeof script === "function" ? script() : new Worker(script, { type: "module" });
@@ -44,17 +46,27 @@ export function browserIsolatedLoader(opts: {
           // Compiled here once: a Dedicated Worker takes a WebAssembly.Module as it is.
           modules: (await compileWasmModules(code)).modules,
           mainModule: code.mainModule,
+          // The loaded code's own: they decide its globals in the isolate.
+          compatibilityDate: code.compatibilityDate,
+          compatibilityFlags: code.compatibilityFlags,
           storageName: storageName(id),
           legacyStorageName: legacyStorageName(id),
         } as never;
       const base = opts.siteBaseUrl.endsWith("/") ? opts.siteBaseUrl : `${opts.siteBaseUrl}/`;
       const dir = encodeURIComponent(`isolate-${id}`);
       for (const [name, m] of Object.entries(code.modules)) {
-        await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m);
+        await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m, code);
       }
       return {
         url: `${base}loaded/${dir}/~/${code.mainModule}`,
+        // Its modules, for its `import()` left to run time (site-loader.ts).
+        moduleBase: `${base}loaded/${dir}/~/`,
+        moduleNames: Object.keys(code.modules),
         consoleId: `isolate-${id}`,
+        mainModule: code.mainModule,
+        // The loaded code's own: they decide its globals in the isolate, as above.
+        compatibilityDate: code.compatibilityDate,
+        compatibilityFlags: code.compatibilityFlags,
         storageName: storageName(id),
         legacyStorageName: legacyStorageName(id),
       } as never;

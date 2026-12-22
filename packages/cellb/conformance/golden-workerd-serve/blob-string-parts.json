@@ -1,0 +1,19 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "lone": [237, 160, 128],
+        "loneLow": [97, 237, 176, 128, 98],
+        "pair": [240, 159, 152, 128],
+        "nested": [237, 160, 128, 237, 191, 191],
+        "file": [237, 160, 128],
+        "size": 3,
+        "text": [65533, 65533, 65533]
+      }
+    }
+  ]
+}

@@ -44,11 +44,13 @@ const project = (maxConcurrency?: number) => {
 
 describe("P08e Queues max_concurrency", () => {
   for (const [conc, peak] of [
-    // celld: unset means its ceiling (250), not 1 — consumer.maxConcurrency ?? limits.maxConcurrency
+    // workerd serve's queues.js: unset, a shard has up to 8 batches in flight (IN_FLIGHT); set, a
+    // queue has at most that many shards, one batch in flight each, and the producers of one
+    // instance send to one of them (statewalker/cellb.dev#274: workerd's own service).
     [undefined, 6],
-    [3, 3],
+    [3, 1],
   ] as const) {
-    it(`max_concurrency ${conc ?? "default (celld: 250)"} → at most ${peak} batch(es) in flight`, async () => {
+    it(`max_concurrency ${conc ?? "default (workerd: 8 a shard)"} → at most ${peak} batch(es) in flight`, async () => {
       const g = globalThis as any;
       const { runtime } = await loadNodeProject(project(conc), {
         openSql: nodeSqliteOpener(),

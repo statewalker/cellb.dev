@@ -12,7 +12,7 @@
 //     one for the runner (a read-only token to build from).
 
 import { serveHandlerOverPort } from "@statewalker/cellb";
-import { type LoadedProject, loadProject } from "@statewalker/cellb/browser";
+import { type LoadedProject, loadProject, PRIVATE_NETWORK } from "@statewalker/cellb/browser";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { openSource } from "./sources";
 import type { FromStudio, HostOut, HostTool, ToStudio } from "./studio-protocol";
@@ -129,6 +129,10 @@ function openStudio(): Promise<LoadedProject> {
       console.info("[studio] pools swept; starting the studio's cells");
       return loadProject(new URL(url), {
         data: `${POOL_PREFIX}${crypto.randomUUID().slice(0, 8)}`,
+        // The studio's agent asks the model the user names, by default a local one
+        // (Ollama, http://localhost:11434/v1): the studio's own Worker code reaches private
+        // addresses. The apps it builds (runner.worker.ts) keep workerd's public-only default.
+        network: PRIVATE_NETWORK,
       });
     })
     .then((project) => {

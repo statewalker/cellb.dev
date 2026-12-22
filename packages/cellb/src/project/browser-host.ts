@@ -1,5 +1,8 @@
+import type { FilesApi } from "@statewalker/webrun-files";
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { installLtxVfs } from "../adapters/ltx-vfs.js";
+import { opfsPoolFileNames } from "../adapters/opfs-pool-names.js";
+import { layoutPath } from "../adapters/pool-layout-files.js";
 import {
   sahpoolOpener,
   tuneCellConnection,
@@ -8,6 +11,13 @@ import {
 } from "../adapters/wasm-sqlite.js";
 import type { AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
+import {
+  adoptCacheEntries,
+  CacheDirectory,
+  type CacheService,
+} from "../bindings/cache-directory.js";
+import { opfsCacheOpener, webCacheLocks } from "../bindings/cache-locks.js";
+import { moveDiskBlobs } from "../bindings/disk-blobs.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
@@ -15,38 +25,85 @@ import { filesApiObjectStore, type ObjectStore } from "../bucket/object-store.js
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import {
+  setRealmWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+  workerEventGlobals,
+} from "../core/dispatch-exceptions.js";
+import {
+  guardedFetch,
+  hostFetch,
+  type NetworkOptions,
+  type WorkerNetwork,
+  workerNetwork,
+} from "../core/network.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import type { CellRuntimeOptions, WorkerModule } from "../core/runtime.js";
+import {
+  bucketFormatOf,
+  chooseStorageFormat,
+  combinedFormat,
+  storedFormatOf,
+} from "../core/storage-format.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
+import { type LtxObjectsOpen, ltxObjectsClient } from "../ltx/ltx-objects.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
-import { installNodeGlobals } from "../node-compat/install.js";
+import { installNodeGlobals, setRealmProcessVersion } from "../node-compat/install.js";
+import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
+import { type ClusterCacheBucket, clusterCache } from "../workerd-peer/cluster-cache.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
-import { browserModuleLoader } from "./browser-modules.js";
+import { workersFetch } from "../ws/workers-fetch.js";
+import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import { type BundleGlobals, realmRequireHost } from "./bundle-builtins.js";
+import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { bundleImportFrom, importModuleSource } from "./dynamic-import.js";
+import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
-import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
-import { type WorkerScope, workerScope } from "./worker-scope.js";
-import * as workersGlobals from "./workers-globals-module.js";
 import {
+  siteBuiltinModule,
+  siteModuleLoader,
+  siteRequireBuiltin,
+  workersHostRegistry,
+} from "./site-loader.js";
+import { hiddenGlobalsOf, workerGlobalsFlagsOf } from "./worker-globals-flags.js";
+import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
+import { workerdCreateRequire } from "./workerd-require.js";
+import * as workersGlobals from "./workers-globals-module.js";
+import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
+import {
+  bundlesNodePolyfills,
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   createProjectRuntime,
-  hasNodeCompat,
+  dispatchExceptionPolicyOf,
+  enhancedErrorSerialization,
+  handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
+  navigatorFlagsOf,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
+  redirectsOf,
+  socketFlagsOf,
   type WranglerConfig,
+  webSocketFlagsOf,
 } from "./wrangler.js";
 
 export { populatesProcessEnv, processEnvOf };
 
 /**
  * Where a browser-hosted project keeps its cells when they must outlive the page or move to
- * other nodes: a celld fleet bucket. Cells, facets and alarms are then exactly celld's
- * (ownership in `own.json`, LTX logs, wake index) and R2 objects live in it too, so the same
- * cells can be served by this browser, by other browsers and by celld nodes, in turn.
+ * other nodes: a workerd cluster's bucket (`format`), or a celld fleet's (deprecated). Cells,
+ * facets and alarms are then exactly as that format keeps them, and R2 objects live in it too,
+ * so the same cells can be served by this browser, by other browsers and by workerd (or celld)
+ * nodes, in turn.
  *
  * - `s3`: an S3-compatible bucket, reached directly (the bucket must allow CORS for the page's
  *   origin: methods GET/PUT/DELETE/HEAD, request headers `authorization`, `content-type`,
@@ -59,9 +116,11 @@ export { populatesProcessEnv, processEnvOf };
  */
 export type BrowserBucket = BucketKind & {
   /**
-   * How cells are kept in the bucket: celld's layout (default) or workerd's cluster layout
-   * (`workerdBucket`: snapshots and per-commit batches of SQLite pages, gzipped Cap'n Proto), so
-   * a bucket workerd instances share. Not for an `ltx` directory, which is celld's LTX.
+   * How cells are kept in the bucket: workerd's cluster layout (`workerdBucket`: snapshots and
+   * per-commit batches of SQLite pages, gzipped Cap'n Proto), so a bucket workerd instances
+   * share, or celld's layout (deprecated). Default: the one the bucket holds (a celld fleet's is
+   * kept, with a deprecation warning: its conversion is to come, statewalker/cellb.dev#326), else
+   * the OPFS pool's, else workerd's. Not for an `ltx` directory, which is celld's LTX.
    */
   format?: StorageFormat;
   /**
@@ -137,9 +196,15 @@ export interface BrowserProjectOptions {
   config: WranglerConfig;
   /** How long (ms) an idle object stays in memory (`CellRuntimeOptions.hibernateAfterMs`). */
   hibernateAfterMs?: number | false;
+  /** The host's own log (`ProjectHost.log`: workerd serve's diagnostics); default `console.warn`. */
+  log?: (message: string) => void;
   /** On `close()`, how long (ms) work in flight may finish (`CellRuntimeOptions.closeGraceMs`). */
   closeGraceMs?: number;
-  /** The objects' format when `bucket` names none (default celld's): ids and tables. */
+  /**
+   * The objects' format when `bucket` names none: ids and tables. Default: the one the bucket,
+   * else the OPFS pool, holds already (celld's, deprecated, is kept with a warning through
+   * `log`), else workerd's; an `ltx` directory's, celld's (core/storage-format.ts).
+   */
   format?: StorageFormat;
   /** Cells to write into the OPFS pool before the runtime opens any (#199). */
   importCells?: { files: readonly [string, Uint8Array][]; overwrite?: boolean };
@@ -166,8 +231,23 @@ export interface BrowserProjectOptions {
   sqlite3: unknown;
   /** OPFS sahpool name for this host's SQLite files (one pool per worker). */
   pool: string;
+  /**
+   * For one shard of a project: every shard's OPFS pool, `pool` among them. A format no option
+   * names is then the one their data holds together, so that every shard computes the same ids
+   * (a shard whose pool is empty does not take workerd's while another's holds celld's); the
+   * others' names are read without opening their pools (adapters/opfs-pool-names.ts). The first
+   * pool's shard warns of celld's format, once for all.
+   */
+  shardPools?: string[];
   /** OPFS directory for the project's FilesApi (Workers' fs-like bindings, R2 without bucket). */
   filesDir: string;
+  /**
+   * The OPFS directory of the Cache API's cache, which every runtime of the project uses at once
+   * (its shards and tabs: one cache, as `workerd serve` keeps one per Worker for all its
+   * threads), each entry reached under its Web Lock. The entries the runtime kept in `filesDir`
+   * move in when it starts. Without it, the runtime's own cache, in `filesDir`'s `cache/`.
+   */
+  cacheDir?: string;
   assetFiles?: AssetFiles;
   bucket?: BrowserBucket;
   /**
@@ -195,6 +275,13 @@ export interface BrowserProjectOptions {
   browser?: BrowserRunOptions;
   /** The container engine for the project's `containers` (e.g. Wasmer, from @statewalker/cellb-containers). */
   containers?: ContainerEngine;
+  /**
+   * The addresses Worker code's global `fetch()`, `connect()` and `new WebSocket(url)` may reach
+   * (workerd's internet service): by default public ones only, as `workerd serve`; `{ allow:
+   * ["public", "private"] }` (`PRIVATE_NETWORK`) adds loopback and private addresses. A tab
+   * knows the addresses of IP literals and `localhost` only; other names pass.
+   */
+  network?: NetworkOptions;
 }
 
 /** An OPFS directory beside a pool, recording its databases' sessions (workerdBucket). */
@@ -205,6 +292,76 @@ async function localCopiesOf(pool: string): Promise<ObjectStore> {
       rootHandle: await root.getDirectoryHandle(`${pool}-copies`, { create: true }),
     }),
     "",
+  );
+}
+
+/** A bucket as messages name it. */
+function bucketName(b: BrowserBucket): string {
+  if ("s3" in b)
+    return `bucket s3://${b.s3.bucket}${b.s3.prefix ? `/${b.s3.prefix}` : ""} at ${b.s3.endpoint}`;
+  if ("opfs" in b) return `OPFS bucket "${b.opfs}"`;
+  if ("idb" in b) return `IndexedDB bucket "${b.idb}"`;
+  return "the project's bucket";
+}
+
+/**
+ * The format of a browser runtime: named (the bucket's, or the project's), else an `ltx`
+ * directory's (celld's: its layout is celld's LTX), else the one the bucket holds, else the one
+ * the OPFS pool holds (with `shardPools`, the one every shard's pool holds together), else
+ * `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
+ */
+/**
+ * The Cache API's cache the runtimes of a project share in a browser: the OPFS directory `dir`,
+ * each entry under its Web Lock and read from one version of its file (bindings/cache-locks.ts).
+ * The entries a runtime kept in its own files (`own`'s `cache/`) move in first, each under its
+ * lock, written beside its place and moved into it before it leaves `own`: one already there
+ * stays.
+ */
+async function sharedBrowserCache(
+  root: FileSystemDirectoryHandle,
+  dir: string,
+  own: FilesApi,
+): Promise<CacheService> {
+  const handle = await root.getDirectoryHandle(dir, { create: true });
+  const files = new BrowserFilesApi({ rootHandle: handle });
+  const lock = webCacheLocks(`cellb:cache:${dir}`);
+  if (await own.exists("/cache")) await adoptCacheEntries(own, "/cache", files, "", lock);
+  return new CacheDirectory(files, { root: "", lock, open: opfsCacheOpener(handle) });
+}
+
+async function browserFormatOf(
+  opts: BrowserProjectOptions,
+  store: ObjectStore | undefined,
+  openSql: OpenCellSql,
+): Promise<StorageFormat> {
+  const named = opts.bucket?.format ?? opts.format;
+  if (named) return named;
+  if (opts.bucket && "ltx" in opts.bucket) return "celld";
+  const held = store && opts.bucket ? await bucketFormatOf(store) : undefined;
+  if (held && opts.bucket)
+    return chooseStorageFormat(
+      undefined,
+      () => ({ format: held, name: bucketName(opts.bucket as BrowserBucket) }),
+      opts.log,
+    );
+  const script = opts.config.name ?? "worker";
+  const own = openSql.storedData?.(script);
+  const siblings = (opts.shardPools ?? []).filter((p) => p !== opts.pool);
+  if (!siblings.length) return chooseStorageFormat(undefined, () => own, opts.log);
+  const theirs = await Promise.all(
+    siblings.map(async (pool) => {
+      const names = await opfsPoolFileNames(pool);
+      return names && storedFormatOf(names.map(layoutPath), script);
+    }),
+  );
+  const pools = opts.shardPools ?? [];
+  return chooseStorageFormat(
+    undefined,
+    () => ({
+      format: combinedFormat([own?.format, ...theirs]),
+      name: `OPFS pools ${pools.map((p) => `"${p}"`).join(", ")}`,
+    }),
+    pools[0] === opts.pool ? opts.log : () => {},
   );
 }
 
@@ -234,13 +391,13 @@ export async function ltxOpener(
   ltxStore?: { sab: SharedArrayBuffer; port: MessagePort },
 ) {
   let sab: SharedArrayBuffer;
-  let post: (m: unknown) => void;
+  let post: (m: unknown, transfer?: Transferable[]) => void;
   let release: () => void;
   if (ltxStore) {
     // The store runs elsewhere (serveLtxStore): only the VFS here.
     sab = ltxStore.sab;
     const port = ltxStore.port;
-    post = (m) => port.postMessage(m);
+    post = (m, transfer = []) => port.postMessage(m, transfer);
     release = () => port.close();
   } else {
     const store = new Worker(
@@ -270,10 +427,15 @@ export async function ltxOpener(
       store.terminate(); // a store worker that did not start is not left behind
       throw err;
     }
-    post = (m) => store.postMessage(m);
+    post = (m, transfer = []) => store.postMessage(m, transfer);
     release = () => store.terminate();
   }
-  const { name } = installLtxVfs(sqlite3, { sab, post });
+  // The objects beside the cells, which every runtime over the store reads (`services/`: KV's
+  // values over 64 KiB), on a port of their own (ltx-objects.ts, statewalker/cellb.dev#541).
+  const channel = new MessageChannel();
+  post({ op: "objects", port: channel.port2 } satisfies LtxObjectsOpen, [channel.port2]);
+  const objects = ltxObjectsClient(channel.port1);
+  const { name, holds } = installLtxVfs(sqlite3, { sab, post });
   const s3 = sqlite3 as { oo1: { DB: new (o: Record<string, unknown>) => any } };
   const open = (cellKey: string) => {
     const db = new s3.oo1.DB({ filename: cellKey, vfs: name, flags: "c" });
@@ -283,8 +445,15 @@ export async function ltxOpener(
     return new WasmSqliteDriver(db, undefined, undefined, (sqlite3 as { capi: never }).capi);
   };
   return Object.assign(open, {
-    release,
+    release() {
+      objects.close();
+      release();
+    },
     reserve: async (n: number) => n,
+    /** Whether the directory holds the cell, from the store's listing (the cell not opened). */
+    holds: async (cellKey: string) => holds(cellKey),
+    /** The store's objects beside the cells, as a bucket every runtime over it reads. */
+    objects: objects as ObjectStore,
   });
 }
 
@@ -301,9 +470,11 @@ async function importWorkerCode(
   config: WranglerConfig,
   code: BrowserProjectOptions["code"],
   scope: WorkerScope,
+  internet: { network: WorkerNetwork; fetch: typeof fetch },
+  dispatch: WorkerDispatch,
 ): Promise<WorkerModule> {
-  const flags = config.compatibility_flags ?? [];
-  const nodeCompat = hasNodeCompat(config);
+  // nodejs_compat, or nodejs_als alone, whose node:async_hooks rides on the polyfills.
+  const nodeCompat = bundlesNodePolyfills(config);
   if (nodeCompat) {
     installNodeGlobals();
     // node:* for bundles built with cellbHostModule (another bundler than bundleWorkerForBrowser);
@@ -311,6 +482,10 @@ async function importWorkerCode(
     (globalThis as Record<string, unknown>).__cellsNodeModules = (
       await import("../node-compat/browser-registry.js")
     ).nodeRegistryEntries;
+    // The Node.js version workerd reports for the project's flags: the bundle's own `process`
+    // reads it when evaluated; a site's modules use this realm's.
+    (globalThis as Record<string, unknown>).__cellsProcessVersion = processVersionOf(config);
+    setRealmProcessVersion(processVersionOf(config));
     if (populatesProcessEnv(config)) {
       const env = processEnvOf(config);
       // The bundle's own `process` reads it when evaluated; a site's modules use this realm's.
@@ -323,15 +498,73 @@ async function importWorkerCode(
     // a site's modules.
     installAsyncContext();
   }
+  // workerd's Response, reading the project's flags: bodies (iterables), status texts
+  // (`pedantic_wpt`).
+  const Response = workersGlobals.responseClassOf(
+    redirectsOf(config),
+    webSocketFlagsOf(config).pedanticWpt,
+  );
   const globals = {
     ...workersGlobals,
-    Request: workersGlobals.CellsRequest,
-    Response: workersGlobals.CellsResponse,
-    WebSocketPair: flags.includes("websocket_standard_binary_type")
-      ? workersGlobals.StandardWebSocketPair
-      : workersGlobals.WebSocketPair,
+    // EventTarget, AbortController, AbortSignal, MessageChannel and the global scope's
+    // addEventListener/dispatchEvent/reportError: listeners' exceptions as workerd deals with
+    // them (spec_compliant_dispatch_exceptions), at this realm's global.
+    ...workerEventGlobals(() => dispatch),
+    Headers: workersGlobals.WorkersHeaders,
+    // workerd's Request, reading the project's flags: methods, `cache` modes (the field refused
+    // without cache_option_enabled), `redirect: "error"`, bodies (iterables).
+    Request: workersGlobals.requestClassOf(redirectsOf(config)),
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
+    WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
+    // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
+    // and EventCounts, which workerd never has: none, not the realm's.
+    ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
+    // Its timers: numbers, or node:timers' Timeout objects under enable_nodejs_global_timers,
+    // over the gated ones (core/workerd-timers.ts).
+    ...workersGlobals.hostTimerGlobals(workerGlobalsFlagsOf(config).nodejsGlobalTimers),
+    WebSocket: workersGlobals.workersWebSocketWithin(
+      internet.network,
+      webSocketFlagsOf(config).pedanticWpt,
+      webSocketFlagsOf(config).standardBinaryType,
+    ),
+    fetch: internet.fetch,
+    // Worker code's `Promise.withResolvers` (scheduler.ts's TIMERS_MODULE_SOURCE): the realm's own
+    // without handle_cross_request_promise_resolution.
+    gatedWithResolvers: handlesCrossRequestPromises(config)
+      ? workersGlobals.gatedWithResolvers
+      : undefined,
+    // workerd's navigator (workers-navigator.ts), whose beacons go through the internet service.
+    ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(internet.fetch, scope.waitUntil)),
+    // The project's own `Cloudflare`, and its modules' `import.meta`, for its compiled flags.
+    Cloudflare: cloudflareGlobalOf(compatibilityFlagsOf(config)),
+    importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
+  // Code outside the project's that reads the realm's `Cloudflare` sees the project's.
+  setRealmCloudflare(globals.Cloudflare);
+  // cloudflare:sockets' connect() of this realm's Worker code, with its project's flags.
+  (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
+  (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
+  // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
+  // gated setTimeout.
+  (globalThis as Record<string, unknown>).__cellsGlobals = globals;
+  // Whether this realm's Worker runs at global scope, for its connect() (cloudflare-sockets.ts).
+  (globalThis as Record<string, unknown>).__cellsProjectScope = scope;
   if ("site" in code) {
+    // The `require()` of node:module's createRequire() as workerd's (statewalker/cellb.dev#558).
+    const own = globals as BundleGlobals & Record<string, unknown>;
+    own.createRequire = workerdCreateRequire(
+      compatibilityFlagsOf(config),
+      realmRequireHost(own, siteRequireBuiltin),
+    );
     workersHostRegistry({
       workersModule,
       projectWorkersModule: {
@@ -350,20 +583,116 @@ async function importWorkerCode(
       node: nodeCompat
         ? (await import("../node-compat/browser-registry.js")).nodeRegistryEntries
         : undefined,
+      projectNodeModule: nodeCompat
+        ? (await import("../node-compat/module.js")).moduleOf(
+            own.createRequire as (from: string | URL) => unknown,
+          )
+        : undefined,
     });
-    return config.main
-      ? await import(/* @vite-ignore */ `${code.site}modules/~/${config.main}`)
-      : { default: {} };
+    if (!config.main) return { default: {} };
+    const main = `${code.site}modules/~/${config.main}`;
+    // An `import()` left to run time in the project's modules (site.ts) as workerd serve's one
+    // module resolves it, the built-ins as the site's registry gives them (statewalker/cellb.dev#557).
+    own.importFrom = bundleImportFrom(
+      compatibilityFlagsOf(config),
+      () => import(/* @vite-ignore */ main),
+      siteBuiltinModule,
+    );
+    return publishedMain(own, await import(/* @vite-ignore */ main));
   }
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersModule;
-  g.__cellsProjectScope = scope; // `env` and `exports` of the bundle's cloudflare:workers
-  g.__cellsGlobals = globals;
-  return code.bundle
-    ? await import(
-        /* @vite-ignore */ URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }))
-      )
-    : { default: {} };
+  // `__cellsProjectScope` (above): `env` and `exports` of the bundle's cloudflare:workers too.
+  if (!code.bundle) return { default: {} };
+  const url = URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }));
+  // An `import()` the bundle leaves to run time (browser-bundle.ts) as workerd serve's one module
+  // resolves it (statewalker/cellb.dev#557), and the `require()` of its node:module's
+  // createRequire() (statewalker/cellb.dev#558): its own built-in modules (bundle-builtins.ts),
+  // else this realm's.
+  const own = globals as BundleGlobals & Record<string, unknown>;
+  own.importFrom = bundleImportFrom(
+    compatibilityFlagsOf(config),
+    () => import(/* @vite-ignore */ url),
+    realmBuiltinModule,
+    () => own.bundleBuiltins,
+  );
+  const cloudflare = await realmCloudflareModules(scope);
+  own.createRequire = workerdCreateRequire(
+    compatibilityFlagsOf(config),
+    realmRequireHost(own, (spec) => cloudflare[spec] ?? realmNodeNamespace(spec)),
+  );
+  return publishedMain(own, await import(/* @vite-ignore */ url));
+}
+
+/** `ns`, the project's main module, as `require()` finds it once evaluated (bundle-builtins.ts). */
+function publishedMain<T>(globals: BundleGlobals, ns: T): T {
+  globals.mainModule = { namespace: ns as object, evaluating: false };
+  return ns;
+}
+
+/**
+ * This realm's `cloudflare:` modules for a `require()` of a bundle that has none of its own: the
+ * project's `cloudflare:workers` (as PROJECT_WORKERS_MODULE_SHIM reads it), cellb's others.
+ */
+async function realmCloudflareModules(scope: {
+  env: unknown;
+  exports: unknown;
+  waitUntil: unknown;
+}): Promise<Record<string, object>> {
+  return {
+    "cloudflare:workers": {
+      ...workersModule,
+      env: scope.env,
+      exports: scope.exports,
+      waitUntil: scope.waitUntil,
+    },
+    "cloudflare:email": await import("./cloudflare-email.js"),
+    "cloudflare:sockets": await import("./cloudflare-sockets.js"),
+    "cloudflare:workflows": await import("./cloudflare-workflows.js"),
+  };
+}
+
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+const NODE_NAMESPACES = new WeakMap<object, object>();
+
+/**
+ * The namespace of this realm's polyfill of a `node:` module (`__cellsNodeModules`, which
+ * nodejs_compat installs), as cellbHostModule's module of it exports it, for a `require()`.
+ */
+function realmNodeNamespace(spec: string): object {
+  const m = (globalThis as unknown as Record<string, Record<string, unknown> | undefined>)
+    .__cellsNodeModules?.[spec] as Record<string, unknown> | undefined;
+  if (m === null || (typeof m !== "object" && typeof m !== "function"))
+    throw new Error(`${spec} is not available in browsers`);
+  let ns = NODE_NAMESPACES.get(m);
+  if (!ns) {
+    ns = { default: m.default ?? m };
+    for (const k of Object.keys(m))
+      if (k !== "default" && IDENT.test(k)) (ns as Record<string, unknown>)[k] = m[k];
+    NODE_NAMESPACES.set(m, ns);
+  }
+  return ns;
+}
+
+/**
+ * A built-in module a bundle has no instance of, for its `import()` left to run time: this
+ * realm's (`cloudflare:workers` the project's own, as PROJECT_WORKERS_MODULE_SHIM reads it;
+ * `node:*` the polyfills installed for nodejs_compat).
+ */
+async function realmBuiltinModule(spec: string): Promise<unknown> {
+  if (spec === "cloudflare:email") return import("./cloudflare-email.js");
+  if (spec === "cloudflare:sockets") return import("./cloudflare-sockets.js");
+  if (spec === "cloudflare:workflows") return import("./cloudflare-workflows.js");
+  if (spec === "cloudflare:workers") return importModuleSource(PROJECT_WORKERS_MODULE_SHIM);
+  // Loaded after installNodeGlobals() only: the npm `util` polyfill reads `process`.
+  const nodeModules = (globalThis as unknown as Record<string, Record<string, unknown> | undefined>)
+    .__cellsNodeModules;
+  const source =
+    nodeModules?.[spec] !== undefined
+      ? (await import("./host-modules.js")).cellbHostModule(spec)
+      : undefined;
+  if (source === undefined) throw new Error(`${spec} is not available in browsers`);
+  return importModuleSource(source);
 }
 
 /**
@@ -372,7 +701,30 @@ async function importWorkerCode(
  */
 export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const scope = workerScope(loadTimeEnv(opts.config, opts.ai));
-  const module = await importWorkerCode(opts.config, opts.code, scope);
+  // Worker code's internet service: public addresses only unless the host opens more.
+  const network = workerNetwork(opts.network);
+  // With workerd's headers and responses (statewalker/cellb.dev#530), refused at global scope.
+  const workerFetch = workersFetch(
+    guardedFetch(hostFetch, network),
+    redirectsOf(opts.config),
+    scope,
+  );
+  // This realm runs the project's code: its listeners' exceptions are reported at its global.
+  const dispatch = workerDispatch({
+    policy: dispatchExceptionPolicyOf(opts.config),
+    global: globalThis,
+    name: opts.config.name ?? "worker",
+  });
+  setRealmWorkerDispatch(dispatch);
+  const module = await importWorkerCode(
+    opts.config,
+    opts.code,
+    scope,
+    { network, fetch: workerFetch },
+    dispatch,
+  );
+  // The microtasks the module queued run at its global scope too, before its scope is bound.
+  await afterMicrotasks();
   const site = "site" in opts.code ? opts.code.site : undefined;
   // With an IndexedDB bucket, cells live in memory and in the bucket's logs (no OPFS pool).
   const openSql =
@@ -427,9 +779,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   });
   // An `ltx` directory is the cells' own storage (the VFS), not a fleet bucket.
   const store = opts.bucket && !("ltx" in opts.bucket) ? await bucketStore(opts.bucket) : undefined;
+  const format = await browserFormatOf(opts, store, openSql);
   const shared =
     opts.bucket && store
-      ? (opts.bucket.format ?? opts.format) === "workerd"
+      ? format === "workerd"
         ? workerdBucket(store, {
             node: opts.bucket.node,
             leaseTtlMs: opts.bucket.leaseTtlMs,
@@ -439,6 +792,14 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           })
         : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
+  // An LTX store's objects beside its cells: workerd's `bucket` services (KV's values over 64
+  // KiB) are kept there, which every shard and tab over the store reads; the ones this runtime
+  // kept in its own files move in first (statewalker/cellb.dev#541).
+  const ltxObjects = (openSql as { objects?: ObjectStore }).objects;
+  const servicesBucket = ltxObjects && { store: ltxObjects, prefix: "services/" };
+  if (servicesBucket) await moveDiskBlobs(files, "/kv/blobs", servicesBucket, "kv", opts.log);
+  // One Cache API cache for the project's shards and tabs (statewalker/cellb.dev#565).
+  const cache = opts.cacheDir ? await sharedBrowserCache(root, opts.cacheDir, files) : undefined;
   const cluster =
     shared && "advertise" in shared && opts.bucket?.cluster
       ? browserClusterNode(shared as unknown as WorkerdCluster, {
@@ -446,11 +807,21 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           scriptName: opts.config.name ?? "worker",
         })
       : undefined;
-  const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
+  // In a workerd cluster, the cluster's one cache, as workerd's in a cluster
+  // (statewalker/cellb.dev#564): nothing kept across a reload.
+  const clustered =
+    cluster &&
+    clusterCache(shared as unknown as ClusterCacheBucket, cluster.peers, {
+      scriptName: opts.config.name ?? "worker",
+      leaseTtlMs: opts.bucket?.leaseTtlMs,
+    });
+  const cacheService = clustered?.service ?? cache;
+  const { runtime, unsupported, warnings } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
     closeGraceMs: opts.closeGraceMs,
+    log: opts.log,
     peers: cluster?.peers,
-    format: opts.bucket?.format ?? opts.format,
+    format,
     bindings: await loadProjectBindings(opts.config),
     openSql,
     files,
@@ -469,23 +840,33 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         })
       : undefined,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
+    ...(servicesBucket && { servicesBucket }),
+    ...(cacheService && { sharedServices: { cache: cacheService } }),
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
     browser: opts.browser,
     containers: opts.containers,
+    workerFetch,
+    dispatch,
   });
   scope.bind(runtime);
-  const serving = cluster ? await cluster.serve(runtime) : undefined;
+  const serving = cluster
+    ? await cluster.serve(runtime, { services: clustered?.services })
+    : undefined;
   return {
     runtime,
     unsupported,
+    warnings,
     bucket: shared,
     /** The cells' databases in the OPFS pool (none with a bucket: there the bucket has them). */
     exportCells: async (): Promise<[string, Uint8Array][]> =>
       (openSql as { exportFiles?: () => [string, Uint8Array][] }).exportFiles?.() ?? [],
     close: async () => {
+      // The cache stops serving its keys, and waits out the leases it granted on them.
+      await clustered?.leave();
       await runtime.close();
+      clustered?.close();
       serving?.close();
       await cluster?.close(); // its sessions and the relay's pipe
       openSql.release(); // the pool's files, for the next worker that opens it

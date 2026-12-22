@@ -1,26 +1,17 @@
 import { CELLD_SCHEMA } from "./celld-schema.js";
+import type { StorageFormat } from "./storage-format.js";
 
 /**
  * Where an object keeps its own state inside its database, as one runtime or the other lays it
- * out, so that the database (and the log of its pages) reads the same in that runtime:
+ * out, so that the database (and the log of its pages) reads the same in that runtime
+ * (storage-format.ts chooses the format):
  *
  * - `celld`: celld's tables (celld-schema.ts), rows keyed by the cell's scope `<Class>:<id>`.
  * - `workerd`: workerd's (`util/sqlite-kv.c++`, `util/sqlite-metadata.c++`): KV in
  *   `_cf_KV(key, value) WITHOUT ROWID`, the alarm in `_cf_METADATA` key 1 as nanoseconds since
  *   the epoch. workerd keeps an alarm's retry count in memory, and so does this dialect.
  */
-export type StorageFormat = "celld" | "workerd";
-
-/**
- * The format of a runtime that names none and whose storage names none:
- * `CELLB_STORAGE_FORMAT=workerd` in the environment (Node), else celld's. It lets one test
- * suite run on both formats.
- */
-export function defaultStorageFormat(): StorageFormat {
-  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
-    ?.env;
-  return env?.CELLB_STORAGE_FORMAT === "workerd" ? "workerd" : "celld";
-}
+export { defaultStorageFormat, type StorageFormat } from "./storage-format.js";
 
 /** A statement runner: the storage's internal one (no `_cf_` check). */
 export type Exec = (
@@ -70,8 +61,14 @@ export interface ObjectTables {
   storedName(exec: Exec): string | undefined;
   /** Moves rows written under another scope to this one (celld's facet databases). */
   rescope(exec: Exec): void;
+  /** The next local bookmark number (`getCurrentBookmark()`); each call advances it. */
+  nextBookmark(exec: Exec): bigint;
 }
 
+/**
+ * An object's tables in a storage format. In workerd's they are exactly as workerd writes them:
+ * the name an object was addressed by goes with its alarm, in the alarm index (core/alarms.ts).
+ */
 export function objectTables(format: StorageFormat, scope: string): ObjectTables {
   return format === "workerd" ? new WorkerdTables() : new CelldTables(scope);
 }
@@ -175,6 +172,17 @@ class CelldTables implements ObjectTables {
     );
     return n == null ? undefined : String(n);
   }
+  /**
+   * celld keeps no bookmarks and its tables have no place for one: the counter lives in memory,
+   * starting from the clock in microseconds, so a later session's bookmarks still sort after an
+   * earlier one's (workerd's guarantee, which it keeps in a table).
+   */
+  #bookmark: bigint | undefined;
+  nextBookmark(_exec: Exec): bigint {
+    this.#bookmark =
+      this.#bookmark === undefined ? BigInt(Date.now()) * 1000n : this.#bookmark + 1n;
+    return this.#bookmark;
+  }
   rescope(exec: Exec) {
     for (const table of ["_cf_KV", "_cf_ALARM", "_cf_METADATA"])
       tryRead(() =>
@@ -186,15 +194,21 @@ class CelldTables implements ObjectTables {
 /** workerd's `_cf_METADATA` keys: the alarm (nanoseconds since the epoch). */
 const ALARM_KEY = 1;
 /**
- * The name the object was addressed by. workerd records none; CellB needs it to give
- * `ctx.id.name` back when an alarm wakes an object by id, and workerd reads only keys 1 and 2.
+ * The name the object was addressed by, which CellB recorded here before (statewalker/cellb.dev#274).
+ * workerd records none in the object: it keeps the name with the alarm (`_cf_ALARM.actor_name` of
+ * the namespace's metadata.sqlite), and so does CellB now (core/alarms.ts). Still read, for objects
+ * stored before.
  */
 const NAME_KEY = 0x63656c6c; // "cell"
+/** workerd's `_cf_METADATA` key of its local development bookmark (an integer). */
+const BOOKMARK_KEY = 2;
 
+// Spelled as workerd's (util/sqlite-kv.c++, util/sqlite-metadata.c++): SQLite keeps the text in
+// sqlite_master, so a new file's schema is byte for byte a `workerd serve --data-dir` one's.
 const KV_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID";
+  "CREATE TABLE IF NOT EXISTS _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID";
 const METADATA_TABLE =
-  "CREATE TABLE IF NOT EXISTS _cf_METADATA (key INTEGER PRIMARY KEY, value BLOB)";
+  "CREATE TABLE IF NOT EXISTS _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )";
 
 /** Whether a statement failed because a table it names does not exist (yet). */
 const noTable = (e: unknown) => /no such table/i.test(String((e as Error)?.message ?? e));
@@ -218,10 +232,8 @@ class WorkerdTables implements ObjectTables {
   readonly format = "workerd";
   /** The retry state of the alarm stored now, as workerd keeps it: in memory. */
   #retry = { retry: 0, counted: 0, generation: 0 };
-  /** The name the object was addressed by: recorded with its alarm (the only reader of it). */
-  #name: string | undefined;
-  init(_exec: Exec, actorName?: string): void {
-    if (actorName !== undefined) this.#name = actorName;
+  init(_exec: Exec, _actorName?: string): void {
+    // workerd writes nothing at open; the name goes with the alarm, in the namespace's index
   }
   /** Runs a write, creating the table it needs first if it does not exist yet. */
   #write<T>(exec: Exec, ddl: string, write: () => T): T {
@@ -276,12 +288,6 @@ class WorkerdTables implements ObjectTables {
         at === null ? null : BigInt(Math.trunc(at)) * 1_000_000n,
       ]),
     );
-    // With an alarm, the name it wakes the object by (workerd reads only keys 1 and 2).
-    if (at !== null && this.#name !== undefined)
-      exec("INSERT OR IGNORE INTO _cf_METADATA (key, value) VALUES (?, ?)", [
-        NAME_KEY,
-        new TextEncoder().encode(this.#name),
-      ]);
   }
   setAlarm(exec: Exec, at: number) {
     this.#writeAlarm(exec, at);
@@ -316,7 +322,53 @@ class WorkerdTables implements ObjectTables {
     );
     return v == null ? undefined : new TextDecoder().decode(bytes(v));
   }
-  rescope(_exec: Exec) {
-    // workerd's tables have no scope: a facet's database is its own lane
+  rescope(exec: Exec) {
+    // workerd's tables have no scope: a facet's database is its own lane. A facet of loaded code
+    // that CellB 0.30 kept in celld's tables in this format (its isolate ran celld's) moves to
+    // workerd's here, on its first open.
+    const celld = exec(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_KV' AND sql LIKE '%scope%'",
+    ).rows.length;
+    if (!celld) return;
+    exec("SAVEPOINT cellb_from_celld"); // all or nothing
+    try {
+      this.#fromCelld(exec);
+      exec("RELEASE cellb_from_celld");
+    } catch (e) {
+      exec("ROLLBACK TO cellb_from_celld");
+      exec("RELEASE cellb_from_celld");
+      throw e;
+    }
+  }
+  /** Moves celld's KV rows and alarm into workerd's tables; celld's tables and triggers go. */
+  #fromCelld(exec: Exec) {
+    const rows = exec("SELECT k, v FROM _cf_KV ORDER BY rowid").rows;
+    const at = tryRead(
+      () => exec("SELECT max(at_ms) FROM _cf_ALARM WHERE at_ms IS NOT NULL").rows[0]?.[0],
+    );
+    for (const t of ["_cf_WAKE_insert", "_cf_WAKE_update", "_cf_WAKE_delete"])
+      exec(`DROP TRIGGER IF EXISTS ${t}`);
+    for (const t of ["_cf_KV", "_cf_ALARM", "_cf_METADATA", "_cf_FACETS", "_cf_WAKE"])
+      exec(`DROP TABLE IF EXISTS ${t}`);
+    if (rows.length) {
+      exec(KV_TABLE);
+      for (const [k, v] of rows)
+        exec("INSERT OR REPLACE INTO _cf_KV (key, value) VALUES (?, ?)", [k, bytes(v)]);
+    }
+    if (at != null) this.#writeAlarm(exec, Number(at));
+  }
+  /** workerd's ActorSqlite::getCurrentBookmark(): one more than the stored one, else 0. */
+  nextBookmark(exec: Exec): bigint {
+    const v = orEmpty(
+      () =>
+        exec("SELECT CAST(value AS TEXT) FROM _cf_METADATA WHERE key = ?", [BOOKMARK_KEY])
+          .rows[0]?.[0],
+      undefined,
+    );
+    const next = v == null ? 0n : BigInt(String(v)) + 1n;
+    this.#write(exec, METADATA_TABLE, () =>
+      exec("INSERT OR REPLACE INTO _cf_METADATA (key, value) VALUES (?, ?)", [BOOKMARK_KEY, next]),
+    );
+    return next;
   }
 }

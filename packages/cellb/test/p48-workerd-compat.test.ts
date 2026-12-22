@@ -158,7 +158,9 @@ module.exports.info = function () {
 import lib from "./lib.cjs";
 export default class extends WorkerEntrypoint { async info() { return await lib.info(); } }`,
             },
-            "state.js": { js: "export const state = { from: 'esm' };" },
+            // require() of an ES module gives its default export under export_commonjs_default
+            // (on from 2022-10-31), as workerd's legacy registry does (statewalker/cellb.dev#562).
+            "state.js": { js: "export const state = { from: 'esm' }; export default { state };" },
             "helper.cjs": { cjs: "module.exports = { twice: (n) => n * 2 };" },
             "lib.cjs": {
               cjs: `const helper = require("./helper.cjs");

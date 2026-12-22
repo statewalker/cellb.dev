@@ -1,0 +1,299 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /case/encoded?via=hop",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from hop\n",
+        "copied": "hello from hop\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=hop",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from hop\n"
+    },
+    {
+      "request": "GET /case/as-sent?via=hop",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "manualAnswer": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from hop\n",
+          "asMade": true
+        },
+        "compressedOnTheWay": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "automatic": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "byDefault": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "requestAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "cloneAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "requestAsInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "copyOfInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "inputThenInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from hop, compressed on the way\n"
+        },
+        "head": {
+          "body": null,
+          "encoding": "gzip"
+        },
+        "values": {
+          "foo": "TypeError: encodeResponseBody: unexpected value: foo",
+          "upperCase": "TypeError: encodeResponseBody: unexpected value: Manual",
+          "empty": "TypeError: encodeResponseBody: unexpected value: ",
+          "null": "TypeError: encodeResponseBody: unexpected value: null",
+          "number": "TypeError: encodeResponseBody: unexpected value: 1",
+          "symbol": "TypeError: Cannot convert a Symbol value to a string",
+          "object": "taken"
+        },
+        "order": {
+          "cf": "TypeError: The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+          "method": "TypeError: encodeResponseBody: unexpected value: foo",
+          "redirect": "TypeError: encodeResponseBody: unexpected value: foo"
+        },
+        "fetchRefused": "TypeError: encodeResponseBody: unexpected value: foo"
+      }
+    },
+    {
+      "request": "GET /case/encoded?via=default",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from default\n",
+        "copied": "hello from default\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=default",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from default\n"
+    },
+    {
+      "request": "GET /case/as-sent?via=default",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "manualAnswer": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from default\n",
+          "asMade": true
+        },
+        "compressedOnTheWay": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "automatic": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "byDefault": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "requestAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "cloneAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "requestAsInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "copyOfInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "inputThenInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from default, compressed on the way\n"
+        },
+        "head": {
+          "body": null,
+          "encoding": "gzip"
+        },
+        "values": {
+          "foo": "TypeError: encodeResponseBody: unexpected value: foo",
+          "upperCase": "TypeError: encodeResponseBody: unexpected value: Manual",
+          "empty": "TypeError: encodeResponseBody: unexpected value: ",
+          "null": "TypeError: encodeResponseBody: unexpected value: null",
+          "number": "TypeError: encodeResponseBody: unexpected value: 1",
+          "symbol": "TypeError: Cannot convert a Symbol value to a string",
+          "object": "taken"
+        },
+        "order": {
+          "cf": "TypeError: The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+          "method": "TypeError: encodeResponseBody: unexpected value: foo",
+          "redirect": "TypeError: encodeResponseBody: unexpected value: foo"
+        },
+        "fetchRefused": "TypeError: encodeResponseBody: unexpected value: foo"
+      }
+    },
+    {
+      "request": "GET /case/encoded?via=object",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from object\n",
+        "copied": "hello from object\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=object",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from object\n"
+    },
+    {
+      "request": "GET /case/as-sent?via=object",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "manualAnswer": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from object\n",
+          "asMade": true
+        },
+        "compressedOnTheWay": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "automatic": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "byDefault": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "requestAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "cloneAsInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "requestAsInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "copyOfInput": {
+          "encoding": "gzip",
+          "gzip": false,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "inputThenInit": {
+          "encoding": "gzip",
+          "gzip": true,
+          "text": "hello from object, compressed on the way\n"
+        },
+        "head": {
+          "body": null,
+          "encoding": "gzip"
+        },
+        "values": {
+          "foo": "TypeError: encodeResponseBody: unexpected value: foo",
+          "upperCase": "TypeError: encodeResponseBody: unexpected value: Manual",
+          "empty": "TypeError: encodeResponseBody: unexpected value: ",
+          "null": "TypeError: encodeResponseBody: unexpected value: null",
+          "number": "TypeError: encodeResponseBody: unexpected value: 1",
+          "symbol": "TypeError: Cannot convert a Symbol value to a string",
+          "object": "taken"
+        },
+        "order": {
+          "cf": "TypeError: The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+          "method": "TypeError: encodeResponseBody: unexpected value: foo",
+          "redirect": "TypeError: encodeResponseBody: unexpected value: foo"
+        },
+        "fetchRefused": "TypeError: encodeResponseBody: unexpected value: foo"
+      }
+    }
+  ]
+}

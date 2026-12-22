@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // The host app's worker: runs one project long-lived (browser-host.ts) on SQLite WASM in OPFS,
-// optionally on a celld fleet bucket, and answers HTTP requests the page forwards to it.
+// optionally on a celld fleet bucket (in celld's format, which the page names), and answers HTTP
+// requests the page forwards to it.
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import isolateWorker from "@statewalker/cellb/isolate-worker?worker&url";
 import { type BrowserBucket, browserProjectRuntime } from "../../../src/browser.js";

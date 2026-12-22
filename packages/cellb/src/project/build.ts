@@ -14,7 +14,7 @@ import {
   builtConfig,
 } from "./built-project.js";
 import { readAssetDirectory, readWranglerConfig } from "./node-project.js";
-import { checkRunnableConfig, hasNodeCompat } from "./wrangler.js";
+import { bundlesNodePolyfills, checkRunnableConfig } from "./wrangler.js";
 
 export interface BuildProjectOptions {
   /**
@@ -27,7 +27,8 @@ export interface BuildProjectOptions {
 /**
  * `cellb build`: writes the project in `dir` as a folder any static host serves and
  * `loadProject` (browser or Node) loads: `wrangler.json`, `worker.js` (`main` bundled for a
- * browser realm, with nodejs_compat when the flags ask for it), `assets/` and `cellb.json`.
+ * browser realm, with nodejs_compat when the flags ask for it), `assets/` and `cellb.json` (the
+ * asset paths, and each asset's mtime here, which its ETag hashes as workerd serve's does).
  */
 export async function buildProject(
   dir: string,
@@ -38,7 +39,8 @@ export async function buildProject(
   outDir = resolve(outDir);
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
-  const nodeCompat = hasNodeCompat(config);
+  // nodejs_compat, or nodejs_als alone (whose node:async_hooks rides on the polyfills).
+  const nodeCompat = bundlesNodePolyfills(config);
   const code = config.main
     ? await bundleWorkerForBrowser(resolve(dir, config.main), {
         nodeCompat,
@@ -48,23 +50,30 @@ export async function buildProject(
     : null;
   const assets = config.assets?.directory
     ? readAssetDirectory(resolve(dir, config.assets.directory))
-    : new Map<string, Uint8Array>();
+    : new Map<string, { bytes: Uint8Array; modified: bigint }>();
   // A fresh folder: files of an earlier build must not linger as assets.
   for (const name of [BUILD_MANIFEST, "wrangler.json", BUILT_WORKER, BUILT_ASSETS])
     rmSync(join(outDir, name), { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "wrangler.json"), `${JSON.stringify(builtConfig(config), null, 2)}\n`);
   if (code !== null) writeFileSync(join(outDir, BUILT_WORKER), code);
-  for (const [path, bytes] of assets) {
+  for (const [path, { bytes }] of assets) {
     const out = join(outDir, BUILT_ASSETS, path);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, bytes);
   }
+  const paths = [...assets.keys()].sort();
   const manifest: BuildManifest = {
     format: BUILD_FORMAT,
     main: code !== null ? BUILT_WORKER : null,
-    assets: [...assets.keys()].sort(),
+    assets: paths,
   };
+  // Each asset's time here, in the sources, to the ns: what workerd serve's ETag of it hashes,
+  // and what the copies' times (a static host's, none over HTTP) are not.
+  if (paths.length)
+    manifest.modified = Object.fromEntries(
+      paths.map((p) => [p, String((assets.get(p) as { modified: bigint }).modified)]),
+    );
   // Written last: a folder with a manifest is a complete build.
   writeFileSync(join(outDir, BUILD_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;

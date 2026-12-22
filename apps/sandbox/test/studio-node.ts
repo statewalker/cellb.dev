@@ -11,7 +11,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadProject } from "@statewalker/cellb/node";
+import { loadProject, PRIVATE_NETWORK } from "@statewalker/cellb/node";
 import type { FilesApi } from "@statewalker/webrun-files";
 import { CompositeFilesApi } from "@statewalker/webrun-files-composite";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
@@ -88,7 +88,9 @@ const fake = await startFakeOpenAi({
   },
 });
 
-const project = await loadProject(dir);
+// The scripted model listens on 127.0.0.1: open private addresses, as workerd serve's
+// `network = (allow = ["public", "private"])` does (Worker code reaches public ones only by default).
+const project = await loadProject(dir, { network: PRIVATE_NETWORK });
 const send = (req: Request) => project.fetch(req);
 const call = async (path: string, body?: unknown, headers: Record<string, string> = ADMIN) => {
   const res = await project.fetch(

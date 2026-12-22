@@ -1,0 +1,8 @@
+{
+  // A new project: no flags, the pinned workerd's date. `Cloudflare.compatibilityFlags` holds
+  // every enable flag, those on by date true (nodejs_compat among them), the others false
+  // (statewalker/cellb.dev#274).
+  "name": "compat-cloudflare-flags",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

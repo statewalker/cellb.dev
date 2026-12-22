@@ -17,15 +17,34 @@ import {
 } from "../ports.js";
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
-import { type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { closingAnswer } from "../ws/body-length.js";
+import { type RequestSignalFlags, whenClientGone } from "../ws/request-signal.js";
+import {
+  answerOutcome,
+  CellsResponse,
+  type CfWebSocket,
+  dropWebSocketsOf,
+  takeClientPort,
+} from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
+import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
 import type { SeedCell } from "./cell-seed.js";
-import type { ExecutionContext } from "./durable-object.js";
-import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
+import { LOCAL_CLIENT_IP } from "./client-address.js";
+import { inStatelessEvent } from "./critical-sections.js";
+import { type WorkerDispatch, workerDispatch } from "./dispatch-exceptions.js";
+import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
+import { endEvent, eventWaitUntil } from "./event-work.js";
+import {
+  ctxExports,
+  type DurableObjectClass,
+  defaultHandler,
+  type HostedFacets,
+} from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
+import { inIoContext, newIoContext } from "./io-context.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
   CellOwnedElsewhereError,
@@ -34,10 +53,16 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
-import { defaultStorageFormat, type StorageFormat } from "./object-tables.js";
 import { storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
-import { type RejectionHandler, rejectionScope, reportToStderr } from "./worker-rejections.js";
+import { chooseStorageFormat, type StorageFormat } from "./storage-format.js";
+import {
+  type RejectionHandler,
+  rejectionScope,
+  reportToStderr,
+  reportUncaught,
+} from "./worker-rejections.js";
+import { workerdAlarmIndex, workerdStateStorage } from "./workerd-state.js";
 
 /**
  * How long (ms) an object stays in memory once idle when `hibernateAfterMs` is not given: about
@@ -72,8 +97,31 @@ export interface CellRuntimeOptions {
    * `unhandledRejection` listeners. Default: one line on stderr, outside the Worker's console.
    */
   onUnhandledRejection?: RejectionHandler;
+  /**
+   * The Worker's listener exceptions (core/dispatch-exceptions.ts): its compatibility flags'
+   * policy, and its global scope, where `unhandledrejection` is dispatched and which its bundle's
+   * global `addEventListener` reaches. Default: one of the runtime's own (`report`).
+   */
+  dispatch?: WorkerDispatch;
   /** The Worker's module namespace (what wrangler/celld bundle as main module). */
   worker: WorkerModule;
+  /**
+   * The exports `ctx.exports` holds, when `worker` also holds classes of the services the host
+   * runs beside the Worker (KV's, D1's, Queues', cron's and the Workflows engine's objects, which
+   * workerd serve runs as services of their own): the Worker's own module. Default `worker`.
+   */
+  exportedModule?: WorkerModule;
+  /**
+   * `ctx.exports.<Class>` of each `WorkflowEntrypoint` class a Workflow is declared of, by class
+   * name: a binding of that Workflow, as workerd gives it (no other Workflow class is there).
+   */
+  workflowExports?: Record<string, unknown>;
+  /**
+   * The Worker's compatibility flags its Fetchers follow redirects under (`ctx.exports`, its
+   * Durable Objects' stubs and facets): workerd's `fetch_redirect_error` and
+   * `strip_authorization_on_cross_origin_redirect` (`redirectPolicyOf`). Default: the latter.
+   */
+  redirects?: RedirectPolicy;
   /**
    * Durable Object bindings (wrangler `durable_objects.bindings`), by env name: the exported class, and the storage name its objects are kept and
    * addressed under (cell keys `<storage>/<id>`, namespace key, alarms), the class name by
@@ -96,6 +144,22 @@ export interface CellRuntimeOptions {
       props?: unknown;
       /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
       env?: Record<string, unknown>;
+      /**
+       * The objects' Worker's `enhanced_error_serialization`, when not this one's (a bundled
+       * service of workerd's own, dated 2026-01-01: legacy, as a Workflows engine's instances).
+       */
+      enhancedErrors?: boolean;
+      /**
+       * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
+       * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
+       * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
+       */
+      workerdState?: {
+        dir: string;
+        uniqueKey: string;
+        /** Storage names its objects had before (their files move in on first open). */
+        formerStorages?: readonly string[];
+      };
     }
   >;
   /**
@@ -124,6 +188,16 @@ export interface CellRuntimeOptions {
    * by `ctx.facets.get`): its storage, cell key and alarms stay the addressing id's.
    */
   ctxIdOf?: (cellKey: string) => DurableObjectId | undefined;
+  /**
+   * The `ctx.props` an object sees, when not its namespace's (a facet whose class handle carried
+   * props: an isolate's runtime takes them from the host).
+   */
+  ctxPropsOf?: (cellKey: string) => unknown;
+  /**
+   * Runs the facets an object starts from classes of another realm (an isolate's runtime: the
+   * host's realm), by this runtime's cell keys.
+   */
+  facetsElsewhere?: HostedFacets;
   /** The Worker script's name (wrangler `name`): object ids derive from it, as on celld. */
   scriptName?: string;
   /**
@@ -187,11 +261,46 @@ export interface CellRuntimeOptions {
   /** `delete_all_preserves_alarm`: storage.deleteAll() keeps the alarm (default: deletes it). */
   deleteAllPreservesAlarm?: boolean;
   /**
-   * Whose storage format the objects follow: `celld` (default) or `workerd`. It decides their
-   * internal tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key),
-   * and must match the storage's (`celldBucket` or `workerdBucket`).
+   * An incoming request's `signal`, as workerd's compatibility flags make it (ws/request-signal.ts):
+   * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
+   * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
+   * default false) lets subrequests made with the request take it. Either way it also aborts
+   * when the runtime closes. The same flags make the signal of a request its Durable Objects and
+   * its entrypoints receive through a Fetcher (core/closing-signal.ts's `calledWith`).
+   */
+  requestSignal?: RequestSignalFlags;
+  /**
+   * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
+   * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
+   * keeps it; a wrangler project follows its flags).
+   */
+  sqlExperimental?: boolean;
+  /**
+   * workerd's `enhanced_error_serialization` (on from compatibility date 2026-04-21): how errors
+   * cross JS RPC from this Worker and how its storage writes them (core/error-serialization.ts).
+   * Default false (V8's own error encoding); a wrangler project follows its settings.
+   */
+  enhancedErrors?: boolean;
+  /**
+   * workerd's `bind_asynclocalstorage_snapshot_to_request` (on from compatibility date
+   * 2025-06-16): a function `AsyncLocalStorage.snapshot()`, `bind()` or an `AsyncResource` binds
+   * in one of this Worker's events runs in that event's I/O context alone (core/io-context.ts).
+   * Default false; a wrangler project follows its date and flags.
+   */
+  bindAsyncLocalStorageSnapshot?: boolean;
+  /**
+   * Whose storage format the objects follow: `celld` or `workerd`. It decides their internal
+   * tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key), and must
+   * match the storage's (`celldBucket` or `workerdBucket`). Default: the storage's, else the one
+   * the data `openSql` holds is in (`storedData`; celld's is deprecated, and kept with a warning
+   * through `log`), else `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
    */
   format?: StorageFormat;
+  /**
+   * The host's diagnostics (a storage kept in celld's deprecated format, workerd's warning about a
+   * Worker without a `fetch()` handler); default `console.warn`.
+   */
+  log?: (message: string) => void;
   /** Timers of the runtime (backups); injectable for tests. */
   clock?: Clock;
 }
@@ -203,8 +312,9 @@ export interface CellRuntime {
   /** The Worker's `ctx.exports` (also `exports` of `cloudflare:workers`). */
   readonly exports: Record<string, unknown>;
   /**
-   * Runs Worker code the host dispatches itself (a cron trigger's `scheduled()`) as the Worker's
-   * event: a promise it leaves rejected goes to `onUnhandledRejection`, not to the process.
+   * Runs Worker code the host dispatches itself (a cron trigger's `scheduled()`, a call through a
+   * service binding into its entrypoints) as the Worker's event: in an I/O context of its own, a
+   * promise it leaves rejected going to `onUnhandledRejection`, not to the process.
    */
   runEvent<R>(fn: () => R): R;
   /**
@@ -254,8 +364,11 @@ export interface CellRuntime {
   hibernateIdle(idleMs?: number): number;
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
-  /** Closes the object's instance and database (an aborted facet of loaded code, #500): its
-   * next event opens it again. */
+  /**
+   * Closes one object: its instance goes and its database closes (with its facets'), as for a
+   * facet of loaded code that is aborted (#500) or deleted. Its next event opens it again.
+   * Answers once the database is closed.
+   */
   closeObject(cellKey: string): Promise<void>;
   /**
    * Opens one object on this node, as its first event would, without running any of its
@@ -273,8 +386,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   installRequestBody(); // Firefox: `request.body` for the Worker code (and for the retry below)
   const storage = opts.storage ?? {};
   const { backup, ownership } = storage;
-  // The objects' format: as asked, else the storage's own, else the environment's default.
-  const format = opts.format ?? storage.format ?? defaultStorageFormat();
+  // The objects' format: as asked, else the storage's own, else what the store holds already,
+  // else the environment's default.
+  const format = chooseStorageFormat(
+    opts.format ?? storage.format,
+    () => opts.openSql.storedData?.(opts.scriptName ?? "worker"),
+    opts.log,
+  );
   const durability: CellDurability = storage.durability ?? { committed: () => Promise.resolve() };
   // V8 serialization: storage values in celld's (and workerd's) format.
   const codec = opts.codec ?? v8Codec;
@@ -321,29 +439,70 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const background = new Set<Promise<unknown>>();
   // Events start in the context the runtime was made in, not their caller's (Cloudflare).
   // …and in a scope that keeps the Worker's unhandled rejections its own (Node).
+  const dispatch = opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" });
   const rejections = rejectionScope(
     opts.onUnhandledRejection ?? reportToStderr(opts.scriptName ?? "worker"),
+    dispatch,
   );
   const root = asyncRoot();
   const eventsRoot: AsyncRoot = (fn) => root(() => rejections(fn));
+  // A stateless event (a fetch, a cron's, a queue batch) runs in an I/O context of its own.
+  const bindsAsyncLocalStorage = opts.bindAsyncLocalStorageSnapshot === true;
+  const inOwnIoContext = <R>(fn: () => R): R =>
+    inIoContext(newIoContext({ actor: false, bindsAsyncLocalStorage }), fn);
   const waitUntil = (p: Promise<unknown>) => {
     const t = p.catch(() => {}).finally(() => background.delete(t));
     background.add(t);
+    // …and the stateless event it is called in waits for it before its work is torn down
+    // (core/event-work.ts), as workerd's waitUntil() adds to the current IoContext.
+    eventWaitUntil(p);
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
-  const exportsObj = ctxExports(opts.worker, env);
+  const enhancedErrors = !!opts.enhancedErrors;
+  // An event the host dispatches itself, and each call through `ctx.exports` or a service
+  // binding into the Worker's entrypoints: a request of its own, as on workerd (#597).
+  const runEvent = <R>(fn: () => R): R => inOwnIoContext(() => rejections(fn));
+  const exportsObj = ctxExports(
+    opts.exportedModule ?? opts.worker,
+    env,
+    opts.workflowExports,
+    opts.redirects,
+    enhancedErrors,
+    opts.requestSignal,
+    runEvent,
+  );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
   const classOfStorage = new Map<string, string>();
   const classOf = (storage: string) => classOfStorage.get(storage) ?? storage;
-  const storageCodec = opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf));
+  const storageCodec =
+    opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf), enhancedErrors);
+  // A namespace of another Worker's mode (a bundled service) writes its values in that mode.
+  let otherCodec: typeof storageCodec | undefined;
+  const codecFor = (enhanced: boolean) => {
+    if (enhanced === enhancedErrors || opts.codec) return storageCodec;
+    otherCodec ??= v8CodecWith(storedExports(exportsObj, classOf), enhanced);
+    return otherCodec;
+  };
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
+  // workerd's layout (a store that places namespaces): each namespace keeps its alarms in its
+  // own metadata.sqlite, as workerd serve does, and CellB keeps no index of its own.
+  const placed = new Set<string>();
+  const placing = opts.openSql.namespace ? opts.openSql : undefined;
   const alarms = new AlarmScheduler({
     clock,
     openIndex: () => opts.openSql("__cellb/alarms"),
+    ...(placing
+      ? {
+          openNamespaceIndex: (storage: string) =>
+            placed.has(storage) ? placing.openNamespaceMetadata?.(storage) : undefined,
+          namespaces: () => placed,
+          indexExists: () => opts.openSql.has?.("__cellb/alarms") ?? true,
+        }
+      : {}),
     fire: (e) => fireAlarm(e),
   });
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
@@ -371,7 +530,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     const hostFor = hostsByClass.get(e.className);
     if (!hostFor) return;
     // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
-    const host = hostFor(new DurableObjectId(e.idHex, wakeNames.get(e.cellKey)));
+    const host = hostFor(new DurableObjectId(e.idHex, e.name ?? wakeNames.get(e.cellKey)));
     try {
       await host.deliver(async (obj, state) => {
         // A wake (local timer, or an entry of the shared wake index) is a hint: the stored
@@ -428,6 +587,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (!c) {
         const self: Container = createContainer(engine, image, {
           label: id.name ?? id.toString(),
+          redirects: opts.redirects,
           // a closing runtime starts no container: close() would not destroy it; nor does one
           // whose cell's lease has gone (an event still running on the old instance), which
           // nothing would destroy either while the next owner runs its own
@@ -455,11 +615,25 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
   for (const [
     binding,
-    { className, storageName, exportsOnly, props, env: ownEnv },
+    {
+      className,
+      storageName,
+      exportsOnly,
+      props,
+      env: ownEnv,
+      workerdState,
+      enhancedErrors: ownEnhanced,
+    },
   ] of Object.entries(opts.durableObjects ?? {})) {
+    const nsEnhanced = ownEnhanced ?? enhancedErrors;
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
-    const storage = storageName ?? className;
+    const storage =
+      storageName ?? (workerdState ? workerdStateStorage(workerdState.dir) : className);
+    const objectFormat = workerdState ? "workerd" : format;
+    const alarmIndex = workerdState
+      ? workerdAlarmIndex(() => opts.openSql(`${storage}/metadata`))
+      : undefined;
     classOfStorage.set(storage, className);
     const cls = opts.worker[className] as DurableObjectClass | undefined;
     if (typeof cls !== "function")
@@ -475,21 +649,35 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         h = new ObjectHost({
           cellKey,
           id: opts.ctxIdOf?.(cellKey) ?? id,
+          facetsElsewhere: opts.facetsElsewhere,
           cls,
           env: ownEnv ?? env,
-          props,
+          props: opts.ctxPropsOf?.(cellKey) ?? props,
           openSql: opts.openSql,
           durability,
-          codec: storageCodec,
+          codec: codecFor(nsEnhanced),
           waitUntil,
           backup,
-          onAlarmChange: (at) =>
-            alarms.set({ cellKey, className: storage, idHex: id.toString() }, at),
+          onAlarmChange: (at) => {
+            // A store without workerd's layout: the bundled service's index kept here.
+            if (!placed.has(storage)) alarmIndex?.(id, at);
+            alarms.set(
+              {
+                cellKey,
+                className: storage,
+                idHex: id.toString(),
+                ...(id.name === undefined ? {} : { name: id.name }),
+              },
+              at,
+            );
+          },
           exports: exportsObj,
           exportName: className,
           classOf,
           facet: opts.facets,
           asyncRoot: eventsRoot,
+          bindsAsyncLocalStorage,
+          enhancedErrors: nsEnhanced,
           telemetry: opts.telemetry && {
             telemetry: opts.telemetry,
             service: opts.scriptName ?? "worker",
@@ -498,10 +686,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           acquire: acquireAfterRelease,
           sqlExtensions: opts.sqlExtensions,
           deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
-          format,
+          sqlExperimental: opts.sqlExperimental,
+          format: objectFormat,
           container: containerOf(className, cellKey, id),
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
+          redirects: opts.redirects,
+          requestSignal: opts.requestSignal,
         });
         hosts.set(cellKey, h);
       }
@@ -509,14 +700,32 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     };
     hostsByClass.set(storage, hostFor);
     const nsKey =
-      opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format);
-    const namespace = new DurableObjectNamespace(nsKey, (id) => {
+      workerdState?.uniqueKey ??
+      opts.namespaceKeys?.[storage] ??
+      namespaceKey(opts.scriptName ?? "worker", storage, format);
+    // workerd's layout: the namespace's directory, before any of its cells opens (objects in
+    // workerd's format only: celld's keep celld's names).
+    if (placing && objectFormat === "workerd" && !placed.has(storage)) {
+      // A node of workerd's cluster keeps its objects as `workerd serve --cluster-addr` does,
+      // in `<data>/do/<uniqueKey>/`; workerd's bundled services keep their own directories.
+      const objectsDir = opts.storage?.objectsDirectory;
+      const cluster = !workerdState && objectsDir !== undefined;
+      const own = placing.namespace?.(storage, nsKey, {
+        dir: workerdState?.dir ?? (cluster ? `${objectsDir}/${nsKey}` : undefined),
+        formerStorages: workerdState?.formerStorages,
+        ...(cluster ? { cluster } : {}),
+        ...(workerdState ? { service: true } : {}),
+      });
+      // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
+      if (own) placed.add(storage);
+    }
+    const endpointOf = (id: DurableObjectId): (() => ObjectEndpoint) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
       if (remote) return () => httpEndpoint(postVia(remote), codec, binding, storage, id);
       const cellKey = `${storage}/${id.toString()}`;
       // A cell not open yet waits for room in its store before its first event (OPFS pool).
       const ready = () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey));
-      const local = localEndpoint(() => hostFor(id), ready);
+      const local = localEndpoint(() => hostFor(id), ready, nsEnhanced);
       const peers = opts.peers;
       if (!peers) return local;
       // Local first; a cell owned by another node is reached through that node.
@@ -638,21 +847,20 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           call: (method: string, args: unknown[]) => run(l, (ep) => ep.call(method, args)),
         };
       };
-    });
+    };
+    const namespace = new DurableObjectNamespace(nsKey, endpointOf, opts.redirects);
     if (!exportsOnly) env[binding] = namespace;
     bindingClasses[binding] = storage;
     localNamespaces.set(
       binding,
-      new DurableObjectNamespace(
-        opts.namespaceKeys?.[storage] ?? namespaceKey(opts.scriptName ?? "worker", storage, format),
-        (id) => {
-          const cellKey = `${storage}/${id.toString()}`;
-          return localEndpoint(
-            () => hostFor(id),
-            () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
-          );
-        },
-      ),
+      new DurableObjectNamespace(nsKey, (id) => {
+        const cellKey = `${storage}/${id.toString()}`;
+        return localEndpoint(
+          () => hostFor(id),
+          () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
+          nsEnhanced,
+        );
+      }),
     );
     // ctx.exports.<Class> of a class with a namespace is also that namespace, as in workerd
     // (`ctx.exports.MyActor.getByName("a")`); it stays usable as a facet class handle.
@@ -665,7 +873,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         if (m !== "constructor" && typeof d.value === "function") exported[m] = d.value.bind(ns);
   }
 
-  alarms.restore();
+  // Each placed namespace's metadata.sqlite opens now, its alarms armed, as workerd serve opens
+  // them at start; a store that must make room for them first (an OPFS pool) says so, and they
+  // open once it has. Its cells wait for that room too (`room`) before their first event.
+  const metadataRoom = placed.size ? opts.openSql.metadataRoom?.() : undefined;
+  if (!metadataRoom) alarms.restore();
+  else {
+    const restore = () => {
+      if (!closed) alarms.restore();
+    };
+    void metadataRoom.then(restore, restore);
+  }
   // Alarms published by any node in a shared wake index (celld's): this node fires them too.
   // An entry is only a hint: firing opens the cell and runs alarm() only if its stored alarm
   // is still due at that time.
@@ -716,6 +934,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   let cellsClosed = false;
   /** Aborts when close() starts: the signal of the Worker's requests in flight. */
   const closing = new AbortController();
+  /** Whether workerd's warning about a Worker without a fetch() handler went (once per isolate). */
+  let warnedNoFetch = false;
   const schedule = () => {
     if (!backup || closed) return;
     timer = clock.setTimeout(() => {
@@ -754,9 +974,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     restartObject(cellKey: string) {
       hosts.get(cellKey)?.restart();
     },
-    closeObject(cellKey: string) {
+    async closeObject(cellKey: string) {
       retire(cellKey);
-      return releasing.get(cellKey) ?? Promise.resolve();
+      await releasing.get(cellKey);
     },
     async openObject(binding: string, id: DurableObjectId) {
       // Hosts are kept by storage name: a renamed class's objects stay under its old name.
@@ -814,6 +1034,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           break;
       }
       cellsClosed = true;
+      // The WebSockets the Worker's code made end, whatever state their close handshake is in
+      // (a half-open one whose object never replies, say): their clients see the connection
+      // drop, as workerd closes its connections when it shuts down, and nothing holds on to
+      // their ports (statewalker/cellb.dev#579).
+      dropWebSocketsOf(dispatch);
       // A node stop destroys its containers (celld does the same): after the grace period, as
       // work in flight may still use them; none starts once closing began.
       const containersDestroyed = Promise.allSettled(
@@ -830,50 +1055,129 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     },
     async fetch(req) {
       const handler = defaultHandler(opts.worker.default, "fetch");
-      if (!handler) return new Response("Worker has no fetch handler", { status: 500 });
+      if (!handler) {
+        // workerd serve: a warning (once per isolate, `logWarningOnce`), then an exception
+        // (global-scope.c++), logged, and answered with the bare 500 that closes the connection.
+        if (!warnedNoFetch) {
+          warnedNoFetch = true;
+          (opts.log ?? console.warn)(
+            "Received a FetchEvent but we lack a handler for FetchEvents. Did you remember to export a fetch() function?",
+          );
+        }
+        const missing = new Error("Handler does not export a fetch() function.");
+        missing.stack = `Error: ${missing.message}`;
+        reportUncaught(opts.scriptName ?? "worker", missing);
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
+        );
+      }
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
-      if (closed) return new Response("cellb: the runtime is closed", { status: 503 });
-      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then.
-      req = closingWith(req, closing.signal);
-      const ctx = {
+      if (closed)
+        return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
+      // The event's own I/O context. When its client goes away before its answer is complete,
+      // whatever `enable_request_signal` says, the request is no longer waited for (what its
+      // handler does after that is nobody's), and its work is torn down once its waitUntil()
+      // work is done (core/event-work.ts), as workerd drops the request and drains its
+      // IoContext (io/worker-entrypoint.c++; statewalker/cellb.dev#547).
+      const io = newIoContext({ actor: false, bindsAsyncLocalStorage });
+      let gone = false;
+      let leave: ((left: typeof LEFT) => void) | undefined;
+      whenClientGone(req, (abort) => {
+        gone = true;
+        // The signal's listeners run in the event, as workerd aborts it with a task of the
+        // IoContext: the waitUntil() work they add is waited for, their timers are the event's.
+        inIoContext(io, abort);
+        endEvent(io);
+        leave?.(LEFT);
+      });
+      // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
+      // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
+      // when the client goes away). Without `request_signal_passthrough`, subrequests made with
+      // it do not take it. Worker code reads its headers as workerd decodes their bytes
+      // (statewalker/cellb.dev#530), and cannot change them, as an incoming request's on workerd
+      // (statewalker/cellb.dev#274).
+      req = receivedRequest(
+        closingWith(req, closing.signal, {
+          own: opts.requestSignal?.enabled ?? true,
+          ignoreForSubrequests: !(opts.requestSignal?.passthrough ?? false),
+        }),
+      );
+      let passThrough = false;
+      const ctx = asExecutionContext({
         waitUntil,
-        passThroughOnException() {},
+        passThroughOnException() {
+          passThrough = true;
+        },
         exports: exportsObj,
-      } as ExecutionContext;
-      // celld's ingress: an inbound request has a `cf` object (no edge fields).
+      }) as ExecutionContext;
+      // workerd serve's ingress: an inbound request has a `cf` object describing its peer
+      // (listen/mod.rs's peer_cf_blob), the client's socket address and nothing of the edge's.
+      // A server sets it (`withClientAddress`); a request handed to the runtime with none names
+      // no peer, and the local host stands for it.
       if ((req as { cf?: unknown }).cf === undefined)
-        Object.defineProperty(req, "cf", { value: {}, enumerable: true });
+        Object.defineProperty(req, "cf", {
+          value: { clientIp: LOCAL_CLIENT_IP },
+          enumerable: true,
+        });
       try {
         const call = async () => {
-          const r = await rejections(() => handler(req, env, ctx));
-          // A non-Response is sent as text (celld), not a failure.
-          return r instanceof Response ? r : new Response(String(r));
+          // A browser marks the event so that a promise of an object it settles waits for the
+          // object's input lock, as from any request (statewalker/cellb.dev#339).
+          const answer = inIoContext(io, () =>
+            rejections(() => inStatelessEvent(() => handler(req, env, ctx))),
+          );
+          const r = await new Promise<unknown>((resolve, reject) => {
+            leave = resolve;
+            if (gone) resolve(LEFT);
+            Promise.resolve(answer).then(resolve, reject);
+          });
+          // Nobody waits for the answer of a client gone: none is sent, nor its failure told.
+          if (r === LEFT) return leftAnswer();
+          // A non-Response fails the request, as on workerd (its log says why), and so does
+          // `Response.error()` (global-scope.c++).
+          if (!(r instanceof Response))
+            throw new TypeError(
+              "Incorrect type for Promise: the Promise did not resolve to 'Response'.",
+            );
+          if (r.type === "error")
+            throw new TypeError(
+              "Return value from serve handler must not be an error response (like Response.error())",
+            );
+          // What the host sends: the UTF-8 of the text Worker code set, and workerd's reason
+          // phrase where it set none (`404 Not Found`), as workerd sends it.
+          return sentResponse(r);
         };
         return opts.telemetry
           ? await opts.telemetry.invocation(
               { service: opts.scriptName ?? "worker", event: { type: "fetch", request: req } },
               call,
-              (r, root) => root.push("http.response.status_code", r.status),
+              // A WebSocket answer: the request lasts as long as the session it started.
+              (r, root) => (leftAnswers.has(r) ? undefined : answerOutcome(r, root, io)),
             )
           : await call();
       } catch (e) {
-        const err = e as Error;
-        return new Response(
-          `Worker failed: rejected: ${err?.name ?? "Error"}: ${err?.message ?? String(e)}`,
-          {
-            status: 500,
-            headers: { "content-type": "application/json" },
-          },
+        if (gone) return leftAnswer();
+        // workerd serve: the error is logged and the client gets a bare 500 (no content type),
+        // its connection closed after it; after passThroughOnException(), with no origin to pass
+        // the request to, an empty one.
+        reportUncaught(opts.scriptName ?? "worker", e);
+        if (passThrough) return sentResponse(new Response(null, { status: 500 }));
+        return closingAnswer(
+          sentResponse(
+            new CellsResponse(new TextEncoder().encode("Internal Server Error"), { status: 500 }),
+          ),
         );
       }
     },
-    runEvent: (fn) => rejections(fn),
+    runEvent,
     runTracedEvent: (event, fn) =>
       opts.telemetry
         ? opts.telemetry.invocation({ service: opts.scriptName ?? "worker", event }, () =>
-            rejections(fn),
+            inOwnIoContext(() => rejections(() => inStatelessEvent(fn))),
           )
-        : rejections(fn),
+        : inOwnIoContext(() => rejections(() => inStatelessEvent(fn))),
     evictAll() {
       for (const key of [...hosts.keys()]) retire(key);
     },
@@ -884,6 +1188,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   return runtime;
 }
+
+/** What a request's handler gives once its client went away: nobody's answer (`leftAnswer`). */
+const LEFT: unique symbol = Symbol("the client went away");
+
+/** The answers no client is left to take (a bare 500, never sent: its connection is gone). */
+const leftAnswers = new WeakSet<Response>();
+const leftAnswer = (): Response => {
+  const res = new CellsResponse(null, { status: 500 });
+  leftAnswers.add(res);
+  return res;
+};
 
 /** The error (or its cause chain) says another node owns the cell. */
 export function isOwnedElsewhere(e: unknown): boolean {

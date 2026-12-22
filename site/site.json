@@ -146,6 +146,10 @@
           "label": "Telemetry"
         },
         {
+          "page": "compatibility/workerd-matrix",
+          "label": "Matrix with workerd serve"
+        },
+        {
           "page": "compatibility/conformance",
           "label": "Conformance"
         },
@@ -319,6 +323,7 @@
     "packages/cellb/docs/services/containers.md": "services/containers",
     "packages/cellb/docs/celld-compatibility.md": "compatibility/celld",
     "packages/cellb/docs/workerd-format.md": "compatibility/workerd-format",
+    "packages/cellb/docs/workerd-matrix.md": "compatibility/workerd-matrix",
     "packages/cellb/docs/conformance.md": "compatibility/conformance",
     "packages/cellb/docs/gaps.md": "compatibility/gaps",
     "packages/cellb/docs/telemetry.md": "compatibility/telemetry",

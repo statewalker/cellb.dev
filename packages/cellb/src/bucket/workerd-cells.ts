@@ -1,3 +1,4 @@
+import type { ClusterMembership } from "../bindings/cache-cluster-logic.js";
 import type { BackupInfo, CellBackup, CellDurability, CellStorage, Lease } from "../ports.js";
 import { pageSizeOf, toRollback } from "./celld-format.js";
 import { type ObjectStore, PreconditionFailedError } from "./object-store.js";
@@ -11,6 +12,7 @@ import {
   parseDescendingKey,
   percentDecode,
   replayObject,
+  SERVICE_UNIQUE_KEYS,
   WORKERD_LEADER_RECORD,
   WORKERD_LEGACY_LEADER_RECORD,
   type WorkerdFrame,
@@ -21,6 +23,7 @@ import {
   workerdNamespaceHash,
   workerdUniqueKey,
 } from "./workerd-format.js";
+import { compareUtf8 } from "./workerd-handoff.js";
 
 /**
  * Objects stored as workerd's cluster stores them (workerd `server/cluster/`, format in
@@ -145,8 +148,11 @@ export function workerdBucket(
   opts: WorkerdBucketOptions = {},
 ): CellStorage & {
   format: "workerd";
+  objectsDirectory: "do";
   node: string;
   nodeAddress(node: string): Promise<string | undefined>;
+  membership(): ClusterMembership;
+  listedAddress(node: string): string | undefined;
   locate(cellKey: string): Promise<{ node: string; address: string } | undefined>;
   advertise(address: string): Promise<void>;
   flush(cellKey?: string): Promise<void>;
@@ -156,14 +162,17 @@ export function workerdBucket(
   const ttl = opts.leaseTtlMs ?? 20_000;
   const compactAfter = opts.compactAfter ?? 64;
   const node = opts.node ?? randomHex(16);
-  const uniqueKey =
-    opts.uniqueKey ?? ((cls: string) => workerdUniqueKey(opts.scriptName ?? "worker", cls));
+  const uniqueKey = (cls: string) =>
+    SERVICE_UNIQUE_KEYS[cls] ??
+    (opts.uniqueKey ?? ((c: string) => workerdUniqueKey(opts.scriptName ?? "worker", c)))(cls);
   const instance = Number.parseInt(randomHex(6), 16);
   const V1 = "v1/";
 
   // ---- this node's lease
   let closed = false;
   let validUntil = 0;
+  /** When this node's registration answered (workerd's `registered`), while its lease holds. */
+  let registered: number | undefined;
   let writes = 0;
   let leaseEtag: string | undefined;
   let renew: ReturnType<typeof setTimeout> | undefined;
@@ -224,12 +233,19 @@ export function workerdBucket(
         throw new LeaseLost(`node ${node}: another instance holds its record`, e);
       else throw e;
     }
-    // Stop acknowledging well before the record expires (workerd: twice the clock skew allowed),
-    // since another node may take the objects over at expiry.
-    if (!draining) validUntil = t + ttl - Math.min(4_000, ttl / 4);
+    if (!draining) {
+      // Registered when the first write answered, or the first after the lease did not hold: a
+      // node peers may have judged dead joins again (workerd's `join`, after a restart).
+      const answered = now();
+      if (registered === undefined || answered >= validUntil) registered = answered;
+      // Stop acknowledging well before the record expires (workerd: twice the clock skew
+      // allowed), since another node may take the objects over at expiry.
+      validUntil = t + ttl - Math.min(4_000, ttl / 4);
+    }
   };
   const fence = (reason: unknown) => {
     validUntil = 0; // no claim and no write until a renewal lands
+    registered = undefined;
     const was = fenceAll;
     fenceAll = new AbortController();
     was.abort(reason);
@@ -769,6 +785,59 @@ export function workerdBucket(
   };
   const copyKey = (cellKey: string) => `copies/${splitCellKey(cellKey).root}.json`;
 
+  // ---- the cluster's membership, for what routes by it (workerd's `Cluster::membership`): from
+  // the first call on, a listing of the nodes' records every 3/20 of a lease (workerd's
+  // `interval_ms`, 3 s of 20), each bounded by a tenth of one (`list_timeout_ms`).
+  let listing: readonly [number, readonly string[]] | undefined;
+  let listed = new Map<string, WorkerdNodeRecord>();
+  let listTimer: ReturnType<typeof setTimeout> | undefined;
+  let listingStarted = false;
+  const listRound = async () => {
+    const t = now();
+    let late = false;
+    const round = (async () => {
+      const keys = (await store.list(`${V1}nodes/`)).filter((k) => k.endsWith(".json"));
+      // Read side by side, as workerd reads them; one that does not parse fails the round.
+      const records = await Promise.all(
+        keys.map(async (k) => {
+          const o = await store.get(k);
+          return o ? (JSON.parse(dec.decode(o.body)) as WorkerdNodeRecord) : undefined;
+        }),
+      );
+      // Listings overlap: the latest started is kept; one that timed out is dropped.
+      if (late || (listing && listing[0] > t)) return;
+      const live = records.filter((r): r is WorkerdNodeRecord => !!r && r.expires_ms > t);
+      listing = [t, live.map((r) => r.node).sort(compareUtf8)];
+      listed = new Map(live.map((r) => [r.node, r]));
+    })();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      round,
+      new Promise<void>((done) => {
+        timer = setTimeout(done, ttl / 10);
+      }),
+    ])
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+    late = true;
+  };
+  const listLoop = async () => {
+    if (closed) return;
+    await listRound();
+    if (closed) return;
+    listTimer = setTimeout(() => void listLoop(), (ttl * 3) / 20);
+    (listTimer as { unref?: () => void }).unref?.();
+  };
+  const membership = (): ClusterMembership => {
+    if (!listingStarted && !closed) {
+      listingStarted = true;
+      // The membership is a registered node's: this one registers, as workerd's nodes do at start.
+      void ensureLease().catch(() => {});
+      void listLoop();
+    }
+    return { listing, registered, leaseUntil: validUntil, draining: closed };
+  };
+
   /** A live node's address, from its record (undefined: no live record). */
   const nodeAddress = async (peer: string) => {
     const rec = await readJson<WorkerdNodeRecord>(`${V1}nodes/${peer}.json`);
@@ -778,8 +847,22 @@ export function workerdBucket(
 
   return {
     format: "workerd",
+    // A node of workerd's cluster keeps its objects in the data directory's `do/`.
+    objectsDirectory: "do",
     node,
     nodeAddress,
+    /**
+     * What this node knows of the cluster's membership (workerd's `Cluster::membership`): the
+     * latest listing that succeeded (when it started, and the live nodes it found, this one
+     * included, sorted), when this node's registration answered, and until when its lease holds
+     * as peers may judge it. The first call registers this node and starts the listings.
+     */
+    membership,
+    /** Where node `peer` listens, while the latest listing has it live (workerd's `address`). */
+    listedAddress(peer: string): string | undefined {
+      const r = listed.get(peer);
+      return r && r.expires_ms > now() ? r.address : undefined;
+    },
     /** The live node other than this one that owns the object, and where to reach it. */
     async locate(cellKey: string): Promise<{ node: string; address: string } | undefined> {
       const prefix = await prefixOf(splitCellKey(cellKey).root);
@@ -798,6 +881,15 @@ export function workerdBucket(
     durability,
     backup: durability,
     objects: store,
+    /** workerd's services' objects, as its cluster keeps them: `v1/services/<path>/`. */
+    services: { store, prefix: "v1/services/" },
+    /** Whether this node's lease holds now, short of its end by the margin (`validUntil`). */
+    authorized,
+    /** Whether the bucket holds the object: its leader record or storage, by any node. */
+    async holds(cellKey: string) {
+      const prefix = await prefixOf(splitCellKey(cellKey).root);
+      return (await store.list(prefix, { limit: 1 })).length > 0;
+    },
     async flush(cellKey?: string) {
       const os = cellKey
         ? [objects.get(splitCellKey(cellKey).root)].filter((o): o is Obj => !!o)
@@ -807,6 +899,7 @@ export function workerdBucket(
     async close() {
       closed = true;
       if (renew) clearTimeout(renew);
+      if (listTimer) clearTimeout(listTimer);
       validUntil = 0;
       // A renewal on its way would land after the final write and keep the record live.
       await renewing.catch(() => {});

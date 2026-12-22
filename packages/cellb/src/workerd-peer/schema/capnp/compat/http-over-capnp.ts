@@ -142,9 +142,11 @@ export class HttpService_ClientRequestContext$Client {
     }
   ];
   /**
-* Server calls this method to send the response status and headers and to begin streaming the
-* response body. `body` will be null in the case that response.bodySize.fixed == 0, which is
-* required for HEAD responses and status codes 204, 205, and 304.
+* The server calls this method to send the response status and headers. If `response.inlineBody`
+* is non-null, the client reads the body from that field and returns a null `body`, even if
+* `inlineBody` is empty. The client also returns null when `response.bodySize.fixed == 0`,
+* as for HEAD responses and status codes 204 and 304. Otherwise it returns a stream for the
+* server to write.
 *
 */
   startResponse(paramsFunc?: (params: HttpService_ClientRequestContext_StartResponse$Params) => void): HttpService_ClientRequestContext_StartResponse$Results$Promise {
@@ -545,13 +547,31 @@ export class HttpService_Request$Results extends $.Struct {
   static readonly _capnp = {
     displayName: "request$Results",
     id: "fd030bd777152c43",
-    size: new $.ObjectSize(0, 1),
+    size: new $.ObjectSize(0, 2),
   };
   get requestBody(): ByteStream$Client {
     return new ByteStream$Client($.utils.getInterfaceClientOrNullAt(0, this));
   }
   set requestBody(value: ByteStream$Client) {
     $.utils.setInterfacePointer(this.segment.message.addCap(value.client), $.utils.getPointer(0, this));
+  }
+  _adoptResponse(value: $.Orphan<HttpResponse>): void {
+    $.utils.adopt(value, $.utils.getPointer(1, this));
+  }
+  _disownResponse(): $.Orphan<HttpResponse> {
+    return $.utils.disown(this.response);
+  }
+  get response(): HttpResponse {
+    return $.utils.getStruct(1, HttpResponse, this);
+  }
+  _hasResponse(): boolean {
+    return !$.utils.isNull($.utils.getPointer(1, this));
+  }
+  _initResponse(): HttpResponse {
+    return $.utils.initStructAt(1, HttpResponse, this);
+  }
+  set response(value: HttpResponse) {
+    $.utils.copyFrom(value, $.utils.getPointer(1, this));
   }
   toString(): string { return "HttpService_Request$Results_" + super.toString(); }
 }
@@ -722,7 +742,12 @@ export class HttpService$Client {
 * the client can make calls to stream up the request body. `requestBody` will be null in the case
 * that request.bodySize.fixed == 0.
 *
-* The server will send a response by invoking a method on `callback`.
+* The server will send a response by invoking a method on `context`.
+*
+* Alternatively, if `response` is non-null in the results, it is the whole response, and the
+* server made no call to `context`. The body is `inlineBody`, or empty if that is null. A server
+* only does this if the request's `maxResponseForm` is at least `responseFormReturned`: a client
+* that does not look for a response in the results finishes the request without one.
 *
 * `request()` does not return until the server is completely done processing the request,
 * including sending the response. The client therefore must use promise pipelining to send the
@@ -1116,6 +1141,9 @@ export class HttpRequest_BodySize extends $.Struct {
 *
 */
 export class HttpRequest extends $.Struct {
+  static readonly RESPONSE_FORM_STREAMED = 0;
+  static readonly RESPONSE_FORM_INLINE_BODY = 1;
+  static readonly RESPONSE_FORM_RETURNED = 2;
   static readonly _capnp = {
     displayName: "HttpRequest",
     id: "deb08db1052a4866",
@@ -1168,6 +1196,21 @@ export class HttpRequest extends $.Struct {
   set methodName(value: string) {
     $.utils.setText(2, value, this);
   }
+  /**
+* The highest form of response that the client reads: one of the `responseForm` constants
+* below. Each form includes the ones before it, and the server uses none above this one. A
+* client that does not set the field, as one that predates it, gets `responseFormStreamed`.
+*
+* An intermediary that passes a request on with the value it received has to relay the response
+* in whichever of those forms it arrives.
+*
+*/
+  get maxResponseForm(): number {
+    return $.utils.getUint8(4, this);
+  }
+  set maxResponseForm(value: number) {
+    $.utils.setUint8(4, value, this);
+  }
   toString(): string { return "HttpRequest_" + super.toString(); }
 }
 export const HttpResponse_BodySize_Which = {
@@ -1189,7 +1232,7 @@ export class HttpResponse_BodySize extends $.Struct {
   static readonly _capnp = {
     displayName: "bodySize",
     id: "ca02437e5f995e08",
-    size: new $.ObjectSize(16, 2),
+    size: new $.ObjectSize(16, 3),
   };
   get _isUnknown(): boolean {
     return $.utils.getUint16(2, this) === 0;
@@ -1225,7 +1268,7 @@ export class HttpResponse extends $.Struct {
   static readonly _capnp = {
     displayName: "HttpResponse",
     id: "f235351cf1531299",
-    size: new $.ObjectSize(16, 2),
+    size: new $.ObjectSize(16, 3),
   };
   static _Headers: $.ListCtor<HttpHeader>;
   get statusCode(): number {
@@ -1267,6 +1310,34 @@ export class HttpResponse extends $.Struct {
   }
   _initBodySize(): HttpResponse_BodySize {
     return $.utils.getAs(HttpResponse_BodySize, this);
+  }
+  _adoptInlineBody(value: $.Orphan<$.Data>): void {
+    $.utils.adopt(value, $.utils.getPointer(2, this));
+  }
+  _disownInlineBody(): $.Orphan<$.Data> {
+    return $.utils.disown(this.inlineBody);
+  }
+  /**
+* If non-null, the response body. `bodySize` is `fixed`; if `inlineBody` is shorter than that,
+* the body ended early, as if the stream had been dropped at that point.
+*
+* Sent in `startResponse()`, which then returns no `body` stream, and in the results of
+* `request()`. Only sent if the request's `maxResponseForm` is at least
+* `responseFormInlineBody`: a client that does not know this field returns a stream from
+* `startResponse()`, which is then dropped unused, and sees the body end before its first byte.
+*
+*/
+  get inlineBody(): $.Data {
+    return $.utils.getData(2, this);
+  }
+  _hasInlineBody(): boolean {
+    return !$.utils.isNull($.utils.getPointer(2, this));
+  }
+  _initInlineBody(length: number): $.Data {
+    return $.utils.initData(2, length, this);
+  }
+  set inlineBody(value: $.Data) {
+    $.utils.copyFrom(value, $.utils.getPointer(2, this));
   }
   toString(): string { return "HttpResponse_" + super.toString(); }
 }

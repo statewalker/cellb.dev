@@ -12,73 +12,35 @@ import type {
 } from "../ports.js";
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
-import { CellsResponse } from "../ws/server.js";
+import { carryBodyLength } from "../ws/body-length.js";
+import type { RequestSignalFlags } from "../ws/request-signal.js";
+import { whenSessionEnds } from "../ws/server.js";
+import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
+import { calledRequest } from "./closing-signal.js";
+import { inObjectEvent } from "./critical-sections.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
+  type ClassHandle,
   cross,
+  crossedError,
   type DurableObjectClass,
+  type HostedFacets,
   type IsolatedClass,
   isClassHandle,
 } from "./handles.js";
 import { type DurableObjectId, DurableObjectId as DurableObjectIdClass } from "./id.js";
+import { type IoContext, inIoContext, newIoContext, setIoContextOf } from "./io-context.js";
 import { type ObjectTables, objectTables, type StorageFormat } from "./object-tables.js";
 import { persistentStub, RESTORE, restoreVia, runRestore } from "./persistent-stub.js";
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
-import { DurableObjectStorage, SyncKvStorage } from "./storage.js";
+import { DurableObjectStorage, runAsObject, SyncKvStorage, setObjectIdOf } from "./storage.js";
 
-/**
- * The request as the object sees it: its signal also aborts when the host closes (the runtime
- * shuts down), as on Cloudflare when the client goes away; a long poll or an SSE stream that
- * waits on it then ends instead of running on into a closed database.
- *
- * The request is not copied: its `signal` becomes a getter that builds the merged signal the
- * first time it is read. Copying a Request and merging two signals cost about 7 µs a request, as
- * much as a small handler's whole turn, and most handlers never read the signal. The request is
- * the caller's own object (`runtime.fetch`) or a stub's fresh copy (a Durable Object's `fetch`);
- * `cf` and the upgrade's `headers` that cellb sets on it stay as they are. A copy the handler
- * makes itself (`new Request(req)`) takes the request's own signal, without the host's.
- */
-export function closingWith(req: Request, closing: AbortSignal): Request {
-  if (closing.aborted) return req;
-  const own = signalOf(req);
-  let merged: AbortSignal | undefined;
-  try {
-    Object.defineProperty(req, "signal", {
-      configurable: true,
-      enumerable: false,
-      get: () => {
-        if (!merged) {
-          const before = own();
-          merged = before ? AbortSignal.any([before, closing]) : closing;
-        }
-        return merged;
-      },
-    });
-    return req;
-  } catch {
-    // A request whose `signal` cannot be redefined: a copy with the merged signal, as before.
-    const r = new Request(req, { signal: AbortSignal.any([req.signal, closing]) });
-    for (const k of ["cf", "headers"]) {
-      const d = Object.getOwnPropertyDescriptor(req, k);
-      if (d) Object.defineProperty(r, k, d);
-    }
-    return r;
-  }
-}
-
-/** Reads `req.signal` as it is now: a getter set by an earlier `closingWith`, or the Request's own. */
-function signalOf(req: Request): () => AbortSignal | undefined {
-  for (let o: object | null = req; o; o = Object.getPrototypeOf(o)) {
-    const d = Object.getOwnPropertyDescriptor(o, "signal");
-    if (d) return d.get ? () => d.get?.call(req) : () => d.value;
-  }
-  return () => undefined;
-}
+export { type ClosingOptions, calledRequest, calledWith, closingWith } from "./closing-signal.js";
 
 /** The object's host was closed for good: its storage and events fail with this. */
 export class ObjectClosedError extends Error {
@@ -96,12 +58,39 @@ export class ObjectClosedError extends Error {
 }
 
 export class BrokenObjectError extends Error {
-  constructor(cause: unknown, reason = "its storage failed to commit durably") {
+  /**
+   * The object's own code broke it (its blockConcurrencyWhile() callback or its constructor
+   * threw, it called ctx.abort()): a caller's stub gets that error itself, as on workerd.
+   */
+  readonly byCode: boolean;
+  /** As workerd marks the error of an object that was reset (jsg's `addAdditionalInfo`). */
+  readonly durableObjectReset = true;
+  constructor(
+    cause: unknown,
+    reason = "its storage failed to commit durably",
+    opts?: { byCode?: boolean },
+  ) {
     const detail = cause instanceof Error ? `: ${cause.message}` : "";
     super(`Durable Object reset because ${reason}${detail}`, { cause });
     this.name = "BrokenObjectError";
+    this.byCode = opts?.byCode ?? false;
   }
 }
+
+/**
+ * How an object broke. Its own code resets it (`blockConcurrencyWhile`: the callback threw,
+ * `constructor`, `abort`), and so does a commit that failed (`storage`), as workerd's `broken.`
+ * exceptions do; `open`: opening it failed (its lease, its restore), which the runtime routes.
+ */
+type BreakKind = "open" | "blockConcurrencyWhile" | "constructor" | "abort" | "storage";
+
+const BROKEN_BECAUSE: Record<BreakKind, string> = {
+  open: "its initialization failed",
+  blockConcurrencyWhile: "its initialization failed",
+  constructor: "its constructor threw",
+  abort: "its code called abort()",
+  storage: "its storage failed to commit durably",
+};
 
 /**
  * One live instance of one Durable Object: its SQLite, gates and dispatcher.
@@ -135,11 +124,67 @@ export class ObjectHost {
   #seq = 0;
   broken = false;
   #brokenCause: unknown;
+  #brokenBy: BreakKind = "open";
+  #reset = false;
+  /** The events running now, each by its caller's reject: a reset fails them at once. */
+  readonly #running = new Set<(e: unknown) => void>();
+  /** What reset a facet's instances, in order: the stubs that reached one keep failing so. */
+  readonly #resetCauses: unknown[] = [];
+  /** A facet's own code reset it (its `ctx.facets` forgets it, so a new stub starts it again). */
+  onReset?: () => void;
 
-  /** blockConcurrencyWhile() rejected (CF: the object is reset; queued events fail). */
-  #breakOn(e: unknown): void {
+  /** How many times a facet's own code reset it: its instance since then is the next one. */
+  get resets(): number {
+    return this.#resetCauses.length;
+  }
+
+  /** What reset a facet's instance that came after `n` resets. */
+  resetCause(n: number): unknown {
+    return this.#resetCauses[n];
+  }
+
+  /**
+   * Reset, as workerd resets an object (its `broken.` exceptions): its own code broke it, or a
+   * commit failed. Unlike an object whose open failed, it is not reached again through a stub
+   * whose call reached it (namespace.ts's localEndpoint).
+   */
+  get reset(): boolean {
+    return this.#reset;
+  }
+
+  /**
+   * The object broke: its events fail with why (queued ones too), and the runtime builds the
+   * next instance for the next stub (a facet's next event does, workerd's `monitorOnBroken`
+   * erasing it). Its own code stops it as workerd's IoContext abort does: every event in flight
+   * fails at once, whatever it does next. The first cause stays.
+   */
+  #breakOn(e: unknown, by: BreakKind = "open"): void {
+    if (this.broken) return;
     this.broken = true;
     this.#brokenCause = e;
+    this.#brokenBy = by;
+    this.#reset = by !== "open";
+    if (by === "open" || by === "storage") return;
+    const failed = this.#initFailed();
+    for (const fail of [...this.#running]) fail(failed);
+    for (const run of this.#queue.splice(0)) run();
+    if (this.#opts.facet) {
+      // workerd erases a broken facet (monitorOnBroken): its host serves the next instance
+      this.#resetCauses.push(e);
+      this.broken = false;
+      this.#reset = false;
+      this.#brokenCause = undefined;
+      this.#instance = undefined;
+      this.#hibernated = true;
+      this.onReset?.();
+    }
+  }
+
+  #initFailed(): BrokenObjectError {
+    const by = this.#brokenBy;
+    return new BrokenObjectError(this.#brokenCause, BROKEN_BECAUSE[by], {
+      byCode: by !== "open" && by !== "storage",
+    });
   }
 
   constructor(opts: {
@@ -165,10 +210,17 @@ export class ObjectHost {
     classOf?: (storage: string) => string;
     /** `ctx.props`: a facet's, from its class handle's `{ props }`; else its namespace's. */
     props?: unknown;
+    /**
+     * Runs the facets this object (and its facets) start from classes of another realm: an
+     * isolate's runtime gets the host's (handles.ts's HostedFacets, by this realm's keys).
+     */
+    facetsElsewhere?: HostedFacets;
     /** SQLite extensions to load into every cell database (e.g. "sqlite_vec"). */
     sqlExtensions?: string[];
     /** storage.deleteAll() keeps the alarm (`delete_all_preserves_alarm`). */
     deleteAllPreservesAlarm?: boolean;
+    /** false: `sql.ingest()` is absent, as workerd's without the `experimental` flag. */
+    sqlExperimental?: boolean;
     /** Whose layout the object's internal tables follow (default celld's). */
     format?: StorageFormat;
     /** The cell's container (ctx.container), for objects of a `containers` class. */
@@ -190,10 +242,28 @@ export class ObjectHost {
     seed?: SeedFn;
     /** The async context events start in (`asyncRoot()`): not the caller's, as on Cloudflare. */
     asyncRoot?: AsyncRoot;
+    /**
+     * The Worker's `bind_asynclocalstorage_snapshot_to_request` (CellRuntimeOptions): what its
+     * code binds in one instance's events runs in that instance alone.
+     */
+    bindsAsyncLocalStorage?: boolean;
+    /**
+     * The Worker's `enhanced_error_serialization` (error-serialization.ts): how the values and
+     * errors its JS RPC methods return and throw cross to their callers, and how its storage
+     * writes errors.
+     */
+    enhancedErrors?: boolean;
     /** Traces the object's events, as workerd's OTLP export does (`telemetry/`). */
     telemetry?: { telemetry: Telemetry; service: string; entrypoint: string };
     /** The runtime's clock, which times idleness for hibernation (default: Date.now). */
     now?: () => number;
+    /** The Worker's compatibility flags its facets' `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
+    /**
+     * The Worker's `enable_request_signal` and `request_signal_passthrough`: the signal of a
+     * request the object receives (`calledWith`).
+     */
+    requestSignal?: RequestSignalFlags;
   }) {
     this.#now = opts.now ?? Date.now;
     this.lastActive = this.#now();
@@ -251,21 +321,33 @@ export class ObjectHost {
     this.#kv = kv;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
     if (opts.onAlarmChange) storage.onAlarmChange = opts.onAlarmChange;
+    // workerd refuses setAlarm() to a class without an alarm() handler (its constructor too).
+    storage.hasAlarmHandler = () =>
+      typeof (this.#instance ?? opts.cls.prototype)?.alarm === "function";
     storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
+    // workerd declares `ingest` only under the `experimental` flag (api/sql.h).
+    if (opts.sqlExperimental === false)
+      Object.defineProperty(this.#sql, "ingest", { value: undefined, configurable: true });
     const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
-      this.#breakOn(e),
+      this.#breakOn(e, "blockConcurrencyWhile"),
     );
     this.state = state;
+    setObjectIdOf(storage, state.id.toString());
     state.attachDispatcher((fn) => this.deliver(fn));
-    // ctx.abort(reason) (workerd, celld): the object resets — a fresh instance on the same
-    // database serves the next event; the calling event fails with the reason. Writes the event
-    // already made still commit (workerd's Workflows engine aborts an instance after its delete).
-    // workerd's reason is a string, which the event fails with as an Error's message.
+    // ctx.abort(reason) (workerd's actor-state.c++, celld): the object resets with the reason, a
+    // string, as an Error's message ("broken.outputGateBroken; jsg.Error: <reason>"): every event
+    // in flight or queued fails with it, and so do the stubs that reached this instance; a new
+    // stub reaches a fresh instance on the same database. The code stops here: workerd ends its
+    // execution, CellB throws. Writes the event already made still commit (workerd's Workflows
+    // engine syncs its delete before it aborts).
     (state as unknown as { abort(reason?: unknown): never }).abort = (reason?: unknown): never => {
-      queueMicrotask(() => this.restart());
-      if (reason === undefined)
-        throw new Error("Durable Object reset because its code calls abort()");
-      throw reason instanceof Error ? reason : new Error(String(reason));
+      const e = new Error(
+        reason === undefined
+          ? "Application called abort() to reset Durable Object."
+          : String(reason),
+      );
+      this.#breakOn(e, "abort");
+      throw e;
     };
     state.exports = opts.exports ?? {};
     // ctx.restore(params): a persistent stub of the target [restore](params) returns. An object
@@ -281,23 +363,42 @@ export class ObjectHost {
         // Stored under the class's storage name (the cell key's first segment), which a rename
         // keeps; the runtime maps it back to the class's current name.
         const ref = { name: opts.cellKey.split("/")[0], id: opts.id.toString(), params };
-        return persistentStub(() => restoreVia(exportsObj, ref, opts.classOf), ref);
+        return persistentStub(
+          () => restoreVia(exportsObj, ref, opts.classOf, this.enhancedErrors),
+          ref,
+        );
       }
       return persistentStub(
-        () => this.deliver((obj) => runRestore(obj, params)).then((t) => cross(t)),
+        () =>
+          this.deliver((obj) => runRestore(obj, params)).then((t) =>
+            cross(t, undefined, undefined, this.enhancedErrors),
+          ),
         undefined,
       );
     };
     state.props = opts.props;
     if (opts.container && !opts.facet) state.container = opts.container();
+    // workerd's layout on a local store (no log, no backup): a deleted facet's files go.
+    const durability = opts.durability;
+    const removesFacets =
+      !!opts.openSql.deleteFacet &&
+      opts.format === "workerd" &&
+      (opts.openSql.decidesFacetDeletes ||
+        (!opts.backup && !durability.capturePages && !durability.captureChanges));
     state.facets = createFacets(
-      { ...opts, epoch: () => this.#epoch },
-      (name, cls, env, id, props) => {
+      {
+        ...opts,
+        epoch: () => this.#epoch,
+        removeStored: removesFacets ? (cellKey) => opts.openSql.deleteFacet?.(cellKey) : undefined,
+        forget: (h) => this.#facets.delete(h),
+      },
+      (name, cls, env, id, props, cellKey) => {
         const facet = new ObjectHost({
           ...opts,
           // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs);
           // workerd's facet lane: <parent's>/<name, URI-encoded>/ (cluster/log.rs facet_prefix)
-          cellKey: `${opts.cellKey}/facets/${facetSegment(name, opts.format)}`,
+          // (or beneath a facet that runs in an isolate: `cellKey`).
+          cellKey: cellKey ?? `${opts.cellKey}/facets/${facetSegment(name, opts.format)}`,
           id,
           cls,
           env,
@@ -322,7 +423,21 @@ export class ObjectHost {
     this.#root = root;
     let cls = opts.cls;
     let env = opts.env;
-    const construct = () => root(() => (this.#instance = new cls(state, env)));
+    // Each instance runs its constructor and its events in one I/O context of its own, as a
+    // workerd actor keeps one IoContext while it lives (core/io-context.ts): a new instance (a
+    // wake from hibernation, a restart, a new class) a new one.
+    const construct = () => {
+      const io = newIoContext({ actor: true, bindsAsyncLocalStorage: opts.bindsAsyncLocalStorage });
+      this.#io = io;
+      setIoContextOf(state.storage, io);
+      try {
+        root(() => inIoContext(io, () => (this.#instance = new cls(state, env))));
+      } catch (e) {
+        // workerd (worker.c++): a constructor that throws resets the object
+        // ("broken.constructorFailed"), failing the events it was built for with what it threw.
+        this.#breakOn(e, "constructor");
+      }
+    };
     this.#construct = construct;
     this.#replace = (c, e, props) => {
       cls = c;
@@ -446,25 +561,31 @@ export class ObjectHost {
     // A broken host reports why it broke even once it is closed: a host retired because its
     // cell is owned by another node fails its queued events with that cause, so the runtime
     // sends each of them to the owner instead of failing it as closed.
-    if (this.broken)
-      return Promise.reject(new BrokenObjectError(this.#brokenCause, "its initialization failed"));
+    if (this.broken) return Promise.reject(this.#initFailed());
     if (this.#closed)
       return Promise.reject(new ObjectClosedError(this.cellKey, { notStarted: true }));
     return new Promise<T>((resolve, reject) => {
       this.#queue.push(() => {
-        if (this.broken)
-          return reject(new BrokenObjectError(this.#brokenCause, "its initialization failed"));
+        if (this.broken) return reject(this.#initFailed());
         if (this.#closed) return reject(new ObjectClosedError(this.cellKey, { notStarted: true }));
         let started: Promise<T>;
+        this.#running.add(reject);
         this.#active++;
         try {
           started = Promise.resolve(
-            this.#root(() => this.state.storage.runEvent(() => fn(this.#instance, this.state))),
+            this.#root(() =>
+              inIoContext(this.#io, () =>
+                this.state.storage.runEvent(() =>
+                  inObjectEvent(this.state.storage, () => fn(this.#instance, this.state)),
+                ),
+              ),
+            ),
           );
         } catch (e) {
           started = Promise.reject(e);
         }
         const done = () => {
+          this.#running.delete(reject);
           this.#active--;
           this.lastActive = this.#now();
           if (!this.#active && !this.#queue.length) this.#notifyIdle();
@@ -526,7 +647,7 @@ export class ObjectHost {
       this.#sql.commit();
       await this.#out.barrier();
     } catch (e) {
-      this.broken = true;
+      this.#breakOn(e, "storage");
       try {
         this.#sql.rollback();
       } catch {}
@@ -540,6 +661,19 @@ export class ObjectHost {
    * it closes the database on shutdown.
    */
   /** No event in flight or queued. */
+  /** The object's Worker's `enhanced_error_serialization` (its constructor's `enhancedErrors`). */
+  get enhancedErrors(): boolean {
+    return !!this.#opts.enhancedErrors;
+  }
+
+  /**
+   * `req`, a request a stub's `fetch()` delivers, as the object receives it: its signal its own
+   * by the Worker's flags (`calledWith`), which also aborts when the host closes (`closingWith`).
+   */
+  received(req: Request): Request {
+    return receivedRequest(calledRequest(req, this.#opts.requestSignal, this.closing));
+  }
+
   get idle(): boolean {
     return !this.#active && !this.#queue.length;
   }
@@ -720,6 +854,8 @@ export class ObjectHost {
   #construct?: () => unknown;
   #replace?: (cls: DurableObjectClass, env: unknown, props: unknown) => void;
   #root: AsyncRoot = (fn) => fn();
+  /** The instance's I/O context (set as it is constructed). */
+  #io: IoContext | undefined;
   readonly #open: () => void;
   #epoch: number | undefined;
 
@@ -809,7 +945,12 @@ export class ObjectHost {
     this.#wakeSeq = row.sequence;
     return () => publish(this.cellKey, row);
   }
-  readonly #opts: { durability: CellDurability; facet?: boolean };
+  readonly #opts: {
+    durability: CellDurability;
+    facet?: boolean;
+    enhancedErrors?: boolean;
+    requestSignal?: RequestSignalFlags;
+  };
   readonly #telemetry?: { telemetry: Telemetry; service: string; entrypoint: string; id: string };
 
   /**
@@ -842,7 +983,9 @@ export class ObjectHost {
   /**
    * A 101 response whose server end was accepted with `accept()` (not acceptWebSocket)
    * holds a standard WebSocket: the object cannot hibernate until that socket closes —
-   * as on Cloudflare, only the hibernation API lets an object sleep with open sockets.
+   * as on Cloudflare, only the hibernation API lets an object sleep with open sockets. It is
+   * closed when its session ends, whichever way: an end its listener failed is CLOSED with no
+   * `close` event (statewalker/cellb.dev#599).
    */
   #pinIfStandardWebSocket(r: unknown): void {
     const server = (
@@ -850,7 +993,19 @@ export class ObjectHost {
     )?.webSocket?.peer;
     if (!server || server.hibernatable || !server.accepted) return;
     this.#pinned++;
-    server.addEventListener("close", () => this.#pinned--, { once: true });
+    const unpin = () => {
+      this.#pinned--;
+    };
+    // An end of another copy of the pair module (a bundle's own) unpins with its `close` event.
+    // It returns nothing: a value would be warned about, as Worker code's (#601).
+    if (!whenSessionEnds(server, unpin))
+      server.addEventListener(
+        "close",
+        () => {
+          unpin();
+        },
+        { once: true },
+      );
   }
 
   /**
@@ -873,7 +1028,7 @@ export class ObjectHost {
     };
     // A byte stream, as the platform's and workerd's bodies are (BYOB readers work). Chunks are
     // copied: enqueueing into a byte stream detaches their buffers, which the object may keep.
-    const body = new ReadableStream({
+    const underlying: UnderlyingByteSource = {
       type: "bytes",
       async pull(c) {
         try {
@@ -902,12 +1057,20 @@ export class ObjectHost {
         unpin();
         return source.cancel(reason);
       },
-    });
-    const wrapped = new CellsResponse(body, r) as Response & { cf?: unknown };
+    };
+    const body = new ReadableStream(underlying);
+    // It holds what the object's held: a length known there is known here (body-length.ts).
+    carryBodyLength(r.body, body);
+    // workerd's Response, as the object's was (statewalker/cellb.dev#530): its status text and
+    // headers as the object gave them.
+    const wrapped = new WorkersResponse(body, r) as Response & { cf?: unknown };
     const { cf } = r as { cf?: unknown };
     if (cf !== undefined) wrapped.cf = cf;
     this.#pinned++;
-    droppedBodies?.register(body, unpin);
+    // Watched through its underlying source, a plain object the stream holds while it lives: a
+    // browser may drop the JS wrapper of a platform stream that is still being read (and make a
+    // new one when it is asked for), which would unpin a body still streaming.
+    droppedBodies?.register(underlying, unpin);
     return wrapped as T;
   }
 
@@ -969,10 +1132,27 @@ const droppedBodies =
  * class (or class handle) returned by the callback; the name alone selects the database.
  */
 interface FacetTarget {
-  call(method: string, args: unknown[]): Promise<unknown>;
+  /** `started`: the facet had started when the stub made the call (see local). */
+  call(method: string, args: unknown[], started?: boolean): Promise<unknown>;
   fetch(req: Request): Promise<Response>;
+  /** The host of a facet of this realm's class: a stub binds to its instance (get). */
+  host?: ObjectHost;
   restart(): void | Promise<void>;
   delete(): Promise<void>;
+  /** Ends the facet for good, its database closed (a facet whose files a delete removes). */
+  end?(): Promise<void>;
+  /** The facet was aborted: one of another realm's class is aborted there too. */
+  aborted?(reason: unknown): Promise<void>;
+}
+
+/** A facet of isolated loaded code. */
+interface IsolatedFacetTarget extends FacetTarget {
+  /**
+   * Lets the database go before the facet's next class opens it: the isolate closes it (an
+   * older isolate, without `close`, restarts the instance), and the facets it started from this
+   * realm's classes close here.
+   */
+  letGo(): Promise<void>;
 }
 
 function createFacets(
@@ -982,6 +1162,19 @@ function createFacets(
     cellKey: string;
     epoch?: () => number | undefined;
     format?: StorageFormat;
+    /**
+     * What removes facet `cellKey`'s stored files and its facets' (none open), as workerd does;
+     * undefined when the store keeps no such files (the facet is emptied instead).
+     */
+    removeStored?: (cellKey: string) => (() => void) | undefined;
+    /** A facet's host closed for good: no longer closed with its root. */
+    forget?: (h: ObjectHost) => void;
+    /** Runs the facets started from classes of another realm (ObjectHost's option). */
+    facetsElsewhere?: HostedFacets;
+    /** The compatibility flags a facet stub's `fetch` follows redirects under. */
+    redirects?: RedirectPolicy;
+    /** The parent's Worker's `enhanced_error_serialization`: a facet stub's arguments' mode. */
+    enhancedErrors?: boolean;
   },
   spawn: (
     name: string,
@@ -989,10 +1182,14 @@ function createFacets(
     env: unknown,
     id: DurableObjectId,
     props?: unknown,
+    /** The facet's cell key, when not the parent's own facet's (beneath an isolated facet). */
+    cellKey?: string,
   ) => ObjectHost,
   closeHost: (h: ObjectHost) => Promise<void>,
 ) {
   const running = new Map<string, Promise<FacetTarget>>();
+  const cellKeyOf = (name: string) =>
+    `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`;
   // abort() stops the stubs handed out so far (their calls throw the reason); a later
   // get() starts the facet again on the same database, from its start, which may give another
   // class — as workerd and celld do (#500).
@@ -1005,36 +1202,219 @@ function createFacets(
   const hosts = new Map<string, ObjectHost>();
   // Each facet's isolated class and cell, kept across an abort: if the next class is another (a
   // new code id, another isolate), the old one lets the database go before the new one opens it.
-  const isolates = new Map<string, { iso: IsolatedClass; cellKey: string }>();
-  const local = (h: ObjectHost): FacetTarget => ({
-    call: (method, args) =>
-      h.deliver((obj) => {
-        const fn = obj[method];
-        if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
-        return fn.apply(obj, args);
-      }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(closingWith(req, h.closing))),
-    restart: () => h.restart(),
-    delete: async () => {
-      await h.deliver((_o, state) => state.storage.deleteAll());
-      h.restart();
-    },
-  });
+  const isolates = new Map<
+    string,
+    { iso: IsolatedClass; cellKey: string; target: IsolatedFacetTarget }
+  >();
+  // The facets whose last class ran in another realm (`parent.facetsElsewhere`): that realm
+  // holds the database until the facet's next class, if it runs elsewhere, has it let go.
+  const away = new Set<string>();
+  // Each facet's last target: what a delete after an abort reaches (the host or isolated class
+  // that still holds the database, or the realm the facet runs in).
+  const last = new Map<string, FacetTarget>();
+  const remember = <T extends FacetTarget>(name: string, target: T): T => {
+    last.set(name, target);
+    return target;
+  };
+  // The facets started (their start settled): a call reaches one at once, as workerd's does.
+  const started = new WeakSet<Promise<FacetTarget>>();
+  /**
+   * A facet of this realm's class, reached as workerd reaches one: a Durable Object stub over JS
+   * RPC (statewalker/cellb.dev#551). What its method throws crosses in its Worker's mode, marked
+   * `remote` and with the object's `durableObjectId` (in workerd, the root's: a facet's actor's),
+   * which an enhanced copy carries; a call that reaches the facet started also gets the id on the
+   * exception itself, in either mode (the caller's: the parent's, see thrownAcrossRpc), as does a
+   * method it lacks. What its fetch() throws crosses marked `remote`, without the id. A facet its
+   * own code reset fails the calls with what broke it, as a Durable Object (namespace.ts).
+   */
+  const local = (h: ObjectHost): FacetTarget => {
+    const id = parent.id.toString();
+    const reset =
+      (remote: boolean) =>
+      (e: unknown): never => {
+        if (!(e instanceof BrokenObjectError && e.byCode)) throw e;
+        throw crossedError(e.cause, h.enhancedErrors, { remote, durableObjectReset: true });
+      };
+    return {
+      host: h,
+      call: (method, args, started) => {
+        const detailId = started ? id : undefined;
+        return h
+          .deliver(async (obj) => {
+            const fn = obj[method];
+            if (typeof fn !== "function")
+              throw crossedError(
+                new TypeError(`The RPC receiver does not implement the method "${method}".`),
+                h.enhancedErrors,
+                { detailId },
+              );
+            try {
+              return await Reflect.apply(fn, obj, args);
+            } catch (e) {
+              throw crossedError(e, h.enhancedErrors, { durableObjectId: id, detailId });
+            }
+          })
+          .then(
+            // what the result sends by reference belongs to the facet, as workerd serializes it
+            // there (a function's or an RpcTarget's calls run in the facet)
+            (r) =>
+              runAsObject(h.state.storage, () => cross(r, undefined, undefined, h.enhancedErrors)),
+            reset(false),
+          );
+      },
+      fetch: (req) =>
+        h
+          .deliver(async (obj) => {
+            if (typeof obj.fetch !== "function")
+              throw crossedError(
+                new Error("Handler does not export a fetch() function."),
+                h.enhancedErrors,
+              );
+            try {
+              return await obj.fetch(h.received(req));
+            } catch (e) {
+              throw crossedError(e, h.enhancedErrors);
+            }
+          })
+          // workerd marks it `remote` when the fetch reached the facet
+          .catch(reset(true)),
+      restart: () => h.restart(),
+      delete: async () => {
+        await h.deliver((_o, state) => state.storage.deleteAll());
+        h.restart();
+      },
+      end: async () => {
+        await h.close();
+        parent.forget?.(h);
+      },
+    };
+  };
+  /**
+   * The facets that an isolated facet (`root`), or one of its own, starts from this realm's
+   * classes: they run here, beneath it (its key in this realm), as its own facets would.
+   */
+  const hostedBeneath = (root: string) => {
+    const at = new Map<string, ReturnType<typeof createFacets>>();
+    const spawned = new Set<ObjectHost>();
+    const facetsAt = (parentKey: string) => {
+      if (parentKey !== root && !parentKey.startsWith(`${root}/facets/`))
+        throw new Error(`${parentKey} is not a facet of ${root}`);
+      let facets = at.get(parentKey);
+      if (!facets) {
+        facets = createFacets(
+          { ...parent, cellKey: parentKey },
+          (name, cls, env, id, props) => {
+            const h = spawn(
+              name,
+              cls,
+              env,
+              id,
+              props,
+              `${parentKey}/facets/${facetSegment(name, parent.format)}`,
+            );
+            spawned.add(h);
+            return h;
+          },
+          // a host that another isolate's class replaces (#500): closed first, not kept
+          (h) => {
+            spawned.delete(h);
+            return closeHost(h);
+          },
+        );
+        at.set(parentKey, facets);
+      }
+      return facets;
+    };
+    const facet = (parentKey: string, name: string, cls: ClassHandle) =>
+      facetsAt(parentKey).get(name, () => ({ class: cls }));
+    const hosted: HostedFacets = {
+      call: async (parentKey, name, cls, method, args) =>
+        facet(parentKey, name, cls)[method](...args),
+      fetch: async (parentKey, name, cls, req) => facet(parentKey, name, cls).fetch(req),
+      abort: async (parentKey, name, reason) => facetsAt(parentKey).abort(name, reason),
+      delete: async (parentKey, name) => facetsAt(parentKey).delete(name),
+      close: async (parentKey, name) => facetsAt(parentKey).close(name),
+    };
+    /** The isolated facet ended: so do the facets it started here. */
+    const end = async () => {
+      at.clear();
+      const hosts = [...spawned];
+      spawned.clear();
+      await Promise.all(
+        hosts.map(async (h) => {
+          await h.close().catch(() => {});
+          parent.forget?.(h);
+        }),
+      );
+    };
+    return { hosted, end };
+  };
   /** A class of isolated loaded code: the facet's instance and SQLite live in the isolate. */
-  const isolated = (iso: IsolatedClass, cellKey: string, idName?: string): FacetTarget => {
-    const attached = iso.attach?.(cellKey, parent.epoch?.(), idName);
+  const isolated = (
+    iso: IsolatedClass,
+    cellKey: string,
+    idName?: string,
+    props?: unknown,
+  ): IsolatedFacetTarget => {
+    const beneath = hostedBeneath(cellKey);
+    const attached = iso.attach?.(cellKey, parent.epoch?.(), idName, {
+      format: parent.format,
+      removesFacets: !!parent.removeStored,
+      ...(props === undefined ? {} : { props }),
+      hosted: beneath.hosted,
+    });
     const ready = async () => attached;
+    const end = iso.end;
     return {
       call: async (method, args) => (await ready(), iso.call(cellKey, method, args)),
       fetch: async (req) => (await ready(), iso.fetch(cellKey, req)),
-      restart: async () => (await ready(), iso.restart(cellKey)),
+      // A fresh instance in the isolate: the facets it started here close (they start again on
+      // their next use, over their databases), so two hosts never hold one database.
+      restart: async () => {
+        await ready().catch(() => {});
+        await iso.restart(cellKey);
+        await beneath.end();
+      },
       delete: async () => (await ready(), iso.delete(cellKey)),
+      letGo: async () => {
+        await ready().catch(() => {});
+        await (iso.close ? iso.close(cellKey) : iso.restart(cellKey));
+        await beneath.end();
+      },
+      // Its files go as a facet's of the parent's own class: the isolate closes them first.
+      ...(end
+        ? {
+            end: async () => {
+              await ready().catch(() => {});
+              await end(cellKey);
+              await beneath.end();
+            },
+          }
+        : {}),
+    };
+  };
+  /**
+   * A class of another realm (the host's, in an isolate's runtime): the facet runs there, beneath
+   * this object, and its calls go there (`parent.facetsElsewhere`).
+   */
+  const elsewhere = (name: string, cls: ClassHandle): FacetTarget => {
+    const hosted = parent.facetsElsewhere;
+    if (!hosted)
+      throw new Error(`Facet "${name}": its class belongs to another realm, which cannot run it`);
+    return {
+      call: (method, args) => hosted.call(parent.cellKey, name, cls, method, args),
+      fetch: (req) => hosted.fetch(parent.cellKey, name, cls, req),
+      restart: () => hosted.abort(parent.cellKey, name),
+      delete: () => hosted.delete(parent.cellKey, name),
+      // there, the next call starts it again from its class, as here
+      aborted: (reason) => hosted.abort(parent.cellKey, name, reason),
     };
   };
 
-  /** Before facet `name` starts on `next` (an isolated class; none: a class of this realm): the
-   * host or isolated class it ran on before closes its database, unless it is the same. */
-  const release = async (name: string, next?: IsolatedClass) => {
+  /** Before facet `name` starts on `next` (an isolated class; `"elsewhere"`: a class of another
+   * realm; none: a class of this realm): the host, isolated class or other realm it ran on before
+   * closes its database, unless it is the same. */
+  const release = async (name: string, next?: IsolatedClass | "elsewhere") => {
     const h = hosts.get(name);
     if (h && next) {
       hosts.delete(name);
@@ -1043,8 +1423,13 @@ function createFacets(
     const prev = isolates.get(name);
     if (prev && prev.iso !== next) {
       isolates.delete(name);
-      // an isolate without `close` (an older one) restarts the instance instead
-      await (prev.iso.close ? prev.iso.close(prev.cellKey) : prev.iso.restart(prev.cellKey));
+      await prev.target.letGo();
+    }
+    // It ran in another realm, and runs in this one now (or in an isolate): that realm closes its
+    // instance and database first (statewalker/cellb.dev#563).
+    if (away.has(name) && next !== "elsewhere") {
+      await parent.facetsElsewhere?.close(parent.cellKey, name);
+      away.delete(name);
     }
   };
   const targetOf = (name: string, start?: () => unknown): Promise<FacetTarget> => {
@@ -1062,18 +1447,27 @@ function createFacets(
           if ("isolated" in r) {
             // the database moves to this isolate: a host of this realm, or another isolate's
             // class, lets it go first
-            const cellKey = `${parent.cellKey}/facets/${facetSegment(name, parent.format)}`;
-            // the same isolated class as before its abort: a fresh instance in that isolate
-            const again = isolates.get(name)?.iso === r.isolated;
+            const cellKey = cellKeyOf(name);
+            const prev = isolates.get(name);
             await release(name, r.isolated);
-            if (again) await r.isolated.restart(cellKey);
-            isolates.set(name, { iso: r.isolated, cellKey });
-            return isolated(
+            // the same isolated class as before its abort: a fresh instance in that isolate
+            if (prev?.iso === r.isolated) await prev.target.restart();
+            const target = isolated(
               r.isolated,
               cellKey,
               // The facet's own `ctx.id` (partyserver's `this.name` reads its name).
               info.id instanceof DurableObjectIdClass ? info.id.name : undefined,
+              r.props,
             );
+            isolates.set(name, { iso: r.isolated, cellKey, target });
+            return remember(name, target);
+          }
+          if ("remote" in r) {
+            // it runs in another realm: a host of this realm, or an isolated class, lets its
+            // database go first
+            await release(name, "elsewhere");
+            away.add(name);
+            return remember(name, elsewhere(name, r.remote));
           }
           ({ cls, env, props } = r);
         } else cls = info.class as DurableObjectClass;
@@ -1082,13 +1476,25 @@ function createFacets(
         const kept = hosts.get(name);
         if (kept) {
           kept.replaceClass(cls, env, props);
-          return local(kept);
+          return remember(name, local(kept));
         }
         const h = spawn(name, cls, env, id, props);
         hosts.set(name, h);
-        return local(h);
+        return remember(name, local(h));
       })();
-      p.catch(() => running.delete(name));
+      const self = p;
+      self.then(
+        (t) => {
+          started.add(self);
+          // a facet its own code reset is forgotten: a new stub's call starts it again (its
+          // start may give another class), as workerd's monitorOnBroken erases it
+          if (t.host)
+            t.host.onReset = () => {
+              if (running.get(name) === self) running.delete(name);
+            };
+        },
+        () => running.delete(name),
+      );
       running.set(name, p);
     }
     return p;
@@ -1102,9 +1508,33 @@ function createFacets(
         const g = generation.get(name);
         if (g && g.n !== gen) throw g.reason;
       };
+      // The instance of this realm's class the stub's first call reached (workerd's stub of a
+      // facet holds it): once its code reset it, the stub's calls fail with what broke it, and a
+      // new stub (or one not used yet) reaches the next instance.
+      let bound: { h: ObjectHost; resets: number } | undefined;
+      const reach = async () => {
+        live();
+        if (bound && bound.h.resets !== bound.resets)
+          throw crossedError(bound.h.resetCause(bound.resets), bound.h.enhancedErrors, {
+            remote: false,
+            durableObjectReset: true,
+          });
+        const p = targetOf(name, start);
+        const now = started.has(p);
+        const target = await p;
+        if (!bound && target.host) bound = { h: target.host, resets: target.host.resets };
+        return { target, started: now };
+      };
       return asyncStub(
-        async (method, args) => (live(), await targetOf(name, start)).call(method, args),
-        async (req) => (live(), await targetOf(name, start)).fetch(req),
+        async (method, args) => {
+          const { target, started } = await reach();
+          return target.call(method, args, started);
+        },
+        async (req) => (await reach()).target.fetch(req),
+        false,
+        parent.redirects,
+        // arguments in the caller's mode, results in the facet's: one Worker's, as its class is
+        parent.enhancedErrors,
       );
     },
     abort(name: string, reason?: unknown) {
@@ -1117,13 +1547,41 @@ function createFacets(
       const prev = running.get(name);
       running.delete(name);
       if (!prev) return;
-      const settled: Promise<void> = Promise.all([settling.get(name), prev])
+      const settled: Promise<void> = Promise.all([
+        settling.get(name),
+        prev.then((t) => t.aborted?.(reason)),
+      ])
         .then(() => {})
         .catch(() => {})
         .finally(() => {
           if (settling.get(name) === settled) settling.delete(name);
         });
       settling.set(name, settled);
+    },
+    /**
+     * Facet `name`'s next class runs in the realm that started it from here (a class of another
+     * realm's, then one of its own): the facet's instance here goes, its stubs throw, and once an
+     * abort settled its database closes (the host or isolated class kept for it), so that realm
+     * opens it alone.
+     */
+    async close(name: string) {
+      const p = running.get(name);
+      if (p) {
+        generation.set(name, {
+          n: (generation.get(name)?.n ?? 0) + 1,
+          reason: new Error(`Facet "${name}" was aborted`),
+        });
+        running.delete(name);
+      }
+      await settling.get(name);
+      await p?.catch(() => {});
+      await release(name, "elsewhere");
+      // and the realm it ran in from here, if any
+      if (away.has(name)) {
+        await parent.facetsElsewhere?.close(parent.cellKey, name);
+        away.delete(name);
+      }
+      last.delete(name);
     },
     async delete(name: string) {
       const p = running.get(name);
@@ -1132,14 +1590,22 @@ function createFacets(
         reason: new Error(`Facet "${name}" was deleted`),
       });
       await settling.get(name);
-      if (p) await (await p).delete();
-      else {
-        // aborted since: delete through its host in this realm, or its isolated class
-        const h = hosts.get(name);
-        const iso = isolates.get(name);
-        if (h) await local(h).delete();
-        else if (iso) await isolated(iso.iso, iso.cellKey).delete();
+      // The running facet, else (aborted since, or its next start failed) the one that still
+      // holds its database: its host in this realm, its isolated class, or another realm.
+      const target = (await p?.catch(() => undefined)) ?? last.get(name);
+      // As workerd: the facet ends (its database and its facets' closed), then their files go,
+      // and the next get() starts it afresh on a new database.
+      const remove = target?.end || !target ? parent.removeStored?.(cellKeyOf(name)) : undefined;
+      if (remove) {
+        if (running.get(name) === p) running.delete(name);
+        hosts.delete(name);
+        isolates.delete(name);
+        last.delete(name);
+        await target?.end?.();
+        remove();
+        return;
       }
+      if (target) await target.delete();
     },
   };
 }

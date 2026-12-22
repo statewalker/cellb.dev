@@ -1,5 +1,6 @@
 export { nodeSqliteOpener } from "./adapters/node-sqlite.js";
 export { sqliteObjectStore } from "./bucket/sqlite-object-store.js";
+export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
 export { type CelldPeerServer, celldPeers, startCelldPeerServer } from "./peer/celld-peer.js";
 export {
   type FleetNode,
@@ -60,4 +61,4 @@ export {
   serveClusterRelay,
 } from "./workerd-peer/node-bridge.js";
 export { startWorkerdClusterPort, workerdPeers } from "./workerd-peer/node-peers.js";
-export { type WorkerdCluster, workerdDebugPort } from "./workerd-peer/peers.js";
+export { type PeerService, type WorkerdCluster, workerdDebugPort } from "./workerd-peer/peers.js";

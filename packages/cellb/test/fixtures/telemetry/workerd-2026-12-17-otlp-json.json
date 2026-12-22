@@ -1,0 +1,2072 @@
+{
+  "recordedWith": "workerd 1.20261217.1 (2026-12-17), OTEL_EXPORTER_OTLP_PROTOCOL=http/json; requests: GET /hello?x=1, GET /err, POST /alarm (body hi), each with accept */* and user-agent probe/1; probe: telemetry-probe.js",
+  "requests": [
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "fe680fdb43f9908f",
+                    "parentSpanId": "491d9ab831618004",
+                    "name": "jsRpcCall",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864108430916",
+                    "endTimeUnixNano": "1797816864109495669",
+                    "attributes": [
+                      {
+                        "key": "jsrpc.method",
+                        "value": {
+                          "stringValue": "increment"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.target_kind",
+                        "value": {
+                          "stringValue": "entrypoint"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.operation",
+                        "value": {
+                          "stringValue": "call"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.caller_span_id",
+                        "value": {
+                          "stringValue": "ec36bbd50b12a9f8"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "491d9ab831618004",
+                    "parentSpanId": "ec36bbd50b12a9f8",
+                    "name": "jsrpc",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816864108177839",
+                    "endTimeUnixNano": "1797816864109651635",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "jsrpc"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "jsrpc"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.method",
+                        "value": {
+                          "stringValue": "increment"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.rpcMethod",
+                        "value": {
+                          "stringValue": "increment"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816864108488674",
+                    "observedTimeUnixNano": "1797816864108488674",
+                    "severityNumber": 9,
+                    "severityText": "log",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "in DO"
+                          },
+                          {
+                            "kvlistValue": {
+                              "values": [
+                                {
+                                  "key": "n",
+                                  "value": {
+                                    "intValue": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "attributes": [
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "fe680fdb43f9908f"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "4419573dfe4d563f",
+                    "parentSpanId": "3e0d87366cdc49ef",
+                    "name": "GET",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816864109601466",
+                    "endTimeUnixNano": "1797816864110277075",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "fetch"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://x/inner"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "x"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/inner"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816864110010620",
+                    "observedTimeUnixNano": "1797816864110010620",
+                    "severityNumber": 13,
+                    "severityText": "warn",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "do fetch"
+                          },
+                          {
+                            "stringValue": "http://x/inner"
+                          }
+                        ]
+                      }
+                    },
+                    "attributes": [
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "4419573dfe4d563f"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "ec36bbd50b12a9f8",
+                    "parentSpanId": "a5997a5e474fecd1",
+                    "name": "jsRpcCall",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864106014079",
+                    "endTimeUnixNano": "1797816864109624273",
+                    "attributes": [
+                      {
+                        "key": "jsrpc.target_kind",
+                        "value": {
+                          "stringValue": "fetcher"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.operation",
+                        "value": {
+                          "stringValue": "call"
+                        }
+                      },
+                      {
+                        "key": "jsrpc.method",
+                        "value": {
+                          "stringValue": "increment"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "4"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "a5997a5e474fecd1",
+                    "parentSpanId": "7265fe004745eafe",
+                    "name": "jsRpcSession",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864106012582",
+                    "endTimeUnixNano": "1797816864109645409",
+                    "attributes": [
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "3"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "7265fe004745eafe",
+                    "parentSpanId": "613b5d919162b047",
+                    "name": "durable_object_subrequest",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864106007459",
+                    "endTimeUnixNano": "1797816864110174459",
+                    "attributes": [
+                      {
+                        "key": "objectId",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "3e0d87366cdc49ef",
+                    "parentSpanId": "8bfb521648c9089c",
+                    "name": "fetch",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864109566436",
+                    "endTimeUnixNano": "1797816864110228047",
+                    "attributes": [
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.version",
+                        "value": {
+                          "stringValue": "HTTP/1.1"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://x/inner"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "x"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/inner"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "http.response.body.size",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "6"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "8bfb521648c9089c",
+                    "parentSpanId": "613b5d919162b047",
+                    "name": "durable_object_subrequest",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816864109563379",
+                    "endTimeUnixNano": "1797816864110436200",
+                    "attributes": [
+                      {
+                        "key": "objectId",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "5"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047",
+                    "name": "GET",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816864103471226",
+                    "endTimeUnixNano": "1797816864110504287",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "fetch"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://localhost:8799/hello?x=1"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "localhost"
+                        }
+                      },
+                      {
+                        "key": "server.port",
+                        "value": {
+                          "intValue": "8799"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/hello"
+                        }
+                      },
+                      {
+                        "key": "url.query",
+                        "value": {
+                          "stringValue": "x=1"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.request.header.accept",
+                        "value": {
+                          "stringValue": "*/*"
+                        }
+                      },
+                      {
+                        "key": "user_agent.original",
+                        "value": {
+                          "stringValue": "probe/1"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816864103902981",
+                    "observedTimeUnixNano": "1797816864103902981",
+                    "severityNumber": 5,
+                    "severityText": "debug",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "debug line"
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047"
+                  },
+                  {
+                    "timeUnixNano": "1797816864105505233",
+                    "observedTimeUnixNano": "1797816864105505233",
+                    "severityNumber": 9,
+                    "severityText": "info",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "info"
+                          },
+                          {
+                            "intValue": "42"
+                          },
+                          {
+                            "boolValue": true
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "85de442d82706f6d2ff8bcb9c888b50b",
+                    "spanId": "613b5d919162b047"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68",
+                    "name": "GET",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816865624928960",
+                    "endTimeUnixNano": "1797816865626293769",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "fetch"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://localhost:8799/err"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "localhost"
+                        }
+                      },
+                      {
+                        "key": "server.port",
+                        "value": {
+                          "intValue": "8799"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/err"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.request.header.accept",
+                        "value": {
+                          "stringValue": "*/*"
+                        }
+                      },
+                      {
+                        "key": "user_agent.original",
+                        "value": {
+                          "stringValue": "probe/1"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "exception"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      },
+                      {
+                        "key": "error.type",
+                        "value": {
+                          "stringValue": "exception"
+                        }
+                      }
+                    ],
+                    "events": [
+                      {
+                        "timeUnixNano": "1797816865626127941",
+                        "name": "exception",
+                        "attributes": [
+                          {
+                            "key": "exception.type",
+                            "value": {
+                              "stringValue": "Error"
+                            }
+                          },
+                          {
+                            "key": "exception.message",
+                            "value": {
+                              "stringValue": "uncaught!"
+                            }
+                          },
+                          {
+                            "key": "exception.stacktrace",
+                            "value": {
+                              "stringValue": "    at Object.fetch (file:///bundle/index.js:37:13)"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "status": {
+                      "code": 2
+                    },
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816865625145026",
+                    "observedTimeUnixNano": "1797816865625145026",
+                    "severityNumber": 5,
+                    "severityText": "debug",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "debug line"
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
+                  },
+                  {
+                    "timeUnixNano": "1797816865625210601",
+                    "observedTimeUnixNano": "1797816865625210601",
+                    "severityNumber": 9,
+                    "severityText": "info",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "info"
+                          },
+                          {
+                            "intValue": "42"
+                          },
+                          {
+                            "boolValue": true
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
+                  },
+                  {
+                    "timeUnixNano": "1797816865625279049",
+                    "observedTimeUnixNano": "1797816865625279049",
+                    "severityNumber": 17,
+                    "severityText": "error",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "boom"
+                          },
+                          {
+                            "stringValue": "Error: bad thing"
+                          }
+                        ]
+                      }
+                    },
+                    "attributes": [
+                      {
+                        "key": "cloudflare.log.error_info",
+                        "value": {
+                          "arrayValue": {
+                            "values": [
+                              {},
+                              {
+                                "kvlistValue": {
+                                  "values": [
+                                    {
+                                      "key": "name",
+                                      "value": {
+                                        "stringValue": "Error"
+                                      }
+                                    },
+                                    {
+                                      "key": "message",
+                                      "value": {
+                                        "stringValue": "bad thing"
+                                      }
+                                    },
+                                    {
+                                      "key": "stack",
+                                      "value": {
+                                        "stringValue": "    at Object.fetch (file:///bundle/index.js:36:29)"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68"
+                  },
+                  {
+                    "timeUnixNano": "1797816865626123178",
+                    "observedTimeUnixNano": "1797816865626123178",
+                    "severityNumber": 17,
+                    "severityText": "error",
+                    "body": {
+                      "stringValue": "uncaught!"
+                    },
+                    "attributes": [
+                      {
+                        "key": "exception.type",
+                        "value": {
+                          "stringValue": "Error"
+                        }
+                      },
+                      {
+                        "key": "exception.message",
+                        "value": {
+                          "stringValue": "uncaught!"
+                        }
+                      },
+                      {
+                        "key": "exception.stacktrace",
+                        "value": {
+                          "stringValue": "    at Object.fetch (file:///bundle/index.js:37:13)"
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "229877815574c08bbeca2ed8f003bbcc",
+                    "spanId": "2d341e817af9ef68",
+                    "eventName": "exception"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "25f00bbd7b4cbf72",
+                    "parentSpanId": "b3c523ab33f842df",
+                    "name": "durable_object_storage_setAlarm",
+                    "kind": 4,
+                    "startTimeUnixNano": "1797816867135754603",
+                    "endTimeUnixNano": "1797816867136134272",
+                    "attributes": [
+                      {
+                        "key": "cloudflare.durable_object.alarm.scheduled_time",
+                        "value": {
+                          "stringValue": "2026-12-21T01:34:27.185Z"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "b3c523ab33f842df",
+                    "parentSpanId": "e7dd37369cccb982",
+                    "name": "GET",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816867135571313",
+                    "endTimeUnixNano": "1797816867137194216",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "fetch"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://x/alarm"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "x"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/alarm"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816867136145553",
+                    "observedTimeUnixNano": "1797816867136145553",
+                    "severityNumber": 13,
+                    "severityText": "warn",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "do fetch"
+                          },
+                          {
+                            "stringValue": "http://x/alarm"
+                          }
+                        ]
+                      }
+                    },
+                    "attributes": [
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "b3c523ab33f842df"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "e7dd37369cccb982",
+                    "parentSpanId": "2d5ead8ed4b84187",
+                    "name": "fetch",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816867135514493",
+                    "endTimeUnixNano": "1797816867137134433",
+                    "attributes": [
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.version",
+                        "value": {
+                          "stringValue": "HTTP/1.1"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "GET"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://x/alarm"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "x"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/alarm"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "http.response.body.size",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "3"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "2d5ead8ed4b84187",
+                    "parentSpanId": "a59082fdfdaa57cf",
+                    "name": "durable_object_subrequest",
+                    "kind": 3,
+                    "startTimeUnixNano": "1797816867135508756",
+                    "endTimeUnixNano": "1797816867137321071",
+                    "attributes": [
+                      {
+                        "key": "objectId",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  },
+                  {
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf",
+                    "name": "POST",
+                    "kind": 2,
+                    "startTimeUnixNano": "1797816867135119819",
+                    "endTimeUnixNano": "1797816867137397344",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "fetch"
+                        }
+                      },
+                      {
+                        "key": "http.request.method",
+                        "value": {
+                          "stringValue": "POST"
+                        }
+                      },
+                      {
+                        "key": "url.full",
+                        "value": {
+                          "stringValue": "http://localhost:8799/alarm"
+                        }
+                      },
+                      {
+                        "key": "url.scheme",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "server.address",
+                        "value": {
+                          "stringValue": "localhost"
+                        }
+                      },
+                      {
+                        "key": "server.port",
+                        "value": {
+                          "intValue": "8799"
+                        }
+                      },
+                      {
+                        "key": "url.path",
+                        "value": {
+                          "stringValue": "/alarm"
+                        }
+                      },
+                      {
+                        "key": "network.protocol.name",
+                        "value": {
+                          "stringValue": "http"
+                        }
+                      },
+                      {
+                        "key": "http.request.header.accept",
+                        "value": {
+                          "stringValue": "*/*"
+                        }
+                      },
+                      {
+                        "key": "http.request.body.size",
+                        "value": {
+                          "intValue": "2"
+                        }
+                      },
+                      {
+                        "key": "user_agent.original",
+                        "value": {
+                          "stringValue": "probe/1"
+                        }
+                      },
+                      {
+                        "key": "http.response.status_code",
+                        "value": {
+                          "intValue": "200"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816867135303065",
+                    "observedTimeUnixNano": "1797816867135303065",
+                    "severityNumber": 5,
+                    "severityText": "debug",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "debug line"
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf"
+                  },
+                  {
+                    "timeUnixNano": "1797816867135369902",
+                    "observedTimeUnixNano": "1797816867135369902",
+                    "severityNumber": 9,
+                    "severityText": "info",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "info"
+                          },
+                          {
+                            "intValue": "42"
+                          },
+                          {
+                            "boolValue": true
+                          }
+                        ]
+                      }
+                    },
+                    "flags": 1,
+                    "traceId": "4d5bdcc004249badeba18199f68fd4cb",
+                    "spanId": "a59082fdfdaa57cf"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/traces",
+      "contentType": "application/json",
+      "body": {
+        "resourceSpans": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeSpans": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "spans": [
+                  {
+                    "traceId": "41b0b11791492d717c092f57f73d3586",
+                    "spanId": "cc488bbb5c0fcad4",
+                    "name": "alarm",
+                    "kind": 5,
+                    "startTimeUnixNano": "1797816867185249115",
+                    "endTimeUnixNano": "1797816867191372170",
+                    "attributes": [
+                      {
+                        "key": "faas.trigger",
+                        "value": {
+                          "stringValue": "timer"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.handler_type",
+                        "value": {
+                          "stringValue": "alarm"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.scheduled_time",
+                        "value": {
+                          "stringValue": "2026-12-21T01:34:27.185Z"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.outcome",
+                        "value": {
+                          "stringValue": "ok"
+                        }
+                      },
+                      {
+                        "key": "cpu_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "wall_time_ms",
+                        "value": {
+                          "intValue": "0"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.invocation.sequence.number",
+                        "value": {
+                          "intValue": "1"
+                        }
+                      }
+                    ],
+                    "flags": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "/v1/logs",
+      "contentType": "application/json",
+      "body": {
+        "resourceLogs": [
+          {
+            "resource": {
+              "attributes": [
+                {
+                  "key": "service.name",
+                  "value": {
+                    "stringValue": "otelprobe"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.name",
+                  "value": {
+                    "stringValue": "workers-runtime"
+                  }
+                },
+                {
+                  "key": "telemetry.sdk.language",
+                  "value": {
+                    "stringValue": "js"
+                  }
+                },
+                {
+                  "key": "cloudflare.entrypoint",
+                  "value": {
+                    "stringValue": "Counter"
+                  }
+                }
+              ]
+            },
+            "scopeLogs": [
+              {
+                "scope": {
+                  "name": "workers-runtime"
+                },
+                "logRecords": [
+                  {
+                    "timeUnixNano": "1797816867185512078",
+                    "observedTimeUnixNano": "1797816867185512078",
+                    "severityNumber": 9,
+                    "severityText": "log",
+                    "body": {
+                      "arrayValue": {
+                        "values": [
+                          {
+                            "stringValue": "alarm"
+                          },
+                          {
+                            "intValue": "0"
+                          },
+                          {
+                            "doubleValue": 1.5
+                          },
+                          {},
+                          {},
+                          {
+                            "arrayValue": {
+                              "values": [
+                                {
+                                  "intValue": "1"
+                                },
+                                {
+                                  "stringValue": "a"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "attributes": [
+                      {
+                        "key": "cloudflare.entrypoint",
+                        "value": {
+                          "stringValue": "Counter"
+                        }
+                      },
+                      {
+                        "key": "cloudflare.durable_object.id",
+                        "value": {
+                          "stringValue": "670788042874de59c94a0448a37b176c53c1369a268171063f5e840344cc5d1d"
+                        }
+                      }
+                    ],
+                    "flags": 1,
+                    "traceId": "41b0b11791492d717c092f57f73d3586",
+                    "spanId": "cc488bbb5c0fcad4"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

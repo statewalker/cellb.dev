@@ -1,11 +1,18 @@
 import {
   type LogSink,
+  loadedCompat,
+  loadedEnhancedErrors,
   type ModuleLoader,
   outboundFetch,
   type WorkerCode,
 } from "../bindings/worker-loader.js";
-import { ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
+import { FORWARDS_CALLS, ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
 import type { CellStorage } from "../ports.js";
+import {
+  bindsAsyncLocalStorageSnapshot,
+  dispatchExceptionPolicyOf,
+  requestPolicyOf,
+} from "../project/compat-flags.js";
 import { hostPort, type PortLike } from "./protocol.js";
 
 /**
@@ -25,6 +32,12 @@ export function isolatedModuleLoader(opts: {
    * named by the parent's facet key as the project's own facets are. None: temporary files.
    */
   dataDir?: string;
+  /**
+   * The isolates keep the facets of loaded code in a store of their own (a browser's OPFS pool
+   * per loaded Worker), whose files the host cannot remove: a deleted facet is emptied in its
+   * isolate instead (`IsolatedClass.delete`), as where the host keeps a log of it.
+   */
+  ownFacetFiles?: boolean;
   /** `terminate()` may answer once the isolate has ended (a Node worker thread's exit). */
   spawn(id: string): { port: PortLike; terminate(): void | Promise<unknown> };
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
@@ -86,6 +99,10 @@ export function isolatedModuleLoader(opts: {
     const env: Record<string, unknown> = { ...code.env };
     // The loaded code's global fetch(): blocked in the isolate, or sent back here to the Fetcher.
     const fetcher = outboundFetch(code);
+    // The loaded code's date and flags: a Fetcher it calls, its loader's (here) or its own (its
+    // `ctx.exports`), reads them, as workerd's Fetcher does in the calling isolate
+    // (statewalker/cellb.dev#609).
+    const requests = requestPolicyOf(loadedCompat(code));
     const outbound = code.globalOutbound === null ? "blocked" : fetcher ? "fetcher" : undefined;
     // Disposed before its isolate starts: none starts (the listener below sees later aborts).
     signal?.throwIfAborted();
@@ -147,6 +164,7 @@ export function isolatedModuleLoader(opts: {
         }
       },
       fetcher,
+      { requests },
     );
     closePort = close;
     if (signal?.aborted) {
@@ -162,12 +180,21 @@ export function isolatedModuleLoader(opts: {
       ...(opts.dataDir !== undefined ? { dataDir: opts.dataDir } : {}),
       env,
       outbound,
+      // How errors cross the loaded code's own JS RPC (its compatibility date and flags).
+      enhancedErrors: loadedEnhancedErrors(code),
+      // …and its listeners' exceptions and the requests its AsyncLocalStorage functions are
+      // bound to (statewalker/cellb.dev#600).
+      dispatchExceptions: dispatchExceptionPolicyOf(loadedCompat(code)),
+      bindsAsyncLocalStorage: bindsAsyncLocalStorageSnapshot(loadedCompat(code)),
+      requests,
     });
     const facade = (name: string) =>
       new Proxy(
         {},
         {
           get(_t, prop) {
+            // The isolate's own stub checks each call as workerd does (entrypointStub).
+            if (prop === FORWARDS_CALLS) return true;
             if (prop === "then" || typeof prop === "symbol") return undefined;
             // Called as a plain-object entrypoint (entrypointStub): `ctx` comes last, after `env`
             // (the isolate has its own); its props cross with the call.
@@ -195,8 +222,24 @@ export function isolatedModuleLoader(opts: {
       restart: (cellKey) => call({ type: "object", op: "restart", className, cellKey }),
       close: (cellKey) => call({ type: "object", op: "close", className, cellKey }),
       delete: (cellKey) => call({ type: "object", op: "delete", className, cellKey }),
-      attach: (cellKey, epoch, idName) =>
-        call({ type: "object", op: "attach", className, cellKey, epoch, idName }),
+      // Ended for good before the host removes the facet's files: only where the host keeps them.
+      ...(opts.ownFacetFiles
+        ? {}
+        : { end: (cellKey: string) => call({ type: "object", op: "end", className, cellKey }) }),
+      attach: (cellKey, epoch, idName, options) =>
+        call({
+          type: "object",
+          op: "attach",
+          className,
+          cellKey,
+          epoch,
+          idName,
+          format: options?.format,
+          removesFacets: options?.removesFacets,
+          // Cross as any call's arguments do: stubs and class handles by reference.
+          props: options?.props,
+          hosted: options?.hosted,
+        }),
     });
     module[ISOLATED] = (className: string): IsolatedClass => {
       let c = isolatedClasses.get(className);

@@ -3621,9 +3621,9 @@ export const SerializationTag = {
   RESPONSE: 6,
   DOM_EXCEPTION: 7,
   /**
-* Keep this value in sync with the DOMException::SERIALIZATION_TAG in
-* /src/workerd/jsg/dom-exception (but we can't actually change this value
-* without breaking things).
+* Written by the C++ DOMException class that V8's has replaced, and still read, since values
+* written with them may persist. Keep in sync with SERIALIZATION_TAG_DOM_EXCEPTION_V1 and
+* SERIALIZATION_TAG_DOM_EXCEPTION_V2 in /src/workerd/jsg/ser.h.
 *
 */
   DOM_EXCEPTION_V2: 8,
@@ -4236,8 +4236,8 @@ export const JsValue_External_Which = {
 */
   DURABLE_OBJECT_SNAPSHOT: 11,
   /**
-* The capability an inbound email event carries for forward() and reply(). Defined in
-* edgeworker, so the capability is opaque here.
+* The capability an inbound email event carries for forward() and reply(). Defined by the
+* embedder, so the capability is opaque here.
 *
 */
   EMAIL_FWDR: 12
@@ -4487,8 +4487,8 @@ export class JsValue_External extends $.Struct {
     return $.utils.disown(this.emailFwdr);
   }
   /**
-* The capability an inbound email event carries for forward() and reply(). Defined in
-* edgeworker, so the capability is opaque here.
+* The capability an inbound email event carries for forward() and reply(). Defined by the
+* embedder, so the capability is opaque here.
 *
 */
   get emailFwdr(): JsValue_External_EmailFwdr {
@@ -5994,6 +5994,31 @@ export class DatagramStream_End$Results$Promise {
     return await this.pipeline.struct();
   }
 }
+export class DatagramStream_Abort$Params extends $.Struct {
+  static readonly _capnp = {
+    displayName: "abort$Params",
+    id: "d2650e06803f6f9b",
+    size: new $.ObjectSize(0, 0),
+  };
+  toString(): string { return "DatagramStream_Abort$Params_" + super.toString(); }
+}
+export class DatagramStream_Abort$Results extends $.Struct {
+  static readonly _capnp = {
+    displayName: "abort$Results",
+    id: "ed017957675198b7",
+    size: new $.ObjectSize(0, 0),
+  };
+  toString(): string { return "DatagramStream_Abort$Results_" + super.toString(); }
+}
+export class DatagramStream_Abort$Results$Promise {
+  pipeline: $.Pipeline<any, any, DatagramStream_Abort$Results>;
+  constructor(pipeline: $.Pipeline<any, any, DatagramStream_Abort$Results>) {
+    this.pipeline = pipeline;
+  }
+  async promise(): Promise<DatagramStream_Abort$Results> {
+    return await this.pipeline.struct();
+  }
+}
 export class DatagramStream$Client {
   client: $.Client;
   static readonly interfaceId: bigint = 0xcc40790a26a8ce68n;
@@ -6002,7 +6027,8 @@ export class DatagramStream$Client {
   }
   static readonly methods: [
     $.Method<DatagramStream_Send$Params, StreamResult>,
-    $.Method<DatagramStream_End$Params, DatagramStream_End$Results>
+    $.Method<DatagramStream_End$Params, DatagramStream_End$Results>,
+    $.Method<DatagramStream_Abort$Params, DatagramStream_Abort$Results>
   ] = [
     {
       ParamsClass: DatagramStream_Send$Params,
@@ -6019,6 +6045,14 @@ export class DatagramStream$Client {
       methodId: 1,
       interfaceName: "workerd/io/worker-interface.capnp:DatagramStream",
       methodName: "end"
+    },
+    {
+      ParamsClass: DatagramStream_Abort$Params,
+      ResultsClass: DatagramStream_Abort$Results,
+      interfaceId: DatagramStream$Client.interfaceId,
+      methodId: 2,
+      interfaceName: "workerd/io/worker-interface.capnp:DatagramStream",
+      methodName: "abort"
     }
   ];
   /**
@@ -6045,11 +6079,24 @@ export class DatagramStream$Client {
     const pipeline = new $.Pipeline(DatagramStream_End$Results, answer);
     return new DatagramStream_End$Results$Promise(pipeline);
   }
+  /**
+* The receive path of an outbound session failed; pending reads must reject.
+*
+*/
+  abort(paramsFunc?: (params: DatagramStream_Abort$Params) => void): DatagramStream_Abort$Results$Promise {
+    const answer = this.client.call({
+      method: DatagramStream$Client.methods[2],
+      paramsFunc: paramsFunc
+    });
+    const pipeline = new $.Pipeline(DatagramStream_Abort$Results, answer);
+    return new DatagramStream_Abort$Results$Promise(pipeline);
+  }
 }
 $.Registry.register(DatagramStream$Client.interfaceId, DatagramStream$Client);
 export interface DatagramStream$Server$Target {
   send(params: DatagramStream_Send$Params, results: StreamResult): Promise<void>;
   end(params: DatagramStream_End$Params, results: DatagramStream_End$Results): Promise<void>;
+  abort(params: DatagramStream_Abort$Params, results: DatagramStream_Abort$Results): Promise<void>;
 }
 export class DatagramStream$Server extends $.Server {
   declare readonly target: DatagramStream$Server$Target;
@@ -6062,6 +6109,10 @@ export class DatagramStream$Server extends $.Server {
       {
         ...DatagramStream$Client.methods[1],
         impl: target.end
+      },
+      {
+        ...DatagramStream$Client.methods[2],
+        impl: target.abort
       }
     ]);
     this.target = target;
@@ -6818,6 +6869,96 @@ export class EventDispatcher_UdpConnect$Results$Promise {
     return await this.pipeline.struct();
   }
 }
+export class EventDispatcher_OnHibernate$Params extends $.Struct {
+  static readonly _capnp = {
+    displayName: "onHibernate$Params",
+    id: "892c5b339c0b9af4",
+    size: new $.ObjectSize(8, 0),
+  };
+  get reason(): Trace_OnHibernateEventInfo_Reason {
+    return $.utils.getUint16(0, this) as Trace_OnHibernateEventInfo_Reason;
+  }
+  set reason(value: Trace_OnHibernateEventInfo_Reason) {
+    $.utils.setUint16(0, value, this);
+  }
+  toString(): string { return "EventDispatcher_OnHibernate$Params_" + super.toString(); }
+}
+export class EventDispatcher_OnHibernate$Results extends $.Struct {
+  static readonly _capnp = {
+    displayName: "onHibernate$Results",
+    id: "ec0e53697614747e",
+    size: new $.ObjectSize(8, 0),
+  };
+  get result(): EventOutcome {
+    return $.utils.getUint16(0, this) as EventOutcome;
+  }
+  set result(value: EventOutcome) {
+    $.utils.setUint16(0, value, this);
+  }
+  toString(): string { return "EventDispatcher_OnHibernate$Results_" + super.toString(); }
+}
+export class EventDispatcher_OnHibernate$Results$Promise {
+  pipeline: $.Pipeline<any, any, EventDispatcher_OnHibernate$Results>;
+  constructor(pipeline: $.Pipeline<any, any, EventDispatcher_OnHibernate$Results>) {
+    this.pipeline = pipeline;
+  }
+  async promise(): Promise<EventDispatcher_OnHibernate$Results> {
+    return await this.pipeline.struct();
+  }
+}
+export class EventDispatcher_OpenUdp$Params extends $.Struct {
+  static readonly _capnp = {
+    displayName: "openUdp$Params",
+    id: "eceb224c97cf0558",
+    size: new $.ObjectSize(0, 2),
+  };
+  get host(): string {
+    return $.utils.getText(0, this);
+  }
+  set host(value: string) {
+    $.utils.setText(0, value, this);
+  }
+  get received(): DatagramStream$Client {
+    return new DatagramStream$Client($.utils.getInterfaceClientOrNullAt(1, this));
+  }
+  set received(value: DatagramStream$Client) {
+    $.utils.setInterfacePointer(this.segment.message.addCap(value.client), $.utils.getPointer(1, this));
+  }
+  toString(): string { return "EventDispatcher_OpenUdp$Params_" + super.toString(); }
+}
+export class EventDispatcher_OpenUdp$Results extends $.Struct {
+  static readonly _capnp = {
+    displayName: "openUdp$Results",
+    id: "aa245b084828f28d",
+    size: new $.ObjectSize(8, 1),
+    defaultMaxDatagramSize: $.getUint32Mask(65507)
+  };
+  get send(): DatagramStream$Client {
+    return new DatagramStream$Client($.utils.getInterfaceClientOrNullAt(0, this));
+  }
+  set send(value: DatagramStream$Client) {
+    $.utils.setInterfacePointer(this.segment.message.addCap(value.client), $.utils.getPointer(0, this));
+  }
+  get maxDatagramSize(): number {
+    return $.utils.getUint32(0, this, EventDispatcher_OpenUdp$Results._capnp.defaultMaxDatagramSize);
+  }
+  set maxDatagramSize(value: number) {
+    $.utils.setUint32(0, value, this, EventDispatcher_OpenUdp$Results._capnp.defaultMaxDatagramSize);
+  }
+  toString(): string { return "EventDispatcher_OpenUdp$Results_" + super.toString(); }
+}
+export class EventDispatcher_OpenUdp$Results$Promise {
+  pipeline: $.Pipeline<any, any, EventDispatcher_OpenUdp$Results>;
+  constructor(pipeline: $.Pipeline<any, any, EventDispatcher_OpenUdp$Results>) {
+    this.pipeline = pipeline;
+  }
+  getSend(): DatagramStream$Client {
+    return new DatagramStream$Client(this.pipeline.getPipeline(DatagramStream, 0).client());
+  }
+  async promise(): Promise<EventDispatcher_OpenUdp$Results> {
+    return await this.pipeline.struct();
+  }
+}
 export class EventDispatcher$Client {
   client: $.Client;
   static readonly interfaceId: bigint = 0xf20697475ec1752dn;
@@ -6839,7 +6980,9 @@ export class EventDispatcher$Client {
     $.Method<EventDispatcher_AbandonAlarm$Params, EventDispatcher_AbandonAlarm$Results>,
     $.Method<EventDispatcher_RestoreService$Params, EventDispatcher_RestoreService$Results>,
     $.Method<EventDispatcher_RestoreRpcStub$Params, EventDispatcher_RestoreRpcStub$Results>,
-    $.Method<EventDispatcher_UdpConnect$Params, EventDispatcher_UdpConnect$Results>
+    $.Method<EventDispatcher_UdpConnect$Params, EventDispatcher_UdpConnect$Results>,
+    $.Method<EventDispatcher_OnHibernate$Params, EventDispatcher_OnHibernate$Results>,
+    $.Method<EventDispatcher_OpenUdp$Params, EventDispatcher_OpenUdp$Results>
   ] = [
     {
       ParamsClass: EventDispatcher_GetHttpService$Params,
@@ -6960,6 +7103,22 @@ export class EventDispatcher$Client {
       methodId: 14,
       interfaceName: "workerd/io/worker-interface.capnp:EventDispatcher",
       methodName: "udpConnect"
+    },
+    {
+      ParamsClass: EventDispatcher_OnHibernate$Params,
+      ResultsClass: EventDispatcher_OnHibernate$Results,
+      interfaceId: EventDispatcher$Client.interfaceId,
+      methodId: 15,
+      interfaceName: "workerd/io/worker-interface.capnp:EventDispatcher",
+      methodName: "onHibernate"
+    },
+    {
+      ParamsClass: EventDispatcher_OpenUdp$Params,
+      ResultsClass: EventDispatcher_OpenUdp$Results,
+      interfaceId: EventDispatcher$Client.interfaceId,
+      methodId: 16,
+      interfaceName: "workerd/io/worker-interface.capnp:EventDispatcher",
+      methodName: "openUdp"
     }
   ];
   /**
@@ -7182,6 +7341,36 @@ export class EventDispatcher$Client {
     const pipeline = new $.Pipeline(EventDispatcher_UdpConnect$Results, answer);
     return new EventDispatcher_UdpConnect$Results$Promise(pipeline);
   }
+  /**
+* Runs a Durable Object's onHibernate handler, and returns its outcome. Only the actor's own
+* runtime sends this, for an instance that is retiring. In C++, we use
+* `WorkerInterface::customEvent()` with an OnHibernateCustomEvent to dispatch this event.
+*
+*/
+  onHibernate(paramsFunc?: (params: EventDispatcher_OnHibernate$Params) => void): EventDispatcher_OnHibernate$Results$Promise {
+    const answer = this.client.call({
+      method: EventDispatcher$Client.methods[15],
+      paramsFunc: paramsFunc
+    });
+    const pipeline = new $.Pipeline(EventDispatcher_OnHibernate$Results, answer);
+    return new EventDispatcher_OnHibernate$Results$Promise(pipeline);
+  }
+  /**
+* Opens an outbound UDP session. Success means the egress session is ready, not
+* that the peer has acknowledged anything. `send` owns the session; dropping it cancels
+* incoming delivery and releases the socket. Each send() is one packet, including empty Data.
+* The callee retains `received` until EOF, abort, or session teardown. Releasing it without
+* end() or abort() fails the caller's pending receives.
+*
+*/
+  openUdp(paramsFunc?: (params: EventDispatcher_OpenUdp$Params) => void): EventDispatcher_OpenUdp$Results$Promise {
+    const answer = this.client.call({
+      method: EventDispatcher$Client.methods[16],
+      paramsFunc: paramsFunc
+    });
+    const pipeline = new $.Pipeline(EventDispatcher_OpenUdp$Results, answer);
+    return new EventDispatcher_OpenUdp$Results$Promise(pipeline);
+  }
 }
 $.Registry.register(EventDispatcher$Client.interfaceId, EventDispatcher$Client);
 export interface EventDispatcher$Server$Target {
@@ -7200,6 +7389,8 @@ export interface EventDispatcher$Server$Target {
   restoreService(params: EventDispatcher_RestoreService$Params, results: EventDispatcher_RestoreService$Results): Promise<void>;
   restoreRpcStub(params: EventDispatcher_RestoreRpcStub$Params, results: EventDispatcher_RestoreRpcStub$Results): Promise<void>;
   udpConnect(params: EventDispatcher_UdpConnect$Params, results: EventDispatcher_UdpConnect$Results): Promise<void>;
+  onHibernate(params: EventDispatcher_OnHibernate$Params, results: EventDispatcher_OnHibernate$Results): Promise<void>;
+  openUdp(params: EventDispatcher_OpenUdp$Params, results: EventDispatcher_OpenUdp$Results): Promise<void>;
 }
 export class EventDispatcher$Server extends $.Server {
   declare readonly target: EventDispatcher$Server$Target;
@@ -7264,6 +7455,14 @@ export class EventDispatcher$Server extends $.Server {
       {
         ...EventDispatcher$Client.methods[14],
         impl: target.udpConnect
+      },
+      {
+        ...EventDispatcher$Client.methods[15],
+        impl: target.onHibernate
+      },
+      {
+        ...EventDispatcher$Client.methods[16],
+        impl: target.openUdp
       }
     ]);
     this.target = target;
@@ -7290,7 +7489,7 @@ export class WorkerdBootstrap_StartEvent$Params extends $.Struct {
   static readonly _capnp = {
     displayName: "startEvent$Params",
     id: "a4f80d56b4c8c13d",
-    size: new $.ObjectSize(8, 3),
+    size: new $.ObjectSize(8, 4),
   };
   get cfBlobJson(): string {
     return $.utils.getText(0, this);
@@ -7333,6 +7532,24 @@ export class WorkerdBootstrap_StartEvent$Params extends $.Struct {
   }
   set causedBy(value: $.List<string>) {
     $.utils.copyFrom(value, $.utils.getPointer(2, this));
+  }
+  _adoptUserSpanContext(value: $.Orphan<SpanContext>): void {
+    $.utils.adopt(value, $.utils.getPointer(3, this));
+  }
+  _disownUserSpanContext(): $.Orphan<SpanContext> {
+    return $.utils.disown(this.userSpanContext);
+  }
+  get userSpanContext(): SpanContext {
+    return $.utils.getStruct(3, SpanContext, this);
+  }
+  _hasUserSpanContext(): boolean {
+    return !$.utils.isNull($.utils.getPointer(3, this));
+  }
+  _initUserSpanContext(): SpanContext {
+    return $.utils.initStructAt(3, SpanContext, this);
+  }
+  set userSpanContext(value: SpanContext) {
+    $.utils.copyFrom(value, $.utils.getPointer(3, this));
   }
   toString(): string { return "WorkerdBootstrap_StartEvent$Params_" + super.toString(); }
 }
@@ -7396,6 +7613,11 @@ export class WorkerdBootstrap$Client {
 *
 * `forwardedBy` names the cluster node that sent the request on, as
 * `SubrequestMetadata::forwardedBy`.
+*
+* `userSpanContext`, if set, is the caller's user span and sampling decision, as
+* `SubrequestMetadata::userSpanParent`: the target's spans continue its trace. Only accepted
+* from trusted internal peers (cluster peers and intra-process multithreaded loop sessions);
+* other bootstraps ignore it.
 *
 */
   startEvent(paramsFunc?: (params: WorkerdBootstrap_StartEvent$Params) => void): WorkerdBootstrap_StartEvent$Results$Promise {
@@ -7508,7 +7730,7 @@ export class WorkerdDebugPort_GetActor$Params extends $.Struct {
   static readonly _capnp = {
     displayName: "getActor$Params",
     id: "f4285ead10eadfb3",
-    size: new $.ObjectSize(0, 3),
+    size: new $.ObjectSize(0, 4),
   };
   get service(): string {
     return $.utils.getText(0, this);
@@ -7527,6 +7749,12 @@ export class WorkerdDebugPort_GetActor$Params extends $.Struct {
   }
   set actorId(value: string) {
     $.utils.setText(2, value, this);
+  }
+  get actorName(): string {
+    return $.utils.getText(3, this);
+  }
+  set actorName(value: string) {
+    $.utils.setText(3, value, this);
   }
   toString(): string { return "WorkerdDebugPort_GetActor$Params_" + super.toString(); }
 }
@@ -7598,6 +7826,8 @@ export class WorkerdDebugPort$Client {
   /**
 * Get an actor (Durable Object) stub.
 * The actorId should be a hex string for Durable Objects or a plain string for ephemeral actors.
+* A cluster peer also sends the name `idFromName()` was given, if any, as `ctx.id.name`. The
+* receiver keeps it only if it gives `actorId`, and takes an empty name as none.
 *
 */
   getActor(paramsFunc?: (params: WorkerdDebugPort_GetActor$Params) => void): WorkerdDebugPort_GetActor$Results$Promise {

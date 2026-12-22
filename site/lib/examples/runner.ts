@@ -1,7 +1,9 @@
 /// <reference lib="webworker" />
 // Runs one example in its Dedicated Worker (started by run-worker.ts): loadProject loads the
 // project as scripts/build-examples.ts built it (`cellb build`, at /built/<project>/) and runs it on
-// CellB (SQLite WASM on OPFS); then the worker sends the requests of its conformance scenario. The page compares the answers with the ones celld recorded.
+// CellB (SQLite WASM on OPFS); then the worker sends the requests of its conformance scenario. The
+// page compares the answers with the ones celld (or workerd) recorded. The options are the ones
+// the conformance runs in Chromium pass (packages/cellb/e2e-browser/pages/projects/run-project.ts).
 
 import { createWebSocketClass, type WranglerConfig } from "@statewalker/cellb";
 import { loadProject } from "@statewalker/cellb/browser";
@@ -10,10 +12,17 @@ import {
   normalizeLogs,
   runScenario,
   scenarios,
+  storageFormatOf,
   type Target,
   withContentLength,
 } from "../../../packages/cellb/conformance/scenarios";
-import { REFERENCE_SERVER } from "./reference-server";
+
+/**
+ * The reference WebSocket server of a scenario with `wsServer` (`{wsserver}` in its paths): the
+ * recordings ran one on 127.0.0.1, and so does this address. CellB's internet service refuses
+ * loopback addresses by default, as `workerd serve`'s refused the recording's: no socket opens.
+ */
+const REFERENCE_SERVER = "ws://127.0.0.1:18702";
 
 export type RunMessage =
   | { type: "request"; label: string }
@@ -61,10 +70,18 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
     const sqlite3 = config.compatibility_flags?.includes("sqlite_vec")
       ? await ((await import(/* @vite-ignore */ VEC_MODULE)).default as () => Promise<unknown>)()
       : undefined;
-    let host = await loadProject(url, { data: run, sqlite3 });
+    // What the host itself reports (asset routing warnings, as `workerd serve` on its stderr).
+    const hostLog: string[] = [];
+    const log = (message: string) => hostLog.push(...message.split("\n"));
+    const s = scenarios[name];
+    // The storage format the conformance runs use (`storageFormatOf`): workerd's, the default,
+    // unless the scenario's recording holds celld's ids (the one celld judges).
+    const format = storageFormatOf(name) ?? "workerd";
+    let host = await loadProject(url, { data: run, sqlite3, log, format });
     let WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
     const target: Target = {
       origin: "http://127.0.0.1:18701",
+      hostLog: () => hostLog,
       wsServer: REFERENCE_SERVER,
       fetch: async (req) => {
         post({ type: "request", label: `${req.method} ${new URL(req.url).pathname}` });
@@ -74,7 +91,7 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
       restart: async () => {
         post({ type: "request", label: "restart" });
         await host.close();
-        host = await loadProject(url, { data: run, sqlite3 });
+        host = await loadProject(url, { data: run, sqlite3, log, format });
         WS = createWebSocketClass((url, p) => host.runtime.connectWebSocket(url, p));
       },
       websocket: (url) =>
@@ -98,7 +115,6 @@ export async function handle(e: MessageEvent<{ scenario: string; url: string }>)
             });
         }),
     };
-    const s = scenarios[name];
     userLogs.length = 0;
     const transcript = await runScenario(target, s);
     let logs: string[] | undefined;

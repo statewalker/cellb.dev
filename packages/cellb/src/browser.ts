@@ -1,11 +1,13 @@
 export { sahpoolOpener } from "./adapters/wasm-sqlite.js";
 export { idbObjectStore } from "./bucket/idb-object-store.js";
+export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
 export { type FilesRpcOptions, rpcFilesClient, serveFilesApi } from "./ltx/files-rpc.js";
 export { filesApiPort, type ServeLtxStoreOptions, serveLtxStore } from "./ltx/ltx-host.js";
 export type { LtxStoreFiles } from "./ltx/ltx-page-server.js";
 export { serveFragmentShard } from "./project/browser-fragment-shard.js";
 export {
   type BrowserFragment,
+  type FragmentReport,
   type FragmentTabs,
   type FragmentTabsOptions,
   joinFragmentShards,

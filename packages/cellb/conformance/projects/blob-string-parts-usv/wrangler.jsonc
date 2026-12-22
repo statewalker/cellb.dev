@@ -1,0 +1,7 @@
+{
+  // blob_string_parts_usvstring: string parts as USVString (statewalker/cellb.dev#591).
+  "name": "blob-string-parts-usv",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["blob_string_parts_usvstring"]
+}

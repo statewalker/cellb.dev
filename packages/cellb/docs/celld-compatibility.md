@@ -5,22 +5,30 @@ CellB answers the same requests the same way, and stores cells the same way, so 
 served by celld, then by CellB in Node or a browser, then by celld again. This page lists what is
 identical, how it is checked, and where the two still differ. The pinned celld version is 0.6.3.
 
+celld is deprecated: CellB's target is full compatibility with workerd, and where workerd and celld
+differ CellB follows workerd. So KV, Queues and Workflows run workerd's own engines, and their data
+no longer moves between celld and CellB ([below](#bindings-keep-cellds-storage)). celld's storage
+format is deprecated with it: CellB keeps new data in workerd's format, and celld's only where it
+is named or found, a celld fleet's bucket or data an older CellB kept in it (CellB 0.30's
+default), with a warning until it can be converted
+([Storage formats](workerd-format.md#choosing-one), [cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)).
+
 ## Features at a glance
 
 | Feature | celld 0.6.3 | CellB, Node | CellB, browsers | How CellB is checked |
 |---|---|---|---|---|
 | Workers (stateless handlers) | supported | yes | yes | `hello`, `webapi`, `router`, `body` |
-| Durable Objects / cells | supported | yes, same storage format | yes, same storage format | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
+| Durable Objects / cells | supported | yes, same storage format where named or found (deprecated; new data is workerd's) | yes, the same | `counter`, `rpc`, `alarm`, workerd's tests; cells cross celld ↔ CellB |
 | Durable Object facets | supported | yes | yes | `facets`, `facets-api` |
-| KV | supported | yes (celld's code) | yes | `kv`, `kv-values` |
-| Queues | supported | yes (celld's code) | yes | `queues`, `queues-api` |
-| D1 | supported | yes (Miniflare's simulator) | yes | `d1`, D1 migrations |
+| KV | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `kv`, `kv-values`, `kv-details` (judged by `workerd serve`) |
+| Queues | supported | yes: workerd serve's service and storage (celld's cells are moved once) | yes | `queues`, `queues-api`, `queues-details` (judged by `workerd serve`) |
+| D1 | supported | yes (workerd's own D1) | yes | `d1`, D1 migrations |
 | R2 | supported | yes, celld's bucket layout | yes | `r2`, `r2-api`, `r2-advanced` |
 | Workflows | supported | yes, workerd's engine: instances do not move between celld and CellB | yes | `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart`, judged by `workerd serve` |
 | Cron triggers | supported | yes | yes | `cron` |
-| Static assets | supported | yes (with Cloudflare's behaviour where celld has bugs) | yes | `static-assets`, `assets-api` |
+| Static assets | supported | as workerd serve, which differs from celld (ranges, 404 and 405 answers, `.assetsignore`) | yes | `static-assets`, `assets-api` |
 | Dynamic Workers (Worker Loader) | supported | yes, a worker thread each | yes, a Dedicated Worker each with `isolateScript` (the browser `loadProject` sets it; otherwise the project's realm, [Security](security.md#which-entry-points-isolate-loaded-workers)) | `dynamic-worker-tails`, the Worker Loader scenarios |
-| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `wd-websocket-*` (celld fails `wd-websocket-hibernation`, CellB passes it) |
+| WebSockets, hibernation | supported | yes | yes, over MessagePorts | `wsecho`, `wsclient`, `ws-details`, `wd-websocket-*`, judged by `workerd serve` |
 | Vectorize-style search | example | yes | yes | `vectordb` |
 | Module rules (`.wasm`, `rules`: `CompiledWasm`, `Data`, `Text`) | wrangler bundles them | yes, inlined in the bundle | yes, from `cellb build` (not with `compile`, the site path or `cellbHostModule`) | `p42-module-rules`, `load-project.spec` |
 | Workers AI (`ai` binding) | no binding (the `pi` example builds its own adapter) | yes, on an OpenAI-compatible endpoint the host adapter names | yes | `p14-workers-ai`, Flue's `cloud` agent |
@@ -32,14 +40,19 @@ identical, how it is checked, and where the two still differ. The pinned celld v
 ## The same request gets the same answer
 
 A project that runs on celld (`wrangler.jsonc` plus its `main`) loads unchanged with
-`loadNodeProject` or `browserProjectRuntime`. The conformance corpus runs every project on both and
-compares transcripts and user logs ([Conformance](conformance.md)). Behaviours that only show in
-those transcripts, and that CellB matches:
+`loadNodeProject` or `browserProjectRuntime`. The conformance corpus runs every project on CellB
+and compares transcripts and user logs with workerd's ([Conformance](conformance.md)); where celld
+answers otherwise, CellB answers as workerd. Behaviours that only show in those transcripts:
 
-- An uncaught error answers `500`, `content-type: application/json`, body
-  `Worker failed: rejected: <name>: <message>`. A handler returning something other than a
-  `Response` is sent as its text with status 200.
-- An inbound request has `request.cf` set to `{}`.
+- An uncaught error answers as workerd serve does: `500`, no `content-type`, body
+  `Internal Server Error`, with `Uncaught <stack>` on stderr (celld answers
+  `Worker failed: rejected: <name>: <message>` as JSON). After `ctx.passThroughOnException()` the
+  500 has no body. A handler returning something other than a `Response` fails with workerd's
+  `TypeError: Incorrect type for Promise: the Promise did not resolve to 'Response'.` (celld sends
+  it as text with status 200).
+- An inbound request has `request.cf` set to `{ clientIp }`, the peer's socket address with its
+  port (`127.0.0.1:52144`), as workerd serve gives it (celld: `{}`); without a peer (in-process,
+  in a browser) `127.0.0.1:0`.
 - Non-JS imports follow wrangler's module rules: `import mod from "./add.wasm"` (or
   `./add.wasm?module`) is a compiled `WebAssembly.Module`, as workerd's `CompiledWasm`; `.bin` is an
   `ArrayBuffer` (`Data`); `.txt`, `.html` and `.sql` are strings (`Text`, a BOM kept). The project's
@@ -56,17 +69,47 @@ those transcripts, and that CellB matches:
 - A promise the Worker leaves rejected concerns the Worker, not the host. celld ignores it and
   workerd logs it. On Node, where the Worker shares the host's process, CellB sends it to
   `onUnhandledRejection` (default: one line on stderr, outside the Worker's console) instead of the
-  process's `unhandledRejection` listeners.
-- A Durable Object `stub.fetch()` whose handler throws rejects with `rejected: <name>: <message>`; RPC
-  errors keep their name, message and own properties such as `code`.
-- SQL refusals use celld's authorizer wording (`not authorized`, `access to _cf_KV.scope is
-  prohibited`); `sql.exec()` with several statements sums `rowsWritten`.
-- D1 sessions return the bookmark `celld:primary`; ATTACH, TEMP objects and VACUUM are refused as by
-  celld. There is no Durable Object bookmark API, as on celld.
-- KV, Queues and R2 errors carry celld's messages and limits (`KV_ERROR: …`, `QUEUE_ERROR: …`,
-  `R2 <op> (binding <NAME>): …`).
-- Either end of a `WebSocketPair` may `send()` before `accept()` (celld queues the frame; workerd
-  refuses).
+  process's `unhandledRejection` listeners. As in workerd, the Worker's global
+  `addEventListener("unhandledrejection" | "rejectionhandled", ...)` sees them first (in Node and in
+  browsers); `preventDefault()` keeps them from `onUnhandledRejection`.
+- Errors crossing a Durable Object stub (`fetch()` and RPC), a call into a `WorkerEntrypoint`
+  (`ctx.exports`, a loaded Worker's entrypoint) or an `RpcTarget` cross as workerd serializes
+  them, in the mode the callee's compatibility settings choose
+  ([Gaps](gaps.md#other-gaps)). Before 2026-04-21 (or with `legacy_error_serialization`) what is
+  thrown is rebuilt from its description: the standard error classes (`TypeError`, `RangeError`,
+  ...) keep their class, any other becomes an `Error` whose message is `<name>: <message>`, own
+  properties such as `code` are dropped, and a result keeps its stack and `cause`. From
+  2026-04-21 (or with `enhanced_error_serialization`) every error keeps its name and own
+  properties but not its stack. Either way a thrown error is marked `remote: true`, and so is
+  what workerd raises in the callee (a missing method or `fetch()` handler, an answer that is no
+  `Response`). An error a Durable Object's RPC method throws also names the object
+  (`durableObjectId`): in enhanced mode only, except through an `RpcTarget` the object returned,
+  whose errors name it in both modes. (celld wraps a fetch handler's error as
+  `rejected: <name>: <message>`, and keeps a loaded Worker's error's own properties.) A missing
+  RPC method is workerd's `The RPC receiver does not implement the method "<name>".`
+- SQL refusals use workerd's wording (`no such table: _cf_KV: SQLITE_ERROR`,
+  `access to _cf_KV.scope is prohibited: SQLITE_AUTH`, workerd's text for `BEGIN`/`SAVEPOINT`);
+  `sql.exec()` with several statements returns the last statement's cursor, as workerd.
+  `sql.ingest()` keeps celld's `not authorized`. SQLite's own errors carry workerd's code
+  suffix (`no such table: t: SQLITE_ERROR`, `database table is locked: SQLITE_LOCKED`).
+- D1 answers as workerd serve's, not celld's: `exec()` runs one statement per line (celld split by
+  SQL syntax, so celld's `d1` example fails), results carry workerd's `meta`, sessions get
+  workerd's bookmarks (celld: `celld:primary`), and refusals use workerd's wording
+  ([D1](services/d1.md)).
+- Durable Object bookmarks follow workerd serve: `getCurrentBookmark()` counts commits,
+  `getBookmarkForTime()` and `onNextSessionRestoreBookmark()` refuse (no point-in-time recovery).
+- KV, Queues and R2 errors carry workerd serve's messages and limits, not celld's: `KV PUT failed:
+  400 …`, `Queue send failed: Payload Too Large`, `<op>: <message> (<code>)` for R2 (celld says
+  `R2 <op> (binding <NAME>): …`), with workerd's checks (a Queue takes any delay, KV refuses `"."`),
+  message ids of 32 hex digits and `bytes` bodies as an `ArrayBuffer` in `queue()`
+  ([KV](services/kv.md), [Queues](services/queues.md), [R2](services/r2.md)).
+- A `WebSocketPair` end refuses `send()` before `accept()` with a TypeError, as workerd does
+  (celld queues the frame), and a stub's `fetch()` answered with a WebSocket to a request without
+  `Upgrade: websocket` rejects with workerd's TypeError (celld's is an Error).
+- WebSockets otherwise follow workerd where celld differs: `send(Blob)` sends the Blob's bytes
+  (celld sends `"[object Blob]"`), the `onX` attributes are event handlers, `accept({
+  allowHalfOpen: true })` keeps an end CLOSING after the peer's close, and `send()` on a
+  `new WebSocket()` while CONNECTING throws TypeError (InvalidStateError with `pedantic_wpt`).
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise (loaded Workers always get the
   latter). `webSocketMessage()` of a hibernatable socket always receives an `ArrayBuffer`.
@@ -76,7 +119,7 @@ those transcripts, and that CellB matches:
 | Layer | celld | CellB |
 |---|---|---|
 | Object ids | namespace key `cells:v1:<len(script)>:<script>:<class>`; key = SHA-256(namespace key); id = HMAC(key, name)[0..16] ‖ HMAC(key, first half)[0..16] | the same bytes, computed synchronously |
-| Fleet-wide namespaces | KV, D1 and Queues use keys that do not depend on the script | the same |
+| Fleet-wide namespaces | KV, D1 and Queues use keys that do not depend on the script | the same for D1; KV and Queues use workerd serve's (`KVNamespace`, `QueueShard`), which do not depend on the script either |
 | Internal tables | `_cf_KV(scope, k, v)`, `_cf_ALARM`, `_cf_METADATA(scope, actor_name)`, `_cf_FACETS`, `_cf_WAKE` and their triggers | the same DDL, plus CellB's own `_cf_LOG` (the changeset log's sequence) |
 | Stored values | V8 serialization, version 15 | a TypeScript V8 serializer, byte-identical to Node's on the tested corpus |
 | Logs | LTX v3, legacy LZ4 frames, header flag `NO_CHECKSUM`, rolling checksums 0 | the same; the header of a re-encoded celld file is byte-identical |
@@ -85,33 +128,48 @@ those transcripts, and that CellB matches:
 | Object names | `_cf_METADATA.actor_name` restored as `ctx.id.name` when woken by id | the same |
 | Ownership | `own.json` CAS per cell, `nodes/<node>.json` per node, `wake/` index, waker role | the same ([Ownership & durability](ownership-and-durability.md)) |
 
-This is CellB's only format. A cell moves between celld and CellB through one bucket in both
-directions without conversion. A converted cell would no longer be byte-identical, and restore
-bugs would hide in the converter.
+This is CellB's celld storage format, which is deprecated: CellB keeps new data in workerd's
+([Storage formats](workerd-format.md#choosing-one)), and keeps this one where it is named
+(`celldBucket`, `format: "celld"`, `cellb serve --format celld`) or found: a bucket that holds a
+celld fleet (`cells/`, `nodes/`, `wake/`), or a data directory or OPFS pool whose objects' ids are
+celld's, as CellB 0.30 and earlier wrote them by default. Such data keeps working, with one
+warning per storage, until it can be converted (cellb.dev#326). A cell moves between celld and
+CellB through one bucket in both directions without conversion. A converted cell would no longer
+be byte-identical, and restore bugs would hide in the converter. A new bucket that celld nodes are
+to share must name celld's format, for CellB writes workerd's otherwise.
 
 ## Bindings keep celld's storage
 
 | Binding | Where its data lives | Implementation |
 |---|---|---|
-| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | Miniflare's D1 simulator and workerd's D1 client, vendored |
-| KV | a cell `__KvNamespace:<id>`; values above 1 MiB in a FilesApi through celld's blob protocol | celld's `services/kv.js`, vendored unchanged apart from an added export |
-| Queues | a cell `__Queue:<id>` with celld's schema (`__queue_messages`, `__queue_stats`, `__queue_meta`, `__queue_transfer_receipts`) | celld's queue code from `harness.js`, vendored unchanged, with the seven policy operations of `celld_logic::queue` ported to TypeScript |
+| D1 | a cell `__D1Database:<id>` with the application's tables directly in its SQLite | workerd's D1 Worker and D1 client (both vendored); the same layout as celld's and Miniflare's simulator, in celld's namespace (in workerd's storage format: workerd serve's, `D1Database`) |
 | R2 | directly in the fleet bucket at `r2/<bucket>/<key>`, metadata in the user-metadata entry `celld-r2`, with an MD5 for a single-request write and none for a multipart object. An open multipart upload: celld keeps it in the memory of the node that opened it; CellB keeps its parts in the bucket under `r2-uploads/<bucket>/<uploadId>/` | CellB's R2 binding on celld's layout |
 
-`e2e/p11f-celld-one-bucket.test.ts` moves each binding's data celld → CellB → celld through one
-bucket. R2 objects written by `put` and by multipart upload cross both ways with their metadata.
+`e2e/p11f-celld-one-bucket.test.ts` moves each of these bindings' data celld → CellB → celld
+through one bucket. R2 objects written by `put` and by multipart upload cross both ways with their
+metadata.
 
-Workflows are the exception: CellB runs workerd's engine, not celld's, so a Workflow instance keeps
-workerd's records (an object of `miniflare-workflows-<name>`) and does not move between celld and
-CellB ([Workflows](services/workflows.md)).
+KV, Queues and Workflows are the exceptions, since celld is deprecated: CellB runs workerd's own
+services, not celld's, in both storage formats, so a KV namespace, a queue and a Workflow instance
+keep workerd serve's records (KV's and Queues' at `workerd serve`'s paths under the data directory;
+on a fleet's bucket, KV's values over 64 KiB below `services/kv/`, as a workerd cluster keeps them in
+its own) and do not move between celld and CellB through a bucket. KV and queue data an older CellB kept in
+celld's cells moves into workerd's services once, when the project first opens, from a data
+directory, from a fleet's bucket, where each old cell's owner moves it, or from an LTX store,
+row by row: what workerd's services cannot take stays in the old cell, named in a warning
+([KV](services/kv.md), [Queues](services/queues.md), [Workflows](services/workflows.md)). So a
+CellB node must not join a celld fleet whose KV namespaces or queues celld nodes still use: once it
+can take their cells it moves them, and celld nodes then read them empty; while a celld node holds
+one, the CellB node's own calls to that namespace or queue fail.
 
-Without a fleet bucket, R2 keeps its objects in the project's FilesApi. Queues default
-`max_concurrency` to celld's ceiling, 250.
+Without a celld fleet's bucket, R2 runs on workerd's engine: in the project's state directory, or
+in a workerd cluster's bucket below `v1/services/r2/`, where CellB 0.30's `r2/<bucket>/` moves
+([R2](services/r2.md)).
 
-The vendored code is not rewritten, so that a queue or a KV namespace that
-celld wrote continues on CellB, and back. Miniflare's simulators differ from celld in error
-messages, limits and listing, and store nothing in celld's layout. Its D1 simulator is the
-exception: celld's D1 cell has the same layout, so CellB uses it.
+Miniflare's simulators differ from celld in error
+messages, limits and listing, and store nothing in celld's layout. D1 is the exception: celld's D1
+cell, Miniflare's simulator and workerd's D1 object share one layout (the application's tables in
+the object's SQLite), so CellB runs workerd's.
 
 ## A mixed fleet: CellB as a celld peer (Node)
 
@@ -182,11 +240,13 @@ unready while a live peer reports pressure. A full celld node may route a new ce
 serves.
 
 `cellb serve` (or `startFleetNode()` from `@statewalker/cellb/node`) puts the pieces together as a
-fleet node, with celld's node flags and environment:
+fleet node, with celld's node flags and environment. On a bucket a celld fleet already holds it
+takes celld's format from the bucket (with the deprecation warning); `--format celld` names it,
+which a new fleet's bucket needs (else the node starts workerd's cluster):
 
 ```sh
 AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
-  cellb serve ./my-project --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 \
+  cellb serve ./my-project --format celld --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 \
     --listen 0.0.0.0:8080 --internal-listen 10.0.0.5:7000
 ```
 
@@ -217,14 +277,13 @@ CellB follows celld, including its deviations from Cloudflare, with these except
 
 | Behaviour | celld 0.6.3 | CellB |
 |---|---|---|
-| A nested `dir/index.html` | redirected to `dir/` and then not served (a celld bug) | served, as on Cloudflare; the comparison omits that request |
-| Asset paths ending in `/`, except the root | 404 (a celld bug) | as on Cloudflare; unit-tested instead |
+| Static assets | celld's asset server (a nested `dir/index.html` and paths ending in `/` not served, `Range` answered with 206) | workerd serve's ([Static assets](services/static-assets.md)); judged against workerd's recording |
 | `SELECT` from `_cf_METADATA` | reports `.scope` | reports `.key` |
 | A column named `_cf_col`, `ALTER TABLE … RENAME TO _cf_t2` | allowed | rejected |
 | `new Response("text")` | no `Content-Type` | `text/plain;charset=UTF-8`, as Fetch adds it; aligned in the comparison |
 | R2 ETags in `celld dev` | a store generation number | the store's etag; compared by type |
 | `storage.put()` of a `ctx.exports.X({ props })` stub or class handle | refused (`function () {} could not be cloned.`) | stored as a V8 host object, as on workerd; celld cannot read it back |
-| An `RpcTarget`, function or stub passed through a stub, or into a loaded Worker's `env`, `props` or arguments | refused (`RPC stubs cannot cross isolate boundaries yet.`, `function () {} could not be cloned.`, `Worker Loader env supports only Service Binding capabilities.`) | passed by reference, as on workerd; judged against workerd's recording ([Conformance](conformance.md#where-cellb-follows-workerd-instead)) |
+| An `RpcTarget`, function or stub passed through a stub, or into a loaded Worker's `env`, `props` or arguments | refused (`RPC stubs cannot cross isolate boundaries yet.`, `function () {} could not be cloned.`, `Worker Loader env supports only Service Binding capabilities.`) | passed by reference, as on workerd; judged against workerd's recording ([Conformance](conformance.md#what-the-workerd-judged-corpus-covers-that-celld-refused)) |
 
 A Durable Object that keeps out of `_cf_` names sees no difference in the stricter rows.
 

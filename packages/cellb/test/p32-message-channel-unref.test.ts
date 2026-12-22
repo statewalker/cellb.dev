@@ -55,7 +55,14 @@ describe("P32 workerd's MessageChannel on a Node host", () => {
 
   it("a Worker scheduling over a module-scope port leaves no held port after close", async () => {
     const dir = mkdtempSync(join(tmpdir(), "p32-"));
-    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify({ name: "w", main: "index.js" }));
+    // expose_global_message_channel: a Worker has the global MessageChannel by it (on from
+    // 2025-08-15), as on workerd (statewalker/cellb.dev#585).
+    const config = {
+      name: "w",
+      main: "index.js",
+      compatibility_flags: ["expose_global_message_channel"],
+    };
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(config));
     writeFileSync(
       join(dir, "index.js"),
       [

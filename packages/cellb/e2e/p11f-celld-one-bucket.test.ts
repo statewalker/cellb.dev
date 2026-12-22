@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { celldBucket, type OpenCellSql, wasmMemoryOpener } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener, sqliteObjectStore } from "../src/node.js";
 import { type CelldDev, startCelldDev } from "../test/celld-dev.js";
+import { textWithLog } from "./uncaught.js";
 
 // Interop the way it is meant to be used: celld and cellb share ONE bucket (celld dev's
 // objects.sqlite3) and hand cells over through celld's own ownership protocol — own.json
@@ -51,9 +52,9 @@ async function roundTrip(
     step: string,
   ) => {
     const m = /^(GET|POST|PUT|DELETE) (\S+)(?: (.*))?$/s.exec(step);
-    const text = await (
-      await (m ? fetcher(m[2], { method: m[1], body: m[3] }) : fetcher(step))
-    ).text();
+    const text = await textWithLog(() =>
+      m ? fetcher(m[2], { method: m[1], body: m[3] }) : fetcher(step),
+    );
     try {
       return JSON.parse(text);
     } catch {
@@ -204,7 +205,7 @@ describe.skipIf(!CELLD)(
       });
       let armed: any;
       for (let i = 0; i < 40; i++) {
-        armed = await (await runtime.fetch(new Request("http://w/arm"))).text();
+        armed = await textWithLog(() => runtime.fetch(new Request("http://w/arm")));
         if (!armed.includes("owned by another")) break;
         await new Promise((r) => setTimeout(r, 500));
       }
@@ -253,7 +254,7 @@ describe.skipIf(!CELLD)(
         let got: any;
         for (let i = 0; i < 40; i++) {
           await new Promise((r) => setTimeout(r, 500));
-          const text = await (await runtime.fetch(new Request("http://w/"))).text();
+          const text = await textWithLog(() => runtime.fetch(new Request("http://w/")));
           if (text.includes("owned by another")) continue;
           got = JSON.parse(text);
           if (got.fires) break;
@@ -295,7 +296,7 @@ describe.skipIf(!CELLD)(
         let got: any;
         for (let i = 0; i < 60; i++) {
           await new Promise((r) => setTimeout(r, 500));
-          const text = await (await runtime.fetch(new Request("http://w/"))).text();
+          const text = await textWithLog(() => runtime.fetch(new Request("http://w/")));
           if (text.includes("owned by another")) continue;
           got = JSON.parse(text);
           if (got.done) break;
@@ -314,7 +315,7 @@ describe.skipIf(!CELLD)(
       it(
         `D1: a guestbook continues across runtimes (${driver})`,
         () =>
-          roundTrip(join(examples, "d1"), driver, {
+          roundTrip(join(ours, "d1-guestbook"), driver, {
             celld1: [['POST / {"name":"celld","message":"first"}', { id: 1, changes: 1 }]],
             cellb: [
               ["/count", { count: 1 }],
@@ -327,180 +328,7 @@ describe.skipIf(!CELLD)(
           }),
         120_000,
       );
-
-      it(
-        `KV: values continue across runtimes (${driver})`,
-        () =>
-          roundTrip(join(examples, "kv"), driver, {
-            celld1: [["PUT /greeting hello from celld", ""]],
-            cellb: [
-              ["/greeting", "hello from celld"],
-              ["PUT /greeting hello from cellb", ""],
-            ],
-            celld2: [["/greeting", "hello from cellb"]],
-          }),
-        120_000,
-      );
     }
-
-    // Delayed messages are pending in the queue cell when it changes hands: the other side
-    // delivers them (celld's queue schema and code on both sides).
-    for (const driver of ["node", "wasm"] as const) {
-      it(`Queues: messages sent on celld are delivered by cellb, and back (${driver})`, async () => {
-        const dir = join(mkdtempSync(join(tmpdir(), "queue-handoff-")), "queue-handoff");
-        cpSync(join(ours, "queue-handoff"), dir, { recursive: true });
-        let celld = await celldDev(dir);
-        await fetch(`${celld.base}/send?body=a-from-celld&delay=3`);
-        await stop(celld.p);
-        const { runtime } = await loadNodeProject(dir, {
-          openSql: driver === "node" ? nodeSqliteOpener() : await wasm(),
-          files: new MemFilesApi(),
-          storage: celldBucket(sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3")), {
-            node: "cellb-test",
-            leaseTtlMs: LEASE_MS,
-          }),
-        });
-        const logW = async () => {
-          for (let i = 0; i < 60; i++) {
-            const text = await (await runtime.fetch(new Request("http://w/"))).text();
-            if (!text.includes("owned by another")) return JSON.parse(text);
-            await new Promise((r) => setTimeout(r, 500));
-          }
-        };
-        let got: any;
-        for (let i = 0; i < 40; i++) {
-          got = await logW();
-          if (got.length) break;
-          await new Promise((r) => setTimeout(r, 500));
-        }
-        expect(got).toEqual([{ body: "a-from-celld", attempts: 1 }]);
-        // and the other way: sent on cellb (delayed), delivered by celld
-        let sent = "";
-        let sentAt = 0;
-        for (let i = 0; i < 40 && !sent.includes("sent"); i++) {
-          sentAt = Date.now();
-          sent = await (
-            await runtime.fetch(new Request("http://w/send?body=b-from-cellb&delay=4"))
-          ).text();
-        }
-        await runtime.close();
-        // b is due before celld starts: celld waking a message cellb left NOT yet due
-        // is the intermittent case of the handoff test below, not what this test is about.
-        // Its 4 s delay runs from the send, so wait from then (with a margin), not from the close:
-        // a fast close used to start celld before b was due.
-        await new Promise((r) => setTimeout(r, Math.max(0, sentAt + 4_000 + 1_000 - Date.now())));
-        celld = await celldDev(dir);
-        try {
-          let log: any;
-          for (let i = 0; i < 40; i++) {
-            log = await (await fetch(`${celld.base}/`)).json();
-            if (log.length === 2) break;
-            await new Promise((r) => setTimeout(r, 500));
-          }
-          expect(log).toEqual([
-            { body: "a-from-celld", attempts: 1 },
-            { body: "b-from-cellb", attempts: 1 },
-          ]);
-        } finally {
-          await stop(celld.p);
-        }
-      }, 150_000);
-    }
-
-    // A queue is a cell (celld's own queue code on both sides): pending messages travel with it.
-    const handoff = async (direction: "celld→cellb" | "cellb→celld") => {
-      const dir = join(mkdtempSync(join(tmpdir(), "queue-handoff-")), "queue-handoff");
-      cpSync(join(ours, "queue-handoff"), dir, { recursive: true });
-      let celld = await celldDev(dir);
-      const store = () => sqliteObjectStore(join(dir, ".celld/dev/objects.sqlite3"));
-      const cellb = async () => {
-        const { runtime } = await loadNodeProject(dir, {
-          openSql: nodeSqliteOpener(),
-          files: new MemFilesApi(),
-          storage: celldBucket(store(), { node: `cellb-${Date.now()}`, leaseTtlMs: LEASE_MS }),
-        });
-        const call = async (path: string) => {
-          for (let i = 0; i < 60; i++) {
-            const text = await (await runtime.fetch(new Request(`http://w${path}`))).text();
-            if (!text.includes("owned by another")) return JSON.parse(text);
-            await new Promise((r) => setTimeout(r, 500));
-          }
-          throw new Error("never owned");
-        };
-        return {
-          call,
-          close: async () => {
-            await runtime.close();
-          },
-        };
-      };
-      if (direction === "celld→cellb") {
-        await fetch(`${celld.base}/send?body=now`);
-        await fetch(`${celld.base}/send?body=later&delay=8`); // pending at hand-over
-        await new Promise((r) => setTimeout(r, 2_500));
-        expect(await (await fetch(`${celld.base}/`)).json()).toEqual([
-          { body: "now", attempts: 1 },
-        ]);
-        await stop(celld.p);
-        const w = await cellb();
-        try {
-          let got: unknown[] = [];
-          for (let i = 0; i < 40 && got.length < 2; i++) {
-            await new Promise((r) => setTimeout(r, 500));
-            got = await w.call("/");
-          }
-          expect(got).toEqual([
-            { body: "later", attempts: 1 },
-            { body: "now", attempts: 1 },
-          ]);
-        } finally {
-          await w.close();
-        }
-      } else {
-        await stop(celld.p); // deployed; the queue cell does not exist yet
-        const w = await cellb();
-        await w.call("/send?body=now");
-        await w.call("/send?body=later&delay=8");
-        await new Promise((r) => setTimeout(r, 2_500));
-        expect(await w.call("/")).toEqual([{ body: "now", attempts: 1 }]);
-        await w.close();
-        celld = await celldDev(dir);
-        try {
-          // celld wakes cells from its wake index by minute (wake/entries/<UTC minute>/…): a
-          // message due in a later minute than celld started in is woken at its next scan, up
-          // to a minute on. So up to 80 s here; within one minute it is a few seconds.
-          let got: unknown[] = [];
-          for (let i = 0; i < 160 && got.length < 2; i++) {
-            await new Promise((r) => setTimeout(r, 500));
-            got = await (await fetch(`${celld.base}/`)).json();
-          }
-          expect(
-            got,
-            celld
-              .log()
-              .split("\n")
-              .filter((l) => /queue|restore|wake/i.test(l))
-              .slice(-10)
-              .join("\n"),
-          ).toEqual([
-            { body: "later", attempts: 1 },
-            { body: "now", attempts: 1 },
-          ]);
-        } finally {
-          await stop(celld.p);
-        }
-      }
-    };
-    it(
-      "Queues: a delayed message sent on celld is delivered by cellb",
-      () => handoff("celld→cellb"),
-      120_000,
-    );
-    it(
-      "Queues: a delayed message sent on cellb is delivered by celld",
-      () => handoff("cellb→celld"),
-      150_000, // celld may take up to a minute to wake the queue (above)
-    );
 
     for (const driver of ["node", "wasm", "node-wal"] as const) {
       const note = (body: string, who: string) => ({

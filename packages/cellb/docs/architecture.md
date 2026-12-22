@@ -27,11 +27,19 @@ supplies:
 | Port | What it is | Implementations |
 |---|---|---|
 | `OpenCellSql` → `SyncSqlDriver` | a synchronous SQLite database per cell | `nodeSqliteOpener` (node:sqlite), `sahpoolOpener` (SQLite WASM on OPFS), `wasmMemoryOpener` (SQLite WASM in memory), the LTX VFS (`bucket: { ltx }`: SQLite WASM reading a cell's LTX files page by page, [Running in a browser](browser-host.md)) |
-| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime instance closes | `celldBucket` (a fleet bucket), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
-| `Lease` | per-cell ownership with an epoch and a "lost" signal | `celldBucket(...).ownership` |
+| `CellStorage` | durability, backup, ownership and R2 objects, as one bundle the runtime instance closes | `workerdBucket` (a workerd cluster's bucket), `celldBucket` (a celld fleet's), `filesApiLtxLog`, `filesApiChangeLog`; `filesApiBackup` for its `backup` part |
+| `Lease` | per-cell ownership with an epoch and a "lost" signal | `workerdBucket(...).ownership`, `celldBucket(...).ownership` |
 | `ObjectStore` | a bucket with conditional writes | `s3ObjectStore`, `sqliteObjectStore` (celld dev's local store), `memoryObjectStore`, `filesApiObjectStore`, `idbObjectStore` (IndexedDB) |
 | `Clock` | timers, injectable in tests | `systemClock` |
 | `ValueCodec` | how KV values are stored | V8 serialization (the only codec) |
+
+The runtime keeps its objects in one of two storage formats, which decide ids, the objects' own
+tables and the layout of the data directory, OPFS pool or bucket: workerd's, for new data, or
+celld's, deprecated and kept for data found in it. `chooseStorageFormat`
+(`src/core/storage-format.ts`) takes the format named (the `format` option, the storage's own),
+else the one the storage's data is in (each opener's `storedData()`, `bucketFormatOf`), else
+`CELLB_STORAGE_FORMAT`, else workerd's, and warns once for data kept in celld's
+([Storage formats](workerd-format.md#choosing-one)).
 
 The SQL port is synchronous on purpose: `ctx.storage.sql.exec()` returns rows at once, as on
 Cloudflare. Both drivers are synchronous underneath (node:sqlite, and the SQLite WASM `oo1` API in a
@@ -73,7 +81,7 @@ Request ─► runtime.fetch ─► Worker's fetch(req, env, ctx)
 
 Most embedders start a project with `loadProject(source, options)`, which has the same name and
 options in `@statewalker/cellb/node` and `@statewalker/cellb/browser`, and returns
-`{ config, runtime, unsupported, fetch, close }`:
+`{ config, runtime, unsupported, warnings, fetch, close }`:
 
 - **On Node**, `source` is a project folder (`wrangler.json(c)` and its `main`, bundled with
   esbuild), a folder written by `cellb build`, the URL of a built folder, or a FilesApi holding
@@ -83,7 +91,8 @@ options in `@statewalker/cellb/node` and `@statewalker/cellb/browser`, and retur
   isolate worker unless `isolateScript: false` is passed.
 - **`cellb build <project-dir> --out <dir>`** (or `buildProject` from `/node`) writes that folder
   on Node: `wrangler.json`, `worker.js` (`main` bundled for browsers), `assets/` and the
-  `cellb.json` manifest, so that any static host can serve it.
+  `cellb.json` manifest (the asset paths, and their source files' times, which their ETags hash
+  as `workerd serve`'s do), so that any static host can serve it.
 - **`compile`: a `"bundle"` or a `"site"` compiler.** A browser can also load a project's sources
   from a FilesApi when `loadProject` is given one: `bundleCompiler({ esbuild })` from
   `@statewalker/cellb/bundle` (one ES module, built by webrun-bundler on esbuild-wasm), or
@@ -104,7 +113,8 @@ log optionally on a FilesApi of the main thread. The package
 deploys and builds the bindings: Durable Objects, KV, D1, R2, Queues, Workflows, assets, cron
 triggers, Worker Loaders, Workers AI (on an OpenAI-compatible endpoint the host adapter names) and service
 bindings to the script's own entrypoints. It reports what it
-does not support in `unsupported` instead of ignoring it. The host adapters differ only in how they load
+does not support in `unsupported` instead of ignoring it, and in `warnings` what it runs differently
+from workerd for the project (the flags its date leaves off). The host adapters differ only in how they load
 `main` and what they pass as `host`:
 
 - `loadNodeProject(dir, host)` bundles `main` with esbuild and runs it in the Node process. Loaded
@@ -119,10 +129,11 @@ does not support in `unsupported` instead of ignoring it. The host adapters diff
   server. Loaded Workers run in Dedicated Workers when `opts.isolateScript` is set, and in the
   project's realm otherwise. See [Running in a browser](browser-host.md).
 
-KV and Queues run celld's own JavaScript, vendored in `vendor/celld/` unchanged apart from an
-added export (KV) and a wrapping function (Queues). Workflows run workerd's own engine, vendored
-in `vendor/workerd-workflows/` unchanged apart from a wrapping function
-([Workflows](services/workflows.md)). D1 runs Miniflare's D1 simulator with workerd's D1 client,
+KV and Queues run workerd's own services (`kv.js`, `queues.js`) in both storage formats, vendored
+in `vendor/workerd-services/` unchanged apart from a wrapping function, and keep their data where
+and as `workerd serve` keeps it ([KV](services/kv.md), [Queues](services/queues.md)). Workflows run
+workerd's own engine, vendored in `vendor/workerd-workflows/` unchanged apart from a wrapping
+function ([Workflows](services/workflows.md)). D1 runs Miniflare's D1 simulator with workerd's D1 client,
 vendored in `vendor/miniflare/`. See [celld compatibility](celld-compatibility.md).
 
 ## Loaded Workers run in a realm of their own
@@ -145,18 +156,23 @@ running end with the runtime instance's `close()`.
   stub whose calls go back to the parent runtime instance.
 - Calls cross the port with `@statewalker/webrun-rpc` (`callPort`/`listenPort` on a multiplexed
   port, with no timeout). An error thrown on one side arrives on the other with its own properties
-  (`name`, `message`, `code`, …). A call returns an RpcPromise, and a call made on that result is
-  sent at once, naming the pending answer (promise pipelining).
+  (`name`, `message`, `code`, …), and the caller of an entrypoint gets it as workerd gives it, in
+  the loaded Worker's `enhanced_error_serialization` mode (`crossedError` in
+  `src/core/handles.ts`, `thrownAcrossRpc` in `src/core/error-serialization.ts`): rebuilt from its
+  description, legacy, or a copy without its stack, enhanced; marked `remote` either way. A call
+  returns an RpcPromise, and a call made on that result is sent at once, naming the pending answer
+  (promise pipelining).
 - A fetch into the isolate gets a port of its own and crosses as HTTP/1.1 with streamed bodies
   (the cells-http wire of `src/transport/port.ts`), so the first chunk of a response arrives while
   the loaded Worker is still producing the rest.
-- Its modules are source (`js`), `text`, `json` or `wasm` bytes. A `data` module is refused, as
-  celld refuses it, with `worker loader: module "x" must be a string or wasm bytes`.
+- Its modules are source (`js`), CommonJS (`cjs`), `text`, `json`, `data` or `wasm` bytes, checked
+  as workerd checks them (`checkWorkerCode` in `src/bindings/worker-loader.ts`): a string module's
+  name must end with `.js`, and an object names exactly one kind.
 - `globalOutbound: null` makes the isolate's `fetch` throw. A Fetcher redirects it instead: the
   isolate opens a fetch port back to the parent, which calls the Fetcher.
-- Its `ctx.exports` holds its own `WorkerEntrypoint` classes. Each one can be used as a stub
-  (`ctx.exports.Alt.greet()`) or called with `{ props }`. The props given to
-  `getEntrypoint(name, { props })` reach `ctx.props` inside the isolate.
+- Its `ctx.exports` holds its own entrypoints, its default export too (`ctx.exports.default`).
+  Each one can be used as a stub (`ctx.exports.Alt.greet()`) or called with `{ props }`. The
+  props given to `getEntrypoint(name, { props })` reach `ctx.props` inside the isolate.
 - Durable Object classes of loaded code (facets) run inside the isolate, with their own SQLite; their
   commits are logged through the parent's storage, in Node and in a browser. Under the root's lease
   the isolate rebuilds a facet's database from that storage when it opens, as the root does. On
@@ -214,3 +230,9 @@ Importing the isomorphic entry point loads no `node:` module, and a test checks 
   forbidden header in browser `Request`s, so across links it travels as `x-cellb-upgrade`. A link that
   rebuilds requests without `withUpgrade` hands the Worker a plain request, and the Worker answers
   it as one (typically `426 Upgrade Required`) instead of opening a WebSocket.
+- **A class Worker code reads by name shows a minified name in a host's bundle.** A host that
+  bundles CellB with a minifier (a site's Vite build) renames functions and classes, so
+  `navigator.constructor.name` or `env.WORKFLOW.constructor.name` would read `x` instead of
+  workerd's `Navigator` or `WorkflowImpl`. Every class whose name Worker code can see sets it
+  explicitly (`Object.defineProperty(C, "name", { value: "C" })`), and
+  `test/p274-minified-names.test.ts` bundles them minified to check.

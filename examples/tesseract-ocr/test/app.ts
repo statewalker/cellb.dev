@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadProject } from "@statewalker/cellb/node";
 
+// Worker code here reaches a server on 127.0.0.1: CellB, as workerd serve, refuses loopback and
+// private addresses unless the host opens them (`network`, @statewalker/cellb 0.25+; typed loosely
+// while the examples use the released 0.24).
+const PRIVATE_NETWORK = { network: { allow: ["public", "private"] } } as object;
+
 export const root = join(import.meta.dirname, "..");
 export const fixture = (name: string) => readFileSync(join(root, "fixtures", name));
 
@@ -61,7 +66,7 @@ export async function loadApp(data: string, modelBaseUrl: string) {
   writeFileSync(join(dir, "wrangler.json"), JSON.stringify(config));
   let project: Awaited<ReturnType<typeof loadProject>>;
   try {
-    project = await loadProject(dir, { data });
+    project = await loadProject(dir, { data, ...PRIVATE_NETWORK });
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;

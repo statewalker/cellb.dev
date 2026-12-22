@@ -1,0 +1,5 @@
+nopath-header: x
+/*
+  X-Routing: yes
+/bad
+  bad header line

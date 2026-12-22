@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { projectForSite } from "../conformance/browser-bundle.ts";
 import {
   alignBrowserDifferences,
@@ -15,11 +15,12 @@ import {
 } from "../test/async-context-worker.ts";
 import { startReferenceServer } from "../test/ws-reference-server.ts";
 
-// The celld projects served by an IN-BROWSER HTTP SERVER: the page mounts a
+// The conformance projects served by an IN-BROWSER HTTP SERVER: the page mounts a
 // webrun-site-builder handler (sources compiled to ESM by webrun-modules) with
 // webrun-site-host in the ServiceWorker; a Dedicated Worker `import()`s the code from those
 // URLs and runs it on cellb; the Worker Loader uploads loaded code to the same server.
-// Results must equal the transcripts and logs recorded from the real celld 0.6.2.
+// Results must equal the transcripts and logs their judge recorded (scenarios.ts's `judge`:
+// workerd serve, workerd through Miniflare, or celld 0.6.3 where workerd cannot run the project).
 const golden = (name: string) =>
   JSON.parse(
     readFileSync(
@@ -34,29 +35,73 @@ for (const name of Object.keys(scenarios)) {
     (s.settleMs ?? 1500) + s.steps.reduce((n, st) => n + ("waitMs" in st ? st.waitMs : 0), 0);
   test(name, async ({ page }) => {
     test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
-    test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
+    test.fail(!!(s.browserGap ?? s.siteGap), `browser gap: ${s.browserGap ?? s.siteGap}`);
     test.setTimeout(wait + 60_000);
-    const ref = s.wsServer ? await startReferenceServer() : undefined;
-    try {
-      await page.goto("/site-projects/");
-      await page.waitForFunction(() => document.body.dataset.ready === "true");
-      const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
-        ...projectForSite(name),
-        scenario: name,
-        wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
-      });
-      expect(r.ok, r.error).toBe(true);
-      if (r.moduleUrl)
-        expect(r.moduleUrl).toMatch(/^http:\/\/localhost:\d+\/site-[^/]+\/modules\/~\//);
-      const expected = golden(name);
-      const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
-      expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
-      if (expected.logs) expect(r.logs).toEqual(expected.logs);
-    } finally {
-      await ref?.close();
-    }
+    await checkOnSite(page, name);
   });
 }
+
+// A loaded Worker in the site project's realm (no isolates) still has its own `Cloudflare`, its
+// modules' own `import.meta` and workerd's `require()` (statewalker/cellb.dev#559, #562).
+for (const name of ["wd-loader-require", "wd-loader-meta"])
+  test(`${name} — loaded into the project's realm`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await checkOnSite(page, name, true);
+  });
+
+/**
+ * Runs a scenario on a site and compares it, its logs too, with its recording; with `noIsolate`
+ * the Workers it loads run in the project's realm instead of isolates.
+ */
+async function checkOnSite(page: Page, name: string, noIsolate?: boolean) {
+  const s = scenarios[name];
+  const ref = s.wsServer ? await startReferenceServer() : undefined;
+  try {
+    await page.goto("/site-projects/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
+      ...projectForSite(name),
+      scenario: name,
+      wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
+      noIsolate,
+    });
+    expect(r.ok, r.error).toBe(true);
+    if (r.moduleUrl)
+      expect(r.moduleUrl).toMatch(/^http:\/\/localhost:\d+\/site-[^/]+\/modules\/~\//);
+    const expected = golden(name);
+    const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
+    expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
+    if (expected.logs) expect(r.logs).toEqual(expected.logs);
+  } finally {
+    await ref?.close();
+  }
+}
+
+// Code a Worker Loader loads into the site's own realm (no isolate) reads its own date and flags
+// too (statewalker/cellb.dev#554): its `Request`, `Response` and `fetch()`, its `process`,
+// `Buffer` and `global`. (wd-worker-loader's `abortIsolate()` needs an isolate.)
+for (const name of [
+  "loader-own-classes",
+  "loader-fetcher-flags",
+  "fetcher-encoded-loader",
+  "wd-worker-loader-gc",
+])
+  test(`${name}, its code loaded into the site's realm`, async ({ page }) => {
+    const s = scenarios[name];
+    test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
+    test.fail(!!(s.browserGap ?? s.siteGap), `browser gap: ${s.browserGap ?? s.siteGap}`);
+    await page.goto("/site-projects/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
+      ...projectForSite(name),
+      scenario: name,
+      noIsolate: true,
+    });
+    expect(r.ok, r.error).toBe(true);
+    const expected = golden(name);
+    const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
+    expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
+  });
 
 // A project on a site gets its own `env` and `exports` from `cloudflare:workers` (at load too)
 // and `cloudflare:email`. A Worker it loads into an isolate gets its own; one loaded into the
@@ -129,8 +174,10 @@ for (const noIsolate of [false, true])
       viaExports: "box hi",
       email: "cloudflare:email is not supported by cellb",
     });
+    // A loaded Worker's `exports` holds its default export too, first, as on workerd
+    // (statewalker/cellb.dev#274).
     expect(JSON.parse(r.answers[1])).toEqual(
-      noIsolate ? { env: [], exports: [] } : { env: ["NAME"], exports: ["Echo"] },
+      noIsolate ? { env: [], exports: [] } : { env: ["NAME"], exports: ["default", "Echo"] },
     );
   });
 

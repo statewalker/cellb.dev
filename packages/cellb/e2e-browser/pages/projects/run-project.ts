@@ -6,13 +6,14 @@ import {
   normalizeLogs,
   runScenario,
   scenarios,
+  storageFormatOf,
   type Target,
   withContentLength,
 } from "../../../conformance/scenarios.js";
 import { type BrowserProjectOptions, browserProjectRuntime } from "../../../src/browser.js";
 import { createWebSocketClass, type WranglerConfig } from "../../../src/index.js";
 
-/** Captures the realm's console as celld prints user logs (call before running user code). */
+/** Captures the realm's console as workerd prints user logs (call before running user code). */
 export function captureLogs(): string[] {
   const logs: string[] = [];
   for (const m of ["log", "info", "warn", "error", "debug"] as const) {
@@ -80,9 +81,14 @@ export async function runProject(job: {
   config: WranglerConfig;
   code: BrowserProjectOptions["code"];
   isolateScript?: URL;
-  assets: [string, string][];
+  assets: [string, string, string?][];
   wsServer?: string;
   logs: string[];
+  /**
+   * The storage format: by default the one a scenario's recordings need (`storageFormatOf`:
+   * celld's for celld's), else the pool's data's, else workerd's.
+   */
+  format?: "celld" | "workerd";
   /**
    * A celld fleet bucket (browser-host.ts): on S3 shared with celld nodes (`endpoint` …), or in
    * this origin's OPFS (`opfs`: a directory name).
@@ -99,6 +105,8 @@ export async function runProject(job: {
         format?: "celld" | "workerd";
         /** With workerd's format: a live node of the cluster, through the page's relay. */
         cluster?: { key: string; bridge: string };
+        /** The node's lease (default 3 s); a cluster's nodes share one. */
+        leaseTtlMs?: number;
       }
     | { opfs: string; node: string; format?: "celld" | "workerd" }
     | { idb: string; node: string; format?: "celld" | "workerd" };
@@ -116,12 +124,19 @@ export async function runProject(job: {
     : await (sqlite3InitModule as any)({ print() {}, printErr() {} });
   const run = `${job.name}-${Date.now().toString(36)}`;
   const assetFiles = new Map(
-    job.assets.map(([p, b64]) => [p, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))] as const),
+    job.assets.map(([p, b64, mtime]) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      return [p, mtime === undefined ? bytes : { bytes, modified: BigInt(mtime) }] as const;
+    }),
   );
   const b = job.bucket;
+  // What the host prints about the project's config at each start (workerd serve's stderr).
+  let hostLog: string[] = [];
   // Started again by a scenario's `restart` step: on the same OPFS pool and files.
-  const start = () =>
-    browserProjectRuntime({
+  const start = () => {
+    hostLog = [];
+    return browserProjectRuntime({
+      log: (message: string) => hostLog.push(...message.split("\n")),
       config: job.config,
       code: job.code,
       isolateScript: job.isolateScript,
@@ -129,6 +144,10 @@ export async function runProject(job: {
       pool: job.pool ?? `cells-${run}`,
       filesDir: `files-${run}`,
       assetFiles,
+      // A scenario celld's recording judges runs celld's ids and tables, as P09 does
+      // (storageFormatOf); any other job takes the default: the format of the pool's data, else
+      // workerd's.
+      format: job.format ?? (scenarios[job.scenario] ? storageFormatOf(job.scenario) : undefined),
       bucket: !b
         ? undefined
         : "idb" in b
@@ -145,11 +164,12 @@ export async function runProject(job: {
                   secretAccessKey: b.secretAccessKey,
                 },
                 node: b.node,
-                leaseTtlMs: 3_000,
+                leaseTtlMs: b.leaseTtlMs ?? 3_000,
                 format: b.format,
                 cluster: b.cluster,
               },
     });
+  };
   let host = await start();
   const { runtime, unsupported } = host;
   if (job.paths) {
@@ -174,6 +194,7 @@ export async function runProject(job: {
   const target: Target = {
     origin: "http://127.0.0.1:18701",
     wsServer: job.wsServer,
+    hostLog: () => hostLog,
     fetch: async (req) => withContentLength(req, await host.runtime.fetch(req)),
     restart: async () => {
       await host.close();

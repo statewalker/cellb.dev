@@ -1,7 +1,7 @@
 // loadProject (Node) and `cellb build` (#67): one loader for a source folder, a built folder and
 // a FilesApi, and a build whose folder loads the same way.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { buildProject, loadProject } from "@statewalker/cellb/node";
@@ -44,8 +44,11 @@ describe("loadProject on Node", () => {
     const first = await loadProject(COUNTER, { data });
     expect(await counterRun(first)).toEqual([1, 2, 1]);
     await first.close();
-    expect(readdirSync(data).some((f) => f.endsWith(".sqlite"))).toBe(true);
-    expect(existsSync(join(data, "files"))).toBe(true);
+    expect(
+      readdirSync(data, { recursive: true, encoding: "utf8" }).some((f) => f.endsWith(".sqlite")),
+    ).toBe(true);
+    // workerd's format keeps `cache/`, as workerd serve, and `files/` only once used.
+    expect(existsSync(join(data, "files")) || existsSync(join(data, "cache"))).toBe(true);
     const second = track(await loadProject(COUNTER, { data }));
     expect(await counterRun(second)).toEqual([3, 4, 2]);
   });
@@ -154,21 +157,29 @@ describe("loadProject on a bucket: commits are logged from the WAL, not from dat
       seen.push(!!info.pages);
       return committed(k, info);
     };
-    const before = new Set(readdirSync(tmpdir()));
-    const project = await loadProject(COUNTER, { bucket });
-    expect(await counterRun(project)).toEqual([1, 2, 1]);
-    expect(seen.length).toBeGreaterThanOrEqual(3);
-    expect(seen.every(Boolean)).toBe(true);
-    // This opener's directory: the one holding these cells' files (other tests may make their own
-    // alongside, in parallel).
-    const made = readdirSync(tmpdir()).filter(
-      (f) =>
-        !before.has(f) &&
-        f.startsWith("cellb-cells-") &&
-        readdirSync(`${tmpdir()}/${f}`).some((n) => n.startsWith("Counter_")),
-    );
-    expect(made.length).toBe(1);
-    await project.close();
-    expect(existsSync(join(tmpdir(), made[0] as string))).toBe(false);
+    // A temporary directory of this test's own: the system's is shared with every other run on
+    // the machine (another checkout's suite makes the same `cellb-cells-…` directories there).
+    const own = mkdtempSync(join(tmpdir(), "p39-temp-"));
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = own;
+    try {
+      const project = await loadProject(COUNTER, { bucket });
+      expect(await counterRun(project)).toEqual([1, 2, 1]);
+      expect(seen.length).toBeGreaterThanOrEqual(3);
+      expect(seen.every(Boolean)).toBe(true);
+      // This opener's directory: the one holding these cells' files.
+      const made = readdirSync(own).filter(
+        (f) =>
+          f.startsWith("cellb-cells-") &&
+          readdirSync(join(own, f)).some((n) => n.startsWith("Counter_")),
+      );
+      expect(made.length).toBe(1);
+      await project.close();
+      expect(existsSync(join(own, made[0] as string))).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+      rmSync(own, { recursive: true, force: true });
+    }
   });
 });

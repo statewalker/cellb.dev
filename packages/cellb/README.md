@@ -5,8 +5,9 @@ browser and in Node. A Worker module and its Durable Object classes, unmodified,
 SQLite storage, input and output gates, stubs with `fetch` and RPC, alarms, WebSockets, Worker
 Loaders and facets. In a browser the cells live in SQLite on OPFS inside Dedicated Workers and are
 reached through a ServiceWorker; in Node they live in `node:sqlite`. Cells are stored exactly as
-`workerd serve` stores them (or as celld 0.6.3 did), so one cell can move between CellB in a
-browser, CellB in Node and workerd nodes through one bucket.
+`workerd serve` stores them (or, for data already kept so, as celld 0.6.3 did: a deprecated
+format), so one cell can move between CellB in a browser, CellB in Node and workerd nodes through
+one bucket.
 
 ## Why it exists
 
@@ -20,8 +21,10 @@ workerd is the reference, not an afterthought
 ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)). CellB replays the answers of the real
 `workerd serve`, stores cells in its format, speaks its cluster protocol and exports traces and logs
 as it does ([docs/telemetry.md](docs/telemetry.md)), so a cluster can mix workerd nodes, CellB nodes
-and browsers. celld has been folded into workerd (celld.dev leads there); CellB still reads and
-writes celld 0.6.3's format and speaks its peer protocol, so existing celld fleets keep working.
+and browsers. celld has been folded into workerd (celld.dev leads there) and is deprecated: CellB
+keeps new data in workerd's format, still reads and writes celld 0.6.3's where it finds it (a
+celld fleet's bucket, data an older CellB kept in it) and speaks celld's peer protocol, so existing
+celld fleets keep working.
 
 ## How to use it
 
@@ -122,6 +125,7 @@ const project = await loadProject("/apps/counter/", { data: "counter" });
 // Both
 const res = await project.fetch(new Request("http://localhost/increment?name=alpha"));
 project.unsupported; // configuration cellb does not run
+project.warnings; // what cellb runs differently from workerd (flags the date leaves off)
 await project.close();
 ```
 
@@ -133,8 +137,9 @@ npx cellb build ./counter --out public/apps/counter
 
 The folder holds `wrangler.json`, `worker.js` (`main` bundled for browsers, with nodejs_compat
 when the flags ask for it), `assets/` (the files of `assets.directory`) and `cellb.json`, the
-manifest that lists the assets, since a static host cannot list a folder. Any static host serves
-it; Node loads it too.
+manifest that lists the assets, since a static host cannot list a folder, with each one's
+modification time in the sources: an asset's ETag is the one `workerd serve` gives on the sources,
+wherever the folder is served from. Any static host serves it; Node loads it too.
 
 - `source`: Node takes a folder (built or not), a `file:` or `http(s):` URL of a built folder, or
   a FilesApi holding either; a browser takes the URL of a built folder or a FilesApi holding one,
@@ -146,6 +151,15 @@ it; Node loads it too.
   and the files directory `<data>-files` (default: the project's `name`).
 - `bucket`: a fleet bucket, as `loadNodeProject`'s `storage` (a `CellStorage`) and
   `browserProjectRuntime`'s `bucket` (a `BrowserBucket`).
+- `format`: the objects' storage format, `"workerd"` or `"celld"` (deprecated). Default: the one
+  the data or the bucket already holds, else `CELLB_STORAGE_FORMAT` (Node), else workerd's. Data
+  found in celld's format (CellB 0.30's default) keeps it, with one warning per storage, until it
+  can be converted; `format: "celld"` keeps it without the warning
+  ([docs/workerd-format.md](docs/workerd-format.md#choosing-one)).
+- `network`: the addresses the Worker's own `fetch()`, `connect()` and `WebSocket` may reach.
+  Public ones only by default, as `workerd serve`: a project that calls a server on 127.0.0.1 or
+  the LAN needs `network: PRIVATE_NETWORK` (`{ allow: ["public", "private"] }`, workerd's
+  `network = (allow = ["public", "private"])`). Bindings are not filtered.
 - `ai`: the Workers AI endpoint. `sqlite3` (browser): a SQLite WASM module, if the caller has one
   (default: `@sqlite.org/sqlite-wasm`). `isolateScript` (browser): where Worker Loader code runs,
   the package's own isolate worker by default, `false` for this realm.
@@ -388,9 +402,12 @@ npx cellb serve ./counter --format workerd --internal-listen 10.0.0.2:7000
 ```
 
 Objects move between `workerd serve` and CellB nodes, and calls reach whichever node owns the
-object ([docs/workerd-format.md](docs/workerd-format.md)).
+object ([docs/workerd-format.md](docs/workerd-format.md)). Without `--format` a node takes its
+bucket's: workerd's for a cluster's bucket or a new one, celld's (deprecated) for a celld fleet's.
 
 ### A wrangler project on the bucket of a celld fleet
+
+celld's storage format is deprecated; CellB keeps it for celld fleets that still run.
 
 ```ts
 import { celldBucket } from "@statewalker/cellb";
@@ -416,12 +433,17 @@ await runtime.close(); // releases the cells, so celld can take them at once
 
 To run a project as a node of a celld fleet, next to celld nodes, use `cellb serve`, which takes
 celld's node flags; requests for any cell, at any node, reach the cell's owner
-([A mixed fleet](docs/celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)):
+([A mixed fleet](docs/celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)). On the
+bucket of a running fleet the node takes celld's format from it, with a deprecation warning;
+`--format celld` names it, which a new fleet's bucket needs:
 
 ```sh
-AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter \
+AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… npx cellb serve ./counter --format celld \
   --bucket s3://cells/fleet-a --endpoint http://127.0.0.1:9200 --listen 127.0.0.1:8080
 ```
+
+Worker code reaches public addresses only, as on `workerd serve`; `--allow-private-network` lets it
+reach loopback and LAN addresses too (the bucket, the peers and the bindings are not filtered).
 
 A project moving from Cloudflare runs the same way with `--migrate-from <its workers.dev URL>`
 (and `WORKER_MIGRATOR_TOKEN`): each named Durable Object copies itself, the first time a node opens
@@ -522,7 +544,7 @@ src/peer            celld's peer protocol, server and client (Node)
 src/migrate         migration from Cloudflare: the cell seed over @rivet-dev/durable-object-migrator
 src/node-compat     node:* modules for nodejs_compat in browsers
 src/miniflare-compat  shims for Miniflare's vendored D1 simulator
-vendor/             celld's KV and Queues code; workerd's Workflows engine; Miniflare's D1; html-rewriter-wasm
+vendor/             workerd's KV, Queues and Workflows services; Miniflare's D1; html-rewriter-wasm
 conformance/        celld examples, our projects, workerd's tests, recorded goldens
 test/               unit tests (vitest, Node)
 e2e/                tests against a real celld and RustFS (vitest; skipped without CELLD_BIN)
@@ -540,9 +562,16 @@ docs/               topic pages
   (`celldBucket`): ids, internal tables, V8-serialized values, logs. Cells move between CellB and
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
-- **KV and Queues run celld's own JavaScript**, vendored unchanged, so a queue or KV namespace
-  written by celld continues on CellB, and back. **Workflows run workerd's own engine**, vendored
-  unchanged (`scripts/vendor-workerd-workflows.mjs`), so they answer as `workerd serve` does.
+- **New data is kept in workerd's format.** celld's is deprecated: data found in it (a celld
+  fleet's bucket, a directory or OPFS pool CellB 0.30 wrote by default) keeps it, with a warning,
+  until objects made by `newUniqueId()` there can be converted
+  ([cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)). The format is read from
+  the data, so CellB writes no marker of its own.
+- **KV, Queues and Workflows run workerd's own services** in both storage formats, vendored
+  unchanged (`scripts/vendor-workerd-services.mjs`, `scripts/vendor-workerd-workflows.mjs`), so
+  they answer as `workerd serve` does, and KV and Queues store what `workerd serve --data-dir`
+  stores, where it stores it. celld is deprecated: their data does not move between celld and
+  CellB through a bucket.
 - **workerd judges conformance** ([ADR](docs/adr/2026-12-04-workerd-is-the-reference.md)):
   P73 replays the real `workerd serve`, and each scenario where CellB still answers as celld did is
   pinned in `conformance/workerd-serve-differs.ts` until it is aligned. Scenarios not moved yet are
@@ -627,9 +656,12 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 - **`Durable Object <Class>/<id> is owned by another node`** (`CellOwnedElsewhereError`). Another live
   node owns the cell in the fleet bucket. Pass `peers` to route to it, or wait for it to release the
   cell or for its node lease to expire.
-- **`Durable Object reset because …`** (`BrokenObjectError`). A commit did not become durable, the
-  constructor's `blockConcurrencyWhile()` failed, or the cell lease was lost. The next call builds a
-  fresh instance.
+- **`Durable Object reset because …`** (`BrokenObjectError`, `durableObjectReset: true`). A commit
+  did not become durable, the constructor's `blockConcurrencyWhile()` failed, or the cell lease was
+  lost. A new stub's call builds a fresh instance; as on workerd, a stub whose call reached the reset
+  instance keeps failing (but after a lost lease). When the object's own code reset it (a
+  `blockConcurrencyWhile()` callback or its constructor threw, it called `ctx.abort()`), its callers
+  get that error, marked `durableObjectReset`, as on workerd.
 - **`unable to open database file`** from `nodeSqliteOpener(dir)` or `sqliteObjectStore(file)`. The
   directory does not exist; neither creates it. (`celld dev` creates `.celld/dev/` on its first run.)
 - **`NoModificationAllowedError` in a browser.** Two workers opened the same OPFS pool. Each worker
@@ -701,6 +733,7 @@ The `cellb` job runs `node scripts/pack-check.mjs` before any of these: it check
 ## License
 
 MIT. Vendored code keeps its own licence, named in each file's first line or a `LICENSE` beside it:
-`vendor/celld/` and `conformance/celld-examples/` are Apache-2.0 (celld), `vendor/miniflare/` is
+`conformance/celld-examples/` are Apache-2.0 (celld), `vendor/workerd-services/` and
+`vendor/workerd-workflows/` are Apache-2.0 (workerd), `vendor/miniflare/` is
 MIT OR Apache-2.0 (Miniflare) and Apache-2.0 (workerd's D1 client), `vendor/html-rewriter-wasm/` is
 BSD-3-Clause, and `conformance/workerd-tests/` carry workerd's Apache-2.0.

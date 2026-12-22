@@ -1,0 +1,37 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "atLoad": {
+          "MessageChannel": ["function", "function", "function"],
+          "MessagePort": ["function", "function", "function"],
+          "Performance": ["undefined", "undefined", "undefined"],
+          "PerformanceEntry": ["undefined", "undefined", "undefined"],
+          "PerformanceMark": ["undefined", "undefined", "undefined"],
+          "PerformanceMeasure": ["undefined", "undefined", "undefined"],
+          "PerformanceResourceTiming": ["undefined", "undefined", "undefined"],
+          "PerformanceObserver": ["undefined", "undefined", "undefined"],
+          "PerformanceObserverEntryList": ["undefined", "undefined", "undefined"],
+          "EventCounts": ["undefined", "undefined", "undefined"]
+        },
+        "inRequest": {
+          "MessageChannel": ["function", "function", "function"],
+          "MessagePort": ["function", "function", "function"],
+          "Performance": ["undefined", "undefined", "undefined"],
+          "PerformanceEntry": ["undefined", "undefined", "undefined"],
+          "PerformanceMark": ["undefined", "undefined", "undefined"],
+          "PerformanceMeasure": ["undefined", "undefined", "undefined"],
+          "PerformanceResourceTiming": ["undefined", "undefined", "undefined"],
+          "PerformanceObserver": ["undefined", "undefined", "undefined"],
+          "PerformanceObserverEntryList": ["undefined", "undefined", "undefined"],
+          "EventCounts": ["undefined", "undefined", "undefined"]
+        },
+        "ports": true
+      }
+    }
+  ]
+}

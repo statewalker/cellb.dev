@@ -1,0 +1,6 @@
+{
+  // connect() to addresses the internet service refuses (loopback and private), by port.
+  "name": "socket-fetch-port",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

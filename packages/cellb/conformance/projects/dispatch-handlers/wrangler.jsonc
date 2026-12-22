@@ -1,0 +1,8 @@
+{
+  // workerd calls the `on<type>` property any event target has (`target.onfoo = fn`), not only
+  // the standard handler attributes: read before the listeners run, called after the capturing
+  // ones and before the others, with the global as `this` (statewalker/cellb.dev#598).
+  "name": "dispatch-handlers",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

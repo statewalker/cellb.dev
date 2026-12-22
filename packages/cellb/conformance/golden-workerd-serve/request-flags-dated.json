@@ -1,0 +1,23 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /redirect",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": "error",
+        "copy": "error",
+        "fetcher": {
+          "name": "TypeError",
+          "message": "Received a redirect response with redirect mode set to \"error\"."
+        },
+        "followed": {
+          "status": 200,
+          "redirected": true,
+          "body": "end"
+        }
+      }
+    }
+  ]
+}

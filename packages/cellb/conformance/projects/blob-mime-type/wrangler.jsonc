@@ -1,0 +1,6 @@
+{
+  // A new project: blob_standard_mime_type (statewalker/cellb.dev#591).
+  "name": "blob-mime-type",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

@@ -1,0 +1,44 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /codes",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "999": "InvalidAccessError: Invalid WebSocket close code: 999.",
+        "1000": "ok",
+        "1001": "ok",
+        "1003": "ok",
+        "1004": "InvalidAccessError: Invalid WebSocket close code: 1004.",
+        "1005": "InvalidAccessError: Invalid WebSocket close code: 1005.",
+        "1006": "InvalidAccessError: Invalid WebSocket close code: 1006.",
+        "1007": "ok",
+        "1011": "ok",
+        "1012": "ok",
+        "1014": "ok",
+        "1015": "InvalidAccessError: Invalid WebSocket close code: 1015.",
+        "1016": "ok",
+        "2999": "ok",
+        "3000": "ok",
+        "4999": "ok",
+        "5000": "InvalidAccessError: Invalid WebSocket close code: 5000."
+      }
+    },
+    {
+      "request": "GET /reasons",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "exact123": {
+          "code": 1000,
+          "reasonBytes": 123
+        },
+        "over124": "SyntaxError: WebSocket close reason must not be longer than 123 bytes when UTF-8 encoded.",
+        "multibyte": "SyntaxError: WebSocket close reason must not be longer than 123 bytes when UTF-8 encoded.",
+        "long300": "SyntaxError: WebSocket close reason must not be longer than 123 bytes when UTF-8 encoded.",
+        "reasonOnly": "InvalidAccessError: If you specify a WebSocket close reason, you must also specify a code."
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+cloudflare/workerd v1.20261217.1
+commit  12d79f4236ce9115700f348e7fb9dbd31246c6fc
+file    src/workerd/server/kv/kv.js
+sha256  a4754d4bf9e3b9f3024418e64a21cfa3f61072fd413967ae685e4103a501f892
+file    src/workerd/server/queues/queues.js
+sha256  cb0b6944bad8d7bdd36cbff9024eb8207c79a08370088fa61dc304a11c3a0ec4
+file    src/workerd/server/cron/cron.js
+sha256  ddf149bb963941677e9314ac250cfe847321546db18534e0535dbbe8b2a6fec2
+license Apache-2.0 (LICENSE, workerd's own)
+
+kv.js, queues.js and cron.js are those files, unchanged, wrapped by
+scripts/vendor-workerd-services.mjs as kvService(cloudflareWorkers, bundled, Response),
+queuesService(cloudflareWorkers, bundled) and cronService(cloudflareWorkers, bundled, Date):
+kv.js's Response is a parameter, so that its responses carry text as workerd's do, and cron.js's
+Date, so that its clock is the host's.
+test/p99-workerd-services-vendor.test.ts unwraps them and checks the hashes above.

@@ -1,0 +1,3535 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /run?via=hop",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "get301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get300": {
+          "status": 300,
+          "statusText": "Multiple Choices",
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get304": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": ""
+        },
+        "get305": {
+          "status": 305,
+          "statusText": "Use Proxy",
+          "url": "http://x/to?status=305&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get306": {
+          "status": 306,
+          "statusText": "Redirection",
+          "url": "http://x/to?status=306&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "noLocation": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "post301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "put301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "hop",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "hop",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "head301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "head303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "delete303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "options303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "patch301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PATCH",
+          "body": {
+            "who": "hop",
+            "method": "PATCH",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "x",
+            "headers": {
+              "content-length": "1",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "lowerPost301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "stream301": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "stream303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "stream307": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "request307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "requestCopy307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "bytes307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "bytes",
+            "headers": {
+              "content-length": "5"
+            }
+          }
+        },
+        "form307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "a=1",
+            "headers": {
+              "content-length": "3",
+              "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+            }
+          }
+        },
+        "blob307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "hop",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "blob",
+            "headers": {
+              "content-length": "4",
+              "content-type": "x/y"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "otherScheme": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "https://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "https://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "otherPort": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x:8080/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x:8080/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "relative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo?a=1",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo?a=1",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "dotted": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo/b",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo/b",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "query": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/to?status=200",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "schemeRelative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragment": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentIn": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentFirst": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "spaces": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "invalid": "TypeError: Invalid Location header; unable to follow redirect.",
+        "mailto": "TypeError: Invalid Location header; unable to follow redirect.",
+        "ftp": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "ftp://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "ftp://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "data": "TypeError: Invalid Location header; unable to follow redirect.",
+        "locations": {
+          "file:///x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "file:///x",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "file:///x",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://x/y": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://x/y",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "foo://x/y",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "foo://",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://u:p@x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://u:p@x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HTTP://X/Echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/Echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/Echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HtTp://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/%zz": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%zz",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/%zz",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "/é?q=é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9?q=%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/%C3%A9?q=%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://é.example/": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://xn--9ca.example/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://xn--9ca.example/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/echo?a=%20b c": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo?a=%20b%20c",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo?a=%20b%20c",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/a\tb": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/ab",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/ab",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://1.2.3.4/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://1.2.3.4/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://1.2.3.4/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://[::1]/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://[::1]/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://[::1]/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "///echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://echo/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://echo/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http:echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "\\\\other\\echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://other/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "ws://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "ws://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "ws://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "wss://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "wss://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "wss://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://ex ample/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "//": "TypeError: Invalid Location header; unable to follow redirect.",
+          "https:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "http://x:99999/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "javascript:alert(1)": "TypeError: Invalid Location header; unable to follow redirect.",
+          "about:blank": "TypeError: Invalid Location header; unable to follow redirect.",
+          "x:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "foo:bar": "TypeError: Invalid Location header; unable to follow redirect.",
+          "blob:http://x/uuid": "TypeError: Invalid Location header; unable to follow redirect.",
+          "#frag": "TypeError: Too many redirects.http://x/to?status=302&to=%23frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag"
+        },
+        "chain20": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/chain?n=0",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/chain?n=0",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "chain21": "TypeError: Too many redirects.http://x/chain?n=21#f, http://x/chain?n=20, http://x/chain?n=19, http://x/chain?n=18, http://x/chain?n=17, http://x/chain?n=16, http://x/chain?n=15, http://x/chain?n=14, http://x/chain?n=13, http://x/chain?n=12, http://x/chain?n=11, http://x/chain?n=10, http://x/chain?n=9, http://x/chain?n=8, http://x/chain?n=7, http://x/chain?n=6, http://x/chain?n=5, http://x/chain?n=4, http://x/chain?n=3, http://x/chain?n=2, http://x/chain?n=1",
+        "cfDirect": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "cfRedirected": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "manual": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "manualUpper": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followUpper": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "bogus": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "manualRequest": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followOverride": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "hop",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
+      }
+    },
+    {
+      "request": "GET /run?via=default",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "get301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get300": {
+          "status": 300,
+          "statusText": "Multiple Choices",
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get304": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": ""
+        },
+        "get305": {
+          "status": 305,
+          "statusText": "Use Proxy",
+          "url": "http://x/to?status=305&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get306": {
+          "status": 306,
+          "statusText": "Redirection",
+          "url": "http://x/to?status=306&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "noLocation": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "post301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "put301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "default",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "default",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "head301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "head303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "delete303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "options303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "patch301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PATCH",
+          "body": {
+            "who": "default",
+            "method": "PATCH",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "x",
+            "headers": {
+              "content-length": "1",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "lowerPost301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "stream301": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "stream303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "stream307": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "request307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "requestCopy307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "bytes307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "bytes",
+            "headers": {
+              "content-length": "5"
+            }
+          }
+        },
+        "form307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "a=1",
+            "headers": {
+              "content-length": "3",
+              "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+            }
+          }
+        },
+        "blob307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "default",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "blob",
+            "headers": {
+              "content-length": "4",
+              "content-type": "x/y"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "otherScheme": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "https://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "https://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "otherPort": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x:8080/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x:8080/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "relative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo?a=1",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo?a=1",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "dotted": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo/b",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo/b",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "query": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/to?status=200",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "schemeRelative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragment": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentIn": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentFirst": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "spaces": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "invalid": "TypeError: Invalid Location header; unable to follow redirect.",
+        "mailto": "TypeError: Invalid Location header; unable to follow redirect.",
+        "ftp": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "ftp://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "ftp://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "data": "TypeError: Invalid Location header; unable to follow redirect.",
+        "locations": {
+          "file:///x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "file:///x",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "file:///x",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://x/y": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://x/y",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "foo://x/y",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "foo://",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://u:p@x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://u:p@x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HTTP://X/Echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/Echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/Echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HtTp://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/%zz": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%zz",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/%zz",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "/é?q=é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9?q=%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/%C3%A9?q=%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://é.example/": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://xn--9ca.example/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://xn--9ca.example/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/echo?a=%20b c": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo?a=%20b%20c",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/echo?a=%20b%20c",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/a\tb": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/ab",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/ab",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://1.2.3.4/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://1.2.3.4/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://1.2.3.4/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://[::1]/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://[::1]/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://[::1]/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "///echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://echo/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://echo/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http:echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "\\\\other\\echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "http://other/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "ws://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "ws://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "ws://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "wss://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "wss://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "default",
+              "method": "GET",
+              "url": "wss://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://ex ample/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "//": "TypeError: Invalid Location header; unable to follow redirect.",
+          "https:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "http://x:99999/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "javascript:alert(1)": "TypeError: Invalid Location header; unable to follow redirect.",
+          "about:blank": "TypeError: Invalid Location header; unable to follow redirect.",
+          "x:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "foo:bar": "TypeError: Invalid Location header; unable to follow redirect.",
+          "blob:http://x/uuid": "TypeError: Invalid Location header; unable to follow redirect.",
+          "#frag": "TypeError: Too many redirects.http://x/to?status=302&to=%23frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag"
+        },
+        "chain20": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/chain?n=0",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/chain?n=0",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "chain21": "TypeError: Too many redirects.http://x/chain?n=21#f, http://x/chain?n=20, http://x/chain?n=19, http://x/chain?n=18, http://x/chain?n=17, http://x/chain?n=16, http://x/chain?n=15, http://x/chain?n=14, http://x/chain?n=13, http://x/chain?n=12, http://x/chain?n=11, http://x/chain?n=10, http://x/chain?n=9, http://x/chain?n=8, http://x/chain?n=7, http://x/chain?n=6, http://x/chain?n=5, http://x/chain?n=4, http://x/chain?n=3, http://x/chain?n=2, http://x/chain?n=1",
+        "cfDirect": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "cfRedirected": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "manual": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "manualUpper": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followUpper": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "bogus": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "manualRequest": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followOverride": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "default",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
+      }
+    },
+    {
+      "request": "GET /run?via=object",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "get301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "get300": {
+          "status": 300,
+          "statusText": "Multiple Choices",
+          "url": "http://x/to?status=300&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get304": {
+          "status": 304,
+          "statusText": "Not Modified",
+          "url": "http://x/to?status=304&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": ""
+        },
+        "get305": {
+          "status": 305,
+          "statusText": "Use Proxy",
+          "url": "http://x/to?status=305&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "get306": {
+          "status": 306,
+          "statusText": "Redirection",
+          "url": "http://x/to?status=306&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "noLocation": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "post301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post302": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "post308": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8",
+              "x-custom": "1"
+            }
+          }
+        },
+        "put301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "object",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "put307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PUT",
+          "body": {
+            "who": "object",
+            "method": "PUT",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "head301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "head303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "HEAD",
+          "body": ""
+        },
+        "delete303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "options303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "patch301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "PATCH",
+          "body": {
+            "who": "object",
+            "method": "PATCH",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "x",
+            "headers": {
+              "content-length": "1",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "lowerPost301": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "stream301": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "stream303": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "stream307": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+        "request307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "requestCopy307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "data",
+            "headers": {
+              "content-length": "4",
+              "content-type": "text/plain;charset=UTF-8"
+            }
+          }
+        },
+        "bytes307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "bytes",
+            "headers": {
+              "content-length": "5"
+            }
+          }
+        },
+        "form307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "a=1",
+            "headers": {
+              "content-length": "3",
+              "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+            }
+          }
+        },
+        "blob307": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "POST",
+          "body": {
+            "who": "object",
+            "method": "POST",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": "blob",
+            "headers": {
+              "content-length": "4",
+              "content-type": "x/y"
+            }
+          }
+        },
+        "sameOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "authorization": "Bearer t"
+            }
+          }
+        },
+        "crossOrigin": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {
+              "cookie": "c=1",
+              "x-custom": "1"
+            }
+          }
+        },
+        "otherScheme": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "https://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "https://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "otherPort": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x:8080/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x:8080/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "relative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo?a=1",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo?a=1",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "dotted": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo/b",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo/b",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "query": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/to?status=200",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "schemeRelative": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://other.example/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://other.example/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragment": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentIn": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "fragmentFirst": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": false,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "spaces": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "invalid": "TypeError: Invalid Location header; unable to follow redirect.",
+        "mailto": "TypeError: Invalid Location header; unable to follow redirect.",
+        "ftp": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "ftp://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "ftp://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "data": "TypeError: Invalid Location header; unable to follow redirect.",
+        "locations": {
+          "file:///x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "file:///x",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "file:///x",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://x/y": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://x/y",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "foo://x/y",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "foo://": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "foo://",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "foo://",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://u:p@x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://u:p@x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HTTP://X/Echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/Echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/Echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "HtTp://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/%zz": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%zz",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/%zz",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "/é?q=é": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/%C3%A9?q=%C3%A9",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/%C3%A9?q=%C3%A9",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://é.example/": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://xn--9ca.example/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://xn--9ca.example/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/echo?a=%20b c": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo?a=%20b%20c",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/echo?a=%20b%20c",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://x/a\tb": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/ab",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/ab",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://1.2.3.4/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://1.2.3.4/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://1.2.3.4/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://[::1]/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://[::1]/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://[::1]/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "///echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://echo/",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://echo/",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http:echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "\\\\other\\echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "http://other/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "ws://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "ws://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "ws://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "wss://x/echo": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "wss://x/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "object",
+              "method": "GET",
+              "url": "wss://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "http://ex ample/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "//": "TypeError: Invalid Location header; unable to follow redirect.",
+          "https:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "http://x:99999/": "TypeError: Invalid Location header; unable to follow redirect.",
+          "javascript:alert(1)": "TypeError: Invalid Location header; unable to follow redirect.",
+          "about:blank": "TypeError: Invalid Location header; unable to follow redirect.",
+          "x:": "TypeError: Invalid Location header; unable to follow redirect.",
+          "foo:bar": "TypeError: Invalid Location header; unable to follow redirect.",
+          "blob:http://x/uuid": "TypeError: Invalid Location header; unable to follow redirect.",
+          "#frag": "TypeError: Too many redirects.http://x/to?status=302&to=%23frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag, http://x/to?status=302&to=%23frag#frag"
+        },
+        "chain20": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/chain?n=0",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/chain?n=0",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "chain21": "TypeError: Too many redirects.http://x/chain?n=21#f, http://x/chain?n=20, http://x/chain?n=19, http://x/chain?n=18, http://x/chain?n=17, http://x/chain?n=16, http://x/chain?n=15, http://x/chain?n=14, http://x/chain?n=13, http://x/chain?n=12, http://x/chain?n=11, http://x/chain?n=10, http://x/chain?n=9, http://x/chain?n=8, http://x/chain?n=7, http://x/chain?n=6, http://x/chain?n=5, http://x/chain?n=4, http://x/chain?n=3, http://x/chain?n=2, http://x/chain?n=1",
+        "cfDirect": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "cfRedirected": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/cf",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": {
+            "cf": {
+              "a": 1
+            }
+          }
+        },
+        "manual": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "manualUpper": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followUpper": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "bogus": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "manualRequest": {
+          "status": 301,
+          "statusText": "Moved Permanently",
+          "url": "http://x/to?status=301&to=%2Fecho",
+          "redirected": false,
+          "location": "/echo",
+          "method": null,
+          "body": "a redirect's body"
+        },
+        "followOverride": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/echo",
+          "redirected": true,
+          "location": null,
+          "method": "GET",
+          "body": {
+            "who": "object",
+            "method": "GET",
+            "url": "http://x/echo",
+            "redirect": "manual",
+            "body": null,
+            "headers": {}
+          }
+        },
+        "caller": ["POST", true, "follow", "http://x/to?status=301&to=%2Fecho", "http://x/echo"],
+        "clone": ["http://x/echo", true, "http://x/echo", true, false]
+      }
+    },
+    {
+      "request": "GET /assets",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "dir": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/dir/",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "in dir\n"
+        },
+        "dirManual": {
+          "status": 307,
+          "statusText": "Temporary Redirect",
+          "url": "http://x/dir",
+          "redirected": false,
+          "location": "/dir/",
+          "method": null,
+          "body": ""
+        },
+        "index": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/dir/",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "in dir\n"
+        },
+        "page": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/page",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": "a page\n"
+        },
+        "pageManual": {
+          "status": 307,
+          "statusText": "Temporary Redirect",
+          "url": "http://x/page.html",
+          "redirected": false,
+          "location": "/page",
+          "method": null,
+          "body": ""
+        },
+        "postDir": {
+          "status": 405,
+          "statusText": "Method Not Allowed",
+          "url": "http://x/dir",
+          "redirected": false,
+          "location": null,
+          "method": null,
+          "body": ""
+        },
+        "headDir": {
+          "status": 200,
+          "statusText": "OK",
+          "url": "http://x/dir/",
+          "redirected": true,
+          "location": null,
+          "method": null,
+          "body": ""
+        },
+        "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag."
+      }
+    },
+    {
+      "request": "GET /requests",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "none": "follow",
+        "follow": "follow",
+        "manual": "manual",
+        "upper": "manual",
+        "mixed": "follow",
+        "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "bogus": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "empty": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "nul": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "number": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+        "undef": "follow",
+        "copy": "manual",
+        "copyInit": "manual",
+        "copyOverride": "follow",
+        "clone": "manual"
+      }
+    },
+    {
+      "request": "GET /incoming",
+      "headers": {
+        "location": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "redirect": "manual"
+      }
+    },
+    {
+      "request": "GET /pass?status=302&to=/echo",
+      "headers": {
+        "location": "/echo"
+      },
+      "status": 302,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "a redirect's body"
+    },
+    {
+      "request": "GET /pass-object",
+      "headers": {
+        "location": "/echo"
+      },
+      "status": 302,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "a redirect's body"
+    }
+  ]
+}

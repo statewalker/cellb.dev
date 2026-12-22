@@ -12,22 +12,21 @@
  * The bundle should lower `await` (AsyncLocalStorage follows promise continuations).
  */
 import { nodeRegistryEntries } from "../node-compat/browser-registry.js";
-import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
-import { SCHEDULER_EXPRESSION } from "./scheduler.js";
-import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
+import { nodeModuleShim, PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
+import {
+  SELF_GLOBAL_SOURCE,
+  WORKERS_GLOBAL_NAMES,
+  WRITABLE_GLOBALS_SOURCE,
+} from "./workers-global-names.js";
 
-export const NODE_MODULES_GLOBAL = "__cellsNodeModules";
+export { NODE_MODULES_GLOBAL } from "./browser-modules.js";
 export const CELLS_GLOBALS_MODULE = "cells:globals";
-
-const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 function nodeModuleSource(spec: string): string | undefined {
   const name = spec.startsWith("node:") ? spec : `node:${spec}`;
   if (!Object.hasOwn(nodeRegistryEntries, name)) return undefined;
-  const entry = nodeRegistryEntries[name] as Record<string, unknown>;
-  const names = Object.keys(entry).filter((k) => k !== "default" && IDENT.test(k));
-  const m = `globalThis.${NODE_MODULES_GLOBAL}[${JSON.stringify(name)}]`;
-  return `const m = ${m}; export default m.default ?? m;${names.length ? ` export const { ${names.join(", ")} } = m;` : ""}`;
+  return nodeModuleShim(name, nodeRegistryEntries[name] as object);
 }
 
 /** The source of a module the runtime provides, or `undefined`. */
@@ -36,8 +35,9 @@ export function cellbHostModule(spec: string): string | undefined {
   if (spec === CELLS_GLOBALS_MODULE)
     // The realm's own global through an alias: a bundle of this module bundled again (Node's
     // `bundleWorker`) reads `globalThis.<name>` as the substituted global (workersGlobalDefines),
-    // which here would be this module's own export.
-    return `const realm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = realm.__cellsGlobals?.${n} ?? realm.${n};`).join(" ")} export const scheduler = ${SCHEDULER_EXPRESSION};`;
+    // which here would be this module's own export. Its timers read `globalThis.setTimeout` and
+    // the others, which such a bundle reads as its project's own (`__cellbOwnGlobals`).
+    return `const realm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = realm.__cellsGlobals?.${n} ?? realm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE} ${SELF_GLOBAL_SOURCE}`;
   if (spec.startsWith("node:")) return nodeModuleSource(spec);
   return undefined;
 }
