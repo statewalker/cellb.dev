@@ -260,15 +260,31 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
   // the bytes they hold (statewalker/cellb.dev#576).
   const handshakes = new WeakMap<IncomingMessage, { socket: Socket; lines: string[] }>();
   const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true, handleProtocols: () => false });
-  wss.on("headers", (lines: string[], req: IncomingMessage) => {
+  const onHeaders = (lines: string[], req: IncomingMessage) => {
     const worker = handshakes.get(req);
     const accept = lines.filter((l) => l.toLowerCase().startsWith("sec-websocket-accept:"));
     lines.splice(1, lines.length - 1, "Connection: Upgrade", "Upgrade: websocket", ...accept);
     if (!worker) return;
     lines.push(...worker.lines);
     writeNextAsLatin1(worker.socket);
-  });
+  };
+  // One server for each largest message a Worker's end takes (statewalker/cellb.dev#580). Text
+  // that is not UTF-8 is taken, as kj-http takes it (the Worker gets U+FFFD in it).
+  const servers = new Map<number, InstanceType<typeof WebSocketServer>>();
+  const wss = (maxPayload: number) => {
+    let server = servers.get(maxPayload);
+    if (!server) {
+      server = new WebSocketServer({
+        noServer: true,
+        handleProtocols: () => false,
+        maxPayload,
+        skipUTF8Validation: true,
+      });
+      server.on("headers", onHeaders);
+      servers.set(maxPayload, server);
+    }
+    return server;
+  };
   server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
     headCame(socket);
     // A Node without `shouldUpgradeCallback` (before 22.21 and 24.9) hands over every upgrade:
@@ -337,7 +353,7 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
             setTimeout(r, drainMs).unref?.();
           });
         server.closeAllConnections?.();
-        for (const c of wss.clients) c.terminate();
+        for (const server of servers.values()) for (const c of server.clients) c.terminate();
         for (const u of upgraded) u.destroy();
         await listening;
       })()),

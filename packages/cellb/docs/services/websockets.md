@@ -105,11 +105,13 @@ tests (`wd-websocket-*`), on Node and in Chromium.
 - **A request that lost its `Upgrade` header on the way** is answered as a plain request
   (typically with `426 Upgrade Required`). A link that rebuilds requests must keep `Upgrade`
   ([Architecture](../architecture.md#what-breaks)).
-- **No message is too large.** workerd refuses a message of more than 32 MiB (128 MiB with
-  `increase_websocket_message_size`) that a socket receives from the network: the sender gets
-  close 1009 `Message is too large: <n> > 33554432`, the Worker's end an `error` event and a
-  `close` 1006. CellB's sockets take any size; a WebSocketPair's ends, and the sockets between a
-  Worker and its Durable Objects, have no limit on workerd either.
+- **A client socket takes a message of any size.** workerd refuses a message of more than 32 MiB
+  (128 MiB with `increase_websocket_message_size`) that a socket receives from the network: the
+  sender gets close 1009 `Message is too large: <n> > 33554432`, the Worker's end an `error`
+  event (`WebSocket protocol error; protocolError.statusCode = 1009; …`) and no `close` event.
+  `cellb serve` refuses so for the sockets its `101` answers give; a `new WebSocket(url)` client
+  socket takes any size. A WebSocketPair's ends, and the sockets between a Worker and its Durable
+  Objects, have no limit on workerd either ([Gaps](../gaps.md)).
 - **A client socket to a loopback or private address opens** (`new WebSocket("ws://127.0.0.1/")`).
   `workerd serve` with a wrangler configuration connects only to public addresses
   ([Gaps](../gaps.md)).

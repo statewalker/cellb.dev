@@ -27,6 +27,24 @@ import {
 /** workerd's close event of a WebSocket whose peer went away without a close frame. */
 const DISCONNECTED = "WebSocket disconnected without sending Close frame.";
 
+/**
+ * The largest message workerd's read loop takes from the network (`WEBSOCKET_MAX_MESSAGE_SIZE`,
+ * web-socket.c++), and with `increase_websocket_message_size`.
+ */
+export const WEBSOCKET_MAX_MESSAGE_SIZE = 32 * 1024 * 1024;
+export const LARGE_WEBSOCKET_MAX_MESSAGE_SIZE = 128 * 1024 * 1024;
+
+/** How workerd's error of a socket that refused a frame from the network begins. */
+const PROTOCOL_ERROR = "WebSocket protocol error; ";
+
+/**
+ * The message of workerd's error for a frame a socket fed from the network refused (kj-http's
+ * `sendCloseDueToError`: the close frame's code and reason).
+ */
+export function webSocketProtocolError(code: number, description: string): string {
+  return `${PROTOCOL_ERROR}protocolError.statusCode = ${code}; protocolError.description = ${description}`;
+}
+
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
 const NOT_ACCEPTED =
   "You must call one of accept() or state.acceptWebSocket() on this WebSocket before sending messages.";
@@ -118,6 +136,12 @@ export class CfWebSocket extends ServerWebSocket {
   autoReplyToClose = true;
   /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
   enhancedErrors = false;
+  /**
+   * The largest message this end takes from the network, with the project's
+   * `increase_websocket_message_size` (`webSocketPairClass`): a host that bridges the end to a
+   * network socket refuses a bigger one there, and fails the end (`webSocketProtocolError`).
+   */
+  maxMessageSize = WEBSOCKET_MAX_MESSAGE_SIZE;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -265,8 +289,14 @@ export class CfWebSocket extends ServerWebSocket {
 
   protected override _onCloseFrame(code: number, reason: string): void {
     // The peer's end went away without a close frame (its listener failed it, `#fail`): closed
-    // with 1006 and no reply, as workerd reports a disconnect.
+    // with 1006 and no reply, as workerd reports a disconnect. A host that bridges this end to a
+    // network socket says so with workerd's error when the socket refused a frame: the end
+    // fails with it, as workerd's read loop does.
     if (code === 1006) {
+      if (reason.startsWith(PROTOCOL_ERROR)) {
+        this.#fail(new Error(reason));
+        return;
+      }
       this.#released = true;
       this._finish(1006, reason, false);
       return;
@@ -728,6 +758,8 @@ export interface WebSocketPairFlags extends CloseRules {
   autoReplyToClose?: boolean;
   /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
   enhancedErrors?: boolean;
+  /** `increase_websocket_message_size` (`CfWebSocket.maxMessageSize`). */
+  largeMessages?: boolean;
 }
 
 const pairClasses = new Map<string, typeof WebSocketPair>();
@@ -744,7 +776,10 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
   };
   const autoReply = flags.autoReplyToClose !== false;
   const enhanced = !!flags.enhancedErrors;
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}`;
+  const maxMessageSize = flags.largeMessages
+    ? LARGE_WEBSOCKET_MAX_MESSAGE_SIZE
+    : WEBSOCKET_MAX_MESSAGE_SIZE;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}/${maxMessageSize}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -757,6 +792,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         this[1].autoReplyToClose = autoReply;
         this[0].enhancedErrors = enhanced;
         this[1].enhancedErrors = enhanced;
+        this[0].maxMessageSize = maxMessageSize;
+        this[1].maxMessageSize = maxMessageSize;
       }
     };
     pairClasses.set(key, cls);

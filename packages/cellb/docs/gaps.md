@@ -176,6 +176,18 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   its way is answered ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222));
   workerd's drain closes them at once, as a workerd-format node does. Its drain is bounded by
   `drainMs` (5 s), where workerd waits for its connections as long as they take.
+- **A WebSocket refuses what kj-http refuses only on `cellb serve`.** As on workerd, a socket a
+  `101` answer gives takes messages of up to 32 MiB from the network (128 MiB with
+  `increase_websocket_message_size`): a frame that goes past the limit is closed 1009
+  (`Message is too large: <frame> > <room left>`) and fails the Worker's end with workerd's
+  `error` event, as are the other frames kj-http refuses by their header, with its reasons. Still
+  different: a `new WebSocket(url)` client socket takes messages of any size (workerd: the same
+  limit and `error` event); a socket to a Durable Object another node owns takes 32 MiB whatever
+  the owner's flag (the front node's end has the default); and `ws` refuses some frames kj-http
+  takes, closing 1002 with no reason and failing the end with its own description (`MASK must be
+  set`): an unmasked client frame, a close frame of one byte or with a code `ws` deems invalid
+  (1004 to 1006, 1015 to 2999, from 5000), and, at their header where kj-http refuses them once
+  their payload came, a reserved opcode and RSV1 on a data frame.
 - **The client going away aborts the request's signal, and stops nothing else.** With
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside
