@@ -22,7 +22,10 @@ class Sleepy extends DurableObject {
     const pair = new WebSocketPair();
     if (url.searchParams.has("standard")) {
       pair[1].accept(); // standard WebSocket: pins the object
-      pair[1].addEventListener("message", (e: any) => pair[1].send(`std:${e.data}`));
+      pair[1].addEventListener("message", (e: any) => {
+        if (e.data === "boom") throw new Error("boom in the object's listener");
+        pair[1].send(`std:${e.data}`);
+      });
     } else {
       this.ctx.acceptWebSocket(pair[1], ["t"]);
       pair[1].serializeAttachment({ name: url.searchParams.get("name") });
@@ -127,6 +130,22 @@ describe("P07i hibernation", () => {
     const closed = new Promise((r) => s.ws.addEventListener("close", r, { once: true }));
     s.ws.close();
     await closed;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await hibernateWhenIdle(rt)).toBe(1);
+  });
+
+  // statewalker/cellb.dev#599: an end its listener failed is CLOSED with no `close` event.
+  it("a standard WebSocket its listener failed pins the object no more", async () => {
+    const { rt, open } = setup();
+    const s = await open("standard=1");
+    s.ws.send("hi");
+    expect(await s.next()).toBe("std:hi");
+    expect(rt.hibernateIdle(0)).toBe(0);
+    const closed = new Promise<number>((r) =>
+      s.ws.addEventListener("close", (e) => r((e as CloseEvent).code), { once: true }),
+    );
+    s.ws.send("boom");
+    expect(await closed).toBe(1006);
     await new Promise((r) => setTimeout(r, 20));
     expect(await hibernateWhenIdle(rt)).toBe(1);
   });

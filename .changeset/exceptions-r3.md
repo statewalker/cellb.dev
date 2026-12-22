@@ -59,3 +59,21 @@ warning, once per event target, in the inspector of the Node process or thread i
 (statewalker/cellb.dev#601): `An event handler returned a promise that will be ignored…`, which
 a DevTools attached to `node --inspect` shows. Nothing is printed, as workerd prints it only
 under `--verbose`. A WebSocket's `on<type>` handler's return value counts as a listener's.
+
+A Worker's `new WebSocket(url)` client socket whose `message` listener throws is errored out as
+on workerd (statewalker/cellb.dev#599): an `error` event carries the exception, the socket is
+CLOSED without a `close` event, later sends and closes do nothing, and on Node its connection is
+dropped (the server sees 1006). `cellb serve` passes WebSocket closes as `workerd serve` does:
+an end its listener failed drops the client's connection (it was closed with 1000), a close
+without a code stays without one (1005), a client's 1001 or 1011 reaches the Worker's end as it
+came (the bridge threw an uncaught `InvalidAccessError` on it), and a client that goes away is
+a disconnect (1006). Sockets through celld's peer tunnel to an object on another node do the
+same.
+
+A request answered with a WebSocket is traced as workerd traces it (statewalker/cellb.dev#599):
+it lasts as long as the session, records no `http.response.status_code` (neither does the
+`fetch` span of a subrequest that asks for a WebSocket), and ends with outcome `exception` (the
+exception workerd reports, `Error: Network connection lost.`) when a listener of the Worker's
+own end failed it, `responseStreamDisconnected` when the client went away, else `ok`. A Durable
+Object whose standard WebSocket a listener failed can hibernate again (it stayed pinned, waiting
+for a `close` event that never comes).

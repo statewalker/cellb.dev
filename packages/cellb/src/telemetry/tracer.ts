@@ -55,6 +55,16 @@ export type InvocationEvent =
   | { type: "queue"; queueName: string; batchSize: number }
   | { type: "hibernatableWebSocket" };
 
+/**
+ * How an invocation that lasts beyond its handler's result ends (a request answered with a
+ * WebSocket lasts until the session does): its outcome, and the uncaught exception it reports.
+ */
+export interface InvocationEnd {
+  outcome: string;
+  /** Reported as the invocation's exception (an event of the root span and a log record). */
+  error?: unknown;
+}
+
 export interface InvocationOptions {
   /** `service.name`: the Worker's name. */
   service: string;
@@ -211,18 +221,35 @@ export class Telemetry {
   /**
    * Runs one invocation: `run` gets the invocation and returns the handler's result; `outcome`
    * reads from the result what the root span reports (a fetch's status). A thrown error is the
-   * invocation's exception: its outcome is `exception`, and the error is thrown on.
+   * invocation's exception: its outcome is `exception`, and the error is thrown on. When the
+   * invocation lasts beyond the result (a request answered with a WebSocket lasts as long as
+   * the session), `outcome` returns a promise of how it ends: the result is returned at once,
+   * and the invocation ends when the promise settles.
    */
   async invocation<T>(
     opts: InvocationOptions,
     run: (invocation: Invocation) => Promise<T>,
-    outcome?: (result: T, root: Attributes) => void,
+    outcome?: (result: T, root: Attributes) => void | Promise<InvocationEnd>,
   ): Promise<T> {
     const inv = new Invocation(this, opts);
     try {
       const result = await inv.runIn(inv.current, () => run(inv));
-      outcome?.(result, inv.rootAttributes);
-      inv.end("ok");
+      const later = outcome?.(result, inv.rootAttributes);
+      if (later)
+        later
+          .then(
+            (end) => {
+              if (end.error !== undefined) inv.exception(end.error);
+              inv.end(end.outcome);
+            },
+            (e) => {
+              inv.exception(e);
+              inv.end("exception");
+            },
+          )
+          // Nothing waits for it: what fails in the telemetry is not the Worker's.
+          .catch(() => {});
+      else inv.end("ok");
       return result;
     } catch (e) {
       inv.exception(e);
@@ -571,8 +598,13 @@ export function fetchSpanAttributes(req: Request): Attributes {
   return a;
 }
 
-/** The response's attributes of an outgoing `fetch`. */
-export function fetchResponseAttributes(res: Response, a: Attributes): void {
+/**
+ * The response's attributes of an outgoing `fetch`: none for a request asking for a WebSocket
+ * (`Upgrade: websocket`), whatever it is answered with, as workerd's api/http.c++ takes its
+ * WebSocket path there and tags nothing.
+ */
+export function fetchResponseAttributes(res: Response, a: Attributes, req?: Request): void {
+  if (req?.headers.get("upgrade")?.toLowerCase() === "websocket") return;
   a.push("http.response.status_code", res.status);
   const length = res.headers.get("content-length");
   if (length !== null && /^\d+$/.test(length)) a.push("http.response.body.size", Number(length));

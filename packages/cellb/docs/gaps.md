@@ -381,14 +381,20 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
   `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0, where workerd's are the
   place in the one module `workerd serve` bundles (`file:///bundle/index.js`, its lines after the
-  `require` banner it has esbuild add), which CellB's own bundles do not reproduce; a
-  `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
-  reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
-  when its listener throws, and `cellb serve` closes the client's connection with 1000 where
-  workerd drops it. Code a Worker Loader loads follows its own date and flags, as on workerd,
-  where it runs in an isolate and, on Node, in the project's realm; in a browser realm that runs
-  it without an isolate (no `isolateScript`) its listeners' exceptions are its loader's, at the
-  realm's global, and so are those of a Durable Object class it exports, on every host.
+  `require` banner it has esbuild add), which CellB's own bundles do not reproduce. A WebSocket
+  its listener fails is errored out as on workerd (an `error` event, CLOSED, no `close` event,
+  its connection dropped), except a browser's `new WebSocket(url)` client socket, whose
+  connection the browser cannot drop: CellB closes it with a close frame, which its server sees
+  as 1005, not 1006. `cellb serve` passes each close of a Worker's WebSocket as `workerd serve`
+  does, but for a code RFC 6455 reserves (1016–2999), which workerd sends and a client then
+  fails on, and which `ws` cannot send: the connection is dropped instead; and the Worker's end
+  gets its close's reply from CellB at once, not from the client. `fetch()` with
+  `Upgrade: websocket` to the internet fails on Node (`TypeError: fetch failed`), where workerd
+  answers with the server's `101` and its socket. Code a Worker Loader loads follows its own date
+  and flags, as on workerd, where it runs in an isolate and, on Node, in the project's realm; in
+  a browser realm that runs it without an isolate (no `isolateScript`) its listeners' exceptions
+  are its loader's, at the realm's global, and so are those of a Durable Object class it
+  exports, on every host.
 - **An event target's `on<type>` property is workerd's, but for a browser's own attributes and
   Node's order.** As on workerd, the `on<type>` property of any event target (`target.onfoo = fn`
   before `dispatchEvent(new Event("foo"))`, the global's `globalThis.onfoo`) is called: read
@@ -597,3 +603,7 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and
   binding spans ([cellb.dev#397](https://github.com/statewalker/cellb.dev/issues/397)), a trace continued on another node ([cellb.dev#398](https://github.com/statewalker/cellb.dev/issues/398)), hibernatable WebSocket events,
   dynamic Worker consoles, `cpu_time_ms` and any export from a browser ([cellb.dev#399](https://github.com/statewalker/cellb.dev/issues/399)).
+  A request answered with a WebSocket lasts as long as its session and ends `exception` or
+  `responseStreamDisconnected` as workerd's does, but for a hibernatable WebSocket, or one that
+  came from another realm or node (a loaded Worker's isolate, an object on another node): that
+  request ends when it answers, with `ok`.

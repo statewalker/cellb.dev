@@ -14,6 +14,7 @@ import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
 import { carryBodyLength } from "../ws/body-length.js";
 import { ignoreForSubrequests } from "../ws/request-signal.js";
+import { whenSessionEnds } from "../ws/server.js";
 import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
@@ -955,7 +956,9 @@ export class ObjectHost {
   /**
    * A 101 response whose server end was accepted with `accept()` (not acceptWebSocket)
    * holds a standard WebSocket: the object cannot hibernate until that socket closes —
-   * as on Cloudflare, only the hibernation API lets an object sleep with open sockets.
+   * as on Cloudflare, only the hibernation API lets an object sleep with open sockets. It is
+   * closed when its session ends, whichever way: an end its listener failed is CLOSED with no
+   * `close` event (statewalker/cellb.dev#599).
    */
   #pinIfStandardWebSocket(r: unknown): void {
     const server = (
@@ -963,14 +966,19 @@ export class ObjectHost {
     )?.webSocket?.peer;
     if (!server || server.hibernatable || !server.accepted) return;
     this.#pinned++;
+    const unpin = () => {
+      this.#pinned--;
+    };
+    // An end of another copy of the pair module (a bundle's own) unpins with its `close` event.
     // It returns nothing: a value would be warned about, as Worker code's (#601).
-    server.addEventListener(
-      "close",
-      () => {
-        this.#pinned--;
-      },
-      { once: true },
-    );
+    if (!whenSessionEnds(server, unpin))
+      server.addEventListener(
+        "close",
+        () => {
+          unpin();
+        },
+        { once: true },
+      );
   }
 
   /**

@@ -80,6 +80,12 @@ interface GuardOptions {
    * `propagate`, the exception is logged.
    */
   afterRuntimeDispatch?(target: EventTarget, event: Event, frame: Frame): void;
+  /**
+   * Whether the platform's dispatches on the target (its trusted events; on Node with
+   * `hostInternals`, those Node's own code makes) are dropped now: a client socket its listener
+   * failed, which workerd dispatches nothing more to.
+   */
+  dropsPlatformDispatches?(target: EventTarget): boolean;
 }
 
 const HostEventTarget = globalThis.EventTarget;
@@ -567,6 +573,12 @@ function guardedMethods(base: Base): {
     dispatchEvent(event) {
       // Not an event, or one being dispatched: the host's own TypeError or InvalidStateError.
       if (!(event instanceof Event) || dispatching.has(event)) return base.dispatch(this, event);
+      const options = targetOptions.get(this);
+      if (
+        options?.dropsPlatformDispatches?.(this) &&
+        (event.isTrusted || (!!options.hostInternals && calledFromNodeInternals()))
+      )
+        return !event.defaultPrevented;
       const a = ambientFor(this, event);
       const d = a?.dispatch ?? dispatchOf(this);
       const frame = a?.frame ?? new Frame(d, a?.policy ?? d.policy);

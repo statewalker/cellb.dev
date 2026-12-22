@@ -18,7 +18,7 @@ import {
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { closingAnswer } from "../ws/body-length.js";
-import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { answerOutcome, CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -36,7 +36,7 @@ import {
   type HostedFacets,
 } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
-import { inIoContext, newIoContext } from "./io-context.js";
+import { currentIoContext, type IoContext, inIoContext, newIoContext } from "./io-context.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
   CellOwnedElsewhereError,
@@ -1081,12 +1081,15 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           enumerable: true,
         });
       try {
+        // The request's own I/O context: a WebSocket end it accepts is its own (`answerOutcome`).
+        let io: IoContext | undefined;
         const call = async () => {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
-          const r = await inOwnIoContext(() =>
-            rejections(() => inStatelessEvent(() => handler(req, env, ctx))),
-          );
+          const r = await inOwnIoContext(() => {
+            io = currentIoContext();
+            return rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
+          });
           // A non-Response fails the request, as on workerd (its log says why), and so does
           // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
@@ -1105,7 +1108,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           ? await opts.telemetry.invocation(
               { service: opts.scriptName ?? "worker", event: { type: "fetch", request: req } },
               call,
-              (r, root) => root.push("http.response.status_code", r.status),
+              // A WebSocket answer: the request lasts as long as the session it started.
+              (r, root) => answerOutcome(r, root, io),
             )
           : await call();
       } catch (e) {

@@ -7,7 +7,7 @@ import { toAnotherNode } from "../core/handles.js";
 import { DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { deserialize, serialize } from "../v8/serialize.js";
-import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
+import { cellSocket, disconnect, offeredProtocols, passClose } from "../ws/cell-socket.js";
 import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { hostResponse, incomingRequest, wireReason } from "../ws/workers-fetch.js";
@@ -310,18 +310,38 @@ export async function bridgeUpgrade(
     });
     cell.onmessage = (ev: MessageEvent) =>
       client.send(ev.data instanceof ArrayBuffer ? Buffer.from(ev.data) : ev.data);
-    client.on("close", (code: number, reason: Buffer) =>
-      cell.close(
-        code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000,
-        reason.toString(),
-      ),
-    );
-    cell.onclose = (ev: CloseEvent) =>
-      client.close(
-        ev.code >= 1000 && ev.code !== 1005 && ev.code !== 1006 ? ev.code : 1000,
-        ev.reason,
-      );
+    // Each close passes as workerd serve passes it (statewalker/cellb.dev#599): the client's to
+    // the Worker's end as it came (passClose), and the Worker's end's to the client: a frame
+    // without a code goes without one (1005), an end that went away without a close frame (its
+    // listener failed it) drops the connection (1006).
+    client.on("close", (code: number, reason: Buffer) => passClose(cell, code, reason.toString()));
+    cell.onclose = (ev: CloseEvent) => closeAs(client, ev.code, ev.reason);
   });
+}
+
+/**
+ * Closes a `ws` connection as workerd closes the one an end it bridges closed with `code`
+ * (statewalker/cellb.dev#599): a frame without a code goes without one (1005), an end that went
+ * away without a close frame (its listener failed it, 1006) drops the connection.
+ */
+function closeAs(
+  ws: { close(code?: number, reason?: string): void; terminate(): void },
+  code: number,
+  reason: string,
+): void {
+  if (code === 1005) ws.close();
+  else if (wsSendsCode(code)) ws.close(code, reason);
+  // 1006, or a code RFC 6455 reserves (1016–2999, which workerd's end takes and sends as is,
+  // and a client fails the connection on): `ws` sends none of them, the connection fails here.
+  else ws.terminate();
+}
+
+/** The close codes `ws` puts in a close frame (its isValidStatusCode). */
+function wsSendsCode(code: number): boolean {
+  return (
+    (code >= 1000 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006) ||
+    (code >= 3000 && code <= 4999)
+  );
 }
 
 /**
@@ -849,11 +869,16 @@ export function celldPeers(opts: { store: ObjectStore; node: string }) {
         remote.on("message", (d: Buffer, isBinary: boolean) =>
           server.send(isBinary ? new Uint8Array(d) : d.toString()),
         );
-        const code = (c: number) => (c >= 1000 && c !== 1005 && c !== 1006 ? c : 1000);
+        // Each close passes as it was made, as between a Worker and its object on workerd
+        // (statewalker/cellb.dev#599): 1005 without a code, a dropped connection as a disconnect.
         server.addEventListener("close", (e) =>
-          remote.close(code((e as CloseEvent).code), (e as CloseEvent).reason),
+          closeAs(remote, (e as CloseEvent).code, (e as CloseEvent).reason),
         );
-        remote.on("close", (c: number, reason: Buffer) => server.close(code(c), reason.toString()));
+        remote.on("close", (c: number, reason: Buffer) => {
+          if (c === 1006) disconnect(server);
+          else if (c === 1005) server.close();
+          else server.close(c, reason.toString());
+        });
         return new CellsResponse(null, {
           status: 101,
           webSocket: client,

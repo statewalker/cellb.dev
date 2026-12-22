@@ -3,7 +3,7 @@
  * cluster port): platform-neutral, so a browser node uses it too.
  */
 import { createWebSocketClass } from "./client.js";
-import { type CfWebSocket, takeClientPort } from "./server.js";
+import { type CfWebSocket, DISCONNECTED, takeClientPort } from "./server.js";
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
@@ -48,4 +48,39 @@ export function cellSocket(
     port.close();
     throw error;
   }
+}
+
+/** What passing a close on needs of the package's port socket (its protected members). */
+interface PortSocketFrames {
+  readyState: number;
+  _post(frame: { t: "c"; code: number; reason: string }): void;
+  _startClose(code: number, reason: string): void;
+  _finish(code: number, reason: string, wasClean: boolean): void;
+}
+
+/**
+ * Closes `end` (either end of a socket over a port: a cell socket, a WebSocketPair end) as a
+ * connection that dropped without a close frame closes it on workerd: its peer is told so
+ * (close 1006, workerd's reason, unclean, no reply), and so are its own listeners.
+ */
+export function disconnect(end: object): void {
+  const socket = end as PortSocketFrames;
+  if (socket.readyState === 0 || socket.readyState === 3) return;
+  socket._post({ t: "c", code: 1006, reason: DISCONNECTED });
+  socket._finish(1006, DISCONNECTED, false);
+}
+
+/**
+ * Passes a far client's close on to the cell's end, as workerd serve passes it to the Worker's
+ * end (statewalker/cellb.dev#599): a close frame's code and reason as they came, 1005 for a
+ * frame without a code, and a connection that dropped without one (1006) as a disconnect. The
+ * standard `close()` takes no code but 1000 and 3000–4999 from an application, so the frame is
+ * sent below it.
+ */
+export function passClose(cell: WebSocket, code: number, reason: string): void {
+  // Not open yet: the end is told once it is (the package closes it with 1006).
+  if (cell.readyState === cell.CONNECTING) cell.close();
+  else if (code === 1006) disconnect(cell);
+  else if (cell.readyState === cell.OPEN)
+    (cell as unknown as PortSocketFrames)._startClose(code, code === 1005 ? "" : reason);
 }
