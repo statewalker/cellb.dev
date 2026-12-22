@@ -24,6 +24,11 @@ export interface WorkerGlobalsFlags {
    * unimplemented `importScripts` (workers-import-scripts.ts), else none.
    */
   importScripts: boolean;
+  /**
+   * `increase_websocket_message_size` (experimental): a WebSocketPair end takes messages of up
+   * to 128 MiB from the network, not 32 MiB (`CfWebSocket.maxMessageSize`).
+   */
+  largeWebSocketMessages: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
@@ -31,6 +36,7 @@ export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   autoReplyToClose: true,
   udpIngress: true,
   importScripts: false,
+  largeWebSocketMessages: false,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
@@ -39,6 +45,7 @@ export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags
     autoReplyToClose: webSocketFlagsOf(config).autoReplyToClose,
     udpIngress: socketFlagsOf(config).udpIngress,
     importScripts: !compatibilityFlagOn(config, "no_global_importscripts"),
+    largeWebSocketMessages: webSocketFlagsOf(config).largeMessages,
   };
 }
 

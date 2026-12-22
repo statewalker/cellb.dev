@@ -7,8 +7,13 @@ import { toAnotherNode } from "../core/handles.js";
 import { DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { deserialize, serialize } from "../v8/serialize.js";
-import { cellSocket, offeredProtocols } from "../ws/cell-socket.js";
-import { CellsResponse, type CfWebSocket, WebSocketPair } from "../ws/server.js";
+import { cellSocket, failCellSocket, offeredProtocols } from "../ws/cell-socket.js";
+import {
+  CellsResponse,
+  type CfWebSocket,
+  WEBSOCKET_MAX_MESSAGE_SIZE,
+  WebSocketPair,
+} from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { hostResponse, incomingRequest, wireReason } from "../ws/workers-fetch.js";
 
@@ -249,12 +254,6 @@ export interface CelldPeerServer {
 
 /** RFC 7230 `token`: what a subprotocol name may be. */
 
-/**
- * Answers a WebSocket upgrade on a Node server with a cell's 101: `open()` asks the runtime (a
- * Request with Upgrade), the cell's WebSocketPair end is bridged to the raw connection, framed
- * by `ws`. `failed` answers an error thrown by `open()`, `refused` an answer other than a 101
- * with a WebSocket, `broken` a 101 that cannot be bridged (default: as `failed`).
- */
 /** What bridgeUpgrade needs of a `ws` WebSocketServer (structural: the published declarations
  * must not need `@types/ws`). */
 export interface UpgradeServer {
@@ -267,8 +266,108 @@ export interface UpgradeServer {
   ): void;
 }
 
+/**
+ * Watches the frames a client sends on a socket (its raw bytes, before `ws` reads them) for those
+ * kj-http refuses by their header, in its order (http.c++ `receive()`): RSV2 or RSV3 set, RSV1 on
+ * a control or continuation frame, a control frame over 125 bytes, a payload larger than the
+ * room its message has left (`limit` less its earlier fragments; a control frame is counted
+ * against it, not taken from it), a continuation frame with no message to continue, a data
+ * frame while one is unfinished, a fragmented control frame. `refused` gets the first such frame
+ * (kj-http's close code and reason, and how many messages came before it), and the watch ends;
+ * so it does at a reserved opcode, which kj-http refuses only once it read the payload, and `ws`
+ * at once. Every frame kj-http refuses by its header, `ws` refuses too, but for one: a control
+ * frame larger than the room left (`ws` counts only data frames).
+ */
+function watchFrames(
+  limit: number,
+  refused: (code: number, reason: string, messages: number) => void,
+): (chunk: Buffer) => void {
+  const headLength = (h: Buffer) =>
+    h.length < 2 ? 2 : 2 + ({ 126: 2, 127: 8 }[h[1] & 0x7f] ?? 0) + (h[1] & 0x80 ? 4 : 0);
+  let head = Buffer.alloc(0);
+  let skip = 0;
+  let room = limit;
+  let fragmented = false;
+  let messages = 0;
+  let done = false;
+  return (chunk) => {
+    let at = 0;
+    while (!done && at < chunk.length) {
+      if (skip > 0) {
+        const n = Math.min(skip, chunk.length - at);
+        skip -= n;
+        at += n;
+        continue;
+      }
+      const take = Math.min(headLength(head) - head.length, chunk.length - at);
+      head = Buffer.concat([head, chunk.subarray(at, at + take)]);
+      at += take;
+      if (head.length < headLength(head)) continue;
+      const [first, second] = [head[0], head[1]];
+      const fin = (first & 0x80) !== 0;
+      const opcode = first & 0x0f;
+      const control = opcode >= 8;
+      const short = second & 0x7f;
+      const length =
+        short === 126
+          ? BigInt(head.readUInt16BE(2))
+          : short === 127
+            ? head.readBigUInt64BE(2)
+            : BigInt(short);
+      head = Buffer.alloc(0);
+      const refusal: [number, string] | undefined =
+        first & 0x30
+          ? [1002, "Received frame had RSV bits 2 or 3 set"]
+          : first & 0x40 && (control || opcode === 0)
+            ? [1002, "Received frame had RSV1 set on a control or continuation frame"]
+            : control && length > 125n
+              ? [1002, "Received control frame with payload larger than 125 bytes"]
+              : length > BigInt(room)
+                ? [1009, `Message is too large: ${length} > ${room}`]
+                : opcode === 0 && !fragmented
+                  ? [1002, "Unexpected continuation frame"]
+                  : !control && opcode !== 0 && fragmented
+                    ? [1002, "Missing continuation frame"]
+                    : control && !fin
+                      ? [1002, "Received fragmented control frame"]
+                      : undefined;
+      if (refusal) {
+        done = true;
+        refused(...refusal, messages);
+      } else if ((opcode > 2 && opcode < 8) || opcode > 10) done = true;
+      else {
+        skip = Number(length);
+        if (control) continue;
+        fragmented = !fin;
+        room = fin ? limit : room - skip;
+        if (fin) messages++;
+      }
+    }
+  };
+}
+
+/** The close code `ws` sent for a frame it refused (its `WS_ERR_*` code). */
+const refusalCode = (code: string | undefined): number =>
+  code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH" || code === "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"
+    ? 1009
+    : code === "WS_ERR_INVALID_UTF8"
+      ? 1007
+      : 1002;
+
+/**
+ * Answers a WebSocket upgrade on a Node server with a cell's 101: `open()` asks the runtime (a
+ * Request with Upgrade), the cell's WebSocketPair end is bridged to the raw connection, framed
+ * by `ws` (the server `wss` gives for the end's `maxMessageSize`, which it takes as its
+ * `maxPayload`). `failed` answers an error thrown by `open()`, `refused` an answer other than a
+ * 101 with a WebSocket, `broken` a 101 that cannot be bridged (default: as `failed`).
+ *
+ * A message larger than the end takes from the network is refused as kj-http refuses it: close
+ * 1009 `Message is too large: <frame> > <room left>` at the frame whose header goes past the
+ * limit, and the end fails with workerd's error (statewalker/cellb.dev#580); so does any other
+ * frame `ws` refuses, with its close code and description.
+ */
 export async function bridgeUpgrade(
-  wss: UpgradeServer,
+  wss: (maxPayload: number) => UpgradeServer,
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
@@ -289,6 +388,7 @@ export async function bridgeUpgrade(
     await refused(res);
     return;
   }
+  const limit = res.webSocket.maxMessageSize ?? WEBSOCKET_MAX_MESSAGE_SIZE;
   let cell: WebSocket;
   try {
     cell = cellSocket(res as Response & { webSocket: CfWebSocket }, protocols);
@@ -298,12 +398,45 @@ export async function bridgeUpgrade(
   }
   const pending: (string | ArrayBuffer)[] = [];
   let isOpen = false;
-  wss.handleUpgrade(req, socket, head, (client) => {
+  // A frame the socket refused fails the cell's end once the messages before it went there.
+  let failure: [code: number, description: string] | undefined;
+  const fail = (code: number, description: string) => {
+    if (failure) return;
+    failure = [code, description];
+    if (isOpen) failCellSocket(cell, code, description);
+  };
+  wss(limit).handleUpgrade(req, socket, head, (client) => {
+    // The watch sees each chunk before `ws` does: a frame kj-http refuses is closed at once,
+    // with its reason, and fails the end once `ws` has handed on the messages before it (it
+    // emits those of a chunk as it reads it), with no message after them. `ws` refuses the frame
+    // as well, with an error event of its own, and reads no more (but for a control frame
+    // larger than the room left, which it takes: the socket is ended then).
+    let refusal: { code: number; reason: string; messages: number } | undefined;
+    let messages = 0;
+    socket.prependListener(
+      "data",
+      watchFrames(limit, (code, reason, before) => {
+        refusal = { code, reason, messages: before };
+        client.close(code, reason);
+        setImmediate(() => {
+          fail(code, reason);
+          socket.end();
+        });
+      }),
+    );
+    client.on("error", (e: Error & { code?: string }) =>
+      refusal
+        ? fail(refusal.code, refusal.reason)
+        : fail(refusalCode(e.code), e.message.replace(/^Invalid WebSocket frame: /, "")),
+    );
     cell.onopen = () => {
       isOpen = true;
       for (const m of pending.splice(0)) cell.send(m);
+      if (failure) failCellSocket(cell, ...failure);
     };
     client.on("message", (data: Buffer, isBinary: boolean) => {
+      messages++;
+      if (refusal && messages > refusal.messages) return;
       const m = isBinary ? (new Uint8Array(data).buffer as ArrayBuffer) : data.toString();
       if (isOpen) cell.send(m);
       else pending.push(m);
@@ -311,10 +444,12 @@ export async function bridgeUpgrade(
     cell.onmessage = (ev: MessageEvent) =>
       client.send(ev.data instanceof ArrayBuffer ? Buffer.from(ev.data) : ev.data);
     client.on("close", (code: number, reason: Buffer) =>
-      cell.close(
-        code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000,
-        reason.toString(),
-      ),
+      refusal
+        ? fail(refusal.code, refusal.reason)
+        : cell.close(
+            code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000,
+            reason.toString(),
+          ),
     );
     cell.onclose = (ev: CloseEvent) =>
       client.close(
@@ -445,7 +580,16 @@ export async function startCelldPeerServer(opts: {
   // A tunneled WebSocket (celld: the client's own handshake crosses the tunnel and the owner
   // answers it): the cell's 101 + webSocket is bridged to the raw connection, framed by `ws`.
   const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
+  const servers = new Map<number, UpgradeServer>();
+  const wss = (maxPayload: number) => {
+    let server = servers.get(maxPayload);
+    if (!server) {
+      // Text that is not UTF-8 is taken, as kj-http takes it (a client's own frames, from celld).
+      server = new WebSocketServer({ noServer: true, maxPayload, skipUTF8Validation: true });
+      servers.set(maxPayload, server);
+    }
+    return server;
+  };
   inner.do.on("upgrade", async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const fail = (status: number, body: string, extra: Record<string, string> = {}) => {
       const lines = [

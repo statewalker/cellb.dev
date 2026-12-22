@@ -94,7 +94,7 @@ export const WebSocket = network
 /**
  * The project's `websocket_standard_binary_type`, `pedantic_wpt` and
  * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle), and its
- * `web_socket_auto_reply_to_close` ("cellb:globals-flags").
+ * `web_socket_auto_reply_to_close` and `increase_websocket_message_size` ("cellb:globals-flags").
  */
 export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
@@ -102,6 +102,7 @@ export const WebSocketPair = webSocketPairClass({
   reasonByteLimit: closeReasonByteLimit,
   autoReplyToClose: globalsFlags.autoReplyToClose,
   enhancedErrors,
+  largeMessages: globalsFlags.largeWebSocketMessages,
 });
 
 /**
