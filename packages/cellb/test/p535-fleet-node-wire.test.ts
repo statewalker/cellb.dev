@@ -23,7 +23,7 @@ import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as netServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
+import { brotliDecompressSync, createGzip, gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { WebSocket } from "ws";
@@ -1802,55 +1802,86 @@ describe("P573 an encoded event stream is flushed after each write, as workerd s
         }
       });
     });
-  it.each(targets)(
-    "%s",
+  /** The steps of the seven kinds of answer from the server `start` starts, checked. */
+  const flushed = async (start: () => Promise<{ port: number; close(): Promise<unknown> }>) => {
+    const target = await start();
+    try {
+      const kinds: [string, string][] = [
+        ["gzip", "text/event-stream"],
+        ["br", "text/event-stream"],
+        ["gzip", "Text/Event-Stream; charset=utf-8"],
+        ["gzip", "text/plain, text/event-stream"],
+        ["gzip", "text/event-stream, */*"],
+        ["gzip", "text/event-stream, text/plain"],
+        ["br", "text/plain"],
+      ];
+      const seen = await Promise.all(kinds.map(([enc, type]) => steps(target.port, enc, type)));
+      const gzipFlushed = [
+        ["1f8b0800000000000003", "4a492c49b452c8cf4be5e202000000ffff"],
+        ["000000ffff"],
+        ["4a01334bcaf3b9b800000000ffff"],
+        ["0300a20d4a3f16000000", ""],
+      ];
+      expect(
+        Object.fromEntries(kinds.map(([enc, type], i) => [`${enc} ${type}`, seen[i]])),
+      ).toEqual({
+        "gzip text/event-stream": gzipFlushed,
+        "br text/event-stream": [
+          ["050580646174613a206f6e650a0a"],
+          [],
+          ["500000405ae18dee4e11a24a04b66000"],
+          ["03", ""],
+        ],
+        "gzip Text/Event-Stream; charset=utf-8": gzipFlushed,
+        "gzip text/plain, text/event-stream": gzipFlushed,
+        "gzip text/event-stream, */*": gzipFlushed,
+        "gzip text/event-stream, text/plain": [
+          ["1f8b0800000000000003"],
+          [],
+          [],
+          ["4b492c49b452c8cf4be5e24a01334bcaf3b9b800a20d4a3f16000000", ""],
+        ],
+        "br text/plain": [[], [], [], ["850a80646174613a206f6e650a0a646174613a2074776f0a0a03", ""]],
+      });
+    } finally {
+      await target.close();
+    }
+  };
+  it.each(targets)("%s", (_, start) => flushed(start), 60_000);
+  // The chunks follow kj's writes, not the moment Node's zlib hands its output over: with its
+  // `data` events late (as they came on a loaded CI machine), each step's bytes still go as their
+  // own writes (statewalker/cellb.dev#573).
+  it.each(targets.slice(1))(
+    "%s, its compressor's events late",
     async (_, start) => {
-      const target = await start();
+      const proto = Object.getPrototypeOf(
+        Object.getPrototypeOf(Object.getPrototypeOf(createGzip())),
+      );
+      const own = Object.getOwnPropertyDescriptor(proto, "emit");
+      const emit = proto.emit;
+      // Every event of a compressor comes 20 ms late, in its order (a `data` after its `end`
+      // would be lost by a reader).
+      const queues = new WeakMap<object, Promise<void>>();
+      proto.emit = function (this: object, event: string, ...args: unknown[]) {
+        const before = queues.get(this) ?? Promise.resolve();
+        const late = () =>
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              try {
+                emit.call(this, event, ...args);
+              } finally {
+                resolve();
+              }
+            }, 20),
+          );
+        queues.set(this, before.then(late));
+        return true;
+      };
       try {
-        const kinds: [string, string][] = [
-          ["gzip", "text/event-stream"],
-          ["br", "text/event-stream"],
-          ["gzip", "Text/Event-Stream; charset=utf-8"],
-          ["gzip", "text/plain, text/event-stream"],
-          ["gzip", "text/event-stream, */*"],
-          ["gzip", "text/event-stream, text/plain"],
-          ["br", "text/plain"],
-        ];
-        const seen = await Promise.all(kinds.map(([enc, type]) => steps(target.port, enc, type)));
-        const gzipFlushed = [
-          ["1f8b0800000000000003", "4a492c49b452c8cf4be5e202000000ffff"],
-          ["000000ffff"],
-          ["4a01334bcaf3b9b800000000ffff"],
-          ["0300a20d4a3f16000000", ""],
-        ];
-        expect(
-          Object.fromEntries(kinds.map(([enc, type], i) => [`${enc} ${type}`, seen[i]])),
-        ).toEqual({
-          "gzip text/event-stream": gzipFlushed,
-          "br text/event-stream": [
-            ["050580646174613a206f6e650a0a"],
-            [],
-            ["500000405ae18dee4e11a24a04b66000"],
-            ["03", ""],
-          ],
-          "gzip Text/Event-Stream; charset=utf-8": gzipFlushed,
-          "gzip text/plain, text/event-stream": gzipFlushed,
-          "gzip text/event-stream, */*": gzipFlushed,
-          "gzip text/event-stream, text/plain": [
-            ["1f8b0800000000000003"],
-            [],
-            [],
-            ["4b492c49b452c8cf4be5e24a01334bcaf3b9b800a20d4a3f16000000", ""],
-          ],
-          "br text/plain": [
-            [],
-            [],
-            [],
-            ["850a80646174613a206f6e650a0a646174613a2074776f0a0a03", ""],
-          ],
-        });
+        await flushed(start);
       } finally {
-        await target.close();
+        if (own) Object.defineProperty(proto, "emit", own);
+        else delete proto.emit;
       }
     },
     60_000,

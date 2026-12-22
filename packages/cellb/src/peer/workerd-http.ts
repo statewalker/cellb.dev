@@ -297,6 +297,12 @@ function isEventStream(value: string | undefined): boolean {
 const KJ_BUFFER = { gzip: 16_384, br: 8_192 } as const;
 
 /**
+ * Room in a compressor's readable side for all a call gives, so that its callback never waits
+ * (Node's Transform option, which its zlib types do not list).
+ */
+const ROOM = { readableHighWaterMark: 2 ** 30 };
+
+/**
  * `body` compressed as workerd's server compresses an event stream (`FlushCompressionAfterWrite`):
  * each chunk written to kj's compressor, then flushed (`Z_SYNC_FLUSH`, `BROTLI_OPERATION_FLUSH`),
  * an empty chunk too, and what each of those steps gives sent as chunks of at most kj's buffer;
@@ -332,43 +338,45 @@ function flushedEncodedBody(
         };
       })();
   let codec: Gzip | BrotliCompress | undefined;
-  let output: Buffer[] = [];
-  const open = () => {
-    const z =
-      encoding === "gzip"
-        ? createGzip({ chunkSize: KJ_BUFFER.gzip })
-        : createBrotliCompress({
-            chunkSize: KJ_BUFFER.br,
-            params: {
-              [zlibConstants.BROTLI_PARAM_QUALITY]: 5,
-              [zlibConstants.BROTLI_PARAM_LGWIN]: 19,
-            },
-          });
-    z.on("data", (b: Buffer) => output.push(b));
-    return z;
-  };
-  /** One step's output, as kj writes it: pieces of at most its buffer. */
-  const taken = () => {
-    const bytes = Buffer.concat(output);
-    output = [];
-    const pieces: Uint8Array[] = [];
-    for (let at = 0; at < bytes.length; at += KJ_BUFFER[encoding])
-      pieces.push(bytes.subarray(at, at + KJ_BUFFER[encoding]));
-    return pieces;
-  };
-  /** What one call into the compressor gives, `run` calling `done` once it is through. */
+  const open = () =>
+    // Read in paused mode (`read()` once each call is through), with room for all its output:
+    // what a call gives is in the stream's buffer when its callback runs, whenever Node's `data`
+    // events would have come.
+    encoding === "gzip"
+      ? createGzip({ chunkSize: KJ_BUFFER.gzip, ...ROOM })
+      : createBrotliCompress({
+          chunkSize: KJ_BUFFER.br,
+          ...ROOM,
+          params: {
+            [zlibConstants.BROTLI_PARAM_QUALITY]: 5,
+            [zlibConstants.BROTLI_PARAM_LGWIN]: 19,
+          },
+        });
+  /**
+   * What one call into the compressor gives (a write, a flush, the finish), as kj writes it: kj's
+   * `pump` writes the output of each `deflate()` or `BrotliEncoderCompressStream()` call, which
+   * fills its buffer before the next, so the call's output cut at its buffer's size.
+   */
   const step = (z: Gzip | BrotliCompress, run: (done: (e?: Error | null) => void) => void) =>
     new Promise<Uint8Array[]>((resolve, reject) => {
       const failed = (e: Error) => reject(e);
       z.once("error", failed);
       run((e) => {
         z.off("error", failed);
-        if (e) reject(e);
-        else resolve(taken());
+        if (e) return reject(e);
+        const output: Buffer[] = [];
+        for (let b: Buffer | null = z.read(); b !== null; b = z.read()) output.push(b);
+        const bytes = Buffer.concat(output);
+        const pieces: Uint8Array[] = [];
+        for (let at = 0; at < bytes.length; at += KJ_BUFFER[encoding])
+          pieces.push(bytes.subarray(at, at + KJ_BUFFER[encoding]));
+        resolve(pieces);
       });
     });
   const flush =
     encoding === "gzip" ? zlibConstants.Z_SYNC_FLUSH : zlibConstants.BROTLI_OPERATION_FLUSH;
+  const finish =
+    encoding === "gzip" ? zlibConstants.Z_FINISH : zlibConstants.BROTLI_OPERATION_FINISH;
   return new ReadableStream<Uint8Array>({
     // A pull that enqueues nothing is not called again: it reads on until a step gives bytes.
     async pull(ctl) {
@@ -376,9 +384,11 @@ function flushedEncodedBody(
         const r = await reader.read();
         if (r.done) {
           const z = codec;
-          if (z)
-            for (const piece of await step(z, (done) => z.once("end", () => done()).end()))
+          if (z) {
+            for (const piece of await step(z, (done) => z.flush(finish, () => done())))
               ctl.enqueue(piece);
+            z.destroy();
+          }
           ctl.close();
           return;
         }
