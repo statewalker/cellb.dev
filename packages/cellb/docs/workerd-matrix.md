@@ -187,7 +187,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-encoded-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
-| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); Chromium: In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md) |
+| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); Chromium, bundled projects: In a browser, code a Worker Loader loads from Blob URLs (a bundled project's; a site serves it through its module server) reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |

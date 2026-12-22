@@ -380,8 +380,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
     `eval`. Such code's `Response` takes no `encodeBody` either: an answer it makes with
     `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
-    (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
-    site, and on Node code a Worker Loader loads, have workerd's.
+    (`fetcher-encoded-loader`, pinned for bundled projects in Chromium). A project's own code,
+    code loaded through a site, and on Node code a Worker Loader loads, have workerd's.
 - **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
   On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a

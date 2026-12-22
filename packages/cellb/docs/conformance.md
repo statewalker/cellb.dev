@@ -260,8 +260,9 @@ differently. The workerd test configuration (`.wd-test`) is translated by hand i
   the marker must be removed. Chromium skips the scenario. The current list is in [Gaps](gaps.md).
 - **`conformance/workerd-serve-differs.ts`** pins what P73 finds different from `workerd serve`,
   the same way (`it.fails`).
-- **`browserGap` and `siteGap`** mark a difference in browsers only, or on in-browser sites only:
-  Chromium expects the scenario to fail there.
+- **`browserGap`, `siteGap` and `bundleGap`** mark a difference in browsers only, on in-browser
+  sites only, or only for bundled projects in a browser (whose Worker Loader code is loaded from
+  Blob URLs): Chromium expects the scenario to fail there.
 
 ## WebSockets are compared with the host's own
 

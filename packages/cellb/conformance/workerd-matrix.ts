@@ -235,7 +235,11 @@ export function renderMatrix(): string {
         : differs[name]
           ? `differs: ${cell(differs[name])}`
           : "alike";
-      const gap = s.browserGap ? `; Chromium: ${cell(s.browserGap)}` : "";
+      const gap = s.browserGap
+        ? `; Chromium: ${cell(s.browserGap)}`
+        : s.bundleGap
+          ? `; Chromium, bundled projects: ${cell(s.bundleGap)}`
+          : "";
       lines.push(`| ${feature} | \`${name}\` | ${vs} | ${judgeOf(s)}${gap} |`);
     }
   }

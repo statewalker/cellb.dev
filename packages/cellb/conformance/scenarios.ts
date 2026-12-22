@@ -59,6 +59,13 @@ export interface Scenario {
    */
   siteGap?: string;
   /**
+   * A difference only where a Worker Loader's code is loaded from Blob URLs, as for a bundled
+   * project in a browser (e2e-browser/celld-projects.spec.ts, the site's example pages): expected
+   * to fail there. A site serves loaded code through its module server, which gives it workerd's
+   * globals, so site-projects.spec.ts judges it as usual.
+   */
+  bundleGap?: string;
+  /**
    * Whose recording cellb must match: the real `workerd serve`'s (`golden-workerd-serve/`,
    * record-workerd-serve.ts), or, for a project `workerd serve` cannot run (Worker Loaders,
    * service bindings), workerd's through Miniflare (`golden-workerd/`, record-workerd.ts). Without
@@ -960,8 +967,8 @@ export const scenarios: Record<string, Scenario> = {
     project: "fetcher-redirects-services",
     steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
     judge: "workerd",
-    browserGap:
-      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
+    bundleGap:
+      "In a browser, code a Worker Loader loads from Blob URLs (a bundled project's; a site serves it through its module server) reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
