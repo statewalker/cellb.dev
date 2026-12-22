@@ -59,6 +59,7 @@ many answer as workerd does.
 | Containers | not in `wrangler.json` | experimental: `ctx.container` on Wasmer or Lifo (`@statewalker/cellb-containers`), reported in `unsupported` without either ([Containers](packages/cellb/docs/services/containers.md)) | experimental, in workers | `packages/containers` tests and Chromium e2e, [`packages/containers/examples/python`](packages/containers/examples/python) |
 | Telemetry (OTLP traces and logs) | supported (`WORKERD_OTEL=1`: experimental) | yes, workerd's requests and rows | no export | `p93-telemetry-otlp` (a recording of workerd 1.20261217.1) |
 | Agent frameworks: Flue, pi, opencode | not run on it | yes, offline against a fake model | Flue | [`examples/flue`](examples/flue), [`examples/agents`](examples/agents) |
+| Agent server: CamelRun | yes, checked by hand | yes, offline; `bash` needs its own daemon | yes after 0.30.0, without `bash` | [`examples/camelrun`](examples/camelrun) |
 
 The workerd column is its README's status (1.20261217.1); "experimental" needs `workerd serve
 --experimental`. Every scenario, by feature, is in the
@@ -81,6 +82,8 @@ examples/flue/         a Flue agent app (Cloudflare target, Agents SDK) on cellb
 examples/agents/       pi and opencode in Durable Objects on cellb, against the fake model
 examples/cloudflare-os/  Cloudflare OS offline on workerd and on cellb (gadget exports to PDF): a scripted model, Cloudflare
                        Access and AI Gateway stand-ins, and the cellb gaps it meets
+examples/camelrun/     CamelRun, a self-hosted agent API (agents, tools, schedules, Anthropic's SDK), offline on cellb in
+                       Node and Chromium
 examples/lunora/       Lunora's todo-app (built for Lunora's celld target) on cellb in Node and Chromium, and
                        Lunora's celld conformance run on cellb
 examples/tesseract-ocr/  Tesseract OCR and PDF → PortableText in Durable Objects (wasm modules, alarms as a

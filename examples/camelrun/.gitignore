@@ -1,0 +1,5 @@
+.camelrun
+.work
+browser/public/app
+test-results
+playwright-report
