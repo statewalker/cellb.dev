@@ -41,13 +41,27 @@ function hostnameOf(address: Address): string | undefined {
 
 const OWN = Symbol("cellb.refusedSocket");
 
+/** workerd's `Socket` as a refused `connect()` gives it: its members (`socketClass`). */
+export interface RefusedSocket {
+  readonly readable: ReadableStream;
+  readonly writable: WritableStream;
+  readonly closed: Promise<never>;
+  readonly opened: Promise<never>;
+  readonly upgraded: boolean;
+  readonly secureTransport: string;
+  /** With udp_ingress only: always "tcp". */
+  readonly protocol?: string;
+  close(): Promise<void>;
+  startTls(): never;
+}
+
 /**
  * workerd's `Socket` for an address its internet service refuses: `opened` and `closed` reject
  * with workerd's error and its streams are errored. Its members are its prototype's, as workerd's,
  * and with `udpIngress` that prototype has `protocol` too (workerd's `isUdpIngressEnabled`; the
  * `protocol` option is ignored without udp_egress, so it is always "tcp").
  */
-function socketClass(udpIngress: boolean) {
+function socketClass(udpIngress: boolean): new (own?: unknown) => RefusedSocket {
   class Socket {
     #opened: Promise<never>;
     #closed: Promise<never>;
@@ -116,7 +130,7 @@ function socketClass(udpIngress: boolean) {
 const socketClasses = [socketClass(false), socketClass(true)] as const;
 
 /** A socket that never opens: workerd's for an address its internet service refuses. */
-function refusedSocket(flags: SocketFlags) {
+function refusedSocket(flags: SocketFlags): RefusedSocket {
   return new socketClasses[flags.udpIngress ? 1 : 0](OWN);
 }
 
@@ -125,7 +139,7 @@ export function connectWithin(
   network: WorkerNetwork,
   flags: SocketFlags = NEW_PROJECT_SOCKET_FLAGS,
 ) {
-  return function connect(address: Address, _options?: unknown) {
+  return function connect(address: Address, _options?: unknown): RefusedSocket {
     const host = hostnameOf(address);
     const known = host === undefined ? undefined : knownAddresses(host);
     if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket(flags);
@@ -139,7 +153,7 @@ const defaultNetwork = workerNetwork();
  * `connect()` of this realm's Worker code: the network and socket flags its host set, else public
  * addresses only and a new project's flags.
  */
-export function connect(address: Address, options?: unknown) {
+export function connect(address: Address, options?: unknown): RefusedSocket {
   const realm = globalThis as Record<symbol, unknown>;
   const network = realm[REALM_NETWORK] as WorkerNetwork | undefined;
   const flags = realm[REALM_SOCKET_FLAGS] as SocketFlags | undefined;

@@ -13,13 +13,16 @@ condition = "AND"
 paths = ['''^packages/cellb/scripts/interop-env\.sh$''']
 regexes = ['''rustfsadmin:rustfssecret''']
 
-# packages/containers/test/lifo-websocket.test.ts sends a WebSocket handshake by hand; its
-# Sec-WebSocket-Key is the sample nonce of RFC 6455 section 1.3 (base64 of "the sample nonce"),
-# a public example value that guards nothing.
+# packages/containers/test/lifo-websocket.test.ts and packages/cellb/test/p535-fleet-node-wire.test.ts
+# send a WebSocket handshake by hand; its Sec-WebSocket-Key is the sample nonce of RFC 6455
+# section 1.3 (base64 of "the sample nonce"), a public example value that guards nothing.
 [[allowlists]]
 description = "RFC 6455's sample Sec-WebSocket-Key in a WebSocket test"
 condition = "AND"
-paths = ['''^packages/containers/test/lifo-websocket\.test\.ts$''']
+paths = [
+  '''^packages/containers/test/lifo-websocket\.test\.ts$''',
+  '''^packages/cellb/test/p535-fleet-node-wire\.test\.ts$''',
+]
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
 
 # packages/cellb/test/p534-cache-workerd.test.ts checks the Cache API's entry names: workerd names a

@@ -1586,7 +1586,10 @@ type MarkedFetch = typeof fetch & { [HOST_NETWORK_FETCH]?: boolean; [WORKERS_FET
  * as "manual", and a redirect answered to it is refused with workerd's error (the host's own
  * would be its "fetch failed"). Wrapping twice changes nothing.
  */
-export function workersFetch(base: typeof fetch, policy: RedirectPolicy = {}): typeof fetch {
+export function workersFetch(
+  base: typeof globalThis.fetch,
+  policy: RedirectPolicy = {},
+): typeof globalThis.fetch {
   const Self = requestClassOf(policy);
   const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
   const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;
