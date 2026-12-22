@@ -5,6 +5,7 @@ import {
   routeDynamicImports,
 } from "../bindings/module-registry.js";
 import {
+  commonJsRequireOf,
   compileWasmModules,
   type LogSink,
   loadedCompat,
@@ -123,6 +124,7 @@ export function browserModuleLoader(
     // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves
     // against this load's modules at run time (module-registry.ts).
     const names = new Set(Object.keys(code.modules));
+    const require = commonJsRequireOf(code);
     const importsKey = `i${Math.random().toString(36).slice(2)}`;
     const g = globalThis as Record<string, unknown>;
     g.__cellsImports ??= {};
@@ -167,7 +169,7 @@ export function browserModuleLoader(
     const source = (name: string) => {
       const m = code.modules[name];
       if (m === undefined) throw new Error(`Worker Loader: module "${name}" not found`);
-      return moduleText(m, name, names);
+      return moduleText(m, name, names, require);
     };
     const urlOf = (name: string): string => {
       const known = urls.get(name);

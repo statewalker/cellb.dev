@@ -1,0 +1,118 @@
+// Modules of code a Worker Loader loads, by that code's own compatibility date and flags
+// (statewalker/cellb.dev#274): what a CommonJS module's `require()` gives of an ES module, a
+// CommonJS one, text, JSON and data (api/commonjs.c++, jsg/modules.c++'s `requireImpl` and
+// jsg/modules-new.c++'s `maybeUnwrapDefault`), and the errors of what it cannot find; and the
+// loaded Worker's own `Cloudflare` global and each module's own `import.meta`.
+
+// What a value is, as JSON can say it.
+const DESCRIBE = `(v) => {
+  if (v === undefined) return "undefined";
+  if (typeof v !== "object" || v === null) return typeof v;
+  return {
+    keys: Reflect.ownKeys(v).map(String),
+    tag: Object.prototype.toString.call(v),
+    prototype: Object.getPrototypeOf(v) === null ? null : "object",
+    kind: v.kind,
+  };
+}`;
+
+const REQUIRING = `
+const describe = ${DESCRIBE};
+const attempt = (f) => {
+  try {
+    const v = f();
+    return typeof v === "string" ? v : describe(v);
+  } catch (e) {
+    return e.name + ": " + e.message;
+  }
+};
+// A specifier known only when the code runs.
+const computed = (spec) => require(spec);
+const noDefault = require("./esm-no-default.js");
+module.exports = {
+  esmDefault: describe(require("./esm-default.js")),
+  esmUnwrap: describe(require("./esm-unwrap.js")),
+  esmModuleExports: describe(require("./esm-module-exports.js")),
+  esmNoDefault: describe(noDefault),
+  // The same value each time, and whether it can be changed.
+  esmNoDefaultAgain: require("./esm-no-default.js") === noDefault,
+  esmNoDefaultWritable: attempt(() => {
+    noDefault.named = 5;
+    return noDefault.named === 5 ? "written" : "kept";
+  }),
+  nested: describe(require("./lib/nested.js")),
+  text: describe(require("./t.txt")),
+  json: describe(require("./j.json")),
+  data: attempt(() => {
+    const v = require("./b.bin");
+    return v instanceof ArrayBuffer ? "ArrayBuffer" : v;
+  }),
+  commonJs: describe(require("./k.cjs")),
+  missing: attempt(() => require("./missing.js")),
+  bare: attempt(() => require("lodash")),
+  outside: attempt(() => require("../outside.js")),
+  absolute: attempt(() => require("/abs.js")),
+  unknownNode: attempt(() => require("node:nope")),
+  unknownCloudflare: attempt(() => require("cloudflare:nope")),
+  computedMissing: attempt(() => computed("./also-missing.js")),
+  computedOutside: attempt(() => computed("../../far.js")),
+  computedListed: attempt(() => computed("./esm-default.js")),
+};
+`;
+
+const MAIN = `
+import report from "./requiring.cjs";
+export default {
+  fetch() {
+    return Response.json(report);
+  },
+};
+`;
+
+const requireCode = (compatibilityDate, compatibilityFlags = []) => ({
+  compatibilityDate,
+  compatibilityFlags,
+  mainModule: "main.js",
+  modules: {
+    "main.js": MAIN,
+    "requiring.cjs": { cjs: REQUIRING },
+    "esm-default.js": `export default { kind: "default" }; export const named = 1;`,
+    "esm-unwrap.js": `export default { kind: "unwrapped" }; export const __cjsUnwrapDefault = true;`,
+    "esm-module-exports.js": `const exported = { kind: "module.exports" }; export { exported as "module.exports" }; export default { kind: "default" };`,
+    "esm-no-default.js": `export const named = 2;`,
+    "lib/nested.js": `export default { kind: "nested" };`,
+    "t.txt": { text: "hello" },
+    "j.json": { json: { a: 1 } },
+    "b.bin": { data: new Uint8Array([1, 2]) },
+    "k.cjs": { cjs: `module.exports = { kind: "commonjs" }; exports.extra = 1;` },
+  },
+});
+
+const CASES = {
+  // new_module_registry, nodejs_compat and require_returns_default_export by date.
+  new: ["2026-12-17"],
+  // The legacy registry: export_commonjs_default and require_returns_default_export.
+  legacy: ["2026-11-16"],
+  // require_returns_default_export without export_commonjs_default: a copy of a namespace.
+  "legacy-copy": ["2026-11-16", ["export_commonjs_namespace"]],
+  // Neither: namespaces.
+  old: ["2022-01-01"],
+  // export_commonjs_default alone.
+  early: ["2025-01-01"],
+  // The new registry reads neither flag.
+  "new-namespace": ["2026-12-17", ["export_commonjs_namespace", "require_returns_namespace"]],
+};
+
+export default {
+  async fetch(request, env) {
+    const [, what, name] = new URL(request.url).pathname.split("/");
+    const c = CASES[name];
+    if (what !== "require" || !c) return new Response("not found", { status: 404 });
+    try {
+      const worker = env.LOADER.get(`${what}-${name}`, () => requireCode(...c));
+      return await worker.getEntrypoint().fetch(request);
+    } catch (e) {
+      return new Response(`${e.name}: ${e.message}`, { status: 500 });
+    }
+  },
+};

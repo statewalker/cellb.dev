@@ -9,9 +9,9 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
 **138 of 142** scenarios `workerd serve` records get the same answers from CellB.
-19 more cannot be recorded by `workerd serve` (it refuses a field of their
+20 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 52 | 49 | 47 | 2 | 3 |
+| Workers (stateless handlers) | 53 | 49 | 47 | 2 | 4 |
 
 ## By scenario
 
@@ -158,6 +158,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `wd-loader-require` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |

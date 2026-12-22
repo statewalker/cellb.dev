@@ -1,4 +1,5 @@
 import {
+  commonJsRequireOf,
   type LogSink,
   type ModuleLoader,
   moduleText,
@@ -137,11 +138,22 @@ export const ESM_HEADER = "x-cellb-esm";
  * Stores one module of loaded code on the site (PUT /loaded-src/<id>/<name>). Source goes
  * through webrun-modules; a text, json or wasm entry is stored as the ESM that wraps it.
  */
-export function putLoadedModule(url: string, m: WorkerCode["modules"][string]): Promise<Response> {
+export function putLoadedModule(
+  url: string,
+  m: WorkerCode["modules"][string],
+  code?: WorkerCode,
+): Promise<Response> {
   const wrapped = typeof m === "object" && !("js" in m) && !("esModule" in m);
+  // The module's name in the code: the URL's path after the code's directory.
+  const name = code
+    ? (Object.keys(code.modules).find((n) => code.modules[n] === m && url.endsWith(`/${n}`)) ??
+      url.slice(url.lastIndexOf("/") + 1))
+    : url.slice(url.lastIndexOf("/") + 1);
   return fetch(url, {
     method: "PUT",
-    body: moduleText(m, url.slice(url.lastIndexOf("/") + 1)),
+    body: code
+      ? moduleText(m, name, new Set(Object.keys(code.modules)), commonJsRequireOf(code))
+      : moduleText(m, name),
     headers: wrapped ? { [ESM_HEADER]: "1" } : {},
   });
 }
@@ -156,7 +168,7 @@ export function siteModuleLoader(baseUrl: string): ModuleLoader {
   return async (id: string, code: WorkerCode, logs?: LogSink) => {
     const dir = encodeURIComponent(id);
     for (const [name, m] of Object.entries(code.modules)) {
-      const res = await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m);
+      const res = await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m, code);
       if (!res.ok) throw new Error(`Worker Loader: cannot store ${id}/${name}: ${res.status}`);
     }
     const outbound = outboundFetch(code);

@@ -21,6 +21,7 @@ import {
   RESOLVE_MODULE_NAME_SOURCE,
 } from "../bindings/module-registry.js";
 import {
+  commonJsRequireOf,
   compileWasmModules,
   type LogSink,
   loadedCompat,
@@ -153,7 +154,9 @@ export default new Proxy(real.default, {
 function moduleTexts(code: WorkerCode): Record<string, string> {
   const texts: Record<string, string> = {};
   const names = new Set(Object.keys(code.modules));
-  for (const [name, m] of Object.entries(code.modules)) texts[name] = moduleText(m, name, names);
+  const require = commonJsRequireOf(code);
+  for (const [name, m] of Object.entries(code.modules))
+    texts[name] = moduleText(m, name, names, require);
   return texts;
 }
 

@@ -618,6 +618,15 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
     judge: "workerd",
   },
+  // What `require()` in a loaded Worker's CommonJS module gives, and its errors, by the loaded
+  // code's own date and flags (statewalker/cellb.dev#562).
+  "wd-loader-require": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "legacy-copy", "old", "early", "new-namespace"].map((c) => ({
+      path: `/require/${c}`,
+    })),
+    judge: "workerd",
+  },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
     // A D1 bookmark is the time (12 hex digits) and a count.

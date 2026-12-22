@@ -55,7 +55,7 @@ export function browserIsolatedLoader(opts: {
       const base = opts.siteBaseUrl.endsWith("/") ? opts.siteBaseUrl : `${opts.siteBaseUrl}/`;
       const dir = encodeURIComponent(`isolate-${id}`);
       for (const [name, m] of Object.entries(code.modules)) {
-        await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m);
+        await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m, code);
       }
       return {
         url: `${base}loaded/${dir}/~/${code.mainModule}`,

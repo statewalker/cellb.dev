@@ -1,0 +1,385 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /require/new",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": {
+          "keys": ["named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "kept",
+        "nested": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "text": "string",
+        "json": {
+          "keys": ["a"],
+          "tag": "[object Object]",
+          "prototype": "object"
+        },
+        "data": "ArrayBuffer",
+        "commonJs": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "commonjs"
+        },
+        "missing": "Error: Module not found: ./missing.js",
+        "bare": "Error: Module not found: lodash",
+        "outside": "Error: Module not found: ../outside.js",
+        "absolute": "Error: Module not found: /abs.js",
+        "unknownNode": "Error: Module not found: node:nope",
+        "unknownCloudflare": "Error: Module not found: cloudflare:nope",
+        "computedMissing": "Error: Module not found: ./also-missing.js",
+        "computedOutside": "Error: Module not found: ../../far.js",
+        "computedListed": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        }
+      }
+    },
+    {
+      "request": "GET /require/legacy",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": "undefined",
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "TypeError: Cannot set properties of undefined (setting 'named')",
+        "nested": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "nested"
+        },
+        "text": "string",
+        "json": {
+          "keys": ["a"],
+          "tag": "[object Object]",
+          "prototype": "object"
+        },
+        "data": "ArrayBuffer",
+        "commonJs": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "commonjs"
+        },
+        "missing": "Error: No such module \"missing.js\".",
+        "bare": "Error: No such module \"lodash\".",
+        "outside": "TypeError: Invalid module specifier \"../outside.js\".",
+        "absolute": "Error: No such module \"abs.js\".",
+        "unknownNode": "Error: No such module \"node:nope\".",
+        "unknownCloudflare": "Error: No such module \"cloudflare:nope\".",
+        "computedMissing": "Error: No such module \"also-missing.js\".",
+        "computedOutside": "TypeError: Invalid module specifier \"../../far.js\".",
+        "computedListed": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        }
+      }
+    },
+    {
+      "request": "GET /require/legacy-copy",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": {
+          "keys": ["named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "written",
+        "nested": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "nested"
+        },
+        "text": "string",
+        "json": {
+          "keys": ["a"],
+          "tag": "[object Object]",
+          "prototype": "object"
+        },
+        "data": "ArrayBuffer",
+        "commonJs": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "commonjs"
+        },
+        "missing": "Error: No such module \"missing.js\".",
+        "bare": "Error: No such module \"lodash\".",
+        "outside": "TypeError: Invalid module specifier \"../outside.js\".",
+        "absolute": "Error: No such module \"abs.js\".",
+        "unknownNode": "Error: No such module \"node:nope\".",
+        "unknownCloudflare": "Error: No such module \"cloudflare:nope\".",
+        "computedMissing": "Error: No such module \"also-missing.js\".",
+        "computedOutside": "TypeError: Invalid module specifier \"../../far.js\".",
+        "computedListed": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        }
+      }
+    },
+    {
+      "request": "GET /require/old",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": {
+          "keys": ["named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "kept",
+        "nested": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "text": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "json": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "data": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "commonJs": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "missing": "Error: No such module \"missing.js\".",
+        "bare": "Error: No such module \"lodash\".",
+        "outside": "TypeError: Invalid module specifier \"../outside.js\".",
+        "absolute": "Error: No such module \"abs.js\".",
+        "unknownNode": "Error: No such module \"node:nope\".",
+        "unknownCloudflare": "Error: No such module \"cloudflare:nope\".",
+        "computedMissing": "Error: No such module \"also-missing.js\".",
+        "computedOutside": "TypeError: Invalid module specifier \"../../far.js\".",
+        "computedListed": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        }
+      }
+    },
+    {
+      "request": "GET /require/early",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": "undefined",
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "TypeError: Cannot set properties of undefined (setting 'named')",
+        "nested": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "nested"
+        },
+        "text": "string",
+        "json": {
+          "keys": ["a"],
+          "tag": "[object Object]",
+          "prototype": "object"
+        },
+        "data": "ArrayBuffer",
+        "commonJs": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "commonjs"
+        },
+        "missing": "Error: No such module \"missing.js\".",
+        "bare": "Error: No such module \"lodash\".",
+        "outside": "TypeError: Invalid module specifier \"../outside.js\".",
+        "absolute": "Error: No such module \"abs.js\".",
+        "unknownNode": "Error: No such module \"node:nope\".",
+        "unknownCloudflare": "Error: No such module \"cloudflare:nope\".",
+        "computedMissing": "Error: No such module \"also-missing.js\".",
+        "computedOutside": "TypeError: Invalid module specifier \"../../far.js\".",
+        "computedListed": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "default"
+        }
+      }
+    },
+    {
+      "request": "GET /require/new-namespace",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "esmDefault": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmUnwrap": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "unwrapped"
+        },
+        "esmModuleExports": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "module.exports"
+        },
+        "esmNoDefault": {
+          "keys": ["named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "esmNoDefaultAgain": true,
+        "esmNoDefaultWritable": "kept",
+        "nested": {
+          "keys": ["default", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        },
+        "text": "string",
+        "json": {
+          "keys": ["a"],
+          "tag": "[object Object]",
+          "prototype": "object"
+        },
+        "data": "ArrayBuffer",
+        "commonJs": {
+          "keys": ["kind"],
+          "tag": "[object Object]",
+          "prototype": "object",
+          "kind": "commonjs"
+        },
+        "missing": "Error: Module not found: ./missing.js",
+        "bare": "Error: Module not found: lodash",
+        "outside": "Error: Module not found: ../outside.js",
+        "absolute": "Error: Module not found: /abs.js",
+        "unknownNode": "Error: Module not found: node:nope",
+        "unknownCloudflare": "Error: Module not found: cloudflare:nope",
+        "computedMissing": "Error: Module not found: ./also-missing.js",
+        "computedOutside": "Error: Module not found: ../../far.js",
+        "computedListed": {
+          "keys": ["default", "named", "Symbol(Symbol.toStringTag)"],
+          "tag": "[object Module]",
+          "prototype": null
+        }
+      }
+    }
+  ]
+}
