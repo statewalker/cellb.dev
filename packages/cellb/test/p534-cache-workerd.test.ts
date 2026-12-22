@@ -749,7 +749,9 @@ describe("caches in a project", () => {
     } finally {
       await shards.close();
     }
-  });
+    // A project loaded and two threads started: about 2 s idle, several times that under a loaded
+    // suite (statewalker/cellb.dev#549), so 20 s for each of the two starts.
+  }, 40_000);
 
   it("has none for code a Worker Loader runs", async () => {
     const project = await loadProject(cacheProject());

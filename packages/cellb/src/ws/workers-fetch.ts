@@ -747,6 +747,8 @@ function hostCopy(res: Response, statusText: string): Response {
   if (res.url && !Object.hasOwn(out, "url"))
     Object.defineProperty(out, "url", { value: res.url, enumerable: true });
   if (statusText === "" && emptyStatusTexts.has(res)) emptyStatusTexts.add(out);
+  // Sent as it is, as the Worker made it (`encodeBody: "manual"`).
+  if (manualBodies.has(res)) manualBodies.add(out);
   return out;
 }
 

@@ -252,7 +252,8 @@ export interface CelldPeerServer {
 /**
  * Answers a WebSocket upgrade on a Node server with a cell's 101: `open()` asks the runtime (a
  * Request with Upgrade), the cell's WebSocketPair end is bridged to the raw connection, framed
- * by `ws`. `failed` answers an error thrown by `open()`, `fail` any other refusal.
+ * by `ws`. `failed` answers an error thrown by `open()`, `refused` an answer other than a 101
+ * with a WebSocket, `broken` a 101 that cannot be bridged (default: as `failed`).
  */
 /** What bridgeUpgrade needs of a `ws` WebSocketServer (structural: the published declarations
  * must not need `@types/ws`). */
@@ -272,22 +273,28 @@ export async function bridgeUpgrade(
   socket: Duplex,
   head: Buffer,
   open: () => Promise<Response>,
-  failed: (e: unknown) => void,
-  fail: (status: number, body: string) => void,
+  failed: (e: unknown) => unknown,
+  refused: (answer: Response) => unknown,
+  broken: (e: unknown) => unknown = failed,
 ): Promise<void> {
   const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
   let res: Response & { webSocket?: CfWebSocket | null };
   try {
     res = await open();
   } catch (e) {
-    return failed(e);
+    await failed(e);
+    return;
   }
-  if (res.status !== 101 || !res.webSocket) return fail(res.status, await res.text());
+  if (res.status !== 101 || !res.webSocket) {
+    await refused(res);
+    return;
+  }
   let cell: WebSocket;
   try {
     cell = cellSocket(res as Response & { webSocket: CfWebSocket }, protocols);
   } catch (e) {
-    return fail(400, String((e as Error)?.message ?? e));
+    await broken(e);
+    return;
   }
   const pending: (string | ArrayBuffer)[] = [];
   let isOpen = false;
@@ -482,7 +489,8 @@ export async function startCelldPeerServer(opts: {
         notOwner(e)
           ? fail(409, "stale route", { "x-cells-route-error": "stale-owner" })
           : fail(500, String((e as Error)?.message ?? e)),
-      fail,
+      async (refusal) => fail(refusal.status, await refusal.text()),
+      (e) => fail(400, String((e as Error)?.message ?? e)),
     );
   });
 
