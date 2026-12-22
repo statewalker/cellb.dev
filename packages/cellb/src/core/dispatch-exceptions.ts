@@ -169,12 +169,16 @@ function noSideEffectsToString(v: unknown): string {
 export class Frame {
   stopped = false;
   error?: { value: unknown };
-  constructor(
-    readonly dispatch: WorkerDispatch,
-    readonly policy: DispatchExceptionPolicy,
-    /** An `error` event of the global itself: what its listeners throw is logged, not reported. */
-    readonly logs = false,
-  ) {}
+  readonly dispatch: WorkerDispatch;
+  readonly policy: DispatchExceptionPolicy;
+  /** An `error` event of the global itself: what its listeners throw is logged, not reported. */
+  readonly logs: boolean;
+  // No parameter properties: a shard thread runs this file through Node's type stripping.
+  constructor(dispatch: WorkerDispatch, policy: DispatchExceptionPolicy, logs = false) {
+    this.dispatch = dispatch;
+    this.policy = policy;
+    this.logs = logs;
+  }
   /** A listener threw `e`: reported (and the dispatch goes on), or the dispatch ends. */
   caught(e: unknown): void {
     if (!this.error) this.error = { value: e };
