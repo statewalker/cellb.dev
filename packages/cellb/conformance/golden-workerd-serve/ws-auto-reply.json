@@ -109,10 +109,7 @@
       "request": "GET /hibernatable",
       "status": 200,
       "contentType": "application/json",
-      "body": [
-        "client readyState=2",
-        "webSocketClose 4000 \"bye\" wasClean=true readyState=2"
-      ]
+      "body": ["client readyState=2", "webSocketClose 4000 \"bye\" wasClean=true readyState=2"]
     },
     {
       "request": "GET /hibernatable-reply",
