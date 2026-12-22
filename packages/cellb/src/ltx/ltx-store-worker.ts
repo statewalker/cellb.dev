@@ -9,6 +9,7 @@ import type { FilesApi } from "@statewalker/webrun-files";
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { rpcFilesClient } from "./files-rpc.js";
+import { isLtxObjectsOpen, serveLtxObjects } from "./ltx-objects.js";
 import { type LtxStoreInit, ltxCellStore } from "./ltx-page-server.js";
 import { opfsSyncFiles } from "./opfs-sync-files.js";
 
@@ -41,6 +42,7 @@ async function open(
 }
 
 let store: ReturnType<typeof ltxCellStore> | undefined;
+let storeFiles: FilesApi | undefined;
 let ready: Promise<void> | undefined;
 self.onmessage = (e: MessageEvent) => {
   const m = e.data;
@@ -48,6 +50,7 @@ self.onmessage = (e: MessageEvent) => {
     ready = (async () => {
       try {
         const { files, room } = await open(m as LtxStoreInit);
+        storeFiles = files;
         store = ltxCellStore(files, m.sab, {
           compactAfter: m.compactAfter,
           lockScope: m.dir,
@@ -58,6 +61,11 @@ self.onmessage = (e: MessageEvent) => {
         postMessage({ op: "failed", error: String((err as Error)?.message ?? err) });
       }
     })();
+    return;
+  }
+  // The objects beside the cells (`services/`), on a port of their own (ltx-objects.ts).
+  if (isLtxObjectsOpen(m)) {
+    void ready?.then(() => storeFiles && serveLtxObjects(storeFiles, m.port));
     return;
   }
   void ready?.then(() => store?.handle(m));

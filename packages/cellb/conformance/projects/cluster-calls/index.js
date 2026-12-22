@@ -76,6 +76,20 @@ export default {
           () => new Response("no error"),
           (e) => new Response(`${e.name}: ${e.message}`),
         );
+      if (op === "cache") {
+        // The Cache API, one cache across the cluster's nodes: `v` puts, `delete` deletes, else
+        // a match.
+        const key = new Request(`https://cache.example/${url.searchParams.get("k")}`);
+        const v = url.searchParams.get("v");
+        if (v !== null) {
+          const headers = { "cache-control": "max-age=3600" };
+          await caches.default.put(key, new Response(v, { headers }));
+          return new Response("put");
+        }
+        if (url.searchParams.has("delete")) return new Response(String(await caches.default.delete(key)));
+        const hit = await caches.default.match(key);
+        return new Response(hit ? `hit ${await hit.text()}` : "miss");
+      }
       if (op === "fetch") {
         const next = new URL("http://do/");
         if (path.length > 1) next.searchParams.set("path", path.slice(1).join(","));

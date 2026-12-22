@@ -8,7 +8,13 @@ import type { MessageTarget } from "@statewalker/webrun-rpc";
 import { messageTargetOverWebSocket, openWebSocket } from "@statewalker/webrun-streams-ws";
 import type { CellRuntime } from "../core/runtime.js";
 import { clusterAcceptor, dialOverStream } from "./connect.js";
-import { type DialPeer, type WorkerdCluster, workerdDebugPort, workerdPeers } from "./peers.js";
+import {
+  type DialPeer,
+  type PeerService,
+  type WorkerdCluster,
+  workerdDebugPort,
+  workerdPeers,
+} from "./peers.js";
 import { type ClusterTransport, relayTransport } from "./relay.js";
 
 const wsUrl = (bridge: string) => {
@@ -65,9 +71,13 @@ export interface BrowserClusterNode {
   peers: ReturnType<typeof workerdPeers>;
   /**
    * Serves this runtime's objects on a port the relay opens, and advertises it; again on a new
-   * port if the relay's pipe drops, until closed.
+   * port if the relay's pipe drops, until closed. `services`: those peers reach by name (the
+   * node's clustered cache).
    */
-  serve(runtime: CellRuntime): Promise<{ readonly address: string; close(): void }>;
+  serve(
+    runtime: CellRuntime,
+    o?: { services?: (name: string) => PeerService | undefined },
+  ): Promise<{ readonly address: string; close(): void }>;
   /** Ends the sessions to peers and closes the relay's pipe. */
   close(): Promise<void>;
 }
@@ -104,8 +114,11 @@ export function browserClusterNode(
       await relay.close();
     },
     peers,
-    async serve(runtime) {
-      const bootstrap = workerdDebugPort(runtime, { scriptName: o.scriptName });
+    async serve(runtime, served = {}) {
+      const bootstrap = workerdDebugPort(runtime, {
+        scriptName: o.scriptName,
+        services: served.services,
+      });
       let address = "";
       const accept = clusterAcceptor({ node: bucket.node, key: o.key, advertise: () => address });
       const sessions = new Set<{ close(): void }>();

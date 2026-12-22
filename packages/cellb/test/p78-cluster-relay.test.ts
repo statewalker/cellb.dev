@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   browserClusterNode,
   type ClusterTransport,
+  clusterCache,
   memoryObjectStore,
   type ObjectStore,
   relayTransport,
@@ -63,8 +64,10 @@ async function node(
   store: ObjectStore,
   via?: string | (() => Promise<ClusterTransport>),
   key = KEY,
+  /** The nodes' leases, and so the cluster cache's times (a tenth of workerd's: 2 s). */
+  leaseTtlMs?: number,
 ) {
-  const bucket = workerdBucket(store, { scriptName: "cluster-calls" });
+  const bucket = workerdBucket(store, { scriptName: "cluster-calls", leaseTtlMs });
   const cluster = via
     ? browserClusterNode(bucket, {
         key,
@@ -73,16 +76,27 @@ async function node(
       })
     : undefined;
   const peers = cluster?.peers ?? workerdPeers(bucket, { key, scriptName: "cluster-calls" });
+  const cache = leaseTtlMs
+    ? clusterCache(bucket, peers, { scriptName: "cluster-calls", leaseTtlMs })
+    : undefined;
   const { runtime } = await loadNodeProject(DIR, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p78-")), { pageCapture: true }),
     files: new MemFilesApi(),
     storage: bucket,
     peers,
+    ...(cache && { sharedServices: { cache: cache.service } }),
   });
+  const services = cache?.services;
   const served = cluster
-    ? await cluster.serve(runtime)
-    : await startWorkerdClusterPort(runtime, bucket, { key, scriptName: "cluster-calls" });
+    ? await cluster.serve(runtime, { services })
+    : await startWorkerdClusterPort(runtime, bucket, {
+        key,
+        scriptName: "cluster-calls",
+        services,
+      });
   stops.push(async () => {
+    await cache?.leave();
+    cache?.close();
     await runtime.close();
     await served.close();
     peers.close();
@@ -129,6 +143,44 @@ describe("P78 a socketless node in a workerd cluster, through the relay", () => 
   it("calls go object to object both ways between a TCP node and a relayed one (WebSocket)", async () => {
     const store = memoryObjectStore();
     await bothWays(await node(store), await node(store, await relay()));
+  }, 30_000);
+
+  it("a TCP node and a relayed one share one Cache API cache, both ways", async () => {
+    // statewalker/cellb.dev#564: each key held by one node of the two, its messages to the
+    // other's cache service through the relay; a node serves its keys 2.5 s after it registered.
+    const store = memoryObjectStore();
+    const t = await node(store, undefined, KEY, 2_000);
+    const r = await node(store, await relay(), KEY, 2_000);
+    await new Promise((done) => setTimeout(done, 3_000));
+    // Until both serve their keys and each has the other in its view (a node that missed a
+    // renewal under load joins again).
+    const probes = Array.from({ length: 16 }, (_, i) => `probe${i}`);
+    for (let round = 0, end = Date.now() + 15_000; ; round++) {
+      for (const k of probes) await t.get(`/cache?k=${k}&v=${round}`);
+      const got = await Promise.all(
+        probes.flatMap((k) => [t, r].map((n) => n.get(`/cache?k=${k}`))),
+      );
+      if (got.every((g) => g === `hit ${round}`)) break;
+      if (Date.now() > end) throw new Error(`the nodes do not share one cache: ${got}`);
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    const keys = Array.from({ length: 8 }, (_, i) => `k${i}`);
+    for (const [i, k] of keys.entries()) await (i % 2 ? t : r).get(`/cache?k=${k}&v=${k}`);
+    for (const k of keys) {
+      expect(await t.get(`/cache?k=${k}`)).toBe(`hit ${k}`);
+      expect(await r.get(`/cache?k=${k}`)).toBe(`hit ${k}`);
+    }
+    for (const [i, k] of keys.entries()) await (i % 2 ? r : t).get(`/cache?k=${k}&v=${k}-2`);
+    for (const k of keys) {
+      expect(await r.get(`/cache?k=${k}`)).toBe(`hit ${k}-2`);
+      expect(await t.get(`/cache?k=${k}`)).toBe(`hit ${k}-2`);
+    }
+    for (const [i, k] of keys.entries())
+      expect(await (i % 2 ? t : r).get(`/cache?k=${k}&delete`)).toBe("true");
+    for (const k of keys) {
+      expect(await t.get(`/cache?k=${k}`)).toBe("miss");
+      expect(await r.get(`/cache?k=${k}`)).toBe("miss");
+    }
   }, 30_000);
 
   it("ends that agree on their codec relay; msgpack by default works on any pipe", async () => {

@@ -116,6 +116,12 @@ export {
   webSocketRelay,
 } from "./workerd-peer/browser-peers.js";
 export {
+  type ClusterCache,
+  type ClusterCacheBucket,
+  type ClusterCachePeers,
+  clusterCache,
+} from "./workerd-peer/cluster-cache.js";
+export {
   byteStreamDuplex,
   type ClusterTransport,
   duplexByteStream,

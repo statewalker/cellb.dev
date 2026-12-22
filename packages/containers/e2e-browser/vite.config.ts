@@ -49,6 +49,7 @@ export default defineConfig({
         "@statewalker/webrun-rpc",
         "@statewalker/webrun-streams",
         "@statewalker/webrun-streams-ws",
+        "urlpattern-polyfill/urlpattern",
       ].map((d) => `@statewalker/cellb > ${d}`),
       // imported by the engine RPC, first in a worker
       "@statewalker/webrun-http-browser",

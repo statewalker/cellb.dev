@@ -1,0 +1,7 @@
+{
+  // The Cache API's default cache, put through one shard and matched through another
+  // (e2e-browser/shards-cache.spec.ts).
+  "name": "cache-shared",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01"
+}
