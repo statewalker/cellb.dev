@@ -851,6 +851,13 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["x-text", "x-latin1", "x-tokyo", "x-in"],
     judge: "workerd-serve",
   },
+  // Each level of the console, a Durable Object's too: workerd serve writes console.warn and
+  // error on stderr, where its own messages go too (statewalker/cellb.dev#537).
+  "console-levels": {
+    steps: [{ path: "/levels" }, { path: "/lines" }, { path: "/object" }],
+    logs: true,
+    judge: "workerd-serve",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {

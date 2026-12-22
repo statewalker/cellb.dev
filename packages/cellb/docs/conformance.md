@@ -229,10 +229,11 @@ runtime and load the project again on the same cells (files in Node, the OPFS po
    values such as timestamps.
 2. The judge's recorder runs the project and writes the transcript, and for a scenario with
    `logs` what user code logged, to the judge's directory: `record-workerd-serve.ts` and
-   `record-workerd.ts` keep the lines workerd prints on stdout (`console.log`, `info` and `debug`),
-   `record-celld.ts` celld's `cell_console:` lines. Each recorder's usage line is at the top of
-   its file; `record-celld.ts` needs `CELLD_BIN` and `ESBUILD_DIR`, both of which
-   `scripts/interop-env.sh` prints.
+   `record-workerd.ts` keep the lines workerd prints for the Worker's console, every level of it
+   (`console.warn` and `error` go to stderr, where workerd's own messages are left out:
+   `conformance/workerd-logs.ts`), `record-celld.ts` celld's `cell_console:` lines. Each
+   recorder's usage line is at the top of its file; `record-celld.ts` needs `CELLD_BIN` and
+   `ESBUILD_DIR`, both of which `scripts/interop-env.sh` prints.
 3. The Node conformance suite loads each project with `loadNodeProject` and requires the same
    transcript and logs. Chromium runs the same scenarios twice: from a Node-built bundle in a
    Dedicated Worker, and from sources compiled by the in-browser HTTP server. CellB's console lines
