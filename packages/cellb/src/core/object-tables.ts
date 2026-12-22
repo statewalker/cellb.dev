@@ -324,7 +324,7 @@ class WorkerdTables implements ObjectTables {
   }
   rescope(exec: Exec) {
     // workerd's tables have no scope: a facet's database is its own lane. A facet of loaded code
-    // that CellB 0.29 kept in celld's tables in this format (its isolate ran celld's) moves to
+    // that CellB 0.30 kept in celld's tables in this format (its isolate ran celld's) moves to
     // workerd's here, on its first open.
     const celld = exec(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_KV' AND sql LIKE '%scope%'",

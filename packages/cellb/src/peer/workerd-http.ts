@@ -1,9 +1,10 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
+import { encoded } from "../bindings/cache.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
 import { clientDisconnected } from "../ws/request-signal.js";
-import { wireReason } from "../ws/workers-fetch.js";
+import { encodesBodyManually, wireReason } from "../ws/workers-fetch.js";
 
 /**
  * A fleet node's public listener writes answers as workerd's HTTP server does (kj-hyper's
@@ -27,9 +28,15 @@ import { wireReason } from "../ws/workers-fetch.js";
  *   head when it failed before its first bytes, else after the bytes sent. The head goes as soon
  *   as the first bytes are not ready at once.
  *
+ * A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, its
+ * length then unknown, unless the Response was made with `encodeBody: "manual"` (workerd's
+ * `getContentEncoding`).
+ *
  * What differs: the status line says HTTP/1.1 to an HTTP/1.0 client (Node writes no other;
- * workerd says HTTP/1.0), header names are lowercase and in the Headers' order, and workerd's
- * automatic compression (`Content-Encoding: gzip`, `encodeBody`) is not done.
+ * workerd says HTTP/1.0), header names are lowercase and in the Headers' order; a fetched answer
+ * the origin sent encoded goes encoded again (Node's fetch() decodes it, and keeps no way to the
+ * bytes it received), where workerd sends the origin's bytes with their length; and an encoded
+ * `text/event-stream` is not flushed after each write (the host's CompressionStream cannot).
  */
 
 /** The headers the server sets itself, whatever the Worker set (kj's `connectionHeaders`). */
@@ -42,6 +49,26 @@ const CONNECTION_HEADERS = new Set([
   "content-length",
   "transfer-encoding",
 ]);
+
+/** The headers of a WebSocket handshake the server sets itself (kj-hyper's `Protocol::WebSocket`). */
+const HANDSHAKE_HEADERS = new Set([
+  ...CONNECTION_HEADERS,
+  "sec-websocket-key",
+  "sec-websocket-version",
+  "sec-websocket-accept",
+  "sec-websocket-extensions",
+]);
+
+/**
+ * The lines a Worker's 101 adds to the handshake, as workerd writes them after the handshake's
+ * own (`Connection`, `Upgrade`, `Sec-WebSocket-Accept`; kj-hyper's `accept_websocket`): each of
+ * its headers but those, its `Sec-WebSocket-Protocol` (the subprotocol it chose, or none)
+ * included.
+ */
+export const handshakeLines = (answer: Response): string[] =>
+  byteEntries(answer.headers)
+    .filter(([k]) => !HANDSHAKE_HEADERS.has(k))
+    .map(([k, v]) => `${k}: ${v}`);
 
 const INTERNAL_ERROR = "Internal Server Error";
 
@@ -115,6 +142,7 @@ export async function sendAnswer(
   if (head || status === 204 || status === 205 || status === 304 || proxiedBody(answer.body))
     settled.add(res);
   const fields = byteEntries(answer.headers);
+  const encoding = answer.body && !encodesBodyManually(answer) ? encodingOf(fields) : undefined;
   // The Worker's own framing, which a HEAD answer keeps (kj's HeadResponse protocol).
   let ownLength: string | undefined;
   let ownChunked = false;
@@ -128,7 +156,12 @@ export async function sendAnswer(
     drop(res);
     return;
   }
-  let length = status === 204 || status === 205 || status === 304 ? 0 : bodyLength(answer.body);
+  let length =
+    status === 204 || status === 205 || status === 304
+      ? 0
+      : encoding
+        ? undefined
+        : bodyLength(answer.body);
   let whole: Uint8Array | undefined;
   if (length === WHOLE && answer.body) {
     // In memory, its length known once read (a FormData's).
@@ -180,7 +213,49 @@ export async function sendAnswer(
     discard(answer.body, req.socket);
     return;
   }
-  await pump(answer.body, res, length);
+  await pump(encoding ? encodedBody(answer.body, encoding) : answer.body, res, length);
+}
+
+/**
+ * How workerd's server encodes a body whose Response has `fields` (`getContentEncoding`):
+ * `Content-Encoding: gzip`, exactly, or `br` (`brotli_content_encoding`, which CellB always
+ * follows); any other is sent as it is.
+ */
+function encodingOf(fields: [string, string][]): "gzip" | "br" | undefined {
+  const value = fields.find(([k]) => k === "content-encoding")?.[1];
+  return value === "gzip" || value === "br" ? value : undefined;
+}
+
+/**
+ * `body` compressed as workerd's server compresses it (the Cache API's encoder); cancelling it
+ * cancels the body, and a chunk that is not bytes fails it.
+ */
+function encodedBody(body: ReadableStream, encoding: "gzip" | "br"): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  const out = encoded(
+    {
+      async next() {
+        const r = await reader.read();
+        return r.done ? { done: true, value: undefined } : { done: false, value: bytesOf(r.value) };
+      },
+      async return() {
+        await reader.cancel().catch(() => {});
+        return { done: true, value: undefined };
+      },
+    },
+    encoding,
+  );
+  return new ReadableStream<Uint8Array>({
+    async pull(ctl) {
+      const r = await out.next();
+      if (r.done) ctl.close();
+      else ctl.enqueue(r.value);
+    },
+    cancel(reason) {
+      void reader.cancel(reason).catch(() => {});
+      void out.return(undefined).catch(() => {});
+    },
+  });
 }
 
 /**

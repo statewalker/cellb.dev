@@ -13,7 +13,7 @@ More of workerd's data-directory layout in workerd's storage format (statewalker
 Migration, on the first start in workerd's format:
 
 - `__cellb_cron.sqlite` moves into the schedule's object: its last fired occurrence becomes the schedule's `fired`, an occurrence missed since then runs once, and the file is removed.
-- A loaded code's facet database that CellB 0.29 kept in celld's tables is converted to workerd's tables on its first open (KV rows and the alarm kept; celld's internal tables dropped), in one transaction.
+- A loaded code's facet database that CellB 0.30 kept in celld's tables is converted to workerd's tables on its first open (KV rows and the alarm kept; celld's internal tables dropped), in one transaction.
 - A cluster node's earlier local copies in `<data>/<uniqueKey>/` are no longer read: each object is restored from the bucket into `do/<uniqueKey>/` on its first open. The old directories can be deleted.
 
 Rollback: back up the data directory (or export the pool) before upgrading. An older CellB ignores `cron/` and starts its cron state afresh (an occurrence may run twice, or be missed, around the switch). It reads a converted facet database as empty: copy it back from the backup. Before taking a cluster node back to an older CellB, delete `<data>/__cellb-copies.sqlite`, so that the older one restores every object from the bucket rather than keep a stale copy from `<data>/<uniqueKey>/`.

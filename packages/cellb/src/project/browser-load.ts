@@ -147,6 +147,7 @@ async function run(
     config: built.config,
     runtime,
     unsupported: project.unsupported,
+    warnings: project.warnings,
     fetch: (req) => runtime.fetch(req),
     exportCells: () => project.exportCells(),
     close: async () => {

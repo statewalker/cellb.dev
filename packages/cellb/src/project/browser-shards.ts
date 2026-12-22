@@ -128,7 +128,11 @@ export function serveProjectShard(opts: {
         const handler = cellsHttpHandler(host.runtime, { passUpgrades: true });
         service = serveHttpInWorker(async (req) => upgradeOverPort(await handler(req)));
         ready(service);
-        return reply.postMessage({ ok: true, unsupported: host.unsupported });
+        return reply.postMessage({
+          ok: true,
+          unsupported: host.unsupported,
+          warnings: host.warnings,
+        });
       }
       const init = e.data as ShardInit;
       const links = new Map<number, (req: Request) => Promise<Response>>();
@@ -159,7 +163,7 @@ export function serveProjectShard(opts: {
         },
       });
       for (const port of served) await serveRuntime(port, host.runtime);
-      reply.postMessage({ ok: true, unsupported: host.unsupported });
+      reply.postMessage({ ok: true, unsupported: host.unsupported, warnings: host.warnings });
     } catch (err) {
       reply.postMessage({ ok: false, error: String((err as Error)?.stack ?? err) });
     }
@@ -243,6 +247,8 @@ export interface ProjectShards {
   readonly shards: RemoteRuntime[];
   /** Configuration entries the runtime does not support (as `browserProjectRuntime` reports). */
   readonly unsupported: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  readonly warnings: string[];
   /** Closes every shard's runtime (releasing bucket leases), then its worker. */
   close(): Promise<void>;
 }
@@ -283,14 +289,16 @@ export async function startProjectShards(opts: {
       : opts.bucket && { ...opts.bucket, node: `${opts.bucket.node}-s${i}` };
   const workers = Array.from({ length: opts.shards }, (_, i) => opts.spawn(i));
   const ask = (w: Worker, data: unknown, ports: MessagePort[] = []) =>
-    new Promise<{ ok: boolean; error?: string; unsupported?: string[] }>((resolve) => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = (e) => {
-        port1.close();
-        resolve(e.data);
-      };
-      w.postMessage(data, [port2, ...ports]);
-    });
+    new Promise<{ ok: boolean; error?: string; unsupported?: string[]; warnings?: string[] }>(
+      (resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => {
+          port1.close();
+          resolve(e.data);
+        };
+        w.postMessage(data, [port2, ...ports]);
+      },
+    );
   // A channel between every two shards: one end links (sends to), the other is served.
   const wiring = workers.map(() => ({
     peers: [] as ShardInit["peers"],
@@ -342,6 +350,7 @@ export async function startProjectShards(opts: {
       fetch: (req) => remotes[next++ % remotes.length].fetch(req),
       shards: remotes,
       unsupported: started[0].unsupported ?? [],
+      warnings: started[0].warnings ?? [],
       async close() {
         await Promise.all(remotes.map((r) => r.close()));
         await Promise.all(workers.map((w) => ask(w, { type: CLOSE })));

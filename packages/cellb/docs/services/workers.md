@@ -36,8 +36,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   ([cellb.dev#535](https://github.com/statewalker/cellb.dev/issues/535),
   [#536](https://github.com/statewalker/cellb.dev/issues/536)). A body of known length (bytes,
   text, a Blob, a FormData, a `FixedLengthStream`'s, a `fetch()` answer received with a
-  `Content-Length`) goes with `Content-Length`, any other chunked (close-delimited to an HTTP/1.0
-  client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
+  `Content-Length`, an R2 object's `body`, a KV value's `get(key, "stream")`) goes with
+  `Content-Length`, any other chunked (close-delimited to an HTTP/1.0 client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
   announces its body's length unless it is 0, or keeps the Worker's own `Content-Length`. The
   Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
   `Transfer-Encoding` are not sent, nor a `Date` the Worker did not set. A client that asked to
@@ -45,6 +45,19 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
   is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
   connection (before the head if it failed first); a body whose client goes away is cancelled.
+  A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
+  unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
+  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)).
+  A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
+  chose, or none) among them, where CellB used to pick the first the client offered.
+  A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
+  on a connection that goes on serving; any other upgrade (`Upgrade: h2c`) is a plain request,
+  with the client's `Upgrade` and `Connection`
+  ([#546](https://github.com/statewalker/cellb.dev/issues/546)). A node's `close()` drains as
+  workerd serve does on SIGTERM: no new connection, the idle ones closed, the requests in flight
+  answered with `Connection: close`, an answer already streaming finished, each connection ended
+  after its answer, an open WebSocket kept until it closes, all within `drainMs` (5 s)
+  ([#545](https://github.com/statewalker/cellb.dev/issues/545)).
 - An inbound request has `request.cf` set to `{ clientIp }`, the connecting peer's socket address
   as workerd serve spells it, port included (`127.0.0.1:52144`, `[::1]:52144`); `X-Forwarded-For`
   and `CF-Connecting-IP` change nothing (celld: `{}`). `cellb serve` gives it; a server of your

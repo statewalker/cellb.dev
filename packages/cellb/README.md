@@ -125,6 +125,7 @@ const project = await loadProject("/apps/counter/", { data: "counter" });
 // Both
 const res = await project.fetch(new Request("http://localhost/increment?name=alpha"));
 project.unsupported; // configuration cellb does not run
+project.warnings; // what cellb runs differently from workerd (flags the date leaves off)
 await project.close();
 ```
 
@@ -152,7 +153,7 @@ wherever the folder is served from. Any static host serves it; Node loads it too
   `browserProjectRuntime`'s `bucket` (a `BrowserBucket`).
 - `format`: the objects' storage format, `"workerd"` or `"celld"` (deprecated). Default: the one
   the data or the bucket already holds, else `CELLB_STORAGE_FORMAT` (Node), else workerd's. Data
-  found in celld's format (CellB 0.29's default) keeps it, with one warning per storage, until it
+  found in celld's format (CellB 0.30's default) keeps it, with one warning per storage, until it
   can be converted; `format: "celld"` keeps it without the warning
   ([docs/workerd-format.md](docs/workerd-format.md#choosing-one)).
 - `network`: the addresses the Worker's own `fetch()`, `connect()` and `WebSocket` may reach.
@@ -562,7 +563,7 @@ docs/               topic pages
   that runtime without conversion ([docs/workerd-format.md](docs/workerd-format.md),
   [docs/celld-compatibility.md](docs/celld-compatibility.md)).
 - **New data is kept in workerd's format.** celld's is deprecated: data found in it (a celld
-  fleet's bucket, a directory or OPFS pool CellB 0.29 wrote by default) keeps it, with a warning,
+  fleet's bucket, a directory or OPFS pool CellB 0.30 wrote by default) keeps it, with a warning,
   until objects made by `newUniqueId()` there can be converted
   ([cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)). The format is read from
   the data, so CellB writes no marker of its own.

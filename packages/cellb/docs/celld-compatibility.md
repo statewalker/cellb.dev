@@ -9,7 +9,7 @@ celld is deprecated: CellB's target is full compatibility with workerd, and wher
 differ CellB follows workerd. So KV, Queues and Workflows run workerd's own engines, and their data
 no longer moves between celld and CellB ([below](#bindings-keep-cellds-storage)). celld's storage
 format is deprecated with it: CellB keeps new data in workerd's format, and celld's only where it
-is named or found, a celld fleet's bucket or data an older CellB kept in it (CellB 0.29's
+is named or found, a celld fleet's bucket or data an older CellB kept in it (CellB 0.30's
 default), with a warning until it can be converted
 ([Storage formats](workerd-format.md#choosing-one), [cellb.dev#326](https://github.com/statewalker/cellb.dev/issues/326)).
 
@@ -132,7 +132,7 @@ This is CellB's celld storage format, which is deprecated: CellB keeps new data 
 ([Storage formats](workerd-format.md#choosing-one)), and keeps this one where it is named
 (`celldBucket`, `format: "celld"`, `cellb serve --format celld`) or found: a bucket that holds a
 celld fleet (`cells/`, `nodes/`, `wake/`), or a data directory or OPFS pool whose objects' ids are
-celld's, as CellB 0.29 and earlier wrote them by default. Such data keeps working, with one
+celld's, as CellB 0.30 and earlier wrote them by default. Such data keeps working, with one
 warning per storage, until it can be converted (cellb.dev#326). A cell moves between celld and
 CellB through one bucket in both directions without conversion. A converted cell would no longer
 be byte-identical, and restore bugs would hide in the converter. A new bucket that celld nodes are
@@ -163,7 +163,7 @@ can take their cells it moves them, and celld nodes then read them empty; while 
 one, the CellB node's own calls to that namespace or queue fail.
 
 Without a celld fleet's bucket, R2 runs on workerd's engine: in the project's state directory, or
-in a workerd cluster's bucket below `v1/services/r2/`, where CellB 0.29's `r2/<bucket>/` moves
+in a workerd cluster's bucket below `v1/services/r2/`, where CellB 0.30's `r2/<bucket>/` moves
 ([R2](services/r2.md)).
 
 Miniflare's simulators differ from celld in error

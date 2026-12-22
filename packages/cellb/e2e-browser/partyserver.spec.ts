@@ -22,8 +22,7 @@ test("partyserver: room, scheduler and a loaded extension, over HTTP and WebSock
   const get = async (path: string) => JSON.parse((await party({ op: "fetch", path })).text);
 
   const run = Date.now().toString(36);
-  const { unsupported } = await party({ op: "start", config, bundle, run });
-  expect(unsupported.filter((u: string) => !u.startsWith("compatibility_date:"))).toEqual([]);
+  expect((await party({ op: "start", config, bundle, run })).unsupported).toEqual([]);
 
   // A room: the greeting, then the broadcast of its own message.
   const room = await party({ op: "socket", path: "/parties/room/lobby", send: ["hi"], receive: 2 });

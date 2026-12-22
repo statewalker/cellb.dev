@@ -16,6 +16,6 @@ test("a project over three workers: each cell lives in one of them", async ({ pa
     rounds: 4,
   });
   expect(r.ok, r.error).toBe(true);
-  expect(r.unsupported.filter((u: string) => !u.startsWith("compatibility_date:"))).toEqual([]);
+  expect(r.unsupported).toEqual([]);
   for (const name of names) expect(r.answers[name]).toEqual([1, 2, 3, 4]);
 });
