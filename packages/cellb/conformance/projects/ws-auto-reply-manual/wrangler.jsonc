@@ -1,0 +1,9 @@
+{
+  // A new project with the disable flag: the reply is left to close().
+  "name": "ws-auto-reply-manual",
+  "main": "index.js",
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["web_socket_manual_reply_to_close"]
+}

@@ -40,7 +40,7 @@ import {
   urlReader,
 } from "./built-project.js";
 import { assertNotHandedOver } from "./cell-files.js";
-import { REALM_NETWORK } from "./cloudflare-sockets.js";
+import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
@@ -50,6 +50,7 @@ import {
   nodeModuleLoader,
   writeStderr,
 } from "./node-project.js";
+import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -68,6 +69,7 @@ import {
   processEnvOf,
   redirectsOf,
   requestGlobalOf,
+  socketFlagsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -238,6 +240,7 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
+  (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
   const fetch = fetchGlobalOf(
     workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
     config,
@@ -257,6 +260,11 @@ async function runBuilt(
     // The Worker's own `caches` (its scope's), its matches of its `Response`.
     caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,

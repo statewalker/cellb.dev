@@ -683,6 +683,45 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/codes" }, { path: "/reasons" }],
     judge: "workerd-serve",
   },
+  // The global `importScripts`, by date and flag (no_global_importscripts, statewalker/cellb.dev#274).
+  // Where Worker code has none, a site's `self.importScripts` is a browser worker's own.
+  ...Object.fromEntries(
+    ["", "-legacy", "-early", "-early-on"].map((variant) => [
+      `import-scripts${variant}`,
+      {
+        steps: [{ path: "/" }],
+        judge: "workerd-serve",
+        ...(variant === "" || variant === "-early-on"
+          ? {
+              siteGap:
+                "a site's modules get Workers globals by their bare names: `globalThis.importScripts` and `self.importScripts` are the realm's there (statewalker/cellb.dev#274)",
+            }
+          : {}),
+      } satisfies Scenario,
+    ]),
+  ),
+  // A connect() socket's `protocol`, by date and flag (udp_ingress, statewalker/cellb.dev#274).
+  ...Object.fromEntries(
+    ["", "-off", "-early", "-early-on"].map((variant) => [
+      `socket-protocol${variant}`,
+      { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
+    ]),
+  ),
+  // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
+  // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
+  // never does (statewalker/cellb.dev#274).
+  ...Object.fromEntries(
+    ["", "-manual", "-early", "-early-on"].map((variant) => [
+      `ws-auto-reply${variant}`,
+      {
+        steps: [
+          ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+          ...["/options", "/hibernatable", "/hibernatable-reply"],
+        ].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   // Errors at each serializing boundary, in the mode the compatibility date or flag chooses
   // (enhanced_error_serialization, statewalker/cellb.dev#350).
   ...Object.fromEntries(

@@ -149,6 +149,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
+  The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
+  where workerd has none (`import-scripts` and `import-scripts-early-on`).
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
@@ -231,8 +233,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` to an address the
   network refuses gives workerd's refused socket (`opened` rejects with "proxy request failed,
-  cannot connect to the specified address"), and any other `connect()` throws ("cloudflare:sockets
-  is not supported by cellb"): CellB opens no raw TCP sockets from Worker code. The in-browser
+  cannot connect to the specified address"; its `protocol` is "tcp" from 2026-12-16, by
+  udp_ingress), and any other `connect()` throws ("cloudflare:sockets is not supported by
+  cellb"): CellB opens no raw TCP sockets from Worker code, and has no `connect()` handler. To
+  port 80 workerd's message adds "It looks like you might be trying to connect to a HTTP-based
+  service — consider using fetch instead", CellB's does not. The in-browser
   `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
 - **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
   `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,

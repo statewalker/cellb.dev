@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**109 of 111** scenarios `workerd serve` records get the same answers from CellB.
+**121 of 123** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -28,7 +28,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Cron triggers | 1 | 1 | 1 | 0 | 0 |
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
-| WebSockets, hibernation | 15 | 15 | 15 | 0 | 0 |
+| WebSockets, hibernation | 19 | 19 | 19 | 0 | 0 |
 | Durable Object facets | 2 | 0 | 0 | 0 | 2 |
 | Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 25 | 24 | 24 | 0 | 1 |
+| Workers (stateless handlers) | 33 | 32 | 32 | 0 | 1 |
 
 ## By scenario
 
@@ -87,6 +87,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | WebSockets, hibernation | `ws-close-rules` | alike | workerd serve |
 | WebSockets, hibernation | `ws-close-rules-dated` | alike | workerd serve |
 | WebSockets, hibernation | `ws-close-rules-pedantic` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-manual` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-early` | alike | workerd serve |
+| WebSockets, hibernation | `ws-auto-reply-early-on` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-constructor-gaps` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-allow-half-open` | alike | workerd serve |
 | WebSockets, hibernation | `wd-websocket-buffered-amount` | alike | workerd serve |
@@ -152,6 +156,14 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-legacy` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-early` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-early-on` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-off` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-early` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-early-on` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-enhanced` | alike | workerd serve |
@@ -185,14 +197,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 17 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 20 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 132 | a Worker can tell CellB from workerd |
+| differs | 129 | a Worker can tell CellB from workerd |
 
-Of the 132 that differ, **30** differ for a new project (no flags, the
-release's date 2026-12-17); the other 102 only for an older date or a flag named in
+Of the 129 that differ, **29** differ for a new project (no flags, the
+release's date 2026-12-17); the other 100 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -236,7 +248,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `vectorize_query_metadata_optional` | `vectorize_query_original` | 2023-11-08 |  |  | on | not-applicable | Vectorize: CellB provides no `vectorize` binding. |
 | `unsafe_module` |  |  |  | yes | off | not-applicable | `workerd:unsafe` is not in CellB. |
 | `js_rpc` |  |  |  | yes | off | differs (old dates, flags) | CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's. |
-| `no_global_importscripts` | `global_importscripts` | 2024-03-04 |  |  | on | differs (old dates, flags) | On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws. |
+| `no_global_importscripts` | `global_importscripts` | 2024-03-04 |  |  | on | honoured | By date and flag: with it Worker code has no `importScripts` (not a browser worker's own), without it (before 2024-03-04, or `global_importscripts`) workerd's, which throws `Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented.`. As every substituted global, by its bare name and as `globalThis.importScripts`/`self.importScripts`; a site's modules get the bare name only, and `"importScripts" in globalThis` is the realm's. Code: `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`, `src/project/workers-import-scripts.ts#unimplementedImportScripts`, `src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES`. |
 | `nodejs_als` | `no_nodejs_als` |  |  |  | off | honoured | By flag (`no_nodejs_als` turns it off): `node:async_hooks` resolves without nodejs_compat (Node's own on Node; CellB's polyfill and continuation tracking in Chromium, which bring the other nodejs_compat polyfills with them). Code: `src/project/wrangler.ts#hasNodeAls`. |
 | `queues_json_messages` | `no_queues_json_messages` | 2024-03-18 |  |  | on | honoured | By date and flags: messages sent as JSON, or as V8 serialization. Code: `src/bindings/queue-workerd.ts#queueCompat`. |
 | `python_workers` |  |  | `python_workers_development` from 2000-01-01 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
@@ -252,7 +264,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `cache_option_enabled` | `cache_option_disabled` | 2024-11-11 |  |  | on | **differs** (new projects too) | With `cache_option_enabled` (on from 2024-11-11) a `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`). Without it CellB refuses the field in `new Request()` and the global `fetch()` as workerd does (`The 'cache' field on 'RequestInitializerDict' is not implemented.`; `cacheOptionEnabled`, by a project's date and flags or a Worker Loader's code's own), but a Fetcher's `fetch(url, init)` (a service binding, a Durable Object's stub, `ctx.exports`) still takes it, which workerd refuses there too. |
 | `kv_direct_binding` |  |  |  | yes | off | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `allow_custom_ports` | `ignore_custom_ports` | 2024-09-02 |  |  | on | not-applicable | Read by Cloudflare's front line (`$neededByFl`), not by workerd: no effect outside Cloudflare. |
-| `increase_websocket_message_size` |  |  |  | yes | off | **differs** (new projects too) | CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag). |
+| `increase_websocket_message_size` |  |  |  | yes | off | **differs** (new projects too) | CellB's WebSockets have no message size limit. workerd's limits what a socket receives from the network (an HTTP client's socket through a 101 response, a `new WebSocket()` client's) to 32 MiB (`WEBSOCKET_MAX_MESSAGE_SIZE`; kj's own 1 MiB is overridden), 128 MiB with this experimental flag (`workerd serve --experimental`): the client of a bigger message gets close 1009 `Message is too large: <n> > 33554432`, and the Worker's end an `error` event (`WebSocket protocol error; protocolError.statusCode = 1009; protocolError.description = Message is too large: …`) and a `close` 1006 (`WebSocket disconnected without sending Close frame.`, not clean). The ends of a WebSocketPair, and the sockets between a Worker and its Durable Objects, have no limit in workerd either (`workerd serve` delivers 129 MiB), as in CellB. The network side is `cellb serve`'s wire and the host's `WebSocket`. |
 | `internal_writable_stream_abort_clears_queue` | `internal_writable_stream_abort_does_not_clear_queue` | 2024-09-02 |  |  | on | differs (old dates, flags) | CellB: `abort()` clears a writable stream's queue at once (the host's, Node's and Chromium's). workerd without the flag: workerd's internal streams clear it lazily, and can hang. |
 | `python_workers_development` |  |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `nodejs_zlib` | `no_nodejs_zlib` |  | `nodejs_compat` or `nodejs_compat_v2` from 2024-09-23 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
@@ -348,7 +360,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `strip_bom_in_read_all_text` | `do_not_strip_bom_in_read_all_text` | 2026-01-13 | `pedantic_wpt` from 2026-01-13 |  | on | differs (old dates, flags) | CellB: `text()` drops a leading UTF-8 BOM (the host's, Node's and Chromium's). workerd without the flag: it is kept. |
 | `allow_irrevocable_stub_storage` |  |  |  |  | off | **differs** (new projects too) | Stubs (`ctx.exports` ones, service bindings) are stored in Durable Object storage, and `ctx.restore()` gives persistent stubs, with or without the flag (core/persistent-stub.ts); workerd without it refuses to store them. |
 | `rpc_params_dup_stubs` | `rpc_params_transfer_stubs` | 2026-01-20 |  |  | on | differs (old dates, flags) | Within one realm a stub passed in a call's parameters is not moved (as with the flag), to a loaded Worker's isolate it is (as without it) (core/rpc-stub.ts). |
-| `enable_nodejs_global_timers` | `no_nodejs_global_timers` |  | `nodejs_compat` from 2026-02-10 |  | on | **differs** (new projects too) | On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag. |
+| `enable_nodejs_global_timers` | `no_nodejs_global_timers` |  | `nodejs_compat` from 2026-02-10 |  | on | **differs** (new projects too) | On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it. |
 | `streams_no_default_auto_allocate_chunk_size` | `streams_auto_allocate_chunk_size_default` |  |  | yes | off | **differs** (new projects too) | A byte stream has `autoAllocateChunkSize` only when given (the host's streams); workerd without the flag defaults it to 4096, so every read of a byte stream gets a `byobRequest`. |
 | `python_workflows_implicit_dependencies` | `no_python_workflows_implicit_dependencies` |  | `python_workers` from 2026-02-25 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `require_returns_default_export` | `require_returns_namespace` | 2026-01-22 |  |  | on | differs (old dates, flags) | Legacy module registry only (new_module_registry ignores it). workerd's `require()` of an ES module gives its `default` when it exports `__cjsUnwrapDefault` true, else its `module.exports` export, else (`createRequire()`) with the flag its `default` (a mutable copy of the namespace when it has none), without it the namespace; a CommonJS module's own `require()` gives the `default` under export_commonjs_default. In a workerd serve project (one bundled module) only the `require()` of `node:module`'s `createRequire()` shows it, for a built-in. CellB: on Node, Node's own `require()` (a built-in's CommonJS object, as with the flag; `cloudflare:*` cannot be required); in Chromium, the polyfill registry's entries (some a namespace with `default`, as `node:buffer`'s `{ Buffer, default }`, as without it and unlike the new registry, which gives a built-in's `default`; others the default export, as `node:events`'); a Worker Loader's CommonJS module gets an ES module's namespace (bindings/cjs-module.ts). |
@@ -366,7 +378,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `encoder_stream_spec_compliant_backpressure` | `no_encoder_stream_spec_compliant_backpressure` | 2026-03-24 |  |  | on | differs (old dates, flags) | CellB: `TextEncoderStream`/`TextDecoderStream` start with backpressure (readable high water mark 0) (the host's, Node's and Chromium's). workerd without the flag: a high water mark of 1. |
 | `spec_compliant_property_attributes` | `no_spec_compliant_property_attributes` |  |  | yes | off | **differs** (new projects too) | The host's classes follow Web IDL (constructor and method `length`, accessor names, constants); workerd without the flag gives `length` 0 and nameless accessors. |
 | `workflows_preserve_non_retryable_error_message` | `workflows_replace_non_retryable_error_message` | 2026-05-14 |  |  | on | honoured | By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message. Code: `src/bindings/workflows.ts#engineFlags`. |
-| `web_socket_auto_reply_to_close` | `web_socket_manual_reply_to_close` | 2026-04-07 |  |  | on | differs (old dates, flags) | A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING. |
+| `web_socket_auto_reply_to_close` | `web_socket_manual_reply_to_close` | 2026-04-07 |  |  | on | honoured | By date and flag: a WebSocketPair end that `accept()` gives no `allowHalfOpen` replies to a close frame by itself and is CLOSED in its `close` event, or, without the flag, is half-open as workerd's: CLOSING in its `close` event, still able to send, its own `close()` the reply. `accept({ allowHalfOpen })` decides either way (any value but `undefined`, by its truthiness, as JSG's). A hibernatable end (`ctx.acceptWebSocket()`) never replies by itself, whatever the date, as workerd's. `new WebSocket()` clients are the host's, which reply by themselves (as with the flag). Code: `src/project/wrangler.ts#webSocketFlagsOf`, `src/ws/server.ts#webSocketPairClass`, `src/ws/server.ts#CfWebSocket`, `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`. |
 | `enable_ctx_version_metadata` |  |  |  | yes | off | not-applicable | `ctx.version` is not in CellB. |
 | `no_resizable_array_buffer_in_blob` | `resizable_array_buffer_in_blob` |  |  |  | off | differs (old dates, flags) | A `Blob` of a resizable ArrayBuffer is the host's: Node takes it (as without the flag), Chromium refuses it (as with it). |
 | `diagnostics_channel_has_subscribers_getter` | `no_diagnostics_channel_has_subscribers_getter` | 2026-05-19 |  |  | on | differs (old dates, flags) | CellB: `Channel.hasSubscribers` is a getter (Node's own module; CellB's polyfill in Chromium) (the host's, Node's and Chromium's). workerd without the flag: a method. |
@@ -395,9 +407,9 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `offpeak_location_hint` |  |  |  | yes | off | **differs** (new projects too) | A Durable Object's `locationHint` is taken whatever it is (CellB places objects nowhere); workerd without the flag refuses `offpeak`. |
 | `python_shared_standard_library` |  |  | `python_workers` from 2026-11-19 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `wasm_source_url_support` | `no_wasm_source_url_support` | 2026-12-01 |  |  | on | **differs** (new projects too) | A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default). |
-| `temporal` | `no_temporal` | 2026-12-01 |  |  | on | **differs** (new projects too) | Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date. |
+| `temporal` | `no_temporal` | 2026-12-01 |  |  | on | **differs** (new projects too) | Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node. |
 | `python_zstd_snapshot` |  |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
-| `nodejs_process_version_24` | `no_nodejs_process_version_24` | 2026-11-24 |  |  | on | **differs** (new projects too) | On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without. |
+| `nodejs_process_version_24` | `no_nodejs_process_version_24` | 2026-11-24 |  |  | on | **differs** (new projects too) | On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it. |
 | `r2_binding_jsrpc` |  |  |  | yes | off | not-applicable | It changes how workerd reaches the R2 service; CellB's R2 runs in process. |
 | `rpc_dispose_cancels_call` | `no_rpc_dispose_cancels_call` | 2027-01-12 |  |  | off | differs (old dates, flags) | Disposing a pending RPC promise does not cancel the call (core/rpc-stub.ts). |
 | `expose_serialization_test_class` |  |  |  | yes | off | not-applicable | `CloneableTestBox` is not in CellB. |
@@ -405,7 +417,7 @@ release's date 2026-12-17); the other 102 only for an older date or a flag named
 | `websocket_standard_url_and_extensions` | `websocket_legacy_url_and_extensions` |  |  |  | off | differs (old dates, flags) | CellB does not read it: a client `WebSocket`'s `url`, `protocol` and `extensions` are the host's (WHATWG URL parsing, `""` for none), as with the flag; a WebSocketPair end's `url` and `protocol` are null. |
 | `fetch_invalid_response_type_error` | `fetch_invalid_response_legacy_error` |  |  |  | off | **differs** (new projects too) | `fetch()` rejects an unparsable response, or a connection that fails, with the host's TypeError (`fetch failed` on Node); workerd rejects with an Error (a TypeError with the flag) whose message names the cause. |
 | `connect_handler_immediate_tls` |  |  |  | yes | off | not-applicable | `connect()` handlers (inbound sockets) are not in CellB. |
-| `udp_ingress` | `no_udp_ingress` | 2026-12-16 |  |  | on | **differs** (new projects too) | CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`). |
+| `udp_ingress` | `no_udp_ingress` | 2026-12-16 |  |  | on | honoured | By date and flag: `connect()`'s socket (workerd's `Socket`, its members on its prototype) gives `protocol` (`tcp`, the `protocol` option ignored without udp_egress) from 2026-12-16 or with the flag (`experimental` too), none with `no_udp_ingress` or before. CellB has no `connect()` handler (socket ingress), which the flag also enables in workerd. Code: `src/project/wrangler.ts#socketFlagsOf`, `src/project/cloudflare-sockets.ts#connectWithin`, `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`. |
 | `fetch_redirect_error` | `no_fetch_redirect_error` | 2026-12-22 |  |  | off | honoured | By date and flag: from 2026-12-22 (or with the flag) a `Request` takes `redirect: "error"` and a Fetcher or `fetch()` then refuses every redirect (`Received a redirect response with redirect mode set to "error".`); before, `redirect: "error"` is refused as workerd refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`). Code: `src/ws/workers-fetch.ts#redirectPolicyOf`, `src/ws/workers-fetch.ts#requestClassOf`. |
 | `webcrypto_ed25519_spec_verify` | `no_webcrypto_ed25519_spec_verify` | 2027-01-12 |  |  | off | **differs** (new projects too) | Ed25519 `verify()` of a signature that is not 64 bytes gives false (the host's); workerd without the flag rejects (`DOMException: Invalid Ed25519 signature length`). |
 | `internal_new_http_client` |  |  |  | yes | off | not-applicable | `internalNewHttpClient()` of `cloudflare:sockets` is not in CellB. |

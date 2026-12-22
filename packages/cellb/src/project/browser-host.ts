@@ -43,11 +43,12 @@ import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { workersFetch } from "../ws/workers-fetch.js";
 import { browserModuleLoader } from "./browser-modules.js";
-import { REALM_NETWORK } from "./cloudflare-sockets.js";
+import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
+import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -66,6 +67,7 @@ import {
   processEnvOf,
   redirectsOf,
   requestGlobalOf,
+  socketFlagsOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -446,6 +448,11 @@ async function importWorkerCode(
     // The Worker's own `caches` (its scope's), its matches of its `Response`.
     caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,
@@ -465,8 +472,9 @@ async function importWorkerCode(
   };
   // Code outside the project's that reads the realm's `Cloudflare` sees the project's.
   setRealmCloudflare(globals.Cloudflare);
-  // cloudflare:sockets' connect() of this realm's Worker code.
+  // cloudflare:sockets' connect() of this realm's Worker code, with its project's flags.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
+  (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
   // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
   // gated setTimeout.
   (globalThis as Record<string, unknown>).__cellsGlobals = globals;

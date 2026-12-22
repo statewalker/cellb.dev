@@ -387,9 +387,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's.",
   ),
-  no_global_importscripts: differs(
-    false,
-    "On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws.",
+  no_global_importscripts: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/workers-import-scripts.ts#unimplementedImportScripts",
+      "src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES",
+    ],
+    "By date and flag: with it Worker code has no `importScripts` (not a browser worker's own), without it (before 2024-03-04, or `global_importscripts`) workerd's, which throws `Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented.`. As every substituted global, by its bare name and as `globalThis.importScripts`/`self.importScripts`; a site's modules get the bare name only, and `\"importScripts\" in globalThis` is the realm's.",
   ),
   nodejs_als: honoured(
     ["src/project/wrangler.ts#hasNodeAls"],
@@ -438,9 +442,9 @@ export const STATUS: Record<string, FlagStatus> = {
   cache_option_enabled: CACHE_MODES,
   kv_direct_binding: UNREAD,
   allow_custom_ports: FL,
-  increase_websocket_message_size: differsAs(
-    "enabled",
-    "CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag).",
+  increase_websocket_message_size: differs(
+    true,
+    "CellB's WebSockets have no message size limit. workerd's limits what a socket receives from the network (an HTTP client's socket through a 101 response, a `new WebSocket()` client's) to 32 MiB (`WEBSOCKET_MAX_MESSAGE_SIZE`; kj's own 1 MiB is overridden), 128 MiB with this experimental flag (`workerd serve --experimental`): the client of a bigger message gets close 1009 `Message is too large: <n> > 33554432`, and the Worker's end an `error` event (`WebSocket protocol error; protocolError.statusCode = 1009; protocolError.description = Message is too large: …`) and a `close` 1006 (`WebSocket disconnected without sending Close frame.`, not clean). The ends of a WebSocketPair, and the sockets between a Worker and its Durable Objects, have no limit in workerd either (`workerd serve` delivers 129 MiB), as in CellB. The network side is `cellb serve`'s wire and the host's `WebSocket`.",
   ),
   internal_writable_stream_abort_clears_queue: standard(
     "`abort()` clears a writable stream's queue at once",
@@ -681,7 +685,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   enable_nodejs_global_timers: differs(
     true,
-    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag.",
+    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it.",
   ),
   streams_no_default_auto_allocate_chunk_size: differsAs(
     "enabled",
@@ -742,9 +746,14 @@ export const STATUS: Record<string, FlagStatus> = {
     ["src/bindings/workflows.ts#engineFlags"],
     "By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message.",
   ),
-  web_socket_auto_reply_to_close: differsAs(
-    "enabled",
-    "A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING.",
+  web_socket_auto_reply_to_close: honoured(
+    [
+      "src/project/wrangler.ts#webSocketFlagsOf",
+      "src/ws/server.ts#webSocketPairClass",
+      "src/ws/server.ts#CfWebSocket",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: a WebSocketPair end that `accept()` gives no `allowHalfOpen` replies to a close frame by itself and is CLOSED in its `close` event, or, without the flag, is half-open as workerd's: CLOSING in its `close` event, still able to send, its own `close()` the reply. `accept({ allowHalfOpen })` decides either way (any value but `undefined`, by its truthiness, as JSG's). A hibernatable end (`ctx.acceptWebSocket()`) never replies by itself, whatever the date, as workerd's. `new WebSocket()` clients are the host's, which reply by themselves (as with the flag).",
   ),
   enable_ctx_version_metadata: notApplicable("`ctx.version` is not in CellB."),
   no_resizable_array_buffer_in_blob: differs(
@@ -818,12 +827,12 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   temporal: differs(
     true,
-    "Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date.",
+    "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
   ),
   python_zstd_snapshot: PYTHON,
   nodejs_process_version_24: differs(
     true,
-    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without.",
+    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
@@ -845,9 +854,13 @@ export const STATUS: Record<string, FlagStatus> = {
   connect_handler_immediate_tls: notApplicable(
     "`connect()` handlers (inbound sockets) are not in CellB.",
   ),
-  udp_ingress: differs(
-    true,
-    "CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`).",
+  udp_ingress: honoured(
+    [
+      "src/project/wrangler.ts#socketFlagsOf",
+      "src/project/cloudflare-sockets.ts#connectWithin",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: `connect()`'s socket (workerd's `Socket`, its members on its prototype) gives `protocol` (`tcp`, the `protocol` option ignored without udp_egress) from 2026-12-16 or with the flag (`experimental` too), none with `no_udp_ingress` or before. CellB has no `connect()` handler (socket ingress), which the flag also enables in workerd.",
   ),
   fetch_redirect_error: honoured(
     ["src/ws/workers-fetch.ts#redirectPolicyOf", "src/ws/workers-fetch.ts#requestClassOf"],

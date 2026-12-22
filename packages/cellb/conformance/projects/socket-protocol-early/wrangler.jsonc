@@ -1,0 +1,6 @@
+{
+  // The day before udp_ingress turns on: no `protocol`.
+  "name": "socket-protocol-early",
+  "main": "index.js",
+  "compatibility_date": "2026-12-15"
+}

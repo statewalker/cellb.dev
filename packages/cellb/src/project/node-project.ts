@@ -53,6 +53,11 @@ import {
   preparedCacheDir,
   preparedCacheKey,
 } from "./prepared-cache.js";
+import {
+  globalsFlagsModuleSource,
+  type WorkerGlobalsFlags,
+  workerGlobalsFlagsOf,
+} from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -276,6 +281,8 @@ export async function bundleWorker(
      * compatibility date).
      */
     navigator?: { global: boolean; language: boolean };
+    /** The globals' compatibility flags (worker-globals-flags.ts; default: a new project's). */
+    globalsFlags?: WorkerGlobalsFlags;
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
     /**
@@ -509,6 +516,14 @@ export async function bundleWorker(
             contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}]; export const Cloudflare = ((realm) => realm.__cellsCloudflares?.[${JSON.stringify(outboundKey)}] ?? realm.Cloudflare)(globalThis); export const cacheBinding = globalThis.__cellsWorkerScopes?.[${JSON.stringify(scopeKey)}]?.cacheBinding;`,
             loader: "js",
           }));
+          b.onResolve({ filter: /^cellb:globals-flags$/ }, () => ({
+            path: "globals-flags",
+            namespace: "cells-globals-flags",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "cells-globals-flags" }, () => ({
+            contents: globalsFlagsModuleSource(opts.globalsFlags),
+            loader: "js",
+          }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
             path: "fetch",
             namespace: "cells-fetch",
@@ -529,13 +544,13 @@ export async function bundleWorker(
             path: ownModule(import.meta.dirname, "cloudflare-email"),
             external: true,
           }));
-          // The bundle's own `connect()`: within its internet service.
+          // The bundle's own `connect()`: within its internet service, with its project's flags.
           b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
             path: "sockets",
             namespace: "cells-sockets",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-sockets" }, () => ({
-            contents: `import { connectWithin } from "cellb:sockets"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]);`,
+            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress });`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:sockets$/ }, () => ({
@@ -681,6 +696,7 @@ export async function loadNodeProject(
         enhancedErrors: enhancedErrorSerialization(config),
         cacheOption: cacheOptionEnabled(config),
         navigator: navigatorFlagsOf(config),
+        globalsFlags: workerGlobalsFlagsOf(config),
         redirectError: redirectsOf(config).redirectError,
         scope,
         rules: config.rules,

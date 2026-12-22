@@ -1,0 +1,6 @@
+{
+  // The day before no_global_importscripts turns on.
+  "name": "import-scripts-early",
+  "main": "index.js",
+  "compatibility_date": "2024-03-03"
+}

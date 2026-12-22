@@ -1,0 +1,7 @@
+{
+  // A new project that turns udp_ingress off.
+  "name": "socket-protocol-off",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["no_udp_ingress"]
+}
