@@ -1,0 +1,206 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /make",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "now": {
+          "snapshot": "ok store=undefined",
+          "snapshotIn": "ok store=in",
+          "snapshotNotAFunction": "TypeError",
+          "bind": "ok store=undefined",
+          "bindIn": "ok store=in",
+          "resourceBind": "ok store=undefined",
+          "resourceBindIn": "ok store=in",
+          "resourceRun": "ok store=undefined",
+          "resourceRunIn": "ok store=in",
+          "resourceLater": "ok store=undefined",
+          "resourceLaterIn": "ok store=in",
+          "staticBind": "ok store=undefined",
+          "staticBindIn": "ok store=in"
+        },
+        "afterTimer": {
+          "snapshot": "ok store=undefined",
+          "snapshotIn": "ok store=in",
+          "snapshotNotAFunction": "TypeError",
+          "bind": "ok store=undefined",
+          "bindIn": "ok store=in",
+          "resourceBind": "ok store=undefined",
+          "resourceBindIn": "ok store=in",
+          "resourceRun": "ok store=undefined",
+          "resourceRunIn": "ok store=in",
+          "resourceLater": "ok store=undefined",
+          "resourceLaterIn": "ok store=in",
+          "staticBind": "ok store=undefined",
+          "staticBindIn": "ok store=in"
+        }
+      }
+    },
+    {
+      "request": "GET /late",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /use",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotNotAFunction": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created."
+      }
+    },
+    {
+      "request": "GET /top",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /do/make?id=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    },
+    {
+      "request": "GET /do/use?id=a&from=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    },
+    {
+      "request": "GET /do/use?id=b&from=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotNotAFunction": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRun": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRunIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLater": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLaterIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "constructed": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created."
+      }
+    },
+    {
+      "request": "GET /do/use?id=a&from=stateless",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotNotAFunction": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created."
+      }
+    },
+    {
+      "request": "GET /use-object?id=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "snapshotNotAFunction": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "bindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRun": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceRunIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLater": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "resourceLaterIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBind": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "staticBindIn": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.",
+        "constructed": "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created."
+      }
+    }
+  ]
+}

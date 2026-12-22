@@ -31,6 +31,7 @@ export {
   gatedTimerCallback,
   gatedWithResolvers,
 } from "../core/critical-sections.js";
+export { currentWorkerDispatch, workerEventGlobals } from "../core/dispatch-exceptions.js";
 export { WorkersHeaders } from "../ws/fetch-text.js";
 export {
   CellsResponse,
@@ -53,4 +54,7 @@ export {
   WorkersResponse,
   workersFetch,
 } from "../ws/workers-fetch.js";
+// Not bundled into each Worker: there `globalThis.MessageChannel` is the Worker's own global
+// (workersGlobalDefines), the guarded class built over this one.
+export { WorkerdMessageChannel } from "./workerd-message-channel.js";
 export { unimplementedImportScripts } from "./workers-import-scripts.js";

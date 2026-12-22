@@ -24,8 +24,19 @@
  * Without `installAsyncContext()` (code compiled without lowering), `run()` keeps its store set
  * until its promise settles instead: one run at a time sees its store after `await`, concurrent
  * runs share whichever was set last.
+ *
+ * As workerd's with `bind_asynclocalstorage_snapshot_to_request` (request-bound-async-hooks.ts),
+ * a function `snapshot()`, `bind()` or an `AsyncResource` binds in a request runs in that request
+ * alone: the I/O context the runtime enters (core/io-context.ts) carries its Worker's flag.
  */
 import { type NativeAsyncContext, nativeAsyncContext } from "../core/async-context.js";
+import { bindingRequest, checkIoContext, type IoContext } from "../core/io-context.js";
+import {
+  requestBound,
+  resourceOrigin,
+  SNAPSHOT_ARGUMENT,
+  TrackedStores,
+} from "./request-bound-async-hooks.js";
 
 type Frame = ReadonlyMap<AsyncLocalStorage<unknown>, unknown>;
 
@@ -79,7 +90,13 @@ function bindToCurrent<F extends (...args: any[]) => unknown>(fn: F): F {
   } as F;
 }
 
+/** This module's stores: whether code runs inside one tells an AsyncResource's frame. */
+const stores = new TrackedStores();
+
 export class AsyncLocalStorage<T> {
+  constructor() {
+    stores.add(this);
+  }
   getStore(): T | undefined {
     const self = this as AsyncLocalStorage<unknown>;
     if (native) return disabled.has(self) ? undefined : (variableOf(self, native).get() as T);
@@ -136,22 +153,99 @@ export class AsyncLocalStorage<T> {
     frame.delete(this as AsyncLocalStorage<unknown>);
     state.current = frame;
   }
-  /** `fn` bound to the current stores. */
+  /** `fn` bound to the current stores (and, in a request, to that request). */
   // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments
   static bind<F extends (...args: any[]) => unknown>(fn: F): F {
-    if (native) return native.Snapshot.wrap(fn);
-    return bindToCurrent(fn);
+    const origin = bindingRequest();
+    const bound = native ? native.Snapshot.wrap(fn) : bindToCurrent(fn);
+    return origin ? requestBound(bound, origin) : bound;
   }
-  /** Runs a function later in the stores current now. */
+  /**
+   * Runs a function later in the stores current now (and, in a request, in that request alone,
+   * which is checked before the argument, as workerd's).
+   */
   static snapshot(): <R>(fn: (...args: unknown[]) => R, ...args: unknown[]) => R {
+    const origin = bindingRequest();
+    let run: <R>(fn: (...args: unknown[]) => R, args: unknown[]) => R;
     if (native) {
       const snapshot = new native.Snapshot();
-      return (fn, ...args) => snapshot.run(fn, ...args);
+      run = (fn, args) => snapshot.run(fn, ...args);
+    } else {
+      const frame = state.current;
+      run = (fn, args) => runIn(frame, fn, undefined, args);
     }
-    const frame = state.current;
-    return (fn, ...args) => runIn(frame, fn, undefined, args);
+    return (fn, ...args) => {
+      checkIoContext(origin);
+      if (typeof fn !== "function") throw new TypeError(SNAPSHOT_ARGUMENT);
+      return run(fn, args);
+    };
   }
 }
+
+/**
+ * workerd's `AsyncResource` (api/node/async-hooks.c++): the stores current when it is made,
+ * restored by `runInAsyncScope()` and in the functions `bind()` returns. Made in a request inside
+ * a store (or in a Durable Object's event), it runs in that request alone.
+ */
+export class AsyncResource {
+  #restore: <R>(fn: (...args: unknown[]) => R, thisArg: unknown, args: unknown[]) => R;
+  #origin: IoContext | undefined;
+  /** `type` and `options` are Node's; workerd ignores both (`triggerAsyncId` is refused there). */
+  constructor(_type?: string, _options?: unknown) {
+    if (native) {
+      const snapshot = new native.Snapshot();
+      this.#restore = (fn, thisArg, args) => snapshot.run(() => fn.apply(thisArg, args));
+    } else {
+      const frame = state.current;
+      this.#restore = (fn, thisArg, args) => runIn(frame, fn, thisArg, args);
+    }
+    this.#origin = resourceOrigin(stores);
+  }
+  /**
+   * Static `AsyncResource.bind(fn, type, thisArg)`: `fn` bound to a new resource made now.
+   */
+  // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments
+  static bind<F extends (...args: any[]) => unknown>(fn: F, type?: string, thisArg?: unknown): F {
+    return new AsyncResource(type ?? "AsyncResource").bind(fn, thisArg);
+  }
+  /**
+   * `fn` run in this resource's stores, with `thisArg` (default: the global object, as workerd's)
+   * as its receiver; the function has an `asyncResource` property naming this resource.
+   */
+  // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments
+  bind<F extends (...args: any[]) => unknown>(fn: F, thisArg?: unknown): F {
+    if (typeof fn !== "function")
+      throw new TypeError(
+        "Failed to execute 'bind' on 'AsyncResource': parameter 1 is not of type 'Function'.",
+      );
+    const bound = (...args: unknown[]) => this.runInAsyncScope(fn, thisArg, ...args);
+    (bound as unknown as { asyncResource: AsyncResource }).asyncResource = this;
+    return bound as unknown as F;
+  }
+  /** Calls `fn(...args)` in this resource's stores, `thisArg` (default: the global) its receiver. */
+  // biome-ignore lint/suspicious/noExplicitAny: Node's signature
+  runInAsyncScope<R>(fn: (...args: any[]) => R, thisArg?: unknown, ...args: unknown[]): R {
+    checkIoContext(this.#origin);
+    return this.#restore(fn, thisArg === undefined ? globalThis : thisArg, args);
+  }
+  /** workerd has no async ids: 0. */
+  asyncId(): number {
+    return 0;
+  }
+  /** workerd has no async ids: 0. */
+  triggerAsyncId(): number {
+    return 0;
+  }
+  /** Nothing to destroy (workerd's does nothing either). */
+  emitDestroy(): void {}
+}
+
+// Worker code reads these names (`constructor.name`), which a host's minifier would change.
+for (const [C, name] of [
+  [AsyncLocalStorage, "AsyncLocalStorage"],
+  [AsyncResource, "AsyncResource"],
+] as const)
+  Object.defineProperty(C, "name", { value: name });
 
 const INSTALLED = Symbol.for("cellb.asyncContext");
 
@@ -187,4 +281,4 @@ export function installAsyncContext(g: typeof globalThis = globalThis): void {
   g.queueMicrotask = (cb: VoidFunction) => queue.call(g, bindToCurrent(cb));
 }
 
-export default { AsyncLocalStorage, installAsyncContext };
+export default { AsyncLocalStorage, AsyncResource, installAsyncContext };

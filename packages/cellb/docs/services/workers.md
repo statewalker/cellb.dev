@@ -70,6 +70,17 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   stderr) instead of the process's `unhandledRejection` listeners. The Worker's global
   `addEventListener("unhandledrejection")` and `addEventListener("rejectionhandled")` see them
   first, as in workerd, in Node and in browsers.
+- An exception thrown by an event listener is the Worker's too, as workerd deals with it under
+  `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15): it is reported
+  as an `error` ErrorEvent at the Worker's global (`message` `Uncaught Error: …`, not
+  cancelable), then as one `Uncaught` line on stderr, and the other listeners still run. Before
+  that date, or with `no_spec_compliant_dispatch_exceptions`, the first one ends the dispatch
+  and propagates out of `dispatchEvent()` or `controller.abort()`. This holds for `EventTarget`,
+  `AbortController` and `AbortSignal` (a Request's `signal` too), `MessageChannel` ports,
+  WebSockets and the global scope's `addEventListener`, in Node and in browsers; on Node such an
+  exception used to end the host process. `reportError(e)` reports as workerd's does, and a
+  listener returning `true` cancels the event. The `dispatch-exceptions` and
+  `dispatch-exceptions-early` projects check both sides against `workerd serve`.
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as
@@ -176,6 +187,16 @@ from a date), and gives these flags both ways:
 - `websocket_standard_binary_type` (from 2026-03-17): a WebSocketPair's ends and `new
   WebSocket()` clients start with `binaryType` `blob`, else `arraybuffer`.
 - `delete_all_deletes_alarm` (from 2026-02-24): `storage.deleteAll()` also deletes the alarm.
+- `spec_compliant_dispatch_exceptions` (from 2026-09-15): a listener's exception is reported and
+  the other listeners run, else it ends the dispatch and propagates (above).
+- `bind_asynclocalstorage_snapshot_to_request` (from 2025-06-16): a function
+  `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request runs in that
+  request alone, and in another one throws `Error: Cannot call this AsyncLocalStorage bound
+  function outside of the request in which it was created.`; so does an `AsyncResource` made in a
+  request inside a store, or in a Durable Object's event. A stateless event is a request of its
+  own, and all the events of one Durable Object instance (its constructor's too) share one, as a
+  workerd actor's. What a module's top level binds runs anywhere, as everything does without the
+  flag. The `als-snapshot` projects check this against workerd.
 - `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
   `AbortError: The client has disconnected` when its client goes away before the handler is done
   (on `cellb serve`, a reset connection; in a browser, a page request its ServiceWorker gives up

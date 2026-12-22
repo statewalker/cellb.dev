@@ -65,7 +65,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
       n === "workers-module",
   ],
   ["HTMLRewriter", (n) => n.startsWith("html-rewriter")],
-  ["Node.js compatibility", (n) => n === "node-compat" || n === "wd-als"],
+  ["Node.js compatibility", (n) => n === "node-compat" || n === "wd-als" || n.startsWith("als-")],
   ["Compatibility flags", (n) => n.startsWith("compat-")],
   ["Vectorize-style search", (n) => n === "vectordb"],
   [

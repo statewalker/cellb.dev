@@ -18,6 +18,12 @@ import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
 import {
+  setRealmWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+  workerEventGlobals,
+} from "../core/dispatch-exceptions.js";
+import {
   guardedFetch,
   hostFetch,
   type NetworkOptions,
@@ -57,6 +63,7 @@ import {
   cloudflareGlobalOf,
   compatibilityFlagsOf,
   createProjectRuntime,
+  dispatchExceptionPolicyOf,
   enhancedErrorSerialization,
   handlesCrossRequestPromises,
   loadProjectBindings,
@@ -409,6 +416,7 @@ async function importWorkerCode(
   code: BrowserProjectOptions["code"],
   scope: WorkerScope,
   internet: { network: WorkerNetwork; fetch: typeof fetch },
+  dispatch: WorkerDispatch,
 ): Promise<WorkerModule> {
   // nodejs_compat, or nodejs_als alone, whose node:async_hooks rides on the polyfills.
   const nodeCompat = bundlesNodePolyfills(config);
@@ -439,6 +447,10 @@ async function importWorkerCode(
   );
   const globals = {
     ...workersGlobals,
+    // EventTarget, AbortController, AbortSignal, MessageChannel and the global scope's
+    // addEventListener/dispatchEvent/reportError: listeners' exceptions as workerd deals with
+    // them (spec_compliant_dispatch_exceptions), at this realm's global.
+    ...workerEventGlobals(() => dispatch),
     Headers: workersGlobals.WorkersHeaders,
     // workerd's Request, reading the project's flags: methods, `cache` modes (the field refused
     // without cache_option_enabled), `redirect: "error"`, bodies (iterables).
@@ -523,10 +535,20 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
   const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
-  const module = await importWorkerCode(opts.config, opts.code, scope, {
-    network,
-    fetch: workerFetch,
+  // This realm runs the project's code: its listeners' exceptions are reported at its global.
+  const dispatch = workerDispatch({
+    policy: dispatchExceptionPolicyOf(opts.config),
+    global: globalThis,
+    name: opts.config.name ?? "worker",
   });
+  setRealmWorkerDispatch(dispatch);
+  const module = await importWorkerCode(
+    opts.config,
+    opts.code,
+    scope,
+    { network, fetch: workerFetch },
+    dispatch,
+  );
   const site = "site" in opts.code ? opts.code.site : undefined;
   // With an IndexedDB bucket, cells live in memory and in the bucket's logs (no OPFS pool).
   const openSql =
@@ -631,6 +653,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     browser: opts.browser,
     containers: opts.containers,
     workerFetch,
+    dispatch,
   });
   scope.bind(runtime);
   const serving = cluster ? await cluster.serve(runtime) : undefined;

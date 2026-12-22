@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**132 of 135** scenarios `workerd serve` records get the same answers from CellB.
+**136 of 139** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -33,11 +33,11 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
-| Node.js compatibility | 2 | 2 | 2 | 0 | 0 |
+| Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 45 | 44 | 43 | 1 | 1 |
+| Workers (stateless handlers) | 47 | 46 | 45 | 1 | 1 |
 
 ## By scenario
 
@@ -122,6 +122,8 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | HTMLRewriter | `html-rewriter` | alike | workerd serve |
 | HTMLRewriter | `html-rewriter-async` | alike | workerd serve |
 | Node.js compatibility | `node-compat` | alike | workerd serve |
+| Node.js compatibility | `als-snapshot` | alike | workerd serve |
+| Node.js compatibility | `als-snapshot-early` | alike | workerd serve |
 | Node.js compatibility | `wd-als` | alike | workerd serve; Chromium: AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md) |
 | Compatibility flags | `compat-dated` | alike | workerd serve |
 | Compatibility flags | `compat-dated-off` | alike | workerd serve |
@@ -154,6 +156,8 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `webapi` | alike | workerd serve |
 | Workers (stateless handlers) | `router` | alike | workerd serve |
 | Workers (stateless handlers) | `body` | alike | workerd serve |
+| Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
+| Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |
@@ -209,13 +213,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 27 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 29 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 122 | a Worker can tell CellB from workerd |
+| differs | 120 | a Worker can tell CellB from workerd |
 
-Of the 122 that differ, **24** differ for a new project (no flags, the
+Of the 120 that differ, **22** differ for a new project (no flags, the
 release's date 2026-12-17); the other 98 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -312,7 +316,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `allow_eval_during_startup` | `disallow_eval_during_startup` | 2025-06-01 |  |  | on | differs (old dates, flags) | CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01). |
 | `enable_request_signal` | `disable_request_signal` | 2026-11-17 |  |  | on | honoured | By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the ServiceWorker's transport gives up on the page's request. As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/core/object-host.ts#closingWith`, `src/peer/workerd-http.ts#withClientSignal`, `src/ws/request-signal.ts#disconnectsWith`. |
 | `connect_pass_through` |  |  |  | yes | off | not-applicable | Outbound Workers (`globalOutbound`) are not in CellB. |
-| `bind_asynclocalstorage_snapshot_to_request` | `do_not_bind_asynclocalstorage_snapshot_to-request` | 2025-06-16 |  |  | on | **differs** (new projects too) | Functions from `AsyncLocalStorage.snapshot()` and `bind()` run anywhere (Node's own, or CellB's polyfill in Chromium); workerd with the flag throws when one runs outside the request that made it. |
+| `bind_asynclocalstorage_snapshot_to_request` | `do_not_bind_asynclocalstorage_snapshot_to-request` | 2025-06-16 |  |  | on | honoured | By date and flag, on Node (Node's `node:async_hooks`, its `AsyncLocalStorage` and `AsyncResource` subclassed) and in browsers (CellB's polyfill, which has `AsyncResource` now): a function `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request throws workerd's `Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.` when it runs in another one, checked before the snapshot's argument; so do an `AsyncResource`'s `bind()`, `runInAsyncScope()` and static `bind()` when it was made in a request inside a store, or in a Durable Object's event (workerd's async frame). A stateless event (a fetch, a cron's, a queue batch) is a request of its own; all the events of one Durable Object instance, from its constructor on, share its I/O context, as a workerd actor's (a new instance after hibernation or a restart has a new one). What a module's top level binds, and an `AsyncResource` made in a stateless request outside every store (workerd's root frame), run anywhere, as everything does without the flag. A WebSocket end's listeners run in the request that accepted it, an RpcTarget's methods in the object it was sent from. Where CellB cannot tell the request, the function runs: a call into the Worker's own entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's I/O context, an RpcTarget sent from a stateless request is called in none, `process.getBuiltinModule('node:async_hooks')` gives Node's module unchanged, a Worker Loader's code binds by its own flag to the request of the Worker that calls it, and in an isolate not at all (docs/gaps.md). Code: `src/project/compat-flags.ts#bindsAsyncLocalStorageSnapshot`, `src/core/io-context.ts#checkIoContext`, `src/node-compat/request-bound-async-hooks.ts#requestBoundAsyncHooks`, `src/node-compat/async_hooks.ts#AsyncResource`. |
 | `throw_on_unrecognized_import_assertion` | `ignore_unrecognized_import_assertion` | 2025-06-16 |  |  | on | differs (old dates, flags) | Import attributes are esbuild's to check when CellB bundles: it refuses a `type` it does not know; workerd without the flag ignores unknown attributes. |
 | `python_workflows` | `disable_python_workflows` |  | `python_workers` from 2025-09-20 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `unsupported_process_actual_platform` |  |  |  | yes | off | differs (old dates, flags) | On Node `process.platform` is the host's own (`linux` only on Linux); CellB's browser `process` says `browser`. workerd says `linux` unless the flag. |
@@ -407,7 +411,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `workflows_enable_fast_engine_creation` | `workflows_disable_fast_engine_creation` | 2026-08-11 |  |  | on | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `wasm_memory_discard` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `python_workers_314` | `no_python_workers_314` |  | `python_workers` from 2026-09-08 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
-| `spec_compliant_dispatch_exceptions` | `no_spec_compliant_dispatch_exceptions` | 2026-09-15 |  |  | on | **differs** (new projects too) | A listener's exception is the host's to report: Chromium reports it and goes on, as with the flag; Node goes on but rethrows it as an uncaught exception of the host process, which ends it unless the host handles `uncaughtException`. workerd without the flag stops the dispatch and throws from `dispatchEvent()`. |
+| `spec_compliant_dispatch_exceptions` | `no_spec_compliant_dispatch_exceptions` | 2026-09-15 |  |  | on | honoured | By date and flag, on Node and in browsers: the listeners Worker code adds to its `EventTarget`s, `AbortController`/`AbortSignal`s (a Request's `signal` too), `MessageChannel` ports, WebSockets and global scope are wrapped, so that what one throws is the Worker's, never the host's (Node rethrew it as an uncaught exception of the process, which ended it). With the flag it is reported as workerd's global scope reports it (a non-cancelable `error` ErrorEvent at the global, message `Uncaught …`, then one line on the host's stderr; `reportError()` does the same) and the other listeners run; without it the first one ends the dispatch and propagates out of `dispatchEvent()` or `abort()` (the signal's dependents aborted, their listeners not run), or, from the runtime's own dispatches, is logged. As workerd's: a listener returning `true` cancels the event; a WebSocket whose `message` listener threw fails (an `error` event, the peer's end closed with 1006, no `close` event, later sends dropped but counted in `bufferedAmount`); a MessagePort dispatches the exception as `messageerror` (without the flag, as a second `message`); `unhandledrejection` and `rejectionhandled` propagate whatever the flag. Code a Worker Loader loads gets the policy of the Worker whose event runs it, or, in an isolate, its realm's own dispatch (reported, the others run). Code: `src/project/wrangler.ts#dispatchExceptionPolicyOf`, `src/core/dispatch-exceptions.ts#workerEventGlobals`, `src/core/dispatch-exceptions.ts#workerDispatch`, `src/ws/server.ts#CfWebSocket`. |
 | `auto_inject_python_workers` | `no_auto_inject_python_workers` |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `durable_object_io_tasks_prevent_eviction` | `durable_object_io_tasks_do_not_prevent_eviction` | 2026-10-01 |  |  | on | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `webcrypto_modern_algorithms` |  |  |  |  | off | **differs** (new projects too) | Web Crypto is the host's whatever the flag, which no date turns on in workerd: Node.js 22's has none of ML-KEM, ML-DSA, ChaCha20-Poly1305, the SHA-3 digests or `SubtleCrypto.supports()` (as without the flag), but Chromium's (158) has ML-KEM, ML-DSA, ChaCha20-Poly1305 and `SubtleCrypto.supports()` (no SHA-3 digest), and Node.js 24.7 and later add them (its changelog; not probed). |

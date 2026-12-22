@@ -17,9 +17,11 @@ import {
   pedanticWpt,
   requestPolicy,
   standardBinaryType,
+  workerDispatch,
 } from "cellb:compat";
 import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
+  currentWorkerDispatch,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
@@ -30,9 +32,11 @@ import {
   responseClassOf,
   structuredCloneFor,
   unimplementedImportScripts,
+  WorkerdMessageChannel,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
   workerCaches,
+  workerEventGlobals,
   workersWebSocketWithin,
 } from "cellb:ws";
 
@@ -124,9 +128,6 @@ export const __cellbWritableGlobals = {
  */
 export const Cloudflare = compatCloudflare;
 
-/** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
-export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";
-
 /**
  * workerd's `scheduler`:`await scheduler.wait(ms)` is a promise-based setTimeout. Set outside a
  * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
@@ -155,31 +156,23 @@ export const __cellbPromiseWithResolvers = crossRequestPromises
   : () => (NativePromise as unknown as { withResolvers(): unknown }).withResolvers();
 
 /**
- * workerd's global `addEventListener`/`removeEventListener`/`dispatchEvent` (Node): the Worker's
- * own event target, held by the scope of the runtime whose event runs now
- * (core/worker-rejections.ts, read here through its key), which dispatches `unhandledrejection`
- * and `rejectionhandled`. Outside any event (module evaluation) the realm's own, if it has one,
- * else one of this bundle's own.
+ * workerd's event targets and global scope (core/dispatch-exceptions.ts): a listener's exception
+ * is the Worker's, under its `spec_compliant_dispatch_exceptions` (reported, or propagated), never
+ * an uncaught exception of the Node host. The Worker is the one whose event runs now (its
+ * runtime's scope, core/worker-rejections.ts), else the bundle's own ("cellb:compat", which the
+ * host shares with the Worker's runtime): its global scope dispatches `unhandledrejection` and
+ * `rejectionhandled`, and the `error` events of what is reported. `MessageChannel`'s idle ports do
+ * not keep the Node host alive (workerd-message-channel.ts).
  */
-const REJECTIONS = Symbol.for("cellb.workerRejections");
-const ownEvents = new EventTarget();
-const workerEvents = (): EventTarget => {
-  const scope = (globalThis as Record<symbol, unknown>)[REJECTIONS] as
-    | { getStore(): { events?: EventTarget } | undefined }
-    | undefined;
-  const events = scope?.getStore()?.events;
-  if (events) return events;
-  const g = globalThis as Partial<EventTarget>;
-  return typeof g.addEventListener === "function"
-    ? (globalThis as unknown as EventTarget)
-    : ownEvents;
-};
-export function addEventListener(...args: Parameters<EventTarget["addEventListener"]>): void {
-  workerEvents().addEventListener(...args);
-}
-export function removeEventListener(...args: Parameters<EventTarget["removeEventListener"]>): void {
-  workerEvents().removeEventListener(...args);
-}
-export function dispatchEvent(event: Event): boolean {
-  return workerEvents().dispatchEvent(event);
-}
+const events = workerEventGlobals(() => currentWorkerDispatch() ?? workerDispatch, {
+  MessageChannel: WorkerdMessageChannel,
+});
+export const EventTarget = events.EventTarget;
+export const AbortController = events.AbortController;
+export const AbortSignal = events.AbortSignal;
+export const MessageChannel = events.MessageChannel;
+export const ErrorEvent = events.ErrorEvent;
+export const addEventListener = events.addEventListener;
+export const removeEventListener = events.removeEventListener;
+export const dispatchEvent = events.dispatchEvent;
+export const reportError = events.reportError;

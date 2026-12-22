@@ -38,6 +38,19 @@ export const WORKERS_MODULE_NAMES = [
   "waitUntil",
 ];
 
+/** The Workers globals of core/dispatch-exceptions.ts, the realm's own where a host has none. */
+const EVENT_GLOBAL_NAMES = new Set<string>([
+  "EventTarget",
+  "AbortController",
+  "AbortSignal",
+  "MessageChannel",
+  "ErrorEvent",
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "reportError",
+]);
+
 /**
  * The registry the `~deps` proxies read, for the realm that runs the Worker code. The project
  * and the Workers it loads share this realm's registry, but not their proxies: each has its own
@@ -68,6 +81,16 @@ export function workersHostRegistry(entries: {
   CloseEvent?: unknown;
   /** Worker code's global `fetch` (the internet service, core/network.ts). */
   fetch?: unknown;
+  /** workerd's event targets and global scope functions (core/dispatch-exceptions.ts). */
+  EventTarget?: unknown;
+  AbortController?: unknown;
+  AbortSignal?: unknown;
+  MessageChannel?: unknown;
+  ErrorEvent?: unknown;
+  addEventListener?: unknown;
+  removeEventListener?: unknown;
+  dispatchEvent?: unknown;
+  reportError?: unknown;
   /** The project's `Cloudflare` (its compatibility flags, core/workerd-extensions.ts). */
   Cloudflare?: unknown;
   /** Worker code's `structuredClone` (its errors in the project's mode); else the realm's. */
@@ -80,7 +103,15 @@ export function workersHostRegistry(entries: {
     ["cloudflare:email", entries.emailModule],
     ["cloudflare:sockets", entries.socketsModule],
     ["cloudflare:workflows", entries.workflowsModule],
-    ...WORKERS_GLOBAL_NAMES.map((n) => [n, entries[n]] as const),
+    // The event globals a host leaves out are the realm's own (a loaded Worker's realm).
+    ...WORKERS_GLOBAL_NAMES.map(
+      (n) =>
+        [
+          n,
+          entries[n] ??
+            (EVENT_GLOBAL_NAMES.has(n) ? (globalThis as Record<string, unknown>)[n] : undefined),
+        ] as const,
+    ),
     ["structuredClone", entries.structuredClone ?? globalThis.structuredClone],
     ["DOMException", entries.DOMException ?? globalThis.DOMException],
     ...Object.entries(entries.node ?? {}),

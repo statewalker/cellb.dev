@@ -8,6 +8,7 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
+import { type DispatchExceptionPolicy, workerDispatch } from "../core/dispatch-exceptions.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import { idFromName } from "../core/id.js";
@@ -32,7 +33,11 @@ import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
-import { enhancedErrorSerialization, requestPolicyOf } from "./compat-flags.js";
+import {
+  bindsAsyncLocalStorageSnapshot,
+  enhancedErrorSerialization,
+  requestPolicyOf,
+} from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
@@ -54,6 +59,7 @@ import {
 
 // Read here as for loaded code (compat-flags.ts).
 export {
+  bindsAsyncLocalStorageSnapshot,
   cacheOptionEnabled,
   enhancedErrorSerialization,
   NODE_COMPAT_GLOBALS,
@@ -236,6 +242,7 @@ export interface ProjectHost
     | "telemetry"
     | "hibernateAfterMs"
     | "closeGraceMs"
+    | "dispatch"
   > {
   /** Files of `assets.directory` (path "/a/b.html" → bytes), loaded by the host. */
   assetFiles?: AssetFiles;
@@ -800,7 +807,16 @@ export function createProjectRuntime(
     requestSignal: requestSignalFlagsOf(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     enhancedErrors: enhancedErrorSerialization(config),
+    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(config),
     scriptName: config.name ?? "worker",
+    // The Worker's listener exceptions: the host's, which its bundle's globals share, else one
+    // for the project's spec_compliant_dispatch_exceptions.
+    dispatch:
+      host.dispatch ??
+      workerDispatch({
+        policy: dispatchExceptionPolicyOf(config),
+        name: config.name ?? "worker",
+      }),
     // celld's fleet-wide namespaces for the resources several scripts can share (KV's and
     // queues' only to move an older CellB's data out of them).
     namespaceKeys: {
@@ -1339,6 +1355,16 @@ export function navigatorFlagsOf(config: WranglerConfig): { global: boolean; lan
     global: compatibilityFlagOn(config, "global_navigator"),
     language: compatibilityFlagOn(config, "enable_navigator_language"),
   };
+}
+
+/**
+ * workerd's `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15, off with
+ * `no_spec_compliant_dispatch_exceptions`): an event listener's exception is reported and the
+ * other listeners still run (`report`), else it ends the dispatch and propagates (`propagate`;
+ * core/dispatch-exceptions.ts).
+ */
+export function dispatchExceptionPolicyOf(config: WranglerConfig): DispatchExceptionPolicy {
+  return compatibilityFlagOn(config, "spec_compliant_dispatch_exceptions") ? "report" : "propagate";
 }
 
 /** The configuration files of a project folder, in the order celld reads them. */

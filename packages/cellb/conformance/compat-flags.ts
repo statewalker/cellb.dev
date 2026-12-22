@@ -555,9 +555,14 @@ export const STATUS: Record<string, FlagStatus> = {
     "disabled",
     "Each event gets a new `ctx`; workerd with the flag reuses one across a non-class entrypoint's events.",
   ),
-  bind_asynclocalstorage_snapshot_to_request: differsAs(
-    "disabled",
-    "Functions from `AsyncLocalStorage.snapshot()` and `bind()` run anywhere (Node's own, or CellB's polyfill in Chromium); workerd with the flag throws when one runs outside the request that made it.",
+  bind_asynclocalstorage_snapshot_to_request: honoured(
+    [
+      "src/project/compat-flags.ts#bindsAsyncLocalStorageSnapshot",
+      "src/core/io-context.ts#checkIoContext",
+      "src/node-compat/request-bound-async-hooks.ts#requestBoundAsyncHooks",
+      "src/node-compat/async_hooks.ts#AsyncResource",
+    ],
+    "By date and flag, on Node (Node's `node:async_hooks`, its `AsyncLocalStorage` and `AsyncResource` subclassed) and in browsers (CellB's polyfill, which has `AsyncResource` now): a function `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request throws workerd's `Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.` when it runs in another one, checked before the snapshot's argument; so do an `AsyncResource`'s `bind()`, `runInAsyncScope()` and static `bind()` when it was made in a request inside a store, or in a Durable Object's event (workerd's async frame). A stateless event (a fetch, a cron's, a queue batch) is a request of its own; all the events of one Durable Object instance, from its constructor on, share its I/O context, as a workerd actor's (a new instance after hibernation or a restart has a new one). What a module's top level binds, and an `AsyncResource` made in a stateless request outside every store (workerd's root frame), run anywhere, as everything does without the flag. A WebSocket end's listeners run in the request that accepted it, an RpcTarget's methods in the object it was sent from. Where CellB cannot tell the request, the function runs: a call into the Worker's own entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's I/O context, an RpcTarget sent from a stateless request is called in none, `process.getBuiltinModule('node:async_hooks')` gives Node's module unchanged, a Worker Loader's code binds by its own flag to the request of the Worker that calls it, and in an isolate not at all (docs/gaps.md).",
   ),
   throw_on_unrecognized_import_assertion: differsAs(
     "enabled",
@@ -789,9 +794,14 @@ export const STATUS: Record<string, FlagStatus> = {
   workflows_enable_fast_engine_creation: UNREAD,
   wasm_memory_discard: OBSOLETE,
   python_workers_314: PYTHON,
-  spec_compliant_dispatch_exceptions: differs(
-    true,
-    "A listener's exception is the host's to report: Chromium reports it and goes on, as with the flag; Node goes on but rethrows it as an uncaught exception of the host process, which ends it unless the host handles `uncaughtException`. workerd without the flag stops the dispatch and throws from `dispatchEvent()`.",
+  spec_compliant_dispatch_exceptions: honoured(
+    [
+      "src/project/wrangler.ts#dispatchExceptionPolicyOf",
+      "src/core/dispatch-exceptions.ts#workerEventGlobals",
+      "src/core/dispatch-exceptions.ts#workerDispatch",
+      "src/ws/server.ts#CfWebSocket",
+    ],
+    "By date and flag, on Node and in browsers: the listeners Worker code adds to its `EventTarget`s, `AbortController`/`AbortSignal`s (a Request's `signal` too), `MessageChannel` ports, WebSockets and global scope are wrapped, so that what one throws is the Worker's, never the host's (Node rethrew it as an uncaught exception of the process, which ended it). With the flag it is reported as workerd's global scope reports it (a non-cancelable `error` ErrorEvent at the global, message `Uncaught …`, then one line on the host's stderr; `reportError()` does the same) and the other listeners run; without it the first one ends the dispatch and propagates out of `dispatchEvent()` or `abort()` (the signal's dependents aborted, their listeners not run), or, from the runtime's own dispatches, is logged. As workerd's: a listener returning `true` cancels the event; a WebSocket whose `message` listener threw fails (an `error` event, the peer's end closed with 1006, no `close` event, later sends dropped but counted in `bufferedAmount`); a MessagePort dispatches the exception as `messageerror` (without the flag, as a second `message`); `unhandledrejection` and `rejectionhandled` propagate whatever the flag. Code a Worker Loader loads gets the policy of the Worker whose event runs it, or, in an isolate, its realm's own dispatch (reported, the others run).",
   ),
   auto_inject_python_workers: PYTHON,
   durable_object_io_tasks_prevent_eviction: UNREAD,

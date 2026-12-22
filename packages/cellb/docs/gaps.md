@@ -294,6 +294,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
   polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
   throws.
+- **A function `AsyncLocalStorage` binds to a request runs where CellB cannot tell the request.**
+  With `bind_asynclocalstorage_snapshot_to_request`, workerd throws when such a function runs
+  outside the request that made it; CellB lets it run where it does not know the request, and in a
+  few places runs code in another request than workerd does. A call into the Worker's own
+  entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
+  workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
+  `process.getBuiltinModule("node:async_hooks")` on Node gives Node's module, which binds nothing;
+  a Worker Loader's code binds by its own flag to the request of the Worker that calls it, where
+  workerd gives each call a request of its own, and in an isolate binds nothing; an
+  `AsyncResource` made inside `als.run(undefined, …)` alone is taken as made outside every store.
+  The other way, a `MessagePort`'s listeners run in the request that made the port, where workerd
+  runs them in the request that posted the message: a function the poster bound throws there, and
+  one the port's maker bound runs. Details: the functions check CellB's I/O context
+  (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
+  AsyncContext, else the `node:async_hooks` polyfill's frames).
 - **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
   AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
   and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`
@@ -328,6 +343,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `READY_STATE_*` statics, and `instanceof` covers both ends of a `WebSocketPair` and client
   sockets. The `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
   which a browser's `new Request()` drops.
+- **A listener's exception is reported with less detail than workerd gives.** CellB reports and
+  propagates listener exceptions as workerd does by `spec_compliant_dispatch_exceptions`
+  ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
+  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0 (workerd's name where the
+  exception was thrown); workerd also calls an `on<type>` property that any event target has
+  (`target.onfoo = fn` on a `new EventTarget()`), CellB only the standard handler attributes; a
+  `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
+  reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
+  when its listener throws, and `cellb serve` closes the client's connection with 1000 where
+  workerd drops it; and code a Worker Loader loads gets the policy of the Worker whose event runs
+  it (in an isolate, reported whatever its date).
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own

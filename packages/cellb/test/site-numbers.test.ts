@@ -51,14 +51,16 @@ describe("the site's numbers", () => {
       `through Miniflare, and CellB matches ${counts.miniflareAlike} of them.`,
       `${counts.flagsHonoured} of workerd's ${counts.flags} flags honoured`,
     ])
-      expect(page).toContain(text);
+      expect(page.includes(text), `the page lacks: ${text}`).toBe(true);
   });
 
   it("name on the compatibility page each scenario that differs, and each celld judges", () => {
     const page = site("compatibility/index.md");
-    for (const name of Object.keys(differs)) expect(page).toContain(`\`${name}\``);
-    for (const name of Object.keys(scenarios).filter((n) => !scenarios[n].judge))
-      expect(page).toContain(`\`${name}\``);
+    for (const name of [
+      ...Object.keys(differs),
+      ...Object.keys(scenarios).filter((n) => !scenarios[n].judge),
+    ])
+      expect(page.includes(`\`${name}\``), `the page does not name ${name}`).toBe(true);
   });
 
   it("give each feature of the matrix a row with its counts", () => {
@@ -71,7 +73,7 @@ describe("the site's numbers", () => {
 
   it("are the matrix's on the home page", () => {
     const page = prose("index.md");
-    for (const text of shared) expect(page).toContain(text);
+    for (const text of shared) expect(page.includes(text), `the page lacks: ${text}`).toBe(true);
   });
 
   it("list on Known gaps every known gap, and no other scenario", () => {
