@@ -131,18 +131,23 @@ const SET = 64;
  * The rows that moved, deleted from the old cell a set at a time (and their files after them):
  * `flush` before a pass returns or throws, so what is left is what has not moved.
  */
+interface MovedRowsAfter {
+  files?: FilesApi;
+  /** Makes the deletions durable (a cell the runtime opened: `ctx.storage.sync()`). */
+  durable?: () => Promise<void>;
+}
 class MovedRows {
   #rows: { key: unknown; file?: string }[] = [];
-  constructor(
-    private readonly db: CellRows,
-    private readonly table: string,
-    private readonly column: string,
-    private readonly after: {
-      files?: FilesApi;
-      /** Makes the deletions durable (a cell the runtime opened: `ctx.storage.sync()`). */
-      durable?: () => Promise<void>;
-    },
-  ) {}
+  private readonly db: CellRows;
+  private readonly table: string;
+  private readonly column: string;
+  private readonly after: MovedRowsAfter;
+  constructor(db: CellRows, table: string, column: string, after: MovedRowsAfter) {
+    this.db = db;
+    this.table = table;
+    this.column = column;
+    this.after = after;
+  }
   async add(key: unknown, file?: string): Promise<void> {
     this.#rows.push({ key, ...(file !== undefined && { file }) });
     if (this.#rows.length >= SET) await this.flush();

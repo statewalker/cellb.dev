@@ -13,5 +13,17 @@
       "!test/fixtures/workerd-cluster",
       "!bench/results"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noParameterProperties": "error"
+          }
+        }
+      }
+    }
+  ]
 }
