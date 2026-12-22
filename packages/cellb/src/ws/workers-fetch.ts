@@ -818,13 +818,13 @@ const heldSignals = new WeakMap<Request, AbortSignal>();
 
 /**
  * The signal workerd's `Request::getSignal()` gives for `req`, which a copy, a clone and a request
- * given `req` as its init take: the one it holds, or an incoming request's own (ws/request-signal.ts),
- * unless that is one that never aborts (`thisSignal`), which none of them takes.
+ * given `req` as its init take: an incoming request's own (ws/request-signal.ts; the signal a
+ * Worker's flags make of a caller's call, core/closing-signal.ts, over the one the request was
+ * sent with), or the one it holds, unless that is one that never aborts (`thisSignal`), which
+ * none of them takes.
  */
 function realSignalOf(req: Request): AbortSignal | undefined {
-  const held =
-    heldSignals.get(req) ??
-    (Object.getOwnPropertyDescriptor(req, "signal") ? req.signal : undefined);
+  const held = Object.getOwnPropertyDescriptor(req, "signal") ? req.signal : heldSignals.get(req);
   return held && !neverAborts(held) ? held : undefined;
 }
 
