@@ -19,7 +19,16 @@
  * dispatches both events itself.
  */
 
-import type { WorkerDispatch } from "./dispatch-exceptions.js";
+/**
+ * What a scope needs of the Worker's listener exceptions: core/dispatch-exceptions.ts's
+ * `WorkerDispatch` (not imported, as that module imports `reportUncaught` from here).
+ */
+export interface GlobalDispatch {
+  /** The Worker's global scope as an event target (its global `addEventListener`). */
+  readonly global: EventTarget;
+  /** Dispatches `event` at the global as the runtime does (`WorkerDispatch.dispatchFromRuntime`). */
+  dispatchFromRuntime(event: Event, policy?: "report" | "propagate"): boolean;
+}
 
 /** Receives a Worker's unhandled rejection. */
 export type RejectionHandler = (reason: unknown, promise: Promise<unknown>) => void;
@@ -49,7 +58,7 @@ export interface RejectionStore {
    * The Worker's listener exceptions (core/dispatch-exceptions.ts), whose global is `events`:
    * the event targets Worker code creates in this scope are this Worker's.
    */
-  dispatch?: WorkerDispatch;
+  dispatch?: GlobalDispatch;
 }
 
 /**
@@ -144,7 +153,7 @@ export function reportUncaught(name: string, error: unknown): void {
  */
 export function rejectionScope(
   handler: RejectionHandler,
-  dispatch?: WorkerDispatch,
+  dispatch?: GlobalDispatch,
 ): RejectionScope {
   const scope = install();
   const store: RejectionStore = {
