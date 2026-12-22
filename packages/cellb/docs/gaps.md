@@ -327,20 +327,20 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **A function `AsyncLocalStorage` binds to a request runs where CellB cannot tell the request.**
   With `bind_asynclocalstorage_snapshot_to_request`, workerd throws when such a function runs
   outside the request that made it; CellB lets it run where it does not know the request, and in a
-  few places runs code in another request than workerd does. A call into the Worker's own
-  entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
-  workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
-  code a Worker Loader loads into a browser realm without an isolate binds by its own flag to
+  few places runs code in another request than workerd does.
+  Code a Worker Loader loads into a browser realm without an isolate binds by its own flag to
   the request of the Worker that calls it, where workerd gives each call a request of its own (in
   an isolate, and on Node, each call is one); in a browser, code a Worker Loader is sent as
   modules (not lowered) binds only what it binds before its first `await`, and what it calls
-  after one runs anywhere; an `AsyncResource` made inside `als.run(undefined, …)` alone is taken
-  as made outside every store.
+  after one runs anywhere.
   The other way, a `MessagePort`'s listeners run in the request that made the port, where workerd
   runs them in the request that posted the message: a function the poster bound throws there, and
-  one the port's maker bound runs. Details: the functions check CellB's I/O context
-  (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
-  AsyncContext, else the `node:async_hooks` polyfill's frames).
+  one the port's maker bound runs. A call into a Worker's entrypoints (`ctx.exports`, a service
+  binding to itself or to another project) is a request of the callee's own, as on workerd, but
+  it still sees its caller's `AsyncLocalStorage` stores, where workerd's callee starts with none.
+  Details: the functions check CellB's I/O context (`core/io-context.ts`), which follows async
+  context (Node's `AsyncLocalStorage`, a browser's AsyncContext, else the `node:async_hooks`
+  polyfill's frames).
 - **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
   AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
   and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`

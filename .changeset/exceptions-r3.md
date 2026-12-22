@@ -77,3 +77,17 @@ exception workerd reports, `Error: Network connection lost.`) when a listener of
 own end failed it, `responseStreamDisconnected` when the client went away, else `ok`. A Durable
 Object whose standard WebSocket a listener failed can hibernate again (it stayed pinned, waiting
 for a `close` event that never comes).
+
+Each call into a Worker's entrypoints, through `ctx.exports` or a service binding (to the Worker
+itself or to another project of a fragment host), is a request of the callee's own, as on workerd
+(statewalker/cellb.dev#597): with `bind_asynclocalstorage_snapshot_to_request` a function
+`AsyncLocalStorage` bound in the caller throws in the callee, one bound in one call throws in the
+next, and the callee binds by its own compatibility flags; its rejections are its own Worker's.
+
+An RpcTarget a stateless request sends (to a Durable Object, say) is called back in that request,
+as on workerd (statewalker/cellb.dev#597): a function `AsyncLocalStorage` bound in another request
+throws in its methods, where it ran.
+
+An `AsyncResource` made in a request inside an `AsyncLocalStorage` run of `undefined` (or in
+`exit()`, or after an `await` in one) is bound to that request, as workerd's async frame binds it
+(statewalker/cellb.dev#597): it throws in another request, where it ran.

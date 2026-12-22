@@ -1073,6 +1073,8 @@ export function createProjectRuntime(
         runtime.exports,
         redirects,
         enhancedErrorSerialization(config),
+        // A request of its own, as workerd runs each call (#597).
+        (fn) => runtime.runEvent(fn),
       );
   }
   // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a

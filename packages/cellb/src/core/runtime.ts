@@ -303,8 +303,9 @@ export interface CellRuntime {
   /** The Worker's `ctx.exports` (also `exports` of `cloudflare:workers`). */
   readonly exports: Record<string, unknown>;
   /**
-   * Runs Worker code the host dispatches itself (a cron trigger's `scheduled()`) as the Worker's
-   * event: a promise it leaves rejected goes to `onUnhandledRejection`, not to the process.
+   * Runs Worker code the host dispatches itself (a cron trigger's `scheduled()`, a call through a
+   * service binding into its entrypoints) as the Worker's event: in an I/O context of its own, a
+   * promise it leaves rejected going to `onUnhandledRejection`, not to the process.
    */
   runEvent<R>(fn: () => R): R;
   /**
@@ -446,12 +447,16 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
   const enhancedErrors = !!opts.enhancedErrors;
+  // An event the host dispatches itself, and each call through `ctx.exports` or a service
+  // binding into the Worker's entrypoints: a request of its own, as on workerd (#597).
+  const runEvent = <R>(fn: () => R): R => inOwnIoContext(() => rejections(fn));
   const exportsObj = ctxExports(
     opts.exportedModule ?? opts.worker,
     env,
     opts.workflowExports,
     opts.redirects,
     enhancedErrors,
+    runEvent,
   );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
@@ -1125,7 +1130,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         );
       }
     },
-    runEvent: (fn) => inOwnIoContext(() => rejections(fn)),
+    runEvent,
     runTracedEvent: (event, fn) =>
       opts.telemetry
         ? opts.telemetry.invocation({ service: opts.scriptName ?? "worker", event }, () =>

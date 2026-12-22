@@ -228,10 +228,12 @@ from a date), and gives these flags both ways:
   `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request runs in that
   request alone, and in another one throws `Error: Cannot call this AsyncLocalStorage bound
   function outside of the request in which it was created.`; so does an `AsyncResource` made in a
-  request inside a store, or in a Durable Object's event. A stateless event is a request of its
-  own, and all the events of one Durable Object instance (its constructor's too) share one, as a
-  workerd actor's. What a module's top level binds runs anywhere, as everything does without the
-  flag. The `als-snapshot` projects check this against workerd.
+  request inside an `AsyncLocalStorage` run (of any store, `undefined` too), or in a Durable
+  Object's event. A stateless event is a request of its own, and so is each call into a Worker's
+  entrypoints (`ctx.exports`, a service binding), which binds by the callee's flag; all the
+  events of one Durable Object instance (its constructor's too) share one, as a workerd actor's.
+  What a module's top level binds runs anywhere, as everything does without the flag. The
+  `als-snapshot` projects check this against workerd.
 - `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
   `AbortError: The client has disconnected` when its client goes away before the handler is done
   (on `cellb serve`, a reset connection; in a browser, a page request its ServiceWorker gives up

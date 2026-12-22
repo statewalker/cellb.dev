@@ -561,6 +561,18 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/methods" }],
     judge: "workerd-serve",
   },
+  // An AsyncResource made in a request inside any run(), `run(undefined)` and exit() too, is bound
+  // to it; one made outside every run is not (workerd's async frame, statewalker/cellb.dev#597).
+  "als-resources": {
+    project: "als-snapshot",
+    steps: [{ path: "/resources/make" }, { path: "/resources/use" }],
+    judge: "workerd-serve",
+  },
+  "als-resources-early": {
+    project: "als-snapshot-early",
+    steps: [{ path: "/resources/make" }, { path: "/resources/use" }],
+    judge: "workerd-serve",
+  },
   // Code a Worker Loader loads gets the Node.js modules of its own flags: node:async_hooks under
   // `nodejs_als` alone, every one under `nodejs_compat` (statewalker/cellb.dev#595).
   "loader-node-modules": {

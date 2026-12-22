@@ -37,7 +37,6 @@ import {
   requestBound,
   resourceOrigin,
   SNAPSHOT_ARGUMENT,
-  TrackedStores,
 } from "./request-bound-async-hooks.js";
 
 type Frame = ReadonlyMap<AsyncLocalStorage<unknown>, unknown>;
@@ -90,21 +89,33 @@ function bindToCurrent<F extends (...args: any[]) => unknown>(fn: F): F {
   } as F;
 }
 
-/** This module's stores: whether code runs inside one tells an AsyncResource's frame. */
-const stores = new TrackedStores();
+/**
+ * With AsyncContext: set inside every run, workerd's async frame (a run of `undefined` makes one
+ * too), which an AsyncResource made in a request binds to it by.
+ */
+const frameVariable = native ? new native.Variable<true>({ name: "cellb.als-frame" }) : undefined;
+
+/**
+ * Whether code runs in an async frame: inside a run of one of this module's stores, of any value
+ * (in the polyfill's frames, a run's store is there even when `undefined`).
+ */
+function inFrame(): boolean {
+  if (frameVariable) return frameVariable.get() === true;
+  for (const key of state.current.keys()) if (key instanceof AsyncLocalStorage) return true;
+  return false;
+}
 
 export class AsyncLocalStorage<T> {
-  constructor() {
-    stores.add(this);
-  }
   getStore(): T | undefined {
     const self = this as AsyncLocalStorage<unknown>;
     if (native) return variableOf(self, native).get() as T;
     return state.current.get(self) as T | undefined;
   }
   run<R>(store: T, fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-    if (native)
-      return variableOf(this as AsyncLocalStorage<unknown>, native).run(store, fn, ...args);
+    if (native && frameVariable) {
+      const variable = variableOf(this as AsyncLocalStorage<unknown>, native);
+      return frameVariable.run(true, () => variable.run(store, fn, ...args));
+    }
     const frame = new Map(state.current).set(this as AsyncLocalStorage<unknown>, store);
     if (state.propagate) return runIn(frame, fn, undefined, args);
     // Without installAsyncContext() (code whose `await` is not lowered): the store stays set
@@ -184,7 +195,7 @@ export class AsyncResource {
       const frame = state.current;
       this.#restore = (fn, thisArg, args) => runIn(frame, fn, thisArg, args);
     }
-    this.#origin = resourceOrigin(stores);
+    this.#origin = resourceOrigin(inFrame);
   }
   /**
    * Static `AsyncResource.bind(fn, type, thisArg)`: `fn` bound to a new resource made now.

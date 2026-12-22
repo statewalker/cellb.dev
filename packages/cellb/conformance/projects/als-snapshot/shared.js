@@ -94,9 +94,45 @@ function call(m) {
   return out;
 }
 
+/**
+ * AsyncResources a stateless request makes in workerd's async frames (statewalker/cellb.dev#597):
+ * inside any `run()`, `run(undefined)` and `exit()` too, and after an `await` in one, a frame is
+ * current, so the resource is bound to the request; outside every run, and after one returned,
+ * none is.
+ */
+async function resources() {
+  const other = new AsyncLocalStorage();
+  return {
+    outside: new AsyncResource("probe"),
+    runUndefined: als.run(undefined, () => new AsyncResource("probe")),
+    exit: als.exit(() => new AsyncResource("probe")),
+    nestedUndefined: als.run("v", () => als.run(undefined, () => new AsyncResource("probe"))),
+    otherUndefined: other.run(undefined, () => new AsyncResource("probe")),
+    afterAwait: await als.run(undefined, async () => {
+      await null;
+      return new AsyncResource("probe");
+    }),
+    afterRun: (als.run(undefined, () => {}), new AsyncResource("probe")),
+  };
+}
+
+/** Each resource's runInAsyncScope(): its result, or the error it threw. */
+function runEach(rs) {
+  const out = {};
+  for (const [name, r] of Object.entries(rs)) {
+    try {
+      out[name] = `ok ${r.runInAsyncScope(() => "ran")}`;
+    } catch (e) {
+      out[name] = `${e?.constructor?.name}: ${e?.message}`;
+    }
+  }
+  return out;
+}
+
 const top = make();
 let made;
 let late;
+let madeResources;
 const objects = {};
 
 export class Probe extends DurableObject {
@@ -140,6 +176,11 @@ export default {
     }
     if (url.pathname === "/use") return Response.json(call(made));
     if (url.pathname === "/methods") return Response.json(await methods());
+    if (url.pathname === "/resources/make") {
+      madeResources = await resources();
+      return Response.json(runEach(madeResources));
+    }
+    if (url.pathname === "/resources/use") return Response.json(runEach(madeResources));
     // nodejs_compat's process.getBuiltinModule() gives the module imported (#596, #597).
     if (url.pathname === "/builtin") {
       if (typeof process === "undefined") return Response.json(null);

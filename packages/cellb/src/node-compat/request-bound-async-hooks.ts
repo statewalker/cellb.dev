@@ -4,9 +4,9 @@
  * `AsyncLocalStorage.bind()` returns inside a request runs in that request alone, and throws
  * workerd's Error in another one (a stateless event, or another Durable Object instance:
  * core/io-context.ts). An `AsyncResource` is bound so too, when it was made in an async frame:
- * inside an `AsyncLocalStorage` store, or in a Durable Object's event, whose frame workerd always
- * sets; one made in a stateless request outside every store runs anywhere, as workerd's root frame
- * holds no request's state. Made outside a request (a module's top level), all of them run
+ * inside an `AsyncLocalStorage` run (of any store, `undefined` and `exit()` too), or in a Durable
+ * Object's event, whose frame workerd always sets; one made in a stateless request outside every
+ * run runs anywhere, as workerd's root frame holds no request's state. Made outside a request (a module's top level), all of them run
  * anywhere.
  *
  * `workerAsyncHooks` gives Worker code Node's own module so (node-project.ts substitutes it for
@@ -26,41 +26,15 @@ export function notImplemented(method: "enterWith" | "disable"): Error {
   return new Error(`asyncLocalStorage.${method}() is not implemented`);
 }
 
-interface Store {
-  getStore(): unknown;
-}
-
-/** The AsyncLocalStorage instances of one module, to tell whether any holds a store now. */
-export class TrackedStores {
-  #refs = new Set<WeakRef<Store>>();
-  #limit = 64;
-
-  add(store: Store): void {
-    this.#refs.add(new WeakRef(store));
-    if (this.#refs.size <= this.#limit) return;
-    for (const ref of this.#refs) if (!ref.deref()) this.#refs.delete(ref);
-    this.#limit = Math.max(64, this.#refs.size * 2);
-  }
-
-  /** Whether code runs inside a store of one of them now (an async frame of workerd's). */
-  anySet(): boolean {
-    for (const ref of this.#refs) {
-      const store = ref.deref();
-      if (!store) this.#refs.delete(ref);
-      else if (store.getStore() !== undefined) return true;
-    }
-    return false;
-  }
-}
-
 /**
  * The request an AsyncResource made now is bound to, as workerd's constructor captures it: only
- * in an async frame (a store of `stores` set, or a Durable Object's event).
+ * in an async frame (`inFrame`: inside an `AsyncLocalStorage` run of any store, `undefined` too,
+ * or what restores one; or in a Durable Object's event).
  */
-export function resourceOrigin(stores: TrackedStores): IoContext | undefined {
+export function resourceOrigin(inFrame: () => boolean): IoContext | undefined {
   const origin = bindingRequest();
   if (!origin) return undefined;
-  return origin.actor || stores.anySet() ? origin : undefined;
+  return origin.actor || inFrame() ? origin : undefined;
 }
 
 /** `fn` checked to run in `origin` alone (workerd's validator), keeping its `length`. */
@@ -154,13 +128,17 @@ function workerdMethods(hooks: Hooks): BoundClasses {
 export function requestBoundAsyncHooks(hooks: Hooks): BoundClasses {
   const BaseStorage = withWorkerdMethods(hooks.AsyncLocalStorage);
   const BaseResource = hooks.AsyncResource;
-  const stores = new TrackedStores();
+  // Set inside every run: workerd's async frame, which a run of `undefined` (and `exit()`) makes
+  // too, carried across awaits and restored by snapshots and resources as Node carries stores.
+  const frame = new hooks.AsyncLocalStorage<true>();
+  const inFrame = () => frame.getStore() === true;
   class AsyncLocalStorage<T> extends BaseStorage<T> {
-    // biome-ignore lint/suspicious/noExplicitAny: Node's own options, passed on
-    constructor(...args: any[]) {
-      // biome-ignore lint/suspicious/noExplicitAny: Node's own options, passed on
-      super(...(args as [any]));
-      stores.add(this);
+    override run<R, TArgs extends unknown[]>(
+      store: T,
+      callback: (...args: TArgs) => R,
+      ...args: TArgs
+    ): R {
+      return frame.run(true, () => super.run(store, callback, ...args));
     }
 
     // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments
@@ -188,7 +166,7 @@ export function requestBoundAsyncHooks(hooks: Hooks): BoundClasses {
     constructor(...args: any[]) {
       // biome-ignore lint/suspicious/noExplicitAny: Node's own arguments, passed on
       super(...(args as [any]));
-      const origin = resourceOrigin(stores);
+      const origin = resourceOrigin(inFrame);
       if (origin) origins.set(this, origin);
     }
 
