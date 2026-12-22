@@ -80,7 +80,9 @@ export function httpEndpoint(
         addHeaders(
           req,
           { [H.kind]: "fetch", ...base, ...(cookie ? { [H.cookie]: cookie } : {}) },
-          { detach: true },
+          // The link frames the body as its transport does: the `transfer-encoding` a Fetcher's
+          // request names for a stream (workers-fetch.ts) stays behind (undici refuses one).
+          { detach: true, drop: ["transfer-encoding"] },
         ),
       ).then(restoreTunnelled);
     },
@@ -108,9 +110,10 @@ export function control(kind: string, headers: Record<string, string>, body?: Ui
 function addHeaders(
   req: Request,
   extra: Record<string, string>,
-  opts: { detach?: boolean } = {},
+  opts: { detach?: boolean; drop?: readonly string[] } = {},
 ): Request {
   const headers = new Headers(req.headers);
+  for (const name of opts.drop ?? []) headers.delete(name);
   for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   return keepUpgrade(req, new Request(req, opts.detach ? { headers, signal: null } : { headers }));
 }

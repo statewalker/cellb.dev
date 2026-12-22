@@ -60,29 +60,34 @@ export function withHeaders<R extends Request>(req: R, extra: HeadersInit): R {
 }
 
 /**
- * The other names a browser drops from every `new Request()` that Workers set and read: `Cookie`,
- * and the framing a Fetcher sends a body with (`Content-Length`, `Transfer-Encoding`: workerd
- * keeps the ones a Worker gives, workers-fetch.ts).
- */
-const CARRIED = ["cookie", "content-length", "transfer-encoding"];
-
-/**
- * Copies `Upgrade`, `Sec-WebSocket-*`, `Cookie`, `Content-Length` and `Transfer-Encoding` from
- * `from` onto a rebuilt request (no-op if none): a browser drops them from every `new Request()`.
+ * Copies `Upgrade`, `Sec-WebSocket-*` and `Cookie` from `from` onto a rebuilt request (no-op if
+ * none): a browser drops them from every `new Request()`.
  */
 export function carryWebSocketHeaders<R extends Request>(from: Headers, to: R): R {
   const upgrade = hostGet(from, "upgrade");
-  const carried: [string, string][] = [];
-  for (const name of CARRIED) {
-    const value = hostGet(from, name);
-    if (value !== null && hostGet(to.headers, name) !== value) carried.push([name, value]);
-  }
-  if (carried.length > 0) withHeaders(to, carried);
+  const cookie = hostGet(from, "cookie");
+  if (cookie !== null && hostGet(to.headers, "cookie") !== cookie)
+    withHeaders(to, [["cookie", cookie]]);
   if (!upgrade) return to;
   const extra: [string, string][] = [];
   for (const [k, v] of byteEntries(from))
     if (k !== "upgrade" && isWebSocketHeader(k)) extra.push([k, v]);
   return withUpgrade(to, upgrade, extra);
+}
+
+/**
+ * Copies the framing a Worker gives a body (`Content-Length`, `Transfer-Encoding`) from `from`
+ * onto a request of its own (no-op if none): a browser drops both from every `new Request()`, and
+ * workerd's Fetcher sends the ones a Worker gives (workers-fetch.ts). Not for a request CellB sends
+ * on: its transport frames the body itself.
+ */
+function carryFraming<R extends Request>(from: Headers, to: R): R {
+  const carried: [string, string][] = [];
+  for (const name of ["content-length", "transfer-encoding"]) {
+    const value = hostGet(from, name);
+    if (value !== null && hostGet(to.headers, name) !== value) carried.push([name, value]);
+  }
+  return carried.length > 0 ? withHeaders(to, carried) : to;
 }
 
 const HostRequest = globalThis.Request;
@@ -105,11 +110,11 @@ function streamingInit(init?: RequestInit): RequestInit | undefined {
 }
 
 /**
- * The `Request` global of Worker code. A browser drops `Upgrade`, `Sec-WebSocket-*` and `Cookie`
- * from every `new Request()`, so a Worker that copies an upgrade request (`new Request(req)`, as
- * partyserver does before it forwards a socket to its Durable Object) or a request with cookies
- * would lose them; this one carries them over, like the rest of the headers. Requests the host
- * makes are instances too.
+ * The `Request` global of Worker code. A browser drops `Upgrade`, `Sec-WebSocket-*`, `Cookie`,
+ * `Content-Length` and `Transfer-Encoding` from every `new Request()`, so a Worker that copies an
+ * upgrade request (`new Request(req)`, as partyserver does before it forwards a socket to its
+ * Durable Object), a request with cookies, or one that frames its body would lose them; this one
+ * carries them over, like the rest of the headers. Requests the host makes are instances too.
  */
 export class CellsRequest extends HostRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
@@ -124,11 +129,11 @@ export class CellsRequest extends HostRequest {
         : input instanceof HostRequest
           ? input.headers
           : undefined;
-    if (from) carryWebSocketHeaders(from, this);
+    if (from) carryFraming(from, carryWebSocketHeaders(from, this));
   }
 
   override clone(): Request {
-    return carryWebSocketHeaders(this.headers, super.clone());
+    return carryFraming(this.headers, carryWebSocketHeaders(this.headers, super.clone()));
   }
 
   static [Symbol.hasInstance](v: unknown): boolean {
