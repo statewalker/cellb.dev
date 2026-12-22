@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**146 of 152** scenarios `workerd serve` records get the same answers from CellB.
+**148 of 154** scenarios `workerd serve` records get the same answers from CellB.
 24 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 67 | 59 | 55 | 4 | 8 |
+| Workers (stateless handlers) | 69 | 61 | 57 | 4 | 8 |
 
 ## By scenario
 
@@ -158,6 +158,8 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-no-bundle` | alike | workerd serve; Chromium: A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md) |
+| Workers (stateless handlers) | `modules-no-bundle-legacy` | alike | workerd serve; Chromium: A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md) |
 | Workers (stateless handlers) | `modules-dynamic-import` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-dynamic-import-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-async-generators` | alike | workerd serve |

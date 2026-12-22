@@ -1,0 +1,11 @@
+{
+  // `no_bundle`: workerd serve does not bundle `main`; the project's modules are the files of
+  // main's folder, by wrangler's default module rules, each named by its path from that folder
+  // and with its own `import.meta` (server/cli/wrangler.rs, statewalker/cellb.dev#560).
+  "name": "modules-no-bundle",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-17",
+  // For node:module's createRequire().
+  "compatibility_flags": ["nodejs_compat"],
+  "no_bundle": true
+}

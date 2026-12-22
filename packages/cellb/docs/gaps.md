@@ -476,6 +476,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   a match served by another node misses, and a node with a data directory keeps its entries
   across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
   their own too.
+- **A `no_bundle` project loads its modules one by one on Node only.** As `workerd serve` does,
+  CellB on Node does not bundle such a project's `main`: its modules are the files of main's
+  folder by wrangler's module rules (`node_modules` and dot-folders left out), each named by its
+  path from that folder, with its own `import.meta`, and `import()` and `require()` find them by
+  name (statewalker/cellb.dev#560; `modules-no-bundle`, `modules-no-bundle-legacy`). What still
+  differs:
+  - A browser bundle, a site and a `cellb build` folder still bundle `main` into one module, as
+    without `no_bundle`: every module sees that module's `import.meta`, and `import()` and
+    `require()` find none of the other files (both scenarios, pinned in browsers).
+  - CellB compiles every module when the project loads, as workerd's original module registry
+    does: a file of the folder that does not parse fails the load, where workerd's new registry
+    (from 2026-11-17) compiles a module only when it is imported.
+  - A module nothing has imported yet is not found by `require()`: workerd evaluates it then.
+  - CellB's `/bundle` (`node:fs`) holds none of the modules, where workerd's holds the Worker's
+    modules (io/worker-fs.h).
 - **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
   in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
   decompressed again when matched ([Workers](services/workers.md)). Chromium's

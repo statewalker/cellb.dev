@@ -11,7 +11,8 @@
  * URL, and `Circular dependency when resolving module: <URL>` for a module still being
  * evaluated. An ES module gives its default when its `__cjsUnwrapDefault` export is truthy, else
  * its `module.exports` export when it has one, else a module of the Worker its namespace and a
- * built-in its default (its namespace without one).
+ * built-in its default (its namespace without one); any other module (CommonJS, text, data) its
+ * default.
  *
  * Legacy registry: the path given must have no query or fragment; the specifier as V8 describes a
  * value without running code (`[object Object]`), up to a NUL, then a kj::Path from the path's
@@ -43,6 +44,12 @@ export interface RequiredModule {
   namespace: object;
   /** Whether its evaluation has not finished yet. */
   evaluating: boolean;
+  /**
+   * A module workerd makes of something other than ES module source (CommonJS, text, data, JSON,
+   * wasm): `require()` gives its default, in either registry (modules-new.c++'s
+   * `maybeUnwrapDefault`, module.c++'s `EXPORT_DEFAULT`).
+   */
+  synthetic?: boolean;
 }
 
 /** `createRequire(path)` of `node:module`, as workerd's. */
@@ -168,6 +175,7 @@ export function workerdCreateRequire(flags: ReadonlySet<string>, host: RequireHo
       const name = ids.get(urlId(url));
       if (name !== undefined) {
         const found = host.module(name);
+        if (found.synthetic) return (found.namespace as { default?: unknown }).default;
         if (found.evaluating)
           throw new Error(`Circular dependency when resolving module: ${url.href}`);
         return newRegistryValue(found.namespace, true);
@@ -197,7 +205,11 @@ export function workerdCreateRequire(flags: ReadonlySet<string>, host: RequireHo
           : kjPath(dir, spec);
       if (path === undefined) throw new Error(`Invalid specifier path: ${spec}`);
       const name = ids.get(path);
-      if (name !== undefined) return legacyValue(host.module(name).namespace, returnsDefault);
+      if (name !== undefined) {
+        const found = host.module(name);
+        if (found.synthetic) return (found.namespace as { default?: unknown }).default;
+        return legacyValue(found.namespace, returnsDefault);
+      }
       if (registersBuiltinModule(path, flags))
         return legacyValue(host.builtin(path), returnsDefault);
       throw new Error(`No such module "${path}".`);

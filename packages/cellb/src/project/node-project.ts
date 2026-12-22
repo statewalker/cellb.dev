@@ -52,6 +52,7 @@ import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
+import { unbundledWorkerCode } from "./node-unbundled.js";
 import { ownModule } from "./own-module.js";
 import {
   countPrepared,
@@ -167,6 +168,7 @@ async function workerdModuleOverlay(
   b: PluginBuild,
   flags: ReadonlySet<string>,
   key: string,
+  names?: string[],
 ): Promise<string> {
   const q = JSON.stringify;
   const imports: string[] = [];
@@ -196,8 +198,12 @@ async function workerdModuleOverlay(
     ...imports,
     'export * from "node:module";',
     `const builtins = { ${entries.join(", ")} };`,
-    `const bundle = () => globalThis.__cellsBundleModules?.[${q(key)}] ?? { namespace: {}, evaluating: true };`,
-    `export const createRequire = workerdCreateRequire(new Set(${q([...flags])}), { modules: ["index.js"], module: bundle, builtin: (spec) => builtins[spec]() });`,
+    // The bundle, workerd serve's one module (ownBundleModule), or each module of an unbundled
+    // project as it published itself (publishedModule).
+    names
+      ? `const bundle = (name) => globalThis.__cellsBundleModules?.[${q(key)}]?.[name] ?? { namespace: {}, evaluating: true };`
+      : `const bundle = () => globalThis.__cellsBundleModules?.[${q(key)}] ?? { namespace: {}, evaluating: true };`,
+    `export const createRequire = workerdCreateRequire(new Set(${q([...flags])}), { modules: ${q(names ?? ["index.js"])}, module: bundle, builtin: (spec) => builtins[spec]() });`,
     "export default new Proxy(real.default, {",
     "  get: (target, key, receiver) =>",
     '    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),',
@@ -215,6 +221,21 @@ function ownBundleModule(text: string, file: string, key: string): string {
   return prefixModule(
     `${text}\n${own}.evaluating = false;\n`,
     `import * as __cellbOwn from ${JSON.stringify(`./${file}`)};\n(globalThis.__cellsBundleModules ??= {})[${JSON.stringify(key)}] = { namespace: __cellbOwn, evaluating: true };\n`,
+  );
+}
+
+/**
+ * Module `name` of an unbundled project (node-unbundled.ts) publishing its namespace while it is
+ * evaluated, as ownBundleModule does for a bundle: workerd's `require()` finds the modules that
+ * have run (or are running) so. One nothing has imported yet is not found there: workerd's
+ * evaluates it then.
+ */
+function publishedModule(text: string, name: string, key: string, synthetic: boolean): string {
+  const q = JSON.stringify;
+  const own = `globalThis.__cellsBundleModules[${q(key)}][${q(name)}]`;
+  return prefixModule(
+    `${text}\n${own}.evaluating = false;\n`,
+    `import * as __cellbOwn from ${q(`memory:${name}`)};\n((globalThis.__cellsBundleModules ??= {})[${q(key)}] ??= {})[${q(name)}] = { namespace: __cellbOwn, evaluating: true, synthetic: ${synthetic} };\n`,
   );
 }
 
@@ -370,7 +391,10 @@ export async function bundleWorker(
         main: string;
         /** The `cellb:modules` registry the modules import (loadedModuleTexts). */
         registry?: string;
-        /** The loaded code: its modules read their own `import.meta` (importMetaModule). */
+        /**
+         * The loaded code, or an unbundled project's modules (node-unbundled.ts): its modules read
+         * their own `import.meta` (importMetaModule).
+         */
         code?: WorkerCode;
       },
   logs?: LogSink,
@@ -652,11 +676,18 @@ export async function bundleWorker(
               path: "module",
               namespace: "cells-module",
             }));
-            // A project's bundle: workerd's createRequire() (statewalker/cellb.dev#558); loaded
-            // code keeps Node's.
-            const flags = memory ? undefined : opts.compatibilityFlags;
+            // A project's bundle or modules: workerd's createRequire() (statewalker/cellb.dev#558);
+            // loaded code keeps Node's.
+            const flags = opts.compatibilityFlags;
             b.onLoad({ filter: /.*/, namespace: "cells-module" }, async () => ({
-              contents: flags ? await workerdModuleOverlay(b, flags, outboundKey) : MODULE_OVERLAY,
+              contents: flags
+                ? await workerdModuleOverlay(
+                    b,
+                    flags,
+                    outboundKey,
+                    memory ? Object.keys(memory) : undefined,
+                  )
+                : MODULE_OVERLAY,
               loader: "js",
             }));
             if (opts.bindAsyncLocalStorageSnapshot)
@@ -733,7 +764,11 @@ export async function bundleWorker(
             external: true,
           }));
           if (!memory) return;
-          if ("code" in entry && entry.code) importMetaPlugin(b, entry.code);
+          const code = "code" in entry ? entry.code : undefined;
+          if (code) importMetaPlugin(b, code);
+          // The ES modules among them; the others are what workerd makes of CommonJS, text, data.
+          const esModules =
+            (code && commonJsRequireOf(code).esModules) ?? new Set(Object.keys(memory));
           b.onResolve({ filter: /^memory:/ }, (a) => ({
             path: a.path.slice(7),
             namespace: "memory",
@@ -747,7 +782,10 @@ export async function bundleWorker(
               : missingModule(a.path, a.importer);
           });
           b.onLoad({ filter: /.*/, namespace: "memory" }, (a) => ({
-            contents: memory[a.path],
+            // An unbundled project's modules, for its require() (publishedModule).
+            contents: opts.compatibilityFlags
+              ? publishedModule(memory[a.path], a.path, outboundKey, !esModules.has(a.path))
+              : memory[a.path],
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:modules$/ }, () => ({
@@ -963,7 +1001,7 @@ export async function loadNodeProject(
   const cloudflare = cloudflareGlobalOf(compatibilityFlags);
   setRealmCloudflare(cloudflare);
   const module = config.main
-    ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
+    ? await bundleWorker(projectEntry(dir, config), undefined, undefined, {
         compatibilityFlags,
         cloudflare,
         nodeCompat,
@@ -1002,6 +1040,17 @@ export async function loadNodeProject(
   });
   scope.bind(project.runtime);
   return { ...project, config };
+}
+
+/**
+ * What bundleWorker builds of the project in `dir`: its `main`, bundled; or with `no_bundle`, its
+ * modules one by one, as workerd serve loads them (node-unbundled.ts, statewalker/cellb.dev#560).
+ */
+function projectEntry(dir: string, config: WranglerConfig): Parameters<typeof bundleWorker>[0] {
+  if (!config.no_bundle) return { path: resolve(dir, config.main as string) };
+  const code = unbundledWorkerCode(dir, config);
+  const { modules, registry } = loadedModuleTexts(code);
+  return { modules, main: code.mainModule, registry, code };
 }
 
 /**

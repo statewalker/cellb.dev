@@ -130,6 +130,10 @@ const json = { "content-type": "application/json" };
 const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
+/** Why a `no_bundle` project differs in browsers (docs/gaps.md). */
+const NO_BUNDLE_IN_BROWSERS =
+  "A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md)";
+
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
@@ -565,6 +569,18 @@ export const scenarios: Record<string, Scenario> = {
   "compat-import-meta-early": {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
+  },
+  // A `no_bundle` project: modules loaded one by one, each with its own `import.meta`
+  // (statewalker/cellb.dev#560).
+  "modules-no-bundle": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
+  },
+  "modules-no-bundle-legacy": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
   },
   // A computed `import()` of anything but the project's one bundled module or a built-in rejects
   // with the registry's error, as on workerd serve (statewalker/cellb.dev#557).
