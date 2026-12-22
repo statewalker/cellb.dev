@@ -36,6 +36,7 @@ import {
   hostRequest,
   hostResponse,
   incomingRequest,
+  isFetcherAnswer,
   presentRequest,
   presentResponse,
   presentSentResponse,
@@ -449,8 +450,11 @@ function toWire(v: unknown, bodies: Bodies): unknown {
         "A WebSocket response cannot be passed in an RPC call; return it from fetch().",
         "DataCloneError",
       );
-    // As workerd serializes one: its status text if it has one (an empty one too), no URL.
+    // As workerd serializes one: its status text if it has one (an empty one too), no URL; a
+    // Fetcher's answer to a stub's fetch() also its URL and redirect (`fetchAnswers`), and its
+    // headers stay immutable, as the caller's own Fetcher would give it on workerd.
     const res = hostResponse(v);
+    const fetched = fetchAnswers.has(v);
     return {
       [WIRE]: "response",
       status: res.status,
@@ -459,6 +463,7 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
       ...(res.body ? knownLength(res.body) : {}),
+      ...(fetched ? { url: v.url, redirected: v.redirected, immutable: true } : {}),
     };
   }
   if (v instanceof NativeRequest) {
@@ -475,6 +480,20 @@ function toWire(v: unknown, bodies: Bodies): unknown {
     };
   }
   return v;
+}
+
+/**
+ * The answers of a Fetcher's fetch() called through a stub of the other side's (a service binding
+ * or `ctx.exports` given to a loaded Worker): on workerd the caller's isolate runs that Fetcher's
+ * fetch() itself, so its answer keeps its URL and redirect (statewalker/cellb.dev#532).
+ */
+const fetchAnswers = new WeakSet<Response>();
+
+/** `r`, marked as a Fetcher's answer if it is one to `m`, a stub's fetch() call. */
+function asFetchAnswer(m: { type?: string; path?: string[] }, r: unknown): unknown {
+  if (m.type === "ref" && m.path?.at(-1) === "fetch" && r instanceof NativeResponse)
+    if (isFetcherAnswer(r)) fetchAnswers.add(r);
+  return r;
 }
 
 /** A body's length where it is known (body-length.ts): the other side's server frames with it. */
@@ -553,7 +572,16 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
         Object.defineProperty(res, "status", { value: v.status, enumerable: true });
         Object.defineProperty(res, "ok", { value: false, enumerable: true });
       } else if (!noBody && v.length !== undefined) noteBodyLength(res.body, v.length);
+      if (typeof v.url === "string")
+        Object.defineProperty(res, "url", { value: v.url, enumerable: true, configurable: true });
+      if (v.redirected)
+        Object.defineProperty(res, "redirected", {
+          value: true,
+          enumerable: true,
+          configurable: true,
+        });
       presentResponse(res);
+      if (v.immutable) immutableHeaders(res.headers);
       return v.emptyStatusText ? withStatusText(res, "") : res;
     }
     case "request":
@@ -733,7 +761,12 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
     answers.set(m.answer, r);
     return r;
   };
-  listenPort(port, (msg) => serve(decode(msg)).then(encode).catch(throwOwn));
+  listenPort(port, (msg) => {
+    const m = decode(msg);
+    return serve(m)
+      .then((r) => encode(asFetchAnswer(m, r)))
+      .catch(throwOwn);
+  });
   const call: Call = (msg) => {
     const answer = ++lastAnswer;
     const result = (async () =>

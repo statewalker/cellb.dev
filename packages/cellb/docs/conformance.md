@@ -143,7 +143,8 @@ browser drops the name from a `Request` it builds, so the runner keeps it in a s
 
 Workflows are judged by `workerd serve` (`judge: "workerd-serve"`): CellB runs workerd's own
 engine, and `workflow`, `workflow-api`, `workflow-engine`, `workflow-restart` and
-`workflow-exports` (what `ctx.exports` holds of Workflows and of the services' classes:
+`workflow-exports` (what `ctx.exports` holds of Workflows and of the services' classes, and what a
+Workflow and a D1 binding read as:
 [cellb.dev#533](https://github.com/statewalker/cellb.dev/issues/533)) are compared with
 `conformance/golden-workerd-serve/` in Node and in Chromium.
 So are the Workers and Durable Object API details: `do-ids`, `storage-details`, `worker-details`,
@@ -160,7 +161,15 @@ A Fetcher's redirects are judged by workerd
 the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
 `fetcher-redirect-flags` (the same under `fetch_redirect_error` and
 `retain_authorization_on_cross_origin_redirect`) by `workerd serve`, `fetcher-redirects-services`
-(service bindings) by Miniflare.
+(service bindings, and a loaded Worker calling its loader's Fetchers) by Miniflare. What else
+crosses a Fetcher is judged by `workerd serve` too: `fetcher-crossing` (the request's
+`AbortSignal` before and during the call, the reasons a waiting call rejects with, empty header
+values, a body's framing, credentials in a URL, `AbortSignal`'s own reasons),
+`fetcher-crossing-lengths` (`blob.stream()`'s length, pinned:
+[Gaps](gaps.md)) and `fetcher-encoded` (an answer made with `encodeBody: "manual"`, read decoded
+and sent on as it came: [cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574));
+by Miniflare, `fetcher-encoded-services` (the same through service bindings) and
+`fetcher-encoded-loader` (from a loaded Worker's isolate, pinned in Chromium: [Gaps](gaps.md)).
 
 What a `Request` takes and sends by the project's compatibility flags is judged by `workerd serve`
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): `request-flags` (a new
@@ -185,8 +194,8 @@ The Cache API is judged by `workerd serve`
 `match` and `delete` on the default and named caches, what is stored or refused and the errors,
 `Range` and conditional matches, `ignoreMethod`, cache keys, the API's shape, its I/O refused at
 global scope), `cache-api-expiry` (how long entries live, and that they are still there once the
-runtime restarts on the same data directory), `cache-api-encoding` (gzip bodies, the size limits)
-and, pinned in Chromium ([Gaps](gaps.md)), `cache-api-gzip-empty` and `cache-api-brotli`. The
+runtime restarts on the same data directory), `cache-api-encoding` (gzip bodies, the size limits),
+`cache-api-gzip-empty` and, pinned in Chromium ([Gaps](gaps.md)), `cache-api-brotli`. The
 random boundary of a multipart answer is masked. `test/p534-cache-workerd.test.ts` also runs the
 real `workerd serve` and CellB on one data directory, each matching what the other put.
 

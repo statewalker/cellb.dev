@@ -1,0 +1,74 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /case/encoded?via=hop",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from hop\n",
+        "copied": "hello from hop\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=hop",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from hop\n"
+    },
+    {
+      "request": "GET /case/encoded?via=default",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from default\n",
+        "copied": "hello from default\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=default",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from default\n"
+    },
+    {
+      "request": "GET /case/encoded?via=object",
+      "headers": {
+        "content-encoding": null
+      },
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "status": 200,
+        "encoding": "gzip",
+        "text": "hello from object\n",
+        "copied": "hello from object\n"
+      }
+    },
+    {
+      "request": "GET /case/encoded-pass?via=object",
+      "headers": {
+        "content-encoding": "gzip"
+      },
+      "status": 200,
+      "contentType": null,
+      "body": "hello from object\n"
+    }
+  ]
+}

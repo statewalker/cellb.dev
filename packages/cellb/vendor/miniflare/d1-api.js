@@ -38,6 +38,11 @@ var WrappedBinding = class {
   constructor(_inner) {
   }
 };
+Object.defineProperty(WrappedBinding, "name", { value: "WrappedBinding" });
+Object.defineProperty(WrappedBinding.prototype, Symbol.toStringTag, {
+  value: "WrappedBinding",
+  configurable: true
+});
 var workerd_internal_default = { WrappedBinding };
 var noopSpan = {
   setAttribute() {

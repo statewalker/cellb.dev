@@ -845,9 +845,16 @@ let isolateEntry: Promise<string> | undefined;
 /**
  * The Workers globals a loaded Worker's bundle reads from its isolate's thread (node-entry.ts):
  * workerd's Headers, Request, Response and fetch() (statewalker/cellb.dev#530), substituted for
- * the thread's own, which keep the host's bytes.
+ * the thread's own, which keep the host's bytes, and its AbortController and AbortSignal.
  */
-const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
+const ISOLATE_GLOBALS = [
+  "Headers",
+  "Request",
+  "Response",
+  "fetch",
+  "AbortController",
+  "AbortSignal",
+] as const;
 /**
  * The module of those globals for code whose Request and fetch flags are `policy`
  * (`requestPolicyOf`, its own date and flags): its `Request`, `Response` and `fetch()` read
@@ -855,7 +862,7 @@ const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
  * `redirect: "error"` and bodies by them, as workerd's.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p);`;
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal;`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],

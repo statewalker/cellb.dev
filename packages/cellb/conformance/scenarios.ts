@@ -915,8 +915,6 @@ export const scenarios: Record<string, Scenario> = {
     project: "cache-api",
     steps: [{ path: "/encoding-empty" }],
     judge: "workerd-serve",
-    browserGap:
-      "Chromium's Response.text() rejects with its own `TypeError: Failed to fetch` when the body's stream errors, where workerd rejects with the stream's error (`Gzip compressed stream ended prematurely.`) (docs/gaps.md)",
   },
   // A body put with `Content-Encoding: br` is stored compressed with Brotli.
   "cache-api-brotli": {
@@ -940,9 +938,30 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
   },
   "fetcher-redirects-services": {
-    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo"].map((path) => ({ path })),
+    steps: ["/run?via=self", "/run?via=hop", "/pass?status=302&to=/echo", "/loader"].map(
+      (path) => ({ path }),
+    ),
     headers: ["location"],
     judge: "workerd",
+  },
+  // An answer made with `encodeBody: "manual"` through a service binding: read decoded, sent on as
+  // it came (statewalker/cellb.dev#574).
+  "fetcher-encoded-services": {
+    project: "fetcher-redirects-services",
+    // (Not its `content-encoding`: Miniflare's entry Worker compresses a JSON answer, as
+    // Cloudflare's edge does; the JSON says which encoding the Worker read.)
+    steps: ["self", "hop"].flatMap((via) =>
+      [`/encoded?via=${via}`, `/encoded-pass?via=${via}`].map((path) => ({ path })),
+    ),
+    judge: "workerd",
+  },
+  // The same from a loaded Worker's isolate.
+  "fetcher-encoded-loader": {
+    project: "fetcher-redirects-services",
+    steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
+    judge: "workerd",
+    browserGap:
+      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
@@ -952,6 +971,41 @@ export const scenarios: Record<string, Scenario> = {
       { path: "/assets" },
     ],
     judge: "workerd-serve",
+  },
+  // What crosses a Fetcher besides its redirects: the request's AbortSignal, header values that
+  // are empty, a request body's framing, credentials in a URL; AbortSignal's own texts.
+  "fetcher-crossing": {
+    steps: [
+      ...["hop", "default", "object"].flatMap((via) =>
+        [`/case/abort?via=${via}`, `/case/cross?via=${via}`].map((path) => ({ path })),
+      ),
+      ...[
+        "/case/reasons?via=hop",
+        "/case/abort-assets",
+        "/case/requests",
+        "/case/texts",
+        "/case/lengths?via=hop&body=responseBody",
+      ].map((path) => ({ path })),
+    ],
+    judge: "workerd-serve",
+  },
+  // An answer made with `encodeBody: "manual"` crosses a Fetcher: read decoded, sent on as it
+  // came (statewalker/cellb.dev#574).
+  "fetcher-encoded": {
+    project: "fetcher-crossing",
+    steps: ["hop", "default", "object"].flatMap((via) =>
+      [`/case/encoded?via=${via}`, `/case/encoded-pass?via=${via}`].map((path) => ({ path })),
+    ),
+    headers: ["content-encoding"],
+    judge: "workerd-serve",
+  },
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
+  "fetcher-crossing-lengths": {
+    project: "fetcher-crossing",
+    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
+    judge: "workerd-serve",
+    knownGap:
+      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
   // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
@@ -993,7 +1047,7 @@ export const scenarios: Record<string, Scenario> = {
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {
-    steps: [{ path: "/keys" }, { path: "/flow" }, { path: "/use" }],
+    steps: [{ path: "/keys" }, { path: "/flow" }, { path: "/tags" }, { path: "/use" }],
     judge: "workerd-serve",
   },
 };

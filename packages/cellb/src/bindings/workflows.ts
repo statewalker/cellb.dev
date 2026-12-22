@@ -45,7 +45,10 @@ export function engineFlags(compatibilityDate = "", flags: readonly string[] = [
   return preserve ? [PRESERVE] : [];
 }
 
-/** Why `workerd serve` refuses a `workflows` entry, or undefined. */
+/**
+ * Why `workerd serve` refuses a `workflows` entry, or undefined. `script` is the Worker's name as
+ * `workerd serve` serves it (its `name`, else "main"), which a `script_name` may give.
+ */
 export function refusal(w: WorkflowConfig, script: string): string | undefined {
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(w.name))
     return `workflows: "${w.name}": Workflow names must be 1-64 characters long, start with a letter, number, or underscore, and may only contain letters, numbers, underscores, or hyphens.`;
@@ -53,6 +56,49 @@ export function refusal(w: WorkflowConfig, script: string): string | undefined {
     return `workflows: "${w.name}": script_name is not supported`;
   if (w.schedules !== undefined) return `workflows: "${w.name}": schedules is not supported`;
   return undefined;
+}
+
+/** What `workerd serve` compares of two `workflows` entries of one name (wrangler.rs). */
+const settingsOf = (w: WorkflowConfig): string =>
+  JSON.stringify([
+    w.class_name,
+    w.limits?.steps ?? null,
+    w.default_retention?.success_retention ?? null,
+    w.default_retention?.error_retention ?? null,
+  ]);
+
+/**
+ * The entries of `workflows` `workerd serve` keeps, and why it refuses the others: it reads the
+ * entries of one name as one Workflow (another binding of it), refusing two different ones
+ * (wrangler.rs), and its configuration refuses a second Workflow of one class (config.rs's
+ * `collect_workflow_configs`), naming the served Worker (`served`: its `name`, else "main").
+ */
+export function workflowConflicts(
+  workflows: readonly WorkflowConfig[],
+  served: string,
+): { kept: WorkflowConfig[]; refused: string[] } {
+  const byName = new Map<string, string>();
+  const classes = new Set<string>();
+  const refused: string[] = [];
+  const kept = workflows.filter((w) => {
+    const settings = settingsOf(w);
+    const known = byName.get(w.name);
+    if (known !== undefined) {
+      if (known === settings) return true;
+      refused.push(`workflows: "${w.name}" has two different settings`);
+      return false;
+    }
+    if (classes.has(w.class_name)) {
+      refused.push(
+        `Worker service "${served}" configures multiple Workflows for class "${w.class_name}".`,
+      );
+      return false;
+    }
+    byName.set(w.name, settings);
+    classes.add(w.class_name);
+    return true;
+  });
+  return { kept, refused };
 }
 
 // ---- Errors across RPC ------------------------------------------------------------------

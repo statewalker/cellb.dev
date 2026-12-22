@@ -205,6 +205,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -224,6 +225,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -243,6 +245,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -279,6 +282,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -347,6 +351,7 @@
             "redirect": "manual",
             "body": "x",
             "headers": {
+              "content-length": "1",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -401,6 +406,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -419,6 +425,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -436,7 +443,9 @@
             "url": "http://x/echo",
             "redirect": "manual",
             "body": "bytes",
-            "headers": {}
+            "headers": {
+              "content-length": "5"
+            }
           }
         },
         "form307": {
@@ -453,6 +462,7 @@
             "redirect": "manual",
             "body": "a=1",
             "headers": {
+              "content-length": "3",
               "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
             }
           }
@@ -471,6 +481,7 @@
             "redirect": "manual",
             "body": "blob",
             "headers": {
+              "content-length": "4",
               "content-type": "x/y"
             }
           }
@@ -1328,6 +1339,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -1347,6 +1359,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -1366,6 +1379,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1402,6 +1416,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1470,6 +1485,7 @@
             "redirect": "manual",
             "body": "x",
             "headers": {
+              "content-length": "1",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1524,6 +1540,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1542,6 +1559,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -1559,7 +1577,9 @@
             "url": "http://x/echo",
             "redirect": "manual",
             "body": "bytes",
-            "headers": {}
+            "headers": {
+              "content-length": "5"
+            }
           }
         },
         "form307": {
@@ -1576,6 +1596,7 @@
             "redirect": "manual",
             "body": "a=1",
             "headers": {
+              "content-length": "3",
               "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
             }
           }
@@ -1594,6 +1615,7 @@
             "redirect": "manual",
             "body": "blob",
             "headers": {
+              "content-length": "4",
               "content-type": "x/y"
             }
           }
@@ -2451,6 +2473,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -2470,6 +2493,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8",
               "x-custom": "1"
             }
@@ -2489,6 +2513,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -2525,6 +2550,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -2593,6 +2619,7 @@
             "redirect": "manual",
             "body": "x",
             "headers": {
+              "content-length": "1",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -2647,6 +2674,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -2665,6 +2693,7 @@
             "redirect": "manual",
             "body": "data",
             "headers": {
+              "content-length": "4",
               "content-type": "text/plain;charset=UTF-8"
             }
           }
@@ -2682,7 +2711,9 @@
             "url": "http://x/echo",
             "redirect": "manual",
             "body": "bytes",
-            "headers": {}
+            "headers": {
+              "content-length": "5"
+            }
           }
         },
         "form307": {
@@ -2699,6 +2730,7 @@
             "redirect": "manual",
             "body": "a=1",
             "headers": {
+              "content-length": "3",
               "content-type": "application/x-www-form-urlencoded;charset=UTF-8"
             }
           }
@@ -2717,6 +2749,7 @@
             "redirect": "manual",
             "body": "blob",
             "headers": {
+              "content-length": "4",
               "content-type": "x/y"
             }
           }

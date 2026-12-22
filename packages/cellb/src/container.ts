@@ -1,6 +1,7 @@
 // ctx.container: Cloudflare's container API (as celld implements it) over a container engine.
 // The engine is a port: @statewalker/cellb-containers provides Wasmer and Lifo engines.
 import type { FilesApi } from "@statewalker/webrun-files";
+import { fetchThrough, type RedirectPolicy } from "./ws/workers-fetch.js";
 
 /** Cloudflare's Fetcher, as far as an outbound intercept uses it. */
 export interface OutboundFetcher {
@@ -337,6 +338,8 @@ export function createContainer(
     label?: string;
     /** Why a start is refused now (a runtime that is closing), or undefined to allow it. */
     refuse?: () => string | undefined;
+    /** The compatibility flags a port's `fetch()` follows redirects under (a Fetcher's). */
+    redirects?: RedirectPolicy;
   } = {},
 ): Container {
   let handle: ContainerHandle | undefined;
@@ -516,13 +519,12 @@ export function createContainer(
     },
     getTcpPort(port) {
       return {
-        // a Request as is: an upgrade request keeps its headers as an own property
-        // (browsers drop Upgrade and Sec-* from a copy). Activity until the response arrives
-        // (a WebSocket after its 101 is the caller's to keep alive with calls).
+        // workerd's Fetcher (a ServiceStub): it follows the redirects the container answers, as
+        // the other Fetchers do (fetchThrough; its copies carry an upgrade request's headers).
+        // Activity until each response arrives (a WebSocket after its 101 is the caller's to
+        // keep alive with calls).
         fetch: (input, init) =>
-          during((h) =>
-            h.fetch(port, input instanceof Request && !init ? input : new Request(input, init)),
-          ),
+          fetchThrough(input, init, (req) => during((h) => h.fetch(port, req)), opts.redirects),
         connect: () => {
           if (!handle?.running) throw new Error("the container is not running: call start() first");
           const socket = handle.connect(port);

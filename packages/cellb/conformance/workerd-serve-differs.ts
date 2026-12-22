@@ -10,6 +10,9 @@ export const differs: Record<string, string> = {
   // statewalker/cellb.dev#339: holding these resolvers would take replacing Worker code's `Promise`.
   "do-cross-request-promises-executor":
     "new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md)",
+  // A stream body's length: CellB knows a Blob's, not the stream the host's Blob makes.
+  "fetcher-crossing-lengths":
+    "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
   // statewalker/cellb.dev#274: a method kj knows that the Fetch standard forbids.
   "request-flags-trace":

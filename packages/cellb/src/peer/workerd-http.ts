@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { encoded } from "../bindings/cache.js";
+import { encoded, encodedSourceOf } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
 import { clientDisconnected } from "../ws/request-signal.js";
@@ -142,7 +142,13 @@ export async function sendAnswer(
   if (head || status === 204 || status === 205 || status === 304 || proxiedBody(answer.body))
     settled.add(res);
   const fields = byteEntries(answer.headers);
-  const encoding = answer.body && !encodesBodyManually(answer) ? encodingOf(fields) : undefined;
+  const coding = answer.body && !encodesBodyManually(answer) ? encodingOf(fields) : undefined;
+  // A body read decoded whose bytes came in this very coding (a Fetcher's answer, made with
+  // `encodeBody: "manual"`): its bytes go as they came, with their length, as workerd's pump of
+  // such a stream into an output of the same coding passes them through.
+  const asCame = coding ? encodedSourceOf(answer.body, coding) : undefined;
+  const encoding = asCame ? undefined : coding;
+  const body = asCame ?? answer.body;
   // The Worker's own framing, which a HEAD answer keeps (kj's HeadResponse protocol).
   let ownLength: string | undefined;
   let ownChunked = false;
@@ -152,7 +158,7 @@ export async function sendAnswer(
   const described = head && (ownLength !== undefined || ownChunked);
   if (described && ownLength !== undefined && ownChunked) {
     // Framed both ways: workerd's server (hyper) refuses to write it, and drops the connection.
-    discard(answer.body, req.socket);
+    discard(body, req.socket);
     drop(res);
     return;
   }
@@ -161,12 +167,12 @@ export async function sendAnswer(
       ? 0
       : encoding
         ? undefined
-        : bodyLength(answer.body);
+        : bodyLength(body);
   let whole: Uint8Array | undefined;
-  if (length === WHOLE && answer.body) {
+  if (length === WHOLE && body) {
     // In memory, its length known once read (a FormData's).
     try {
-      whole = new Uint8Array(await new Response(answer.body).arrayBuffer());
+      whole = new Uint8Array(await new Response(body).arrayBuffer());
     } catch {
       return sendInternalError(req, res);
     }
@@ -200,20 +206,20 @@ export async function sendAnswer(
   try {
     res.writeHead(status, wireReason(answer), headers);
   } catch {
-    discard(answer.body, req.socket);
+    discard(body, req.socket);
     return sendInternalError(req, res);
   }
   if (whole) {
     res.end(head ? undefined : whole);
     return;
   }
-  if (head || status === 204 || status === 304 || !answer.body) {
+  if (head || status === 204 || status === 304 || !body) {
     res.end();
     // workerd's server reads a HEAD answer's body for nobody (its discarding sink).
-    discard(answer.body, req.socket);
+    discard(body, req.socket);
     return;
   }
-  await pump(encoding ? encodedBody(answer.body, encoding) : answer.body, res, length);
+  await pump(encoding ? encodedBody(body, encoding) : body, res, length);
 }
 
 /**

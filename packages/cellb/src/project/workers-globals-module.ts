@@ -46,6 +46,10 @@ export {
 } from "../ws/server.js";
 export { CellsRequest } from "../ws/upgrade.js";
 export {
+  WorkersAbortController as AbortController,
+  WorkersAbortSignal as AbortSignal,
+} from "../ws/workers-abort.js";
+export {
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   requestClassOf,

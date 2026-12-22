@@ -96,4 +96,79 @@ describe("P533 ctx.exports and Workflows, as workerd's", () => {
     expect(Object.keys(exports)).toEqual(["default", "Entry", "Flow", "Obj"]);
     expect(exports.Flow).toBe(workflow);
   });
+
+  // workerd serve refuses to start on these (it exits 1, saying why): CellB reports them as it
+  // reports any configuration it refuses, and runs the first Workflow of the class or name.
+  it("refuses a second Workflow of one class, and two different ones of one name, as workerd serve does", async () => {
+    const two = `
+import { WorkflowEntrypoint } from "cloudflare:workers";
+export class Flow extends WorkflowEntrypoint { async run() { return 1; } }
+export class Other extends WorkflowEntrypoint { async run() { return 2; } }
+export default {
+  fetch: (req, env, ctx) =>
+    Response.json([Object.keys(ctx.exports), ["A", "B", "C"].filter((k) => k in env)]),
+};`;
+    const run = async (config: Record<string, unknown>) => {
+      const dir = mkdtempSync(join(tmpdir(), "p533-two-"));
+      writeFileSync(join(dir, "worker.js"), two);
+      writeFileSync(
+        join(dir, "wrangler.jsonc"),
+        JSON.stringify({ main: "worker.js", compatibility_date: "2026-01-01", ...config }),
+      );
+      const { runtime, unsupported } = await loadNodeProject(dir, {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+      });
+      try {
+        return { unsupported, seen: await (await runtime.fetch(new Request("http://w/"))).json() };
+      } finally {
+        await runtime.close();
+      }
+    };
+    expect(
+      await run({
+        name: "two-flows",
+        workflows: [
+          { binding: "A", name: "flow-a", class_name: "Flow" },
+          { binding: "B", name: "flow-b", class_name: "Flow" },
+        ],
+      }),
+    ).toEqual({
+      unsupported: ['Worker service "two-flows" configures multiple Workflows for class "Flow".'],
+      seen: [["default", "Flow"], ["A"]],
+    });
+    // Unnamed, the Worker is served as "main", which a script_name may give.
+    expect(
+      await run({
+        workflows: [
+          { binding: "A", name: "flow-a", class_name: "Flow", script_name: "main" },
+          { binding: "B", name: "flow-b", class_name: "Flow" },
+          { binding: "C", name: "flow-c", class_name: "Other", script_name: "worker" },
+        ],
+      }),
+    ).toEqual({
+      unsupported: [
+        'workflows: "flow-c": script_name is not supported',
+        'Worker service "main" configures multiple Workflows for class "Flow".',
+      ],
+      seen: [["default", "Flow"], ["A"]],
+    });
+    // Two entries of one name are one Workflow (two bindings of it), unless they differ.
+    expect(
+      await run({
+        name: "same",
+        workflows: [
+          { binding: "A", name: "flow", class_name: "Flow" },
+          { binding: "B", name: "flow", class_name: "Flow" },
+          { binding: "C", name: "flow", class_name: "Flow", limits: { steps: 5 } },
+        ],
+      }),
+    ).toEqual({
+      unsupported: ['workflows: "flow" has two different settings'],
+      seen: [
+        ["default", "Flow"],
+        ["A", "B"],
+      ],
+    });
+  }, 30_000);
 });

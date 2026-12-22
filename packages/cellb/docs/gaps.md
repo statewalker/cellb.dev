@@ -14,6 +14,7 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
+| `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -341,8 +342,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   the class. Details: the global is workerd's, built over the host's: its prototype is the
   server-side socket's (`serializeAttachment`, `deserializeAttachment`), it has the
   `READY_STATE_*` statics, and `instanceof` covers both ends of a `WebSocketPair` and client
-  sockets. The `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
-  which a browser's `new Request()` drops.
+  sockets. The `Request` global carries `Upgrade`, `Sec-WebSocket-*`, `Cookie`,
+  `Content-Length` and `Transfer-Encoding` into copies of a request, which a browser's
+  `new Request()` drops.
 - **A listener's exception is reported with less detail than workerd gives.** CellB reports and
   propagates listener exceptions as workerd does by `spec_compliant_dispatch_exceptions`
   ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
@@ -376,14 +378,16 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In a browser, code a Worker Loader loads from Blob URLs (a runtime without a site) keeps the
     browser's own `Headers`, `Request`, `Response` and `fetch`, which hold one byte per character
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
-    `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
-    loads, have workerd's.
-- **A Worker's global `fetch()` follows the redirects of a request that arrived.** On workerd a
-  request the Worker received (and a copy of it, `new Request(url, request)`) has
+    `eval`. Such code's `Response` takes no `encodeBody` either: an answer it makes with
+    `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
+    (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
+    site, and on Node code a Worker Loader loads, have workerd's.
+- **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
+  On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a
-  redirect the origin answers is handed back. CellB's host `fetch()` follows it (a browser's
-  `"manual"` gives an opaque redirect, status 0, not the redirect). A Fetcher follows workerd's
-  rules ([Workers](services/workers.md)).
+  redirect the origin answers is handed back, as it is on Node. A browser's `fetch()` follows it:
+  its `"manual"` gives an opaque redirect (status 0), not the redirect. A Fetcher follows
+  workerd's rules on both hosts ([Workers](services/workers.md)).
 - **A `Request` refuses `TRACE`.** As on workerd, a project's `Request` takes the methods kj knows
   and reads `cache` by the project's compatibility date and flags
   ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274); the conformance projects
@@ -411,13 +415,27 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
   date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
   that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
+- **A loaded Worker's answer crosses its isolate's port without its length.** On workerd an answer
+  a Worker Loader's entrypoint returns keeps its `Content-Length`, and one made with
+  `encodeBody: "manual"` its encoded bytes, which the caller's server sends on as they came.
+  CellB's isolate port carries a body as a stream of unknown length, decoded inside the isolate:
+  the caller reads the same text, but `cellb serve` sends such an answer on with
+  `transfer-encoding: chunked`, and compresses a `Content-Encoding: gzip` or `br` body again
+  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574);
+  `fetcher-encoded-loader` checks the text).
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
   date (`fetch_standard_url`).
-- **A container port's `fetch()` hands a redirect back.** `ctx.container.getTcpPort(port).fetch()`
-  gives the caller the `3xx` the container answered; workerd's Fetcher follows it, as the other
-  Fetchers do.
+- **A Fetcher a Worker Loader's code is given follows redirects under its loader's flags.**
+  workerd follows a Fetcher's redirects under the calling isolate's compatibility date and flags
+  (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
+  passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
+  project's. CellB knows no calling project when a Fetcher is called.
+- **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
+  of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
+  text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream
+  of `blob.stream()` is the host's, whose length CellB does not know.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
@@ -436,11 +454,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `CompressionStream` and `DecompressionStream` take only gzip, deflate and deflate-raw, and CellB
   bundles no Brotli codec, so in a browser the body is stored as given, with its own
   `Content-Length` (`cache-api-brotli`, pinned). gzip is compressed as on workerd everywhere.
-- **In Chromium, reading a body whose stream fails rejects with `TypeError: Failed to fetch`.**
-  On workerd, and in Node, `text()`, `arrayBuffer()` and `json()` reject with the stream's own
-  error: a cached `Content-Encoding: gzip` body of no bytes gives `Gzip compressed stream ended
-  prematurely.` (`cache-api-gzip-empty`, pinned). Chromium's body methods report any failure of
-  the stream as their own `TypeError: Failed to fetch`.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set

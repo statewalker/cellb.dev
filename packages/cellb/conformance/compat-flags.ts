@@ -606,7 +606,7 @@ export const STATUS: Record<string, FlagStatus> = {
   allow_insecure_inefficient_logged_eval: EVAL,
   strip_authorization_on_cross_origin_redirect: differsAs(
     "enabled",
-    "A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too.",
+    "A Fetcher (`ctx.exports`, a service binding, a Durable Object's stub, `env.ASSETS.fetch()`, a Worker Loader's entrypoint, a container port's `fetch()`) follows it by date and flag (src/ws/workers-fetch.ts, `redirectPolicyOf`, `fetchThrough`): `Authorization` is dropped on a redirect to another origin from 2025-09-01, kept with `retain_authorization_on_cross_origin_redirect` or before. A Fetcher a Worker Loader passes to its loaded code follows the loader's date and flags, not the loaded code's (docs/gaps.md). The Worker's global `fetch()` follows the host's rule, which always drops it: workerd without the flag keeps it there too.",
   ),
   enhanced_error_serialization: honoured(
     [

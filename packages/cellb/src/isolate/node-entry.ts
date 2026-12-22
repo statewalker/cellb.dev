@@ -16,6 +16,8 @@ import {
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
+  AbortController as WorkersAbortController,
+  AbortSignal as WorkersAbortSignal,
   WorkersHeaders,
   WorkersResponse,
   workerCaches,
@@ -91,6 +93,8 @@ const realmFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
   requestClassOf,
   responseClassOf,
   fetchOf: (policy: RedirectPolicy) => workersFetch(realmFetch, policy),
+  AbortController: WorkersAbortController,
+  AbortSignal: WorkersAbortSignal,
 };
 
 serveIsolate(

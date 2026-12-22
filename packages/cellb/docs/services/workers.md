@@ -47,7 +47,10 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   connection (before the head if it failed first); a body whose client goes away is cancelled.
   A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
   unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
-  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)).
+  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)). A Fetcher's
+  answer made so on the far side, which the Worker returns unread, goes with its bytes as they
+  came and their `Content-Length`, as workerd's pump passes them through
+  ([#574](https://github.com/statewalker/cellb.dev/issues/574)).
   A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
   chose, or none) among them, where CellB used to pick the first the client offered.
   A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
@@ -133,8 +136,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   does not), and `env` an object or a function (`constructor parameter 2 is not of type
   'Object'.`). The `entrypoint-construct` project checks them against `workerd serve`.
 - A `fetch()` through a Fetcher (`ctx.exports.X.fetch()`, a service binding, a Durable Object's
-  or a facet's stub, `env.ASSETS.fetch()`, a loaded Worker's entrypoint) follows the redirects
-  the other side answers, as workerd's does
+  or a facet's stub, `env.ASSETS.fetch()`, a loaded Worker's entrypoint, a container port's
+  `getTcpPort(port).fetch()`) follows the redirects the other side answers, as workerd's does
   ([cellb.dev#532](https://github.com/statewalker/cellb.dev/issues/532)). A `301`, `302`, `303`,
   `307` or `308` with a `Location` is followed through the same Fetcher, to another origin or
   scheme too (it never leaves for the network), at most 20 times (`TypeError: Too many
@@ -147,9 +150,30 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   and `redirected` is true. `redirect: "manual"` hands a redirect back; `redirect: "error"` is
   refused as workerd refuses it, unless the project sets `fetch_redirect_error`, under which a
   redirect status rejects the fetch. The other side reads every request as an incoming one
-  (`redirect: "manual"`), so a request it passes on is followed once, by the first caller. The
-  conformance projects `fetcher-redirects`, `fetcher-redirects-services` and
-  `fetcher-redirect-flags` check this against workerd.
+  (`redirect: "manual"`), so a request it passes on is followed once, by the first caller, and on
+  Node a request it passes to the global `fetch()` gets the origin's redirect back (in a browser
+  the host follows it, [Gaps](../gaps.md)). The conformance projects `fetcher-redirects`,
+  `fetcher-redirects-services` and `fetcher-redirect-flags` check this against workerd.
+- What else crosses a Fetcher is workerd's too, as the `fetcher-crossing` project checks against
+  `workerd serve`. The request's `signal`: aborted before the call, the fetch rejects with its very
+  reason; aborted while it waits, while a redirect's body drains, between two hops or while the
+  answer's body is read, it rejects with workerd's copy of the reason (an Error made from it as jsg
+  makes one, `retryable` when the signal aborted without a reason or timed out) and follows no
+  further. In a browser too: Worker code's `text()`, `json()`, `arrayBuffer()`, `bytes()`,
+  `blob()` and `formData()` reject with the error of a body stream that fails, as workerd's do,
+  where Chromium's give `TypeError: Failed to fetch`. A header whose value is empty is dropped,
+  both ways, where kj drops it (the names
+  workerd indexes: `content-type`, `authorization`, `accept`…). A body goes with `content-length`
+  when its length is known (bytes, text, a Blob, a Response's body made from them) and with
+  `transfer-encoding: chunked` otherwise, unless it gives either (in a browser too, whose
+  `new Request()` drops both names: the `Request` global carries them). A URL's credentials
+  (`http://user:pass@host/`) stay in the request's `url` and the answer's, and are not sent; the
+  global `fetch()` does not send them either. `AbortController` and `AbortSignal` give workerd's
+  reasons: `AbortError: The operation was aborted` when none is given, `TimeoutError: The
+  operation was aborted due to timeout` for `AbortSignal.timeout()`. An answer the far side made
+  with `encodeBody: "manual"` and a `Content-Encoding` of `gzip` or `br` is read decoded, as
+  workerd's caller reads it, and sent on as it came (above; the `fetcher-encoded` project,
+  [#574](https://github.com/statewalker/cellb.dev/issues/574)).
 - A `Request` reads its method and `cache` as workerd's, by the project's compatibility date and
   flags ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). A method kj does
   not know is refused, `CONNECT` in any case (`TypeError: Invalid HTTP method string: <method>`);

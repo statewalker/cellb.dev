@@ -242,18 +242,32 @@ describe("P04 a routed object behaves as a local one", () => {
       route,
     });
 
-  it("an aborted caller does not reject stub.fetch(), locally or over a port", async () => {
+  // workerd's Fetcher: aborted before the call, it rejects with the signal's reason; aborted while
+  // it waits, with the reason as it crosses back from a kj exception (a copy). The object still
+  // runs its fetch(), locally as over a port.
+  it("an aborted caller rejects stub.fetch() as on workerd, locally or over a port", async () => {
     const host = runtime();
     const { port1, port2 } = new MessageChannel();
     const stop = await serveRuntime(port1 as any, host);
     const link = await linkOverPort(port2 as any);
     const front = runtime(() => link.send); // every cell lives on `host`
     for (const rt of [host, front]) {
-      const aborted = new AbortController();
       const stub = (rt.env.SLOW as DurableObjectNamespace).getByName("a");
-      const res = stub.fetch(new Request("http://x/", { signal: aborted.signal }));
-      aborted.abort();
-      expect(await (await res).text()).toBe("done");
+      const before = new AbortController();
+      before.abort("gone");
+      await expect(stub.fetch("http://x/", { signal: before.signal })).rejects.toBe("gone");
+      const waiting = new AbortController();
+      const reason = new RangeError("late");
+      const res = stub.fetch(new Request("http://x/", { signal: waiting.signal }));
+      waiting.abort(reason);
+      const e = await res.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(e).not.toBe(reason);
+      expect(e).toBeInstanceOf(RangeError);
+      expect((e as Error).message).toBe("late");
+      expect(await (await stub.fetch("http://x/")).text()).toBe("done");
     }
     await link.close();
     await stop();

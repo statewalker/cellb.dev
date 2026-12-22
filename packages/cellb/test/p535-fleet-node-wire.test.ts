@@ -241,6 +241,11 @@ async function route(url, req, env) {
       return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
         new Request("http://o" + url.searchParams.get("p"), req),
       );
+    case "/object-read": {
+      // A Durable Object's answer read through its stub, as text.
+      const r = await env.OBJ.getByName("a").fetch(new Request("http://o" + url.searchParams.get("p")));
+      return new Response(await r.text());
+    }
     case "/hold":
       // Answered once released, whatever the Worker's own connection headers say.
       entered++;
@@ -1241,6 +1246,29 @@ describe("P544 a body goes encoded as its Content-Encoding says, as workerd serv
         status: "200 OK",
         framing: "length",
         headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, manual\n",
+      },
+    ],
+    // Through a Fetcher (statewalker/cellb.dev#574): the caller reads the answer decoded (workerd's
+    // makeHttpResponse), and its server sends the bytes as they came, with their length (the
+    // encodings match, so workerd's pump passes them through).
+    [
+      "gzip, encodeBody manual, through a Durable Object's stub",
+      ["GET", "/object?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, manual\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual, read through a Durable Object's stub",
+      ["GET", "/object-read?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-length: 14", plain + ";charset=UTF-8"],
         body: "hello, manual\n",
       },
     ],

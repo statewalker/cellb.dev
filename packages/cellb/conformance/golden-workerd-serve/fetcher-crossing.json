@@ -1,0 +1,2229 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /case/abort?via=hop",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "before": {
+          "none": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": true,
+            "type": "string",
+            "value": "why"
+          },
+          "object": {
+            "same": true,
+            "type": "object",
+            "ctor": "Object",
+            "error": false,
+            "dom": false,
+            "own": ["a"],
+            "text": "[object Object]",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": true,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": true,
+            "type": "object",
+            "ctor": "MyError",
+            "name": "MyError",
+            "message": "mine",
+            "error": true,
+            "dom": false,
+            "own": ["name", "extra"],
+            "text": "MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": true,
+            "type": "number",
+            "value": 42
+          },
+          "nul": {
+            "same": true,
+            "type": "object",
+            "value": null
+          }
+        },
+        "waiting": {
+          "none": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "why",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: why",
+            "flags": [null, null, null]
+          },
+          "object": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "#<Object>",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: #<Object>",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": false,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "MyError: mine",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "42",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: 42",
+            "flags": [null, null, null]
+          },
+          "nul": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "null",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: null",
+            "flags": [null, null, null]
+          }
+        },
+        "timeoutWaiting": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "timeoutBefore": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "staticAbort": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "requestSignal": {
+          "same": true,
+          "type": "string",
+          "value": "in request"
+        },
+        "secondHop": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "secondHopString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "hop reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: hop reason",
+          "flags": [null, null, null]
+        },
+        "drain": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "drainString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "drain reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: drain reason",
+          "flags": [null, null, null]
+        },
+        "lateBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "lateBodyString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "late reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: late reason",
+          "flags": [null, null, null]
+        },
+        "lateBodyError": {
+          "same": false,
+          "type": "object",
+          "ctor": "RangeError",
+          "name": "RangeError",
+          "message": "late error",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "RangeError: late error",
+          "flags": [null, null, null]
+        },
+        "readyBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "control": {
+          "resolved": 200,
+          "text": "slow hop"
+        },
+        "abortAfterRead": "slow hop"
+      }
+    },
+    {
+      "request": "GET /case/cross?via=hop",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "requestHeaders": {
+          "side": "hop",
+          "url": "http://x/headers",
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "requestHeadersPost": {
+          "side": "hop",
+          "url": "http://x/headers",
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
+        "responseLength": [
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
+          "abc"
+        ],
+        "responseStream": [[], "stream"],
+        "frames": {
+          "get": {
+            "ok": {
+              "method": "GET",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postNone": {
+            "ok": {
+              "method": "POST",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postText": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBytes": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBuffer": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlob": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlobEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postParams": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postStream": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 6
+            }
+          },
+          "postStreamEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 0
+            }
+          },
+          "postLength": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postChunked": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 3
+            }
+          },
+          "putEmpty": {
+            "ok": {
+              "method": "PUT",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postForm": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "<length>",
+              "te": null,
+              "length": "<length>"
+            }
+          },
+          "postRequest": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          }
+        },
+        "credentials": {
+          "plain": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "hop",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "user": {
+            "ok": {
+              "url": "http://u@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "hop",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "request": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "hop",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "redirect": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": true,
+              "far": {
+                "side": "hop",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "fragment": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "hop",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/abort?via=default",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "before": {
+          "none": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": true,
+            "type": "string",
+            "value": "why"
+          },
+          "object": {
+            "same": true,
+            "type": "object",
+            "ctor": "Object",
+            "error": false,
+            "dom": false,
+            "own": ["a"],
+            "text": "[object Object]",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": true,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": true,
+            "type": "object",
+            "ctor": "MyError",
+            "name": "MyError",
+            "message": "mine",
+            "error": true,
+            "dom": false,
+            "own": ["name", "extra"],
+            "text": "MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": true,
+            "type": "number",
+            "value": 42
+          },
+          "nul": {
+            "same": true,
+            "type": "object",
+            "value": null
+          }
+        },
+        "waiting": {
+          "none": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "why",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: why",
+            "flags": [null, null, null]
+          },
+          "object": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "#<Object>",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: #<Object>",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": false,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "MyError: mine",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "42",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: 42",
+            "flags": [null, null, null]
+          },
+          "nul": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "null",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: null",
+            "flags": [null, null, null]
+          }
+        },
+        "timeoutWaiting": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "timeoutBefore": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "staticAbort": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "requestSignal": {
+          "same": true,
+          "type": "string",
+          "value": "in request"
+        },
+        "secondHop": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "secondHopString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "hop reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: hop reason",
+          "flags": [null, null, null]
+        },
+        "drain": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "drainString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "drain reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: drain reason",
+          "flags": [null, null, null]
+        },
+        "lateBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "lateBodyString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "late reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: late reason",
+          "flags": [null, null, null]
+        },
+        "lateBodyError": {
+          "same": false,
+          "type": "object",
+          "ctor": "RangeError",
+          "name": "RangeError",
+          "message": "late error",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "RangeError: late error",
+          "flags": [null, null, null]
+        },
+        "readyBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "control": {
+          "resolved": 200,
+          "text": "slow default"
+        },
+        "abortAfterRead": "slow default"
+      }
+    },
+    {
+      "request": "GET /case/cross?via=default",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "requestHeaders": {
+          "side": "default",
+          "url": "http://x/headers",
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "requestHeadersPost": {
+          "side": "default",
+          "url": "http://x/headers",
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
+        "responseLength": [
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
+          "abc"
+        ],
+        "responseStream": [[], "stream"],
+        "frames": {
+          "get": {
+            "ok": {
+              "method": "GET",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postNone": {
+            "ok": {
+              "method": "POST",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postText": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBytes": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBuffer": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlob": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlobEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postParams": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postStream": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 6
+            }
+          },
+          "postStreamEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 0
+            }
+          },
+          "postLength": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postChunked": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 3
+            }
+          },
+          "putEmpty": {
+            "ok": {
+              "method": "PUT",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postForm": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "<length>",
+              "te": null,
+              "length": "<length>"
+            }
+          },
+          "postRequest": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          }
+        },
+        "credentials": {
+          "plain": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "default",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "user": {
+            "ok": {
+              "url": "http://u@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "default",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "request": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "default",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "redirect": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": true,
+              "far": {
+                "side": "default",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "fragment": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "default",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/abort?via=object",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "before": {
+          "none": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": true,
+            "type": "string",
+            "value": "why"
+          },
+          "object": {
+            "same": true,
+            "type": "object",
+            "ctor": "Object",
+            "error": false,
+            "dom": false,
+            "own": ["a"],
+            "text": "[object Object]",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": true,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": true,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": true,
+            "type": "object",
+            "ctor": "MyError",
+            "name": "MyError",
+            "message": "mine",
+            "error": true,
+            "dom": false,
+            "own": ["name", "extra"],
+            "text": "MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": true,
+            "type": "number",
+            "value": 42
+          },
+          "nul": {
+            "same": true,
+            "type": "object",
+            "value": null
+          }
+        },
+        "waiting": {
+          "none": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "AbortError",
+            "message": "The operation was aborted",
+            "code": 20,
+            "error": true,
+            "dom": true,
+            "own": ["retryable"],
+            "text": "AbortError: The operation was aborted",
+            "flags": [true, null, null]
+          },
+          "string": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "why",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: why",
+            "flags": [null, null, null]
+          },
+          "object": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "#<Object>",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: #<Object>",
+            "flags": [null, null, null]
+          },
+          "error": {
+            "same": false,
+            "type": "object",
+            "ctor": "RangeError",
+            "name": "RangeError",
+            "message": "boom",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "RangeError: boom",
+            "flags": [null, null, null]
+          },
+          "dom": {
+            "same": false,
+            "type": "object",
+            "ctor": "DOMException",
+            "name": "SyntaxError",
+            "message": "custom",
+            "code": 12,
+            "error": true,
+            "dom": true,
+            "own": [],
+            "text": "SyntaxError: custom",
+            "flags": [null, null, null]
+          },
+          "custom": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "MyError: mine",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: MyError: mine",
+            "flags": [null, null, null]
+          },
+          "number": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "42",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: 42",
+            "flags": [null, null, null]
+          },
+          "nul": {
+            "same": false,
+            "type": "object",
+            "ctor": "Error",
+            "name": "Error",
+            "message": "null",
+            "error": true,
+            "dom": false,
+            "own": [],
+            "text": "Error: null",
+            "flags": [null, null, null]
+          }
+        },
+        "timeoutWaiting": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "timeoutBefore": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "staticAbort": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "requestSignal": {
+          "same": true,
+          "type": "string",
+          "value": "in request"
+        },
+        "secondHop": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "secondHopString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "hop reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: hop reason",
+          "flags": [null, null, null]
+        },
+        "drain": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "drainString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "drain reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: drain reason",
+          "flags": [null, null, null]
+        },
+        "lateBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "lateBodyString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "late reason",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: late reason",
+          "flags": [null, null, null]
+        },
+        "lateBodyError": {
+          "same": false,
+          "type": "object",
+          "ctor": "RangeError",
+          "name": "RangeError",
+          "message": "late error",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "RangeError: late error",
+          "flags": [null, null, null]
+        },
+        "readyBody": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "control": {
+          "resolved": 200,
+          "text": "slow object"
+        },
+        "abortAfterRead": "slow object"
+      }
+    },
+    {
+      "request": "GET /case/cross?via=object",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "requestHeaders": {
+          "side": "object",
+          "url": "http://x/headers",
+          "headers": [["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "requestHeadersPost": {
+          "side": "object",
+          "url": "http://x/headers",
+          "headers": [["content-length", "1"], ["x-empty", ""], ["x-forwarded-for", ""]]
+        },
+        "responseHeaders": [["x-empty", ""], ["x-full", "1"]],
+        "responseLength": [
+          [["content-length", "3"], ["content-type", "text/plain;charset=UTF-8"]],
+          "abc"
+        ],
+        "responseStream": [[], "stream"],
+        "frames": {
+          "get": {
+            "ok": {
+              "method": "GET",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postNone": {
+            "ok": {
+              "method": "POST",
+              "nullBody": true,
+              "cl": null,
+              "te": null,
+              "length": 0
+            }
+          },
+          "postEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postText": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBytes": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postBuffer": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlob": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "4",
+              "te": null,
+              "length": 4
+            }
+          },
+          "postBlobEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postParams": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postStream": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 6
+            }
+          },
+          "postStreamEmpty": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 0
+            }
+          },
+          "postLength": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          },
+          "postChunked": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": null,
+              "te": "chunked",
+              "length": 3
+            }
+          },
+          "putEmpty": {
+            "ok": {
+              "method": "PUT",
+              "nullBody": false,
+              "cl": "0",
+              "te": null,
+              "length": 0
+            }
+          },
+          "postForm": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "<length>",
+              "te": null,
+              "length": "<length>"
+            }
+          },
+          "postRequest": {
+            "ok": {
+              "method": "POST",
+              "nullBody": false,
+              "cl": "3",
+              "te": null,
+              "length": 3
+            }
+          }
+        },
+        "credentials": {
+          "plain": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "object",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "user": {
+            "ok": {
+              "url": "http://u@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "object",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "request": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "object",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "redirect": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": true,
+              "far": {
+                "side": "object",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          },
+          "fragment": {
+            "ok": {
+              "url": "http://u:p@x/creds",
+              "redirected": false,
+              "far": {
+                "side": "object",
+                "url": "http://x/creds",
+                "authorization": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/reasons?via=hop",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "array": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "[object Array]",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: [object Array]",
+          "flags": [null, null, null]
+        },
+        "instance": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "#<Thing>",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: #<Thing>",
+          "flags": [null, null, null]
+        },
+        "nullProto": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "[object Object]",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: [object Object]",
+          "flags": [null, null, null]
+        },
+        "date": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "[object Date]",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: [object Date]",
+          "flags": [null, null, null]
+        },
+        "boolean": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "true",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: true",
+          "flags": [null, null, null]
+        },
+        "bigint": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "10",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: 10",
+          "flags": [null, null, null]
+        },
+        "emptyMessage": {
+          "same": false,
+          "type": "object",
+          "ctor": "RangeError",
+          "name": "RangeError",
+          "message": "",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "RangeError",
+          "flags": [null, null, null]
+        },
+        "emptyName": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "nameless",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: nameless",
+          "flags": [null, null, null]
+        },
+        "errorLike": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "#<Object>",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: #<Object>",
+          "flags": [null, null, null]
+        },
+        "tagged": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "#<Object>",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: #<Object>",
+          "flags": [null, null, null]
+        },
+        "ownToString": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "[object Object]",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: [object Object]",
+          "flags": [null, null, null]
+        },
+        "typeErrorText": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "TypeError: tricky",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error: TypeError: tricky",
+          "flags": [null, null, null]
+        },
+        "typeError": {
+          "same": false,
+          "type": "object",
+          "ctor": "TypeError",
+          "name": "TypeError",
+          "message": "typed",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "TypeError: typed",
+          "flags": [null, null, null]
+        },
+        "aggregate": {
+          "same": false,
+          "type": "object",
+          "ctor": "AggregateError",
+          "name": "AggregateError",
+          "message": "agg",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "AggregateError: agg",
+          "flags": [null, null, null]
+        },
+        "syntax": {
+          "same": false,
+          "type": "object",
+          "ctor": "SyntaxError",
+          "name": "SyntaxError",
+          "message": "syn",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "SyntaxError: syn",
+          "flags": [null, null, null]
+        },
+        "uri": {
+          "same": false,
+          "type": "object",
+          "ctor": "URIError",
+          "name": "URIError",
+          "message": "uri",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "URIError: uri",
+          "flags": [null, null, null]
+        },
+        "evalError": {
+          "same": false,
+          "type": "object",
+          "ctor": "EvalError",
+          "name": "EvalError",
+          "message": "ev",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "EvalError: ev",
+          "flags": [null, null, null]
+        },
+        "reference": {
+          "same": false,
+          "type": "object",
+          "ctor": "ReferenceError",
+          "name": "ReferenceError",
+          "message": "ref",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "ReferenceError: ref",
+          "flags": [null, null, null]
+        },
+        "userAbort": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "user abort",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": [],
+          "text": "AbortError: user abort",
+          "flags": [null, null, null]
+        },
+        "userTimeout": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "user timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": [],
+          "text": "TimeoutError: user timeout",
+          "flags": [null, null, null]
+        },
+        "emptyDom": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "Error",
+          "message": "",
+          "code": 0,
+          "error": true,
+          "dom": true,
+          "own": [],
+          "text": "Error",
+          "flags": [null, null, null]
+        },
+        "retryable": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "r",
+          "error": true,
+          "dom": false,
+          "own": ["retryable"],
+          "text": "Error: r",
+          "flags": [true, null, null]
+        },
+        "overloaded": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "o",
+          "error": true,
+          "dom": false,
+          "own": ["overloaded"],
+          "text": "Error: o",
+          "flags": [null, true, null]
+        },
+        "retryableObject": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "#<Object>",
+          "error": true,
+          "dom": false,
+          "own": ["retryable"],
+          "text": "Error: #<Object>",
+          "flags": [true, null, null]
+        },
+        "defaultOfAnother": {
+          "same": false,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": [],
+          "text": "AbortError: The operation was aborted",
+          "flags": [null, null, null]
+        },
+        "longName": {
+          "same": false,
+          "type": "object",
+          "ctor": "Error",
+          "name": "Error",
+          "message": "",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "Error",
+          "flags": [null, null, null]
+        }
+      }
+    },
+    {
+      "request": "GET /case/abort-assets",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "none": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "string": {
+          "same": true,
+          "type": "string",
+          "value": "why"
+        },
+        "object": {
+          "same": true,
+          "type": "object",
+          "ctor": "Object",
+          "error": false,
+          "dom": false,
+          "own": ["a"],
+          "text": "[object Object]",
+          "flags": [null, null, null]
+        },
+        "error": {
+          "same": true,
+          "type": "object",
+          "ctor": "RangeError",
+          "name": "RangeError",
+          "message": "boom",
+          "error": true,
+          "dom": false,
+          "own": [],
+          "text": "RangeError: boom",
+          "flags": [null, null, null]
+        },
+        "dom": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "SyntaxError",
+          "message": "custom",
+          "code": 12,
+          "error": true,
+          "dom": true,
+          "own": [],
+          "text": "SyntaxError: custom",
+          "flags": [null, null, null]
+        },
+        "custom": {
+          "same": true,
+          "type": "object",
+          "ctor": "MyError",
+          "name": "MyError",
+          "message": "mine",
+          "error": true,
+          "dom": false,
+          "own": ["name", "extra"],
+          "text": "MyError: mine",
+          "flags": [null, null, null]
+        },
+        "number": {
+          "same": true,
+          "type": "number",
+          "value": 42
+        },
+        "nul": {
+          "same": true,
+          "type": "object",
+          "value": null
+        }
+      }
+    },
+    {
+      "request": "GET /case/requests",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "url": "http://u:p@x/a",
+        "user": "http://u@x/a",
+        "empty": "http://x/a",
+        "urlObject": "http://u:p@x/a",
+        "copy": "http://u:p@x/a",
+        "copyInit": "http://u:p@x/a",
+        "clone": "http://u:p@x/a",
+        "other": "http://y/",
+        "fragment": "http://u:p@x/a#f"
+      }
+    },
+    {
+      "request": "GET /case/texts",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "controller": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "undefinedReason": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "nullReason": {
+          "type": "object",
+          "value": null
+        },
+        "staticAbort": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "staticUndefined": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "timeout": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "any": {
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "throwIfAborted": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "AbortError",
+          "message": "The operation was aborted",
+          "code": 20,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "AbortError: The operation was aborted",
+          "flags": [true, null, null]
+        },
+        "throwIfTimedOut": {
+          "same": true,
+          "type": "object",
+          "ctor": "DOMException",
+          "name": "TimeoutError",
+          "message": "The operation was aborted due to timeout",
+          "code": 23,
+          "error": true,
+          "dom": true,
+          "own": ["retryable"],
+          "text": "TimeoutError: The operation was aborted due to timeout",
+          "flags": [true, null, null]
+        },
+        "same": true
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=responseBody",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "responseBody": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "3",
+            "te": null,
+            "length": 3
+          }
+        }
+      }
+    }
+  ]
+}

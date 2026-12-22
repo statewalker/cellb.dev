@@ -71,8 +71,8 @@ export function httpEndpoint(
   const target = id.name !== undefined ? `name:${id.name}` : `id:${id}`;
   const base = { [H.binding]: binding, [H.target]: target };
   return {
-    // Not the caller's abort signal: an aborted caller does not cancel a local object's
-    // fetch() either (the object answers, nobody reads), so neither does a remote one.
+    // Not the caller's abort signal: an aborted caller stops waiting (fetchThrough, as workerd's
+    // Fetcher), and a local object's fetch() runs on (its answer discarded), so a remote one's too.
     fetch: (req) => {
       // `Cookie` does not survive a rebuilt Request in a browser: it travels as H.cookie.
       const cookie = req.headers.get("cookie");
@@ -80,7 +80,9 @@ export function httpEndpoint(
         addHeaders(
           req,
           { [H.kind]: "fetch", ...base, ...(cookie ? { [H.cookie]: cookie } : {}) },
-          { detach: true },
+          // The link frames the body as its transport does: the `transfer-encoding` a Fetcher's
+          // request names for a stream (workers-fetch.ts) stays behind (undici refuses one).
+          { detach: true, drop: ["transfer-encoding"] },
         ),
       ).then(restoreTunnelled);
     },
@@ -108,9 +110,10 @@ export function control(kind: string, headers: Record<string, string>, body?: Ui
 function addHeaders(
   req: Request,
   extra: Record<string, string>,
-  opts: { detach?: boolean } = {},
+  opts: { detach?: boolean; drop?: readonly string[] } = {},
 ): Request {
   const headers = new Headers(req.headers);
+  for (const name of opts.drop ?? []) headers.delete(name);
   for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   return keepUpgrade(req, new Request(req, opts.detach ? { headers, signal: null } : { headers }));
 }

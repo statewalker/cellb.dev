@@ -5,5 +5,6 @@
   "services": [
     { "binding": "SELF", "service": "fetcher-redirects-services" },
     { "binding": "HOP", "service": "fetcher-redirects-services", "entrypoint": "Hop" }
-  ]
+  ],
+  "worker_loaders": [{ "binding": "LOADER" }]
 }

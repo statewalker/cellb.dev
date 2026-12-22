@@ -78,6 +78,12 @@ export default {
         fetch: typeof flow.fetch,
       });
     }
+    if (url.pathname === "/tags") {
+      // What the wrapped bindings read as: a D1 database and a Workflow are workerd's
+      // `WrappedBinding`s (api/wrapped-binding.h), a JSG resource type.
+      const of = (b) => [Object.prototype.toString.call(b), b?.constructor?.name];
+      return Response.json({ DB: of(env.DB), FLOW: of(env.FLOW) });
+    }
     if (url.pathname === "/use") {
       const flow = ex.Flow;
       return Response.json({

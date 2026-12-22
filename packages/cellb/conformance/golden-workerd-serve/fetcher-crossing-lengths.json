@@ -1,0 +1,21 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /case/lengths?via=hop&body=blobStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "blobStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "4",
+            "te": null,
+            "length": 4
+          }
+        }
+      }
+    }
+  ]
+}

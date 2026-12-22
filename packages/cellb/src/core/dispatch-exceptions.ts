@@ -27,6 +27,7 @@
  * one whose code created it (`currentWorkerDispatch`: the scope of the Worker event running now
  * on Node, the realm's Worker in a browser), else the bundle's own.
  */
+import { WorkersAbortController, WorkersAbortSignal } from "../ws/workers-abort.js";
 import { reportUncaught } from "./worker-rejections.js";
 
 /** What workerd does with a listener's exception: report it and go on, or let it propagate. */
@@ -789,7 +790,9 @@ export function workerEventGlobals(
 
   const HostController = globalThis.AbortController;
   const HostSignal = globalThis.AbortSignal;
-  class AbortController extends HostController {
+  // Over workerd's own (ws/workers-abort.ts): a signal aborted without a reason, or by
+  // `AbortSignal.timeout()`, holds workerd's reason.
+  class AbortController extends WorkersAbortController {
     constructor() {
       super();
       guardSignal(super.signal, worker());
@@ -812,21 +815,21 @@ export function workerEventGlobals(
     prototype: { value: HostSignal.prototype, writable: false },
     abort: {
       value: function abort(reason?: unknown) {
-        return guardSignal(HostSignal.abort(reason), worker());
+        return guardSignal(WorkersAbortSignal.abort(reason), worker());
       },
       writable: true,
       configurable: true,
     },
     timeout: {
       value: function timeout(ms: number) {
-        return guardSignal(HostSignal.timeout(ms), worker());
+        return guardSignal(WorkersAbortSignal.timeout(ms), worker());
       },
       writable: true,
       configurable: true,
     },
     any: {
       value: function any(signals: Iterable<AbortSignal>) {
-        return guardSignal(HostSignal.any([...signals]), worker());
+        return guardSignal(WorkersAbortSignal.any([...signals]), worker());
       },
       writable: true,
       configurable: true,
