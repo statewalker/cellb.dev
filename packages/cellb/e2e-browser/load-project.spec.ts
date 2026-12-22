@@ -179,6 +179,14 @@ test("a loaded Worker that replaces postMessage and location keeps answering fro
   });
 });
 
+test("a loaded Worker's WebCrypto takes an algorithm's `undefined` members as absent", async ({
+  page,
+}) => {
+  const url = await build(page, "isolate-webcrypto", "e2e-browser/projects/isolate-webcrypto");
+  const r = await load(page, url, [["/"]]);
+  expect(r.out[0][0]).toMatchObject({ status: 200, body: "19" });
+});
+
 test("an exception a loaded Worker's timer throws stays in its isolate, which lives on", async ({
   page,
 }) => {

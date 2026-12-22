@@ -11,11 +11,14 @@
  *   compiled flags (`cloudflareGlobal`). Each project's code gets its own (its bundle or site
  *   substitutes it, as `navigator`); the realm's own, which only code outside a project reads, is
  *   the one of the project whose code a host loaded last (`setRealmCloudflare`).
+ * - `crypto.subtle`, in a browser: an algorithm's `undefined` members are absent
+ *   (webcrypto-undefined.ts).
  * - `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub` (rpc-stub.ts).
  */
 import { noteBodyLength } from "../ws/body-length.js";
 import { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "./rpc-stub.js";
 import { markUnserializable } from "./unserializable.js";
+import { acceptUndefinedMembers } from "./webcrypto-undefined.js";
 
 const g = globalThis as Record<string, unknown>;
 
@@ -49,6 +52,11 @@ if (typeof g.FixedLengthStream === "undefined")
   };
 
 const webCrypto = g.crypto as (Crypto & { DigestStream?: unknown }) | undefined;
+// Once per realm, which `DigestStream` marks. Node.js's WebCrypto needs nothing (only the real
+// one says `release.name`, not a polyfill); a page served over plain HTTP has no `subtle`.
+const isNode = (g.process as { release?: { name?: string } } | undefined)?.release?.name === "node";
+if (webCrypto?.subtle && typeof webCrypto.DigestStream === "undefined" && !isNode)
+  acceptUndefinedMembers(Object.getPrototypeOf(webCrypto.subtle));
 if (webCrypto && typeof webCrypto.DigestStream === "undefined") {
   class DigestStream extends WritableStream<ArrayBufferView | ArrayBuffer> {
     readonly digest: Promise<ArrayBuffer>;

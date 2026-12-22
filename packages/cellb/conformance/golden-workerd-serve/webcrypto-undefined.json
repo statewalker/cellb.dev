@@ -1,0 +1,25 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "additionalData": [
+          true,
+          true
+        ],
+        "tagLength": [
+          true,
+          true
+        ],
+        "label": true,
+        "hmacGenerate": 512,
+        "hmacImport": 48,
+        "nullData": "TypeError",
+        "untouched": true
+      }
+    }
+  ]
+}
