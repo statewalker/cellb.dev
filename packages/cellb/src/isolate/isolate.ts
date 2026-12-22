@@ -5,12 +5,13 @@
 import { registerWasmModules } from "../bindings/worker-loader.js";
 import { ctxExports, entrypointStub, type HostedFacets } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
+import { GLOBAL_SCOPE_MESSAGE } from "../core/io-context.js";
 import { runInDurableObject } from "../core/namespace.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import { type CellRuntime, createCellRuntime, type WorkerModule } from "../core/runtime.js";
 import type { Lease, LeaseHandle, OpenCellSql } from "../ports.js";
 import { ABORT_ISOLATE } from "../project/cloudflare-workers.js";
-import { realmWorkerScope } from "../project/worker-scope.js";
+import { afterMicrotasks, realmWorkerScope } from "../project/worker-scope.js";
 import { CfWebSocket } from "../ws/server.js";
 import { WorkersRequest } from "../ws/workers-fetch.js";
 import { type FetchTarget, isolatePort, type PortLike } from "./protocol.js";
@@ -227,8 +228,17 @@ export function serveIsolate(
           );
         }) as typeof fetch;
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
+      // The realm's fetch(), as set for the load, is the loaded Worker's: refused at its global
+      // scope (until the scope is bound below), as workerd's.
+      const loadFetch = globalThis.fetch;
+      globalThis.fetch = function fetch(input: RequestInfo | URL, init?: RequestInit) {
+        if (scope.atGlobalScope) return Promise.reject(new Error(GLOBAL_SCOPE_MESSAGE));
+        return loadFetch(input, init);
+      } as typeof fetch;
       scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
+      // The microtasks the module queued run at its global scope too.
+      await afterMicrotasks();
       exports = ctxExports(module, env, {}, undefined, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));

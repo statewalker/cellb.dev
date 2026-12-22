@@ -589,6 +589,26 @@ export const scenarios: Record<string, Scenario> = {
     siteGap:
       "an in-browser site keeps its async generators native: after an `await` in one, its body sees no AsyncLocalStorage store (docs/gaps.md)",
   },
+  // What workerd refuses while a Worker's module is evaluated (statewalker/cellb.dev#569).
+  // What workerd refuses at global scope (statewalker/cellb.dev#569): while the module is
+  // evaluated, and in the microtasks queued then, `fetch()` and `connect()` throw workerd's error
+  // (refused there in CellB as in workerd)…
+  "modules-global-scope-io": { steps: [{ path: "/io" }], judge: "workerd-serve" },
+  // …and random values and bindings' I/O, which CellB does not refuse yet.
+  "modules-global-scope-random": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/random" }],
+    judge: "workerd-serve",
+    knownGap:
+      "random values at global scope (`crypto.getRandomValues()`, `randomUUID()`, `subtle.generateKey()`): CellB's Worker code has the realm's `crypto`, which does not know its Worker's global scope (docs/gaps.md)",
+  },
+  "modules-global-scope-bindings": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/bindings" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a binding at global scope: CellB's `env` holds only the project's vars until its runtime exists, so `env.KV` is undefined there, where workerd's is the binding, whose calls throw (docs/gaps.md)",
+  },
   "modules-create-require": {
     steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
     judge: "workerd-serve",
@@ -686,6 +706,13 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
     judge: "workerd",
     knownGap: LOADED_NODE_MODULES,
+  },
+  // What a loaded Worker's own global scope refuses, while its loader runs a request
+  // (statewalker/cellb.dev#569).
+  "wd-loader-global-scope": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/global-scope/new" }],
+    judge: "workerd",
   },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],

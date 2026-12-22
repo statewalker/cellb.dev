@@ -60,7 +60,7 @@ import {
   writeStderr,
 } from "./node-project.js";
 import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
-import { workerScope } from "./worker-scope.js";
+import { afterMicrotasks, workerScope } from "./worker-scope.js";
 import { WorkerdMessageChannel } from "./workerd-message-channel.js";
 import { workerdCreateRequire } from "./workerd-require.js";
 import * as workersGlobals from "./workers-globals-module.js";
@@ -254,6 +254,7 @@ async function runBuilt(
   const fetch = workersFetch(
     host.workerFetch ?? nodeWorkerFetch(host.network),
     redirectsOf(config),
+    scope, // refused at global scope
   );
   // workerd's Response, reading the project's flags: bodies (iterables), status texts
   // (`pedantic_wpt`).
@@ -348,6 +349,8 @@ async function runBuilt(
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+    // The microtasks the module queued run at its global scope too, before its scope is bound.
+    await afterMicrotasks();
   }
   const project = createProjectRuntime(config, module, {
     bindings: await loadProjectBindings(config),

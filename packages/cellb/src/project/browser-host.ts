@@ -62,7 +62,7 @@ import {
   workersHostRegistry,
 } from "./site-loader.js";
 import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
-import { type WorkerScope, workerScope } from "./worker-scope.js";
+import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import { workerdCreateRequire } from "./workerd-require.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -499,6 +499,8 @@ async function importWorkerCode(
   // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
   // gated setTimeout.
   (globalThis as Record<string, unknown>).__cellsGlobals = globals;
+  // Whether this realm's Worker runs at global scope, for its connect() (cloudflare-sockets.ts).
+  (globalThis as Record<string, unknown>).__cellsProjectScope = scope;
   if ("site" in code) {
     // The `require()` of node:module's createRequire() as workerd's (statewalker/cellb.dev#558).
     const own = globals as BundleGlobals & Record<string, unknown>;
@@ -543,7 +545,7 @@ async function importWorkerCode(
   }
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersModule;
-  g.__cellsProjectScope = scope; // `env` and `exports` of the bundle's cloudflare:workers
+  // `__cellsProjectScope` (above): `env` and `exports` of the bundle's cloudflare:workers too.
   if (!code.bundle) return { default: {} };
   const url = URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }));
   // An `import()` the bundle leaves to run time (browser-bundle.ts) as workerd serve's one module
@@ -644,8 +646,12 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const scope = workerScope(loadTimeEnv(opts.config, opts.ai));
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
-  // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
+  // With workerd's headers and responses (statewalker/cellb.dev#530), refused at global scope.
+  const workerFetch = workersFetch(
+    guardedFetch(hostFetch, network),
+    redirectsOf(opts.config),
+    scope,
+  );
   // This realm runs the project's code: its listeners' exceptions are reported at its global.
   const dispatch = workerDispatch({
     policy: dispatchExceptionPolicyOf(opts.config),
@@ -660,6 +666,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     { network, fetch: workerFetch },
     dispatch,
   );
+  // The microtasks the module queued run at its global scope too, before its scope is bound.
+  await afterMicrotasks();
   const site = "site" in opts.code ? opts.code.site : undefined;
   // With an IndexedDB bucket, cells live in memory and in the bucket's logs (no OPFS pool).
   const openSql =

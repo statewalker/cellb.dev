@@ -186,6 +186,57 @@ const importCode = (compatibilityDate, compatibilityFlags = []) => ({
   },
 });
 
+// What the loaded Worker's own global scope refuses (statewalker/cellb.dev#569): fetch() rejects
+// with workerd's error while its module is evaluated and in the microtasks queued then, though
+// its loader runs a request.
+const GLOBAL_SCOPE_MAIN = `
+const outcome = (run) => {
+  try {
+    const v = run();
+    if (v && typeof v.then === "function")
+      return v.then(
+        (r) => ({ resolved: Object.prototype.toString.call(r) }),
+        (e) => ({ rejected: e.name + ": " + e.message }),
+      );
+    return { returned: typeof v };
+  } catch (e) {
+    return { threw: e.name + ": " + e.message };
+  }
+};
+const OPERATIONS = {
+  fetch: () => fetch("http://127.0.0.1:9/"),
+  mathRandom: () => Math.random(),
+  newRequest: () => new Request("http://x/"),
+};
+const tryAll = () => Object.fromEntries(Object.entries(OPERATIONS).map(([n, op]) => [n, outcome(op)]));
+const settled = async (outcomes) => {
+  const out = {};
+  for (const [n, v] of Object.entries(outcomes)) out[n] = await v;
+  return out;
+};
+const atGlobalScope = tryAll();
+const inMicrotask = Promise.resolve().then(tryAll);
+let chain = Promise.resolve();
+for (let i = 0; i < 20; i++) chain = chain.then(() => undefined);
+const inLaterMicrotask = chain.then(tryAll);
+export default {
+  async fetch() {
+    return Response.json({
+      global: await settled(atGlobalScope),
+      microtask: await settled(await inMicrotask),
+      laterMicrotask: await settled(await inLaterMicrotask),
+    });
+  },
+};
+`;
+
+const globalScopeCode = (compatibilityDate, compatibilityFlags = []) => ({
+  compatibilityDate,
+  compatibilityFlags,
+  mainModule: "main.js",
+  modules: { "main.js": GLOBAL_SCOPE_MAIN },
+});
+
 const CASES = {
   // new_module_registry, nodejs_compat and require_returns_default_export by date.
   new: ["2026-12-17"],
@@ -210,6 +261,7 @@ export default {
       meta: metaCode,
       import: importCode,
       "import-node": importNodeCode,
+      "global-scope": globalScopeCode,
     }[what];
     if (!code || !c) return new Response("not found", { status: 404 });
     try {

@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**145 of 149** scenarios `workerd serve` records get the same answers from CellB.
-23 more cannot be recorded by `workerd serve` (it refuses a field of their
+**146 of 152** scenarios `workerd serve` records get the same answers from CellB.
+24 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 63 | 56 | 54 | 2 | 7 |
+| Workers (stateless handlers) | 67 | 59 | 55 | 4 | 8 |
 
 ## By scenario
 
@@ -162,6 +162,9 @@ Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `modules-dynamic-import-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-async-generators` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-async-generators-als` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-global-scope-io` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-global-scope-random` | differs: `crypto.getRandomValues()`, `randomUUID()` and `subtle.generateKey()` at global scope give random values: CellB's Worker code has the realm's `crypto`, which does not know its Worker's global scope (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `modules-global-scope-bindings` | differs: `env.KV` is undefined at global scope: CellB's `env` holds only the project's vars until its runtime exists, where workerd's holds the binding, whose calls throw there (docs/gaps.md) | workerd serve |
 | Workers (stateless handlers) | `modules-create-require` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-namespace` | alike | workerd serve |
@@ -169,6 +172,7 @@ Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `wd-loader-meta` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `wd-loader-import` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `wd-loader-import-node` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); differs: code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md) |
+| Workers (stateless handlers) | `wd-loader-global-scope` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |

@@ -21,9 +21,17 @@ export interface WorkerScope {
    */
   readonly waitUntil: (p: Promise<unknown>) => void;
   /**
+   * The Worker's code runs at global scope, as workerd's while no request's I/O context is
+   * current (io/io-context.h): from the scope's making until it is bound once the module ran,
+   * which a host does once the microtasks the module queued ran too (`afterMicrotasks`). Its
+   * `fetch()` and `connect()` are refused then (core/io-context.ts `refuseAtGlobalScope`), as
+   * its Cache API's I/O is (the cache binding).
+   */
+  readonly atGlobalScope: boolean;
+  /**
    * Points both at the runtime's own objects (the ones `fetch` and `ctx.exports` see), and the
-   * cache binding at its cache service. `evaluating`: the module is still to be evaluated, so
-   * `caches` stays as at global scope.
+   * cache binding at its cache service, which ends the global scope. `evaluating`: the module
+   * is still to be evaluated, so the code stays at global scope.
    */
   bind(
     runtime: {
@@ -43,6 +51,7 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
   let env: Record<string, unknown> = { ...vars };
   let exports: Record<string, unknown> = {};
   let background: ((p: Promise<unknown>) => void) | undefined;
+  let atGlobalScope = true;
   const cacheBinding = createCacheBinding();
   const forward = (target: () => Record<string, unknown>) =>
     new Proxy({} as Record<string, unknown>, {
@@ -60,6 +69,9 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
     env: forward(() => env),
     exports: forward(() => exports),
     cacheBinding,
+    get atGlobalScope() {
+      return atGlobalScope;
+    },
     waitUntil: (p) => {
       if (background) background(p);
       else void Promise.resolve(p).catch(() => {}); // a rejection is the code's own, unreported
@@ -68,9 +80,23 @@ export function workerScope(vars: Record<string, unknown> = {}): WorkerScope {
       env = runtime.env;
       exports = runtime.exports;
       background = runtime.waitUntil ?? background;
-      if (!evaluating) bindCaches(cacheBinding, cacheServiceOf(runtime));
+      if (evaluating) return;
+      bindCaches(cacheBinding, cacheServiceOf(runtime));
+      atGlobalScope = false;
     },
   };
+}
+
+/** The host's timer, as this module found it (Worker code's may be another). */
+const hostSetTimeout = globalThis.setTimeout;
+
+/**
+ * Resolves a macrotask later, once the microtasks queued so far, and those they queue, have run:
+ * what a Worker's module queues while it is evaluated runs at its global scope, as workerd drains
+ * them before the Worker serves anything.
+ */
+export function afterMicrotasks(): Promise<void> {
+  return new Promise((resolve) => hostSetTimeout(resolve, 0));
 }
 
 /**

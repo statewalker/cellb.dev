@@ -65,7 +65,7 @@ import {
   type WorkerGlobalsFlags,
   workerGlobalsFlagsOf,
 } from "./worker-globals-flags.js";
-import { type WorkerScope, workerScope } from "./worker-scope.js";
+import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
@@ -462,10 +462,11 @@ export async function bundleWorker(
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
     // Its RequestInit read by the code's flags, as its Request reads one (`cache` refused without
-    // cache_option_enabled).
+    // cache_option_enabled); refused at its global scope.
     (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
       outbound ?? nodeWorkerFetch(opts.network),
       opts.requestPolicy,
+      opts.scope,
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
@@ -716,7 +717,7 @@ export async function bundleWorker(
             namespace: "cells-sockets",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-sockets" }, () => ({
-            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress });`,
+            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress }, globalThis.__cellsWorkerScopes?.[${JSON.stringify(scopeKey)}]);`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:sockets$/ }, () => ({
@@ -789,7 +790,13 @@ export async function bundleWorker(
   }
   // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
   // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
-  return (await inIoContext(undefined, () => import(/* @vite-ignore */ out))) as WorkerModule;
+  const module = (await inIoContext(
+    undefined,
+    () => import(/* @vite-ignore */ out),
+  )) as WorkerModule;
+  // The microtasks it queued run at its global scope too, before its scope is bound.
+  if (opts.scope) await afterMicrotasks();
+  return module;
 }
 
 /**
