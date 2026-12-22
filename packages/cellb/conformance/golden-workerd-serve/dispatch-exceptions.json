@@ -185,6 +185,41 @@
         ],
         "rejected": []
       }
+    },
+    {
+      "request": "GET /microtask",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "type": "function",
+        "calls": ["m1", "m2"],
+        "notFunction": {
+          "thrown": "TypeError: Failed to execute 'queueMicrotask' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'."
+        },
+        "none": {
+          "thrown": "TypeError: Failed to execute 'queueMicrotask' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'."
+        },
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: microtask",
+            "error": "Error: microtask",
+            "cancelable": false
+          }
+        ],
+        "rejected": []
+      }
+    },
+    {
+      "request": "GET /timer",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["timeout"],
+        "ticks": 3,
+        "reported": [],
+        "rejected": []
+      }
     }
   ]
 }

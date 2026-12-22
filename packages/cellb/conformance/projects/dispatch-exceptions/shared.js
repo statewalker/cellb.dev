@@ -182,6 +182,43 @@ function reportRoute() {
   return { type: typeof reportError, x: attempt(() => reportError(new RangeError("reported"))) };
 }
 
+// A queueMicrotask() callback's exception: workerd reports it (ServiceWorkerGlobalScope's
+// reportError, the global's `error` event) and runs the next task (statewalker/cellb.dev#594).
+async function microtaskRoute() {
+  const calls = [];
+  queueMicrotask(() => {
+    calls.push("m1");
+    throw new Error("microtask");
+  });
+  queueMicrotask(() => calls.push("m2"));
+  const notFunction = attempt(() => queueMicrotask(1));
+  const none = attempt(() => queueMicrotask());
+  await new Promise((r) => setTimeout(r, 10));
+  return { type: typeof queueMicrotask, calls, notFunction, none };
+}
+
+// A timer callback's exception: workerd logs it (IoContext::run) and goes on, an interval
+// rescheduled; the request still answers (statewalker/cellb.dev#594).
+async function timerRoute() {
+  const calls = [];
+  setTimeout(() => {
+    calls.push("timeout");
+    throw new Error("timeout callback");
+  }, 0);
+  let ticks = 0;
+  await new Promise((resolve) => {
+    const interval = setInterval(() => {
+      ticks++;
+      if (ticks === 3) {
+        clearInterval(interval);
+        setTimeout(resolve, 10);
+      }
+      throw new Error(`interval ${ticks}`);
+    }, 1);
+  });
+  return { calls, ticks };
+}
+
 const routes = {
   "/target": targetRoute,
   "/global": globalRoute,
@@ -192,6 +229,8 @@ const routes = {
   "/port": portRoute,
   "/async": asyncRoute,
   "/report": reportRoute,
+  "/microtask": microtaskRoute,
+  "/timer": timerRoute,
 };
 
 export default {

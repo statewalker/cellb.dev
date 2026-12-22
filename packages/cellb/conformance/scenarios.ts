@@ -144,6 +144,8 @@ const DISPATCH_EXCEPTION_ROUTES = [
   "/port",
   "/async",
   "/report",
+  "/microtask",
+  "/timer",
 ];
 
 // The steps of conformance/projects/als-snapshot{,-early}: functions bound in one request (a

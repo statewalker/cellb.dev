@@ -29,6 +29,8 @@ export const WORKERS_GLOBAL_NAMES = [
   "removeEventListener",
   "dispatchEvent",
   "reportError",
+  // Its callback's exception is reported at the Worker's global, as workerd's (#594).
+  "queueMicrotask",
   // workerd's `Cloudflare`, whose `compatibilityFlags` are the Worker's own
   // (core/workerd-extensions.ts).
   "Cloudflare",

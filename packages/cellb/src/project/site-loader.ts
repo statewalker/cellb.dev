@@ -49,6 +49,7 @@ const EVENT_GLOBAL_NAMES = new Set<string>([
   "removeEventListener",
   "dispatchEvent",
   "reportError",
+  "queueMicrotask",
 ]);
 
 /**
@@ -91,6 +92,7 @@ export function workersHostRegistry(entries: {
   removeEventListener?: unknown;
   dispatchEvent?: unknown;
   reportError?: unknown;
+  queueMicrotask?: unknown;
   /** The project's `Cloudflare` (its compatibility flags, core/workerd-extensions.ts). */
   Cloudflare?: unknown;
   /** Worker code's `structuredClone` (its errors in the project's mode); else the realm's. */

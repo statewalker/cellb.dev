@@ -214,10 +214,10 @@ export default {
   }, 30_000);
 });
 
-// A timer callback that throws (statewalker/cellb.dev#594). workerd runs it in IoContext::run,
-// which logs the exception as uncaught and goes on (an interval is rescheduled); CellB passed it
-// to the host's timer, and Node made it an uncaught exception of the host process, which ends a
-// host that handles none.
+// A timer or microtask callback that throws (statewalker/cellb.dev#594). workerd runs a timer's in
+// IoContext::run, which logs the exception as uncaught and goes on (an interval is rescheduled),
+// and reports a queueMicrotask() callback's at the global; CellB passed both to the host, and Node
+// made them uncaught exceptions of the host process, which ends a host that handles none.
 const TIMERS = `
 import { DurableObject } from "cloudflare:workers";
 const settle = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -231,6 +231,7 @@ export class Timers extends DurableObject {
 export default {
   async fetch(request, env) {
     setTimeout(() => { throw new Error("timer"); }, 0);
+    queueMicrotask(() => { throw new Error("microtask"); });
     let ticks = 0;
     const interval = setInterval(() => { ticks++; throw new Error("interval"); }, 5);
     await settle(60);
@@ -240,7 +241,7 @@ export default {
   },
 };`;
 
-describe("P274 a timer callback's exception is the Worker's, not the host process's (#594)", () => {
+describe("P274 a timer or microtask callback's exception is the Worker's, not the host process's (#594)", () => {
   it("is logged as uncaught; the request answers, an interval goes on, in an object too", async () => {
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const dir = mkdtempSync(join(tmpdir(), "timer-exceptions-"));
@@ -270,7 +271,7 @@ describe("P274 a timer callback's exception is the Worker's, not the host proces
         object: "object answered",
       });
       const lines = stderr.mock.calls.map(([s]) => String(s));
-      for (const name of ["timer", "interval", "object timer"])
+      for (const name of ["timer", "interval", "object timer", "microtask"])
         expect(lines.some((l) => l.includes(`: Uncaught Error: ${name}\n`))).toBe(true);
     } finally {
       await runtime.close();

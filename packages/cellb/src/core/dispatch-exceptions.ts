@@ -762,6 +762,7 @@ export interface WorkerEventGlobals {
   removeEventListener: EventTarget["removeEventListener"];
   dispatchEvent: EventTarget["dispatchEvent"];
   reportError: (error: unknown) => void;
+  queueMicrotask: (callback: VoidFunction) => void;
 }
 
 /**
@@ -769,7 +770,7 @@ export interface WorkerEventGlobals {
  * whose event runs now, else the bundle's own): `EventTarget`, `AbortController`, `AbortSignal`
  * and `MessageChannel` (over `MessageChannel`, default the host's) whose listeners' exceptions
  * are the Worker's, and its global scope's `addEventListener`, `removeEventListener`,
- * `dispatchEvent` and `reportError`.
+ * `dispatchEvent`, `reportError` and `queueMicrotask`.
  */
 export function workerEventGlobals(
   worker: () => WorkerDispatch,
@@ -876,6 +877,30 @@ export function workerEventGlobals(
           "Failed to execute 'reportError' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'Value'.",
         );
       worker().reportError(args[0]);
+    },
+    // workerd's ServiceWorkerGlobalScope::queueMicrotask: a callback's exception is reported at
+    // the Worker's global (its `error` event, whatever spec_compliant_dispatch_exceptions says),
+    // and one an `error` listener throws while it is reported is logged; the next task runs. The
+    // host's would make it an uncaught exception of the Node host (statewalker/cellb.dev#594). The
+    // realm's own is looked up when called: a browser's async-context polyfill wraps it.
+    queueMicrotask(...args: unknown[]) {
+      const callback = args[0];
+      if (typeof callback !== "function")
+        throw new TypeError(
+          "Failed to execute 'queueMicrotask' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+        );
+      const d = worker();
+      globalThis.queueMicrotask(() => {
+        try {
+          callback();
+        } catch (error) {
+          try {
+            d.reportError(error);
+          } catch (thrown) {
+            d.logUncaught(thrown);
+          }
+        }
+      });
     },
   };
 }

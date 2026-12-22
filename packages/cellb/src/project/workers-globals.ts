@@ -176,3 +176,4 @@ export const addEventListener = events.addEventListener;
 export const removeEventListener = events.removeEventListener;
 export const dispatchEvent = events.dispatchEvent;
 export const reportError = events.reportError;
+export const queueMicrotask = events.queueMicrotask;
