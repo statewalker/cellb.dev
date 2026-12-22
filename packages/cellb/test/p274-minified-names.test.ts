@@ -105,6 +105,61 @@ describe("class names a host's minifier leaves", () => {
     expect(new g.ErrorEvent("error").constructor.name).toBe("ErrorEvent");
   });
 
+  it("the bindings' types (KvNamespace, WorkerQueue, R2Bucket, DurableObjectNamespace, DurableObject, DurableObjectId, Fetcher)", async () => {
+    const m = await minified(
+      `export { WorkerdKvNamespace } from "./bindings/kv-workerd.ts";
+       export { WorkerdQueue, queueCompat } from "./bindings/queue-workerd.ts";
+       export { asR2Bucket } from "./bindings/r2.ts";
+       export { DurableObjectNamespace } from "./core/namespace.ts";
+       export { ServiceStub } from "./core/rpc-stub.ts";`,
+    );
+    const unused = () => {
+      throw new Error("not called");
+    };
+    const kv = new (m.WorkerdKvNamespace as new (s: unknown) => object)(unused);
+    const queue = new (m.WorkerdQueue as new (s: unknown, c: unknown) => object)(
+      unused,
+      (m.queueCompat as () => unknown)(),
+    );
+    const methods = Object.fromEntries(
+      [
+        "head",
+        "get",
+        "put",
+        "createMultipartUpload",
+        "resumeMultipartUpload",
+        "delete",
+        "list",
+      ].map((k) => [k, unused]),
+    );
+    const r2 = (m.asR2Bucket as (methods: object) => object)(methods);
+    const ns = new (
+      m.DurableObjectNamespace as new (
+        key: string,
+        endpoint: unknown,
+      ) => { idFromName(n: string): object; getByName(n: string): object }
+    )("p274", () => unused);
+    const of = (v: object) => [Object.prototype.toString.call(v), v.constructor.name];
+    const ServiceStub = m.ServiceStub as { name: string; prototype: object };
+    expect({
+      kv: of(kv),
+      queue: of(queue),
+      r2: of(r2),
+      ns: of(ns),
+      stub: of(ns.getByName("x")),
+      id: of(ns.idFromName("x")),
+      fetcher: [ServiceStub.name, ns.getByName("x") instanceof (ServiceStub as never)],
+    }).toEqual({
+      kv: ["[object KvNamespace]", "KvNamespace"],
+      queue: ["[object WorkerQueue]", "WorkerQueue"],
+      r2: ["[object R2Bucket]", "R2Bucket"],
+      ns: ["[object DurableObjectNamespace]", "DurableObjectNamespace"],
+      stub: ["[object DurableObject]", "DurableObject"],
+      id: ["[object DurableObjectId]", "DurableObjectId"],
+      fetcher: ["Fetcher", true],
+    });
+  });
+
   it("the browser's node:async_hooks (AsyncLocalStorage, AsyncResource)", async () => {
     const m = await minified(
       `export { AsyncLocalStorage, AsyncResource } from "./node-compat/async_hooks.ts";`,

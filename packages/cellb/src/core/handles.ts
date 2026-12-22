@@ -13,6 +13,7 @@ import {
 } from "./durable-object.js";
 import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
+import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
 
 export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
@@ -271,8 +272,30 @@ export type Pipe = (path: string[], args: unknown[]) => unknown;
 export const RPC_PROMISE = Symbol.for("cellb.rpc-promise");
 /** Carried by a stub's method property (workerd's `instanceof RpcProperty`). */
 export const RPC_PROPERTY = Symbol.for("cellb.rpc-property");
-/** Answered `true` by a service binding's stub (workerd's `instanceof ServiceStub`). */
+/**
+ * Answered `true` by a service binding's stub and a Durable Object's (workerd's `instanceof
+ * ServiceStub`: both are `Fetcher`s).
+ */
 export const SERVICE_STUB = Symbol.for("cellb.service-stub");
+
+/**
+ * workerd's `Fetcher` (api/http.h), `ServiceStub` of `cloudflare:workers`: not constructible, and
+ * `instanceof` answers for what is one of cellb's (`SERVICE_STUB`). A Durable Object's stub
+ * inherits from its prototype (core/namespace.ts), as workerd's `DurableObject` stub type does.
+ */
+export const Fetcher = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  Fetcher: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { new (): never; prototype: object };
+resourceType(Fetcher, "Fetcher");
+Object.defineProperty(Fetcher, Symbol.hasInstance, {
+  value: (v: unknown): boolean =>
+    v != null &&
+    (typeof v === "object" || typeof v === "function") &&
+    (v as Record<symbol, unknown>)[SERVICE_STUB] === true,
+});
 
 /**
  * workerd's RpcPromise: what a call on a stub returns. It is awaited as a promise, and used

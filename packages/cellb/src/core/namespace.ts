@@ -11,10 +11,11 @@ import {
   type RedirectPolicy,
   receivedRequest,
 } from "../ws/workers-fetch.js";
-import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
+import { cross, crossedError, Fetcher, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
+import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
 import { runAsObject } from "./storage.js";
 
@@ -274,6 +275,22 @@ export class DurableObjectNamespace {
     return createStub(id, this.#endpoint(id), this.#redirects);
   }
 }
+// Worker code reads it as workerd's `DurableObjectNamespace` (api/actor.h).
+resourceType(DurableObjectNamespace, "DurableObjectNamespace");
+
+/**
+ * workerd's `DurableObject` stub type (api/actor.h, not `cloudflare:workers`' base class): not
+ * constructible, a `Fetcher` (`ServiceStub`) below. A stub inherits from its prototype.
+ */
+const DurableObjectStubType = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  DurableObject: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { prototype: object };
+Object.setPrototypeOf(DurableObjectStubType.prototype, Fetcher.prototype);
+resourceType(DurableObjectStubType, "DurableObject");
+Object.defineProperty(DurableObjectStubType.prototype, SERVICE_STUB, { value: true });
 
 /** A stub of one Durable Object: `fetch` and its RPC methods, as `namespace.get(id)` returns it. */
 export type DurableObjectStub = {
@@ -309,9 +326,11 @@ function createStub(
   endpoint: () => ObjectEndpoint,
   redirects?: RedirectPolicy,
 ): DurableObjectStub {
-  const target = { id, name: id.name };
-  // Only id and name are own enumerable keys, as in workerd and celld: Object.keys(stub) is
-  // [id, name], and two stubs of one object are deep-equal.
+  // A `DurableObject` of workerd's: only name and id are own enumerable keys, read-only, as
+  // workerd's (Object.keys(stub) is [name, id]), and two stubs of one object are deep-equal.
+  const target = Object.create(DurableObjectStubType.prototype) as Record<PropertyKey, unknown>;
+  Object.defineProperty(target, "name", { value: id.name, enumerable: true, configurable: true });
+  Object.defineProperty(target, "id", { value: id, enumerable: true, configurable: true });
   Object.defineProperty(target, kEndpoint, { value: endpoint });
   Object.defineProperty(target, STUB, { value: true });
   Object.defineProperty(target, "fetch", {
@@ -338,9 +357,8 @@ function createStub(
       );
     },
   });
+  // Its prototype is the target's: a `ServiceStub`, by which capnweb passes it on.
   const stub = new Proxy(target, {
-    // workerd's RpcStub.prototype, by which capnweb passes the stub on (core/handles.ts).
-    getPrototypeOf: () => getStubPrototype(),
     get(t, prop, recv) {
       if (prop in t) return Reflect.get(t, prop, recv);
       if (prop === "then" || typeof prop === "symbol") return undefined;
