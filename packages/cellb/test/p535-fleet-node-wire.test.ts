@@ -18,7 +18,7 @@
 //   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545);
 //   - a body goes encoded as its Content-Encoding says (statewalker/cellb.dev#544).
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -303,6 +303,18 @@ async function route(url, req, env) {
       ).arrayBuffer();
       return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
     }
+    case "/cache-gz": {
+      // A gzip answer put in the cache, which stores it compressed, and matched
+      // (statewalker/cellb.dev#607).
+      const key = "http://cache.test/gz?" + url.searchParams.get("k");
+      await caches.default.put(
+        key,
+        new Response("hello, cached\\n", {
+          headers: { "content-encoding": "gzip", "cache-control": "max-age=3600" },
+        }),
+      );
+      return (await caches.default.match(key)) ?? new Response("missed\\n", { status: 500 });
+    }
     case "/ws-headers": {
       // A 101 with the subprotocol the Worker chose and headers of its own.
       const [client, server] = Object.values(new WebSocketPair());
@@ -371,6 +383,7 @@ const config :Workerd.Config = (
   services = [
     (name = "main", worker = .mainWorker),
     (name = "net", network = (allow = ["public", "private", "local"])),
+    (name = "cache", cache = (path = "cache")),
   ],
   sockets = [ ( name = "http", address = "127.0.0.1:${port}", http = (), service = "main" ) ],
 );
@@ -378,6 +391,7 @@ const mainWorker :Workerd.Worker = (
   modules = [ (name = "index.js", esModule = embed "index.js") ],
   compatibilityDate = "2026-01-01",
   globalOutbound = "net",
+  cacheApiOutbound = "cache",
   bindings = [ (name = "OBJ", durableObjectNamespace = "Obj") ],
   durableObjectNamespaces = [ (className = "Obj", uniqueKey = "obj-key", enableSql = true) ],
   durableObjectStorage = (inMemory = void),
@@ -413,7 +427,9 @@ async function startWorkerd(): Promise<{
   const dir = project();
   const port = await freePort();
   writeFileSync(join(dir, "config.capnp"), capnp(port));
-  const proc: ChildProcess = spawn(bin, ["serve", "config.capnp"], {
+  // The Cache API's directory (workerd's `cache` service, experimental).
+  mkdirSync(join(dir, "cache"));
+  const proc: ChildProcess = spawn(bin, ["serve", "--experimental", "config.capnp"], {
     cwd: dir,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -1270,6 +1286,24 @@ describe("P544 a body goes encoded as its Content-Encoding says, as workerd serv
         framing: "length",
         headers: ["content-length: 14", plain + ";charset=UTF-8"],
         body: "hello, manual\n",
+      },
+    ],
+    // The cache stores a gzip answer compressed; its match reads decoded, and the server sends the
+    // stored bytes as they are, with their length (statewalker/cellb.dev#607).
+    [
+      "gzip, a cache's match",
+      ["GET", "/cache-gz?k=1"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: [
+          "cache-control: max-age=3600",
+          "cf-cache-status: HIT",
+          "content-encoding: gzip",
+          "content-length: 34",
+          plain + ";charset=UTF-8",
+        ],
+        body: "hello, cached\n",
       },
     ],
     [
