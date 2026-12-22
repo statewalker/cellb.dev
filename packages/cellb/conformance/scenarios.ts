@@ -1032,6 +1032,19 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
+  // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
+  // it (statewalker/cellb.dev#610).
+  ...Object.fromEntries(
+    ["", "-2025"].map((variant) => [
+      `request-signals${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/signal" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   // `redirect: "error"` taken by date (fetch_redirect_error, 2026-12-22), a date after workerd's
   // release that `workerd serve` takes from that day.
   "request-flags-dated": { steps: [{ path: "/redirect" }], judge: "workerd-serve" },

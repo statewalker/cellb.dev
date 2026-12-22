@@ -31,7 +31,14 @@ import {
   utf8Text,
   WorkersHeaders,
 } from "./fetch-text.js";
-import { ignoreForSubrequests, signalFor, takesIgnoredSignal } from "./request-signal.js";
+import {
+  ignoredForSubrequests,
+  ignoreForSubrequests,
+  markNeverAborts,
+  neverAborts,
+  signalFor,
+  takesIgnoredSignal,
+} from "./request-signal.js";
 import { CellsResponse, type CfWebSocket } from "./server.js";
 import { CellsRequest } from "./upgrade.js";
 import { followsSignal, tunneledAbort } from "./workers-abort.js";
@@ -676,6 +683,41 @@ function withSignal(
 }
 
 /**
+ * The signal workerd's Request holds (its `signal`, or its `thisSignal`) where it is not the host
+ * Request's own: the one its init gave, or the one it took from the request it copies.
+ */
+const heldSignals = new WeakMap<Request, AbortSignal>();
+
+/**
+ * The signal workerd's `Request::getSignal()` gives for `req`, which a copy, a clone and a request
+ * given `req` as its init take: the one it holds, or an incoming request's own (ws/request-signal.ts),
+ * unless that is one that never aborts (`thisSignal`), which none of them takes.
+ */
+function realSignalOf(req: Request): AbortSignal | undefined {
+  const held =
+    heldSignals.get(req) ??
+    (Object.getOwnPropertyDescriptor(req, "signal") ? req.signal : undefined);
+  return held && !neverAborts(held) ? held : undefined;
+}
+
+/**
+ * The signal a request made from `input` and `init` holds, as workerd's Request constructor takes
+ * it: the init's, `null` dropping the input's; a Request given as the init replaces it with its
+ * own `getSignal()`; else the input's `getSignal()`. None: the request's own, which never aborts.
+ */
+function heldSignalOf(
+  input: RequestInfo | URL,
+  init: RequestInit | null | undefined,
+): AbortSignal | undefined {
+  if (init !== null && typeof init === "object") {
+    if (init instanceof HostRequest) return realSignalOf(init);
+    const given = init.signal;
+    if (given !== undefined) return given ?? undefined;
+  }
+  return input instanceof HostRequest ? realSignalOf(input) : undefined;
+}
+
+/**
  * The request Worker code sends with a stub's `fetch(input, init)` (a Durable Object's, a
  * service's) or its global `fetch()`: workerd's Request of the project's class (`Self`), read by
  * its flags, without a signal a subrequest does not take (ws/request-signal.ts), as workerd's
@@ -712,6 +754,7 @@ export class WorkersRequest extends CellsRequest {
     // Copied before the host takes the input's body: a failed copy leaves the input usable.
     const cfCopy = cf && jsonCopy(cf);
     const credentialed = credentialedUrl(input);
+    const held = heldSignalOf(input, init);
     const sentInit = withSignal(checked.host, signalFor(input, checked.host, false));
     super(
       credentialed !== undefined && !(input instanceof HostRequest)
@@ -724,6 +767,9 @@ export class WorkersRequest extends CellsRequest {
     const given = (sentInit as { signal?: AbortSignal | null } | undefined)?.signal;
     const source = given !== undefined ? given : input instanceof HostRequest ? input.signal : null;
     if (source) followsSignal(super.signal, source);
+    // workerd's Request holds the signal given (statewalker/cellb.dev#610), else its own.
+    if (held) heldSignals.set(this, held);
+    else markNeverAborts(super.signal);
     if (mode !== hostRedirect.call(this)) redirectModes.set(this, mode);
     if (rewinds && this.body !== null) rewindable.add(this);
     if (cache !== undefined) cacheModes.set(this, cache);
@@ -740,9 +786,12 @@ export class WorkersRequest extends CellsRequest {
     return credentialedUrls.get(this) ?? super.url;
   }
 
-  /** Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts). */
+  /**
+   * workerd's: the very signal it was given, or took from the request it copies; else its own,
+   * which never aborts. Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts).
+   */
   override get signal(): AbortSignal {
-    return guardWorkerSignal(super.signal);
+    return guardWorkerSignal(heldSignals.get(this) ?? super.signal);
   }
 
   /** workerd's: "follow", "manual" (an incoming request's), or "error". */
@@ -777,12 +826,20 @@ export class WorkersRequest extends CellsRequest {
     if (cache !== undefined) cacheModes.set(copy, cache);
     const cf = cfOf(this);
     if (cf !== undefined) cfs.set(copy, jsonCopy(cf));
-    // workerd's clone keeps the guard of the headers it copies, and the signal.
+    // workerd's clone keeps the guard of the headers it copies, and the signal it holds unless
+    // that is one that never aborts (`getSignal()`).
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
-    if (Object.getOwnPropertyDescriptor(this, "signal")) {
-      const signal = this.signal;
-      Object.defineProperty(copy, "signal", { configurable: true, get: () => signal });
-    }
+    const real = realSignalOf(this);
+    if (real) heldSignals.set(copy, real);
+    else if (Object.getOwnPropertyDescriptor(this, "signal")) {
+      // An incoming request's that workerd's clone does not take (no enable_request_signal): the
+      // clone's own follows it, as it aborts when the runtime closes (ws/request-signal.ts).
+      const own = this.signal;
+      const follower = guardWorkerSignal(markNeverAborts(AbortSignal.any([own])));
+      followsSignal(follower, own);
+      if (ignoredForSubrequests(own)) ignoreForSubrequests(follower);
+      heldSignals.set(copy, follower);
+    } else markNeverAborts(copy.signal);
     return copy;
   }
 }

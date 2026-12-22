@@ -253,6 +253,68 @@ export default {
           sentNone: await sent(ctx, "http://x/echo"),
         });
       }
+      case "/signal": {
+        // The very signal given, which copies and clones keep (statewalker/cellb.dev#610); one a
+        // request made without one holds is its own, which they do not keep.
+        const c = new AbortController();
+        const s = c.signal;
+        const r = new Request(URL_, { signal: s });
+        const fired = [];
+        r.signal.addEventListener("abort", () => fired.push("request"));
+        s.addEventListener("abort", () => fired.push("given"));
+        r.signal.mark = "set on request.signal";
+        const none = new Request(URL_);
+        const out = {
+          same: r.signal === s,
+          stable: r.signal === r.signal,
+          mark: s.mark ?? null,
+          copied: new Request(r).signal === s,
+          cloned: r.clone().signal === s,
+          asInit: new Request("http://y/", r).signal === s,
+          kept: new Request(r, {}).signal === s,
+          dropped: outcome(() => {
+            const d = new Request(r, { signal: null }).signal;
+            return [d === s, d instanceof AbortSignal, d.aborted];
+          }),
+          replaced: outcome(() => {
+            const t = new AbortController().signal;
+            return new Request(r, { signal: t }).signal === t;
+          }),
+          none: [none.signal === none.signal, none.signal instanceof AbortSignal, none.signal.aborted],
+          noneDistinct: new Request(URL_).signal === new Request(URL_).signal,
+          noneCopied: new Request(none).signal === none.signal,
+          noneCloned: none.clone().signal === none.signal,
+          noneAsInit: new Request("http://y/", none).signal === none.signal,
+          noneGiven: outcome(() => {
+            const q = new Request(URL_, { signal: none.signal });
+            return [q.signal === none.signal, new Request(q).signal === none.signal, q.clone().signal === none.signal];
+          }),
+          asInitReplaces: outcome(() => {
+            const q = new Request(r, none);
+            return [q.signal === s, q.signal === none.signal];
+          }),
+          aborted: outcome(() => {
+            const a = AbortSignal.abort("why");
+            const q = new Request(URL_, { signal: a });
+            return [q.signal === a, q.signal.aborted, q.signal.reason];
+          }),
+          any: outcome(() => {
+            const t = AbortSignal.any([s]);
+            return new Request(URL_, { signal: t }).signal === t;
+          }),
+          incoming: [
+            request.signal === request.signal,
+            new Request(request).signal === request.signal,
+            request.clone().signal === request.signal,
+            new Request(URL_, { signal: request.signal }).signal === request.signal,
+            new Request(new Request(URL_, { signal: request.signal })).signal === request.signal,
+          ],
+        };
+        c.abort("stop");
+        out.fired = fired;
+        out.reason = r.signal.reason;
+        return Response.json(out);
+      }
       case "/trace":
         return Response.json({
           request: outcome(() => new Request(URL_, { method: "trace" }).method),
