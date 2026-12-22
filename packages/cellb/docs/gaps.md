@@ -162,12 +162,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   the bytes; [cellb.dev#544](https://github.com/statewalker/cellb.dev/issues/544)); an encoded
   `text/event-stream` is not flushed after each write, as workerd's is (the host's
   CompressionStream has no flush); a FormData body is the host's multipart text, with another
-  boundary. An idle kept-alive
-  connection closes after 5 s (65 s on a celld-format node), where workerd's closes after 15 s;
-  requests a client pipelines after one asking for an upgrade other than a WebSocket's (`Upgrade:
-  h2c`) in the same packet go unanswered (Node's parser drops them; no client sends them, as the
-  connection might change protocols). A celld-format node that leaves keeps its idle connections
-  500 ms, so that a request already on its way is answered
+  boundary. An idle kept-alive connection closes after 5 s (65 s on a celld-format node), where
+  workerd's closes after 15 s; requests a client pipelines after one asking for an upgrade other
+  than a WebSocket's (`Upgrade: h2c`) in the same packet go unanswered (Node's parser drops them;
+  no client sends them, as the connection might change protocols). A celld-format node that
+  leaves keeps its idle connections 500 ms, so that a request already on its way is answered
   ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
   them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
   workerd waits for its connections as long as they take.
