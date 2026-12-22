@@ -1,0 +1,7 @@
+{
+  // With the new module registry (2026-11-17): what `node:module`'s `createRequire()` takes and
+  // what the `require()` it makes gives (statewalker/cellb.dev#558).
+  "name": "modules-create-require",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

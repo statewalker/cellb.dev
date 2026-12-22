@@ -103,30 +103,27 @@ export const BUNDLE_IMPORT_PRELUDE =
 export const BUNDLE_IMPORT = "__cellbImport";
 
 /** A bundle's own built-in modules, by specifier (bundle-builtins.ts). */
-type BuiltinTable = Record<string, () => Promise<unknown>>;
-
-/** Where a bundle for a browser realm publishes its own built-in modules (bundle-builtins.ts). */
-export const BUNDLE_BUILTINS_GLOBAL = "__cellsBundleBuiltins";
+export type BuiltinTable = Record<string, () => Promise<unknown>>;
 
 /**
  * The `importFrom` a host gives a bundle for a browser realm, or a site's modules, in
  * `__cellsGlobals` (BUNDLE_IMPORT_PRELUDE): the dynamic `import()` of workerd serve's one module
  * `index.js` (`self`, the bundle, or a site's main module), its built-in modules the bundle's
- * own instances where it has them (a static import of each in the bundle), else `builtin`'s.
+ * own instances where it has them (`own`: a static import of each in the bundle, which the
+ * bundle publishes, bundle-builtins.ts), else `builtin`'s.
  */
 export function bundleImportFrom(
   flags: ReadonlySet<string>,
   self: () => Promise<unknown>,
   builtin: (specifier: string) => Promise<unknown>,
+  own: () => BuiltinTable | undefined = () => undefined,
 ): (specifier: unknown) => Promise<unknown> {
   const resolve = workerdDynamicImport(flags, {
     modules: ["index.js"],
     load: self,
     builtin: (spec) => {
-      const own = (globalThis as unknown as Record<string, BuiltinTable | undefined>)[
-        BUNDLE_BUILTINS_GLOBAL
-      ]?.[spec];
-      return own ? own() : builtin(spec);
+      const instance = own()?.[spec];
+      return instance ? instance() : builtin(spec);
     },
   });
   // `import(specifier, options)`: workerd's resolution reads the specifier alone.
@@ -165,6 +162,23 @@ export function importValueModule(value: object): Promise<unknown> {
         .map((k, i) => `const n${i} = m[${q(k)}]; export { n${i} as ${q(k)} };`),
     ].join("\n"),
   );
+}
+
+const VALUE_NAMESPACES = new WeakMap<object, object>();
+
+/**
+ * The namespace of importValueModule's module of `value`, synchronously (for `require()`,
+ * workerd-require.ts): `default` the value, its keys. One per value.
+ */
+export function valueNamespace(value: object): object {
+  let ns = VALUE_NAMESPACES.get(value);
+  if (!ns) {
+    const m = value as Record<string, unknown>;
+    ns = { default: value };
+    for (const k of Object.keys(m)) if (k !== "default") (ns as Record<string, unknown>)[k] = m[k];
+    VALUE_NAMESPACES.set(value, ns);
+  }
+  return ns;
 }
 
 /** The base URL of a Worker's modules under the new registry. */

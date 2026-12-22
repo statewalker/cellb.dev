@@ -5,6 +5,7 @@ import { SiteBuilder, type SiteHandler } from "@statewalker/webrun-site-builder"
 import { routeComputedImports } from "../bindings/module-registry.js";
 import { nativeAsyncContext } from "../core/async-context.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
+import { BUNDLE_GLOBALS } from "./bundle-builtins.js";
 import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
@@ -37,17 +38,26 @@ function prefixed(code: string, prelude: string): string {
  * it (import-meta.ts: as the modules of a bundle, each sees the one module `workerd serve` makes
  * of the project), and send the `import()` calls left to run time (a computed specifier) to the
  * realm's `__cellsGlobals.importFrom` (dynamic-import.ts: as that one module's, statewalker/cellb.dev#557).
+ * The `main` module publishes its namespace while it is evaluated (it imports itself), for a
+ * `require()` of workerd serve's one module (bundle-builtins.ts, statewalker/cellb.dev#558).
  */
-function projectModuleTransform(base: Transform): Transform {
+function projectModuleTransform(base: Transform, main?: string): Transform {
+  const mainPath = main?.replace(/^(\.\/|\/)+/, "");
   return {
     async transform(file, rewrite) {
       const r = await base.transform(file, rewrite);
       if (file.format === "cjs") return r;
       const routed = routeComputedImports(r.code, BUNDLE_IMPORT);
-      const prelude =
+      let code = routed ?? r.code;
+      let prelude =
         (USES_IMPORT_META.test(r.code) ? IMPORT_META_PRELUDE : "") +
         (routed === undefined ? "" : BUNDLE_IMPORT_PRELUDE);
-      return prelude ? { ...r, code: prefixed(routed ?? r.code, prelude) } : r;
+      if (mainPath !== undefined && file.path.replace(/^\/+/, "") === mainPath) {
+        const self = `./${mainPath.slice(mainPath.lastIndexOf("/") + 1)}`;
+        prelude += `import * as __cellbOwn from ${JSON.stringify(self)}; const __cellbMain = (${BUNDLE_GLOBALS}.mainModule = { namespace: __cellbOwn, evaluating: true });`;
+        code = `${code}\n__cellbMain.evaluating = false;\n`;
+      }
+      return prelude ? { ...r, code: prefixed(code, prelude) } : r;
     },
   };
 }
@@ -114,6 +124,11 @@ export function createProjectSite(opts: {
    * sees here, so without them its members are undefined.
    */
   nodeModules?: Record<string, unknown>;
+  /**
+   * The project's main module (wrangler `main`), whose namespace a `require()` of node:module's
+   * createRequire() finds while it is evaluated (statewalker/cellb.dev#558).
+   */
+  main?: string;
 }): SiteHandler {
   const host = "globalThis.__webrunHostRegistry.get";
   // nodejs_compat: node:* and the Buffer/process globals come from the realm's registry too.
@@ -150,7 +165,7 @@ export function createProjectSite(opts: {
     target: "browser",
     provided,
     globals,
-    transform: projectModuleTransform(transform ?? newDefaultTransform(true)),
+    transform: projectModuleTransform(transform ?? newDefaultTransform(true), opts.main),
   });
   // One module server per loaded Worker: its globals proxy (one per project root in
   // webrun-modules) can then bind `console` to that Worker's own console (Tail Workers).

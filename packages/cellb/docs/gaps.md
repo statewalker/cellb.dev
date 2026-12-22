@@ -267,9 +267,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `import.meta` finds `/bundle`, and before 2026-11-17 `createRequire(import.meta.url)` throws
   workerd's `ERR_INVALID_ARG_VALUE` TypeError: `node:module`'s `createRequire()` takes what
   workerd's takes, a `file:` URL or an absolute path (CellB's own `require` for nodejs_compat
-  bundles is made before). The `require()` it makes is the host's: Node's on Node (a Node.js
-  built-in's CommonJS object), the polyfills in a browser, bare names whatever
-  `nodejs_compat_v2`, the host's not-found errors. Code a Worker Loader loads is not bundled
+  bundles is made before). The `require()` it makes is workerd's, by the project's flags, on
+  Node, in browser bundles and on sites: it finds that one module and the built-in modules
+  workerd registers (the bundle's own instance of each it imports), with workerd's errors and
+  values. Code a Worker Loader loads, and a bundle for a browser realm that
+  `bundleWorkerForBrowser` did not build, keep the host's: Node's on Node (a Node.js built-in's
+  CommonJS object), the polyfills in a browser, bare names whatever `nodejs_compat_v2`, the
+  host's not-found errors. Code a Worker Loader loads is not bundled
   by workerd: each of its modules has its own `import.meta`, as on workerd, at
   `file:///bundle/<module name>` with `main` true for its main module alone, by the loaded code's
   own date and flags, on every host.

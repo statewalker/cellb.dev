@@ -576,6 +576,18 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/import" }, { path: "/builtins" }],
     judge: "workerd-serve",
   },
+  "modules-create-require": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-legacy": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-namespace": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",

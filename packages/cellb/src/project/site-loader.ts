@@ -8,7 +8,7 @@ import {
 } from "../bindings/worker-loader.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
-import { importValueModule, workerdDynamicImport } from "./dynamic-import.js";
+import { importValueModule, valueNamespace, workerdDynamicImport } from "./dynamic-import.js";
 import { loadedImportMetaShaper } from "./import-meta.js";
 import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
 
@@ -70,6 +70,11 @@ export function workersHostRegistry(entries: {
   workersModule: object;
   /** With `loadedPrefix` (`<site>loaded/`): the project's own `cloudflare:workers`. */
   projectWorkersModule?: object;
+  /**
+   * With `loadedPrefix`: the project's own `node:module` (its `createRequire()` workerd's for the
+   * project, statewalker/cellb.dev#558); loaded code keeps `node`'s.
+   */
+  projectNodeModule?: object;
   loadedPrefix?: string;
   emailModule?: unknown;
   socketsModule?: unknown;
@@ -123,14 +128,19 @@ export function workersHostRegistry(entries: {
     ["DOMException", entries.DOMException ?? globalThis.DOMException],
     ...Object.entries(entries.node ?? {}),
   ]);
-  const { projectWorkersModule: project, loadedPrefix } = entries;
+  const { loadedPrefix } = entries;
+  // The project's own modules, where loaded code (told by the calling module) has others.
+  const projects = new Map<string, object | undefined>([
+    ["cloudflare:workers", entries.projectWorkersModule],
+    ["node:module", entries.projectNodeModule],
+  ]);
   (globalThis as Record<string, unknown>).__webrunHostRegistry = {
-    get: (k: string) =>
-      k === "cloudflare:workers" && project && loadedPrefix
-        ? (new Error().stack ?? "").includes(loadedPrefix)
-          ? map.get(k)
-          : project
-        : map.get(k),
+    get: (k: string) => {
+      const project = projects.get(k);
+      return project && loadedPrefix && !(new Error().stack ?? "").includes(loadedPrefix)
+        ? project
+        : map.get(k);
+    },
     has: (k: string) => map.has(k),
     set: (k: string, v: unknown) => void map.set(k, v),
   };
@@ -197,12 +207,31 @@ export function installLoadedSiteGlobals(
  * by the calling module (workersHostRegistry), so it is read at once, during the call.
  */
 export function siteBuiltinModule(spec: string): Promise<unknown> {
+  try {
+    return importValueModule(siteRegistryValue(spec));
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+/** The site's registry's entry for a built-in module (a function too: `node:assert`'s). */
+function siteRegistryValue(spec: string): object {
   const value = (
     globalThis as unknown as { __webrunHostRegistry?: { get(k: string): unknown } }
   ).__webrunHostRegistry?.get(spec);
-  if (value === null || typeof value !== "object")
-    return Promise.reject(new Error(`${spec} is not available in browsers`));
-  return importValueModule(value);
+  if (value === null || (typeof value !== "object" && typeof value !== "function"))
+    throw new Error(`${spec} is not available in browsers`);
+  return value;
+}
+
+/**
+ * A built-in module for a `require()` of a site's modules (workerd-require.ts), as their static
+ * imports see it: a `node:` one's namespace has the registry's entry as its default (webrun-modules'
+ * proxies, valueNamespace), a `cloudflare:` one is the entry, which has no default (workerd's).
+ */
+export function siteRequireBuiltin(spec: string): object {
+  const value = siteRegistryValue(spec);
+  return spec.startsWith("node:") ? valueNamespace(value) : value;
 }
 
 /**

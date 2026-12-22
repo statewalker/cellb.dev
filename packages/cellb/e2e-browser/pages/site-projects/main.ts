@@ -31,7 +31,7 @@ interface Job {
     : undefined;
   const site = await new HostedSiteBuilder()
     .setSiteKey(`site-${job.name}-${Math.random().toString(36).slice(2, 8)}`)
-    .setHandler(createProjectSite({ projectFiles, nodeCompat, nodeModules }))
+    .setHandler(createProjectSite({ projectFiles, nodeCompat, nodeModules, main: job.config.main }))
     .build();
   const worker = new Worker(new URL("./site-worker.ts", import.meta.url), { type: "module" });
   try {

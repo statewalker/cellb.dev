@@ -28,13 +28,17 @@ import { loadedImportMetaShaper } from "./import-meta.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
-/** Every name of cellb's `cloudflare:workers` (src/project/cloudflare-workers.ts), read from it. */
+/**
+ * Every name of cellb's `cloudflare:workers` (src/project/cloudflare-workers.ts), read from it.
+ * No default export: workerd's module has none (a `require()` of it gives its namespace,
+ * statewalker/cellb.dev#558).
+ */
 const WORKERS_CLASSES = `const m = globalThis.__cellsWorkersModule; export const ${Object.keys(
   workersModule,
 )
   .filter((n) => n !== "ABORT_ISOLATE")
   .map((n) => `${n} = m.${n}`)
-  .join(", ")}; export default m;`;
+  .join(", ")};`;
 
 /**
  * `cloudflare:workers` for a project's own bundle: the classes, and the project's `env` and

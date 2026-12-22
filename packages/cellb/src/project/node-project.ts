@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
 import { type BuildOptions, build, type PluginBuild } from "esbuild";
@@ -153,6 +153,70 @@ export default new Proxy(real.default, {
   get: (target, key, receiver) =>
     key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),
 });`;
+
+/**
+ * Worker code's `node:module` in a project's bundle, by its compiled `flags`: Node's own, but
+ * `createRequire()` is workerd's (workerd-require.ts, statewalker/cellb.dev#558). Its `require()`
+ * finds the bundle, as workerd serve's one module `index.js` (its namespace from `key`'s entry of
+ * `__cellsBundleModules`, which the bundle sets: ownBundleModule), and the built-in modules
+ * workerd registers for the flags: the bundle's own instance of an overlay, a bundled module or
+ * one of cellb's (imported here), else the namespace of the Node.js built-in the bundle leaves to
+ * Node, loaded when asked for (node-builtin-namespace.ts).
+ */
+async function workerdModuleOverlay(
+  b: PluginBuild,
+  flags: ReadonlySet<string>,
+  key: string,
+): Promise<string> {
+  const q = JSON.stringify;
+  const imports: string[] = [];
+  const entries: string[] = [];
+  for (const spec of registeredBuiltinModules(flags)) {
+    if (spec === "node:module") {
+      entries.push(`${q(spec)}: () => self`);
+      continue;
+    }
+    // As the bundle's static imports of it resolve.
+    const r = await b.resolve(spec, { kind: "import-statement", resolveDir: import.meta.dirname });
+    if (r.errors.length) continue;
+    // A Node.js built-in on demand; cellb's modules (in the bundle or not) as the bundle has them.
+    if (r.external && r.path.startsWith("node:"))
+      entries.push(`${q(spec)}: () => builtinNamespace(${q(r.path)})`);
+    else {
+      const id = `b${imports.length}`;
+      imports.push(`import * as ${id} from ${q(spec)};`);
+      entries.push(`${q(spec)}: () => ${id}`);
+    }
+  }
+  return [
+    'import * as real from "node:module";',
+    'import { workerdCreateRequire } from "cellb:workerd-require";',
+    'import { builtinNamespace } from "cellb:builtin-namespace";',
+    'import * as self from "cellb:module-self";',
+    ...imports,
+    'export * from "node:module";',
+    `const builtins = { ${entries.join(", ")} };`,
+    `const bundle = () => globalThis.__cellsBundleModules?.[${q(key)}] ?? { namespace: {}, evaluating: true };`,
+    `export const createRequire = workerdCreateRequire(new Set(${q([...flags])}), { modules: ["index.js"], module: bundle, builtin: (spec) => builtins[spec]() });`,
+    "export default new Proxy(real.default, {",
+    "  get: (target, key, receiver) =>",
+    '    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),',
+    "});",
+  ].join("\n");
+}
+
+/**
+ * `text`, a project's bundle, that publishes its own namespace for the `require()` of its
+ * `node:module` (workerdModuleOverlay): it imports itself (`file`, its name), and says when its
+ * evaluation ends.
+ */
+function ownBundleModule(text: string, file: string, key: string): string {
+  const own = `globalThis.__cellsBundleModules[${JSON.stringify(key)}]`;
+  return prefixModule(
+    `${text}\n${own}.evaluating = false;\n`,
+    `import * as __cellbOwn from ${JSON.stringify(`./${file}`)};\n(globalThis.__cellsBundleModules ??= {})[${JSON.stringify(key)}] = { namespace: __cellbOwn, evaluating: true };\n`,
+  );
+}
 
 /** Each module of loaded code as ES module text, as it was given (moduleText). */
 function moduleTexts(code: WorkerCode): Record<string, string> {
@@ -575,8 +639,23 @@ export async function bundleWorker(
               path: ownModule(join(import.meta.dirname, "../node-compat"), "module"),
               external: true,
             }));
-            b.onLoad({ filter: /.*/, namespace: "cells-module" }, () => ({
-              contents: MODULE_OVERLAY,
+            b.onResolve({ filter: /^cellb:workerd-require$/ }, () => ({
+              path: ownModule(import.meta.dirname, "workerd-require"),
+              external: true,
+            }));
+            b.onResolve({ filter: /^cellb:builtin-namespace$/ }, () => ({
+              path: ownModule(import.meta.dirname, "node-builtin-namespace"),
+              external: true,
+            }));
+            b.onResolve({ filter: /^cellb:module-self$/ }, () => ({
+              path: "module",
+              namespace: "cells-module",
+            }));
+            // A project's bundle: workerd's createRequire() (statewalker/cellb.dev#558); loaded
+            // code keeps Node's.
+            const flags = memory ? undefined : opts.compatibilityFlags;
+            b.onLoad({ filter: /.*/, namespace: "cells-module" }, async () => ({
+              contents: flags ? await workerdModuleOverlay(b, flags, outboundKey) : MODULE_OVERLAY,
               loader: "js",
             }));
             if (opts.bindAsyncLocalStorageSnapshot)
@@ -701,8 +780,13 @@ export async function bundleWorker(
   await build(options);
   // A project's bundle: an `import()` esbuild left to run time gets what workerd serve's one
   // module gets (statewalker/cellb.dev#557).
-  if (!memory && opts.compatibilityFlags)
+  if (!memory && opts.compatibilityFlags) {
     await routeBundleImports(options, out, outboundKey, opts.compatibilityFlags);
+    // Its node:module's require() finds the bundle itself (statewalker/cellb.dev#558).
+    const text = readFileSync(out, "utf8");
+    if (text.includes("__cellsBundleModules"))
+      writeFileSync(out, ownBundleModule(text, basename(out), outboundKey));
+  }
   // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
   // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
   return (await inIoContext(undefined, () => import(/* @vite-ignore */ out))) as WorkerModule;

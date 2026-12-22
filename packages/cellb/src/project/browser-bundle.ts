@@ -11,8 +11,14 @@ import { type BuildOptions, build, type Metafile } from "esbuild";
 import { prefixModule, routeComputedImports } from "../bindings/module-registry.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
 import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
-import { BUNDLE_BUILTINS, bundleBuiltinsPlugin, staticBuiltinImports } from "./bundle-builtins.js";
-import { BUNDLE_BUILTINS_GLOBAL, BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
+import {
+  BUNDLE_BUILTINS,
+  BUNDLE_GLOBALS,
+  bundleBuiltinsPlugin,
+  publishBundleExports,
+  staticBuiltinImports,
+} from "./bundle-builtins.js";
+import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
@@ -153,13 +159,18 @@ export async function bundleWorkerForBrowser(
   });
   // An `import()` esbuild leaves to run time (a computed specifier) goes to the realm's
   // `__cellsGlobals.importFrom` (dynamic-import.ts: as workerd serve's one module `index.js`
-  // resolves it, statewalker/cellb.dev#557), the built-in modules the bundle imports being its
-  // own instances of them (bundle-builtins.ts: the bundle built once more with them).
+  // resolves it, statewalker/cellb.dev#557), and the `require()` of node:module's createRequire()
+  // to its `createRequire` (workerd-require.ts, statewalker/cellb.dev#558): the built-in modules
+  // the bundle imports are its own instances of them (bundle-builtins.ts: the bundle built once
+  // more with them), and a `require()` finds the bundle itself (publishBundleExports).
   const bundle = async (esbuildLowers: boolean, post: (text: string) => string) => {
     const o = options(esbuildLowers);
     const first = await build(o);
     const text = post(first.outputFiles[0].text);
-    if (routeComputedImports(text, BUNDLE_IMPORT) === undefined) return text;
+    const requires = Object.keys((first.metafile as Metafile).inputs).some((p) =>
+      /node-compat\/module\.[jt]s$/.test(p),
+    );
+    if (!requires && routeComputedImports(text, BUNDLE_IMPORT) === undefined) return text;
     const specs = staticBuiltinImports(
       first.metafile as Metafile,
       (name) => !!opts.nodeCompat && bareBuiltin.has(name),
@@ -168,13 +179,18 @@ export async function bundleWorkerForBrowser(
       ...o,
       inject: [...(o.inject ?? []), BUNDLE_BUILTINS],
       plugins: [
-        bundleBuiltinsPlugin(specs, `globalThis.${BUNDLE_BUILTINS_GLOBAL}`),
+        bundleBuiltinsPlugin(
+          specs,
+          `${BUNDLE_GLOBALS}.bundleBuiltins`,
+          requires ? `${BUNDLE_GLOBALS}.bundleRequires` : undefined,
+        ),
         ...(o.plugins ?? []),
       ],
     });
     const lowered = post(again.outputFiles[0].text);
     const routed = routeComputedImports(lowered, BUNDLE_IMPORT);
-    return routed === undefined ? lowered : prefixModule(routed, `${BUNDLE_IMPORT_PRELUDE}\n`);
+    const out = routed === undefined ? lowered : prefixModule(routed, `${BUNDLE_IMPORT_PRELUDE}\n`);
+    return (requires && publishBundleExports(out)) || out;
   };
   try {
     return await bundle(!!lower, (text) => text);
