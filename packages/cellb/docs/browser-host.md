@@ -353,7 +353,10 @@ The cells then belong to the FilesApi, not to a shard: a different number of sha
 where the last ones left off (`e2e-browser/shards-files.spec.ts`). With more than one shard on
 one `ltx` storage, each runtime instance keeps its own databases apart, as `__cellb/s<shard>/alarms`
 (and `…/cron`). A single runtime instance keeps the plain `__cellb/alarms`, so its stored data stays
-where it was.
+where it was. KV's values over 64 KiB are kept beside the cells too, below `services/kv/` of the
+store's FilesApi, where every shard reads them (`e2e-browser/shards-kv.spec.ts`); a shard's own
+files (`<name>-files-<shard>`) still keep its R2 objects, cache entries and Miniflare blobs, which
+another shard does not read ([Gaps](gaps.md)).
 
 #### A project at the origin's root: `root`
 

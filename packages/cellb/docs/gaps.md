@@ -449,6 +449,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   across a restart. A browser's shards and tabs each keep their own too (the threads of
   `startProjectShards` share the main thread's, as a multithreaded workerd's threads share its
   coordinator's).
+- **A browser's shards and tabs on one LTX store do not share R2's objects.** A multithreaded
+  `workerd serve` keeps one local `bucket` service for its threads, and the threads of Node's
+  `startProjectShards` share the main thread's store. In a browser, each shard or tab keeps R2's
+  objects in its own files (`<name>-files-<shard>/r2/`), so an object put through one shard is not
+  found through another. KV's values over 64 KiB are shared there (below `services/kv/` of the LTX
+  store's FilesApi).
 - **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
   in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
   decompressed again when matched ([Workers](services/workers.md)). Chromium's

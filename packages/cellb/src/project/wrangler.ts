@@ -30,7 +30,7 @@ import { chooseStorageFormat } from "../core/storage-format.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
-import { systemClock } from "../ports.js";
+import { type ServicesBucket, systemClock } from "../ports.js";
 import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
@@ -280,6 +280,12 @@ export interface ProjectHost
    * cache services on its coordinator thread: every thread then reads what any one stored.
    */
   sharedServices?: SharedServices;
+  /**
+   * Where workerd's `bucket` services keep their objects when the cells' storage is no bucket
+   * but is shared all the same: a browser's LTX store, which every shard and tab over it reads
+   * (KV's values over 64 KiB below `<prefix>kv/`). The storage's own `services` come first.
+   */
+  servicesBucket?: ServicesBucket;
   /** The OpenAI-compatible endpoint behind the `ai` binding; without it the binding is unsupported. */
   ai?: WorkersAiOptions;
   /** The CDP browser endpoint behind the `browser` binding (Kitesurf); without it the binding is unsupported. */
@@ -589,7 +595,7 @@ export function createProjectRuntime(
   if (config.kv_namespaces?.length) {
     // On a store several nodes or threads share, its values over 64 KiB are in the store, as a
     // workerd cluster keeps them in its bucket; a fleet's nodes (which own cells) are a cluster's.
-    const shared = host.storage?.services;
+    const shared = host.storage?.services ?? host.servicesBucket;
     const clustered = !!shared && host.storage?.ownership !== undefined;
     kv = binding(host, "kv", "kv_namespaces").workerdKv({
       files: host.stateFiles ?? host.files,

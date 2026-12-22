@@ -10,6 +10,7 @@ import {
 } from "../adapters/wasm-sqlite.js";
 import type { AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
+import { moveDiskBlobs } from "../bindings/disk-blobs.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
@@ -40,6 +41,7 @@ import {
 } from "../core/storage-format.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
+import { type LtxObjectsOpen, ltxObjectsClient } from "../ltx/ltx-objects.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals } from "../node-compat/install.js";
@@ -346,13 +348,13 @@ export async function ltxOpener(
   ltxStore?: { sab: SharedArrayBuffer; port: MessagePort },
 ) {
   let sab: SharedArrayBuffer;
-  let post: (m: unknown) => void;
+  let post: (m: unknown, transfer?: Transferable[]) => void;
   let release: () => void;
   if (ltxStore) {
     // The store runs elsewhere (serveLtxStore): only the VFS here.
     sab = ltxStore.sab;
     const port = ltxStore.port;
-    post = (m) => port.postMessage(m);
+    post = (m, transfer = []) => port.postMessage(m, transfer);
     release = () => port.close();
   } else {
     const store = new Worker(
@@ -382,9 +384,14 @@ export async function ltxOpener(
       store.terminate(); // a store worker that did not start is not left behind
       throw err;
     }
-    post = (m) => store.postMessage(m);
+    post = (m, transfer = []) => store.postMessage(m, transfer);
     release = () => store.terminate();
   }
+  // The objects beside the cells, which every runtime over the store reads (`services/`: KV's
+  // values over 64 KiB), on a port of their own (ltx-objects.ts, statewalker/cellb.dev#541).
+  const channel = new MessageChannel();
+  post({ op: "objects", port: channel.port2 } satisfies LtxObjectsOpen, [channel.port2]);
+  const objects = ltxObjectsClient(channel.port1);
   const { name, holds } = installLtxVfs(sqlite3, { sab, post });
   const s3 = sqlite3 as { oo1: { DB: new (o: Record<string, unknown>) => any } };
   const open = (cellKey: string) => {
@@ -395,10 +402,15 @@ export async function ltxOpener(
     return new WasmSqliteDriver(db, undefined, undefined, (sqlite3 as { capi: never }).capi);
   };
   return Object.assign(open, {
-    release,
+    release() {
+      objects.close();
+      release();
+    },
     reserve: async (n: number) => n,
     /** Whether the directory holds the cell, from the store's listing (the cell not opened). */
     holds: async (cellKey: string) => holds(cellKey),
+    /** The store's objects beside the cells, as a bucket every runtime over it reads. */
+    objects: objects as ObjectStore,
   });
 }
 
@@ -616,6 +628,12 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           })
         : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
+  // An LTX store's objects beside its cells: workerd's `bucket` services (KV's values over 64
+  // KiB) are kept there, which every shard and tab over the store reads; the ones this runtime
+  // kept in its own files move in first (statewalker/cellb.dev#541).
+  const ltxObjects = (openSql as { objects?: ObjectStore }).objects;
+  const servicesBucket = ltxObjects && { store: ltxObjects, prefix: "services/" };
+  if (servicesBucket) await moveDiskBlobs(files, "/kv/blobs", servicesBucket, "kv", opts.log);
   const cluster =
     shared && "advertise" in shared && opts.bucket?.cluster
       ? browserClusterNode(shared as unknown as WorkerdCluster, {
@@ -647,6 +665,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         })
       : undefined,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
+    ...(servicesBucket && { servicesBucket }),
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
