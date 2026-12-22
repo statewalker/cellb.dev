@@ -237,12 +237,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` to an address the
   network refuses gives workerd's refused socket (`opened` rejects with "proxy request failed,
-  cannot connect to the specified address"; its `protocol` is "tcp" from 2026-12-16, by
-  udp_ingress), and any other `connect()` throws ("cloudflare:sockets is not supported by
-  cellb"): CellB opens no raw TCP sockets from Worker code, and has no `connect()` handler. To
-  port 80 workerd's message adds "It looks like you might be trying to connect to a HTTP-based
-  service — consider using fetch instead", CellB's does not. The in-browser
-  `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
+  cannot connect to the specified address", to port 80 or 443 with workerd's hint to use
+  fetch(); its `protocol` is "tcp" from 2026-12-16, by udp_ingress), and any other `connect()`
+  throws ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from
+  Worker code, and has no `connect()` handler. The in-browser `bundleCompiler` does not resolve
+  `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
 - **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
   `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,
   `[object Cloudflare]` from 2024-09-26, `set_tostring_tag`) whose `compatibilityFlags` is

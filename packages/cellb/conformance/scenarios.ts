@@ -751,6 +751,9 @@ export const scenarios: Record<string, Scenario> = {
       { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
     ]),
   ),
+  // A refused connect()'s error by port: to 80 or 443 it adds workerd's hint to use fetch()
+  // (statewalker/cellb.dev#586).
+  "socket-fetch-port": { steps: [{ path: "/" }], judge: "workerd-serve" },
   // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
   // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
   // never does (statewalker/cellb.dev#274).
