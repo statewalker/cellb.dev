@@ -136,8 +136,7 @@ async function eventually<T>(f: () => Promise<T>, seconds = 30): Promise<T> {
 describe.skipIf(!enabled)("P11s KV's and R2's blobs in a workerd cluster's bucket", () => {
   it("a workerd node and a CellB node read each other's KV values over 64 KiB", async () => {
     // One after the other: the namespace's object moves between them (each takes it over from
-    // the bucket). A CellB node does not reach a workerd node's KV objects live: it names them by
-    // its own class, which workerd's cluster port does not know.
+    // the bucket). Live, each reaches the other's KV objects (below).
     const dir = blobsProject();
     const prefix = `p11s-kv-${Math.random().toString(36).slice(2, 8)}`;
     const key = clusterKey();
@@ -277,6 +276,122 @@ describe.skipIf(!enabled)("P11s KV's and R2's blobs in a workerd cluster's bucke
         });
         expect((await json(node, "/r2/get?key=big-c")).sha).toBe(await sha(big, 9));
       }
+    } finally {
+      await c.stop();
+      await w.stop();
+    }
+  }, 300_000);
+});
+
+/**
+ * A project with two KV namespaces, a D1 database and two queues of one shard each (their
+ * consumers' `max_concurrency` is 1), whose consumer records each message it got in the database
+ * (table `got`).
+ */
+function servicesProject(): string {
+  const dir = mkdtempSync(join(tmpdir(), "p11s-"));
+  writeFileSync(
+    join(dir, "index.js"),
+    `export default {
+      async fetch(request, env) {
+        try {
+          return await route(request, env);
+        } catch (e) {
+          return new Response(String(e?.stack ?? e), { status: 500 });
+        }
+      },
+      async queue(batch, env) {
+        for (const m of batch.messages) {
+          await env.DB.prepare("INSERT INTO got VALUES (?)").bind(m.body).run();
+          m.ack();
+        }
+      },
+    };
+    async function route(request, env) {
+      const url = new URL(request.url);
+      const q = (k) => url.searchParams.get(k);
+      const kv = q("ns") === "2" ? env.KV2 : env.KV;
+      switch (url.pathname) {
+        case "/kv/put":
+          await kv.put(q("key"), q("value"));
+          return Response.json({ ok: true });
+        case "/kv/get":
+          return Response.json(await kv.get(q("key")));
+        case "/sql":
+          return Response.json((await env.DB.prepare(q("q")).all()).results);
+        case "/send":
+          await (q("q") === "2" ? env.Q2 : env.Q).send(q("m"));
+          return Response.json({ ok: true });
+      }
+      return new Response("not found", { status: 404 });
+    }`,
+  );
+  writeFileSync(
+    join(dir, "wrangler.json"),
+    JSON.stringify({
+      name: SCRIPT,
+      main: "index.js",
+      compatibility_date: "2026-10-01",
+      kv_namespaces: [
+        { binding: "KV", id: "kv-1" },
+        { binding: "KV2", id: "kv-2" },
+      ],
+      d1_databases: [{ binding: "DB", database_name: "db", database_id: "db-1" }],
+      queues: {
+        producers: [
+          { binding: "Q", queue: "jobs" },
+          { binding: "Q2", queue: "jobs2" },
+        ],
+        consumers: [
+          { queue: "jobs", max_batch_timeout: 0, max_concurrency: 1 },
+          { queue: "jobs2", max_batch_timeout: 0, max_concurrency: 1 },
+        ],
+      },
+    }),
+  );
+  return dir;
+}
+
+// The objects of a project's bundled services, between a workerd node and a CellB node of one
+// cluster at once: workerd names them as classes of the services' own Workers (cli/project.rs:
+// `KVNamespace` of `<script>-kv`, `QueueShard` of `<script>-queues`, `D1Database` of
+// `<script>-d1`), and so does CellB, so each node's calls reach the objects the other leads
+// (statewalker/cellb.dev#538). Before, CellB named them by its own storage name
+// (`workerd-state:kv:KVNamespace` of `<script>`): workerd refused them (`no clustered Durable
+// Object class "workerd-state:kv:KVNamespace" in "p11s"`), and CellB refused workerd's.
+describe.skipIf(!enabled)("P11s a project's KV, queue and D1 objects across the runtimes", () => {
+  it("a KV read, a queue send and a D1 query are answered by the other runtime's node", async () => {
+    const dir = servicesProject();
+    const prefix = `p11s-svc-${Math.random().toString(36).slice(2, 8)}`;
+    const key = clusterKey();
+    const w = await workerd(dir, prefix, key);
+    const c = await cellb(dir, prefix, 20_000, 30_000, key, { scriptName: SCRIPT });
+    try {
+      const json = async (node: { get(p: string): Promise<string> }, path: string) =>
+        JSON.parse(await eventually(() => node.get(path)));
+      const sql = (s: string) => `/sql?q=${encodeURIComponent(s)}`;
+      // Each node first touches one of each, which it then leads: workerd kv-1, the database
+      // and the shard of `jobs`; CellB kv-2 and the shard of `jobs2`.
+      await json(w, "/kv/put?key=w&value=from-workerd");
+      await json(c, "/kv/put?ns=2&key=c&value=from-cellb");
+      await json(w, sql("CREATE TABLE got (x)"));
+      await json(w, "/send?m=w1");
+      await json(c, "/send?q=2&m=c2");
+      // workerd's kv-1, read by CellB; CellB's kv-2, read by workerd.
+      expect(await json(c, "/kv/get?key=w")).toBe("from-workerd");
+      expect(await json(w, "/kv/get?ns=2&key=c")).toBe("from-cellb");
+      // Each queue's shard, sent to by the node that does not lead it. Each shard delivers to
+      // its own node's consumer, which records the message in the database workerd leads.
+      await json(c, "/send?m=c1");
+      await json(w, "/send?q=2&m=w2");
+      const got = await eventually(async () => {
+        const rows = (await json(c, sql("SELECT x FROM got ORDER BY x"))) as { x: string }[];
+        if (rows.length < 4) throw new Error(`got ${JSON.stringify(rows)}`);
+        return rows;
+      }, 60);
+      expect(got).toEqual([{ x: "c1" }, { x: "c2" }, { x: "w1" }, { x: "w2" }]);
+      // The database read through either node.
+      expect(await json(w, sql("SELECT count(*) AS n FROM got"))).toEqual([{ n: 4 }]);
     } finally {
       await c.stop();
       await w.stop();

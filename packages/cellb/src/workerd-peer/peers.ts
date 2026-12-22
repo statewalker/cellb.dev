@@ -23,6 +23,11 @@ import * as $ from "capnp-es";
 import { type ObjectEndpoint, runInDurableObject } from "../core/namespace.js";
 import { CellOwnedElsewhereError, DurableObjectRoutingError } from "../core/object-host.js";
 import type { CellRuntime } from "../core/runtime.js";
+import {
+  storageOfWorkerdActor,
+  workerdActorClass,
+  workerdStateStorage,
+} from "../core/workerd-state.js";
 import { currentSpanContext, type SpanContext, withRemoteParent } from "../telemetry/tracer.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { incomingRequest } from "../ws/workers-fetch.js";
@@ -162,7 +167,10 @@ export function workerdPeers(
     async endpoint(owner, cellKey, name) {
       const address = await bucket.nodeAddress(owner);
       if (!address) throw new DurableObjectRoutingError(cellKey, { ownerGone: true });
-      const [className, actorId] = cellKey.split("/");
+      const [storage, actorId] = cellKey.split("/");
+      // A bundled service's object is a class of that service's own Worker (`<script>-kv`'s
+      // `KVNamespace`), as a workerd node names it (statewalker/cellb.dev#538).
+      const actorClass = workerdActorClass(storage, service);
       let port: WorkerdDebugPort$Client;
       try {
         port = await session(owner, address);
@@ -172,8 +180,8 @@ export function workerdPeers(
       const dispatcher = (span = currentSpanContext()) =>
         port
           .getActor((p) => {
-            p.service = service;
-            p.entrypoint = className;
+            p.service = actorClass.service;
+            p.entrypoint = actorClass.className;
             p.actorId = actorId;
             // As workerd's cluster peers: the name `idFromName()` was given, empty included.
             if (name !== undefined) p.actorName = name;
@@ -403,17 +411,36 @@ export function workerdDebugPort(
       }),
     );
   };
+  /**
+   * The storage of the object a peer names as class `className` of Worker `worker`: of the
+   * project's Worker, or of one of its bundled services' (`<script>-kv`'s `KVNamespace`:
+   * `workerdActorClass`). Without the script's name, any Worker's, a bundled service's by the
+   * kind its name ends with.
+   */
+  const storageOf = (worker: string, className: string): string | undefined => {
+    if (service !== undefined) return storageOfWorkerdActor(worker, className, service);
+    const known = new Set(Object.values(runtime.durableObjectBindings));
+    const kind = /-([\w.-]+)$/.exec(worker)?.[1];
+    const bundled =
+      kind && /^[\w.-]+$/.test(className) && workerdStateStorage(`${kind}/${className}`);
+    return bundled && !known.has(className) && known.has(bundled) ? bundled : className;
+  };
   return () =>
     new WorkerdDebugPort$Server({
       async getActor(params, results) {
-        if (service && params.service !== service)
-          throw new RpcError(`no service ${params.service} here`);
+        // As workerd's `resolve_peer_actor`: a Worker it runs, then a class of that Worker.
+        const storage = storageOf(params.service, params.entrypoint);
+        if (storage === undefined) throw new RpcError(`Worker "${params.service}" not found`);
+        if (!Object.values(runtime.durableObjectBindings).includes(storage))
+          throw new RpcError(
+            `no clustered Durable Object class "${params.entrypoint}" in "${params.service}"`,
+          );
         // The name `idFromName()` was given, empty included, when the peer sent one (a set Text:
         // `actorName` is pointer 3).
         const name = $.utils.isNull($.utils.getPointer(3, params as never))
           ? undefined
           : params.actorName;
-        results.actor = actor(params.entrypoint, params.actorId, name);
+        results.actor = actor(storage, params.actorId, name);
       },
       getEntrypoint: notImplemented("getEntrypoint (deployments)"),
     }) as unknown as Client;
