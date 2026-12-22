@@ -1,0 +1,15 @@
+{
+  // From 2026-04-21, with legacy_error_serialization.
+  "name": "do-reset-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["legacy_error_serialization"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "OBJ", "class_name": "Obj" },
+      { "name": "THROWS", "class_name": "Throws" },
+      { "name": "BLOCKS", "class_name": "Blocks" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Obj", "Throws", "Blocks"] }]
+}

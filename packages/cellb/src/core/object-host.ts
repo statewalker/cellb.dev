@@ -127,10 +127,12 @@ export class ObjectClosedError extends Error {
 
 export class BrokenObjectError extends Error {
   /**
-   * The object's own code broke it (its blockConcurrencyWhile() callback threw): a caller's
-   * stub gets that error itself, as on workerd.
+   * The object's own code broke it (its blockConcurrencyWhile() callback or its constructor
+   * threw, it called ctx.abort()): a caller's stub gets that error itself, as on workerd.
    */
   readonly byCode: boolean;
+  /** As workerd marks the error of an object that was reset (jsg's `addAdditionalInfo`). */
+  readonly durableObjectReset = true;
   constructor(
     cause: unknown,
     reason = "its storage failed to commit durably",
@@ -142,6 +144,21 @@ export class BrokenObjectError extends Error {
     this.byCode = opts?.byCode ?? false;
   }
 }
+
+/**
+ * How an object broke. Its own code resets it (`blockConcurrencyWhile`: the callback threw,
+ * `constructor`, `abort`), and so does a commit that failed (`storage`), as workerd's `broken.`
+ * exceptions do; `open`: opening it failed (its lease, its restore), which the runtime routes.
+ */
+type BreakKind = "open" | "blockConcurrencyWhile" | "constructor" | "abort" | "storage";
+
+const BROKEN_BECAUSE: Record<BreakKind, string> = {
+  open: "its initialization failed",
+  blockConcurrencyWhile: "its initialization failed",
+  constructor: "its constructor threw",
+  abort: "its code called abort()",
+  storage: "its storage failed to commit durably",
+};
 
 /**
  * One live instance of one Durable Object: its SQLite, gates and dispatcher.
@@ -175,18 +192,49 @@ export class ObjectHost {
   #seq = 0;
   broken = false;
   #brokenCause: unknown;
-  #brokenByCode = false;
+  #brokenBy: BreakKind = "open";
+  #reset = false;
+  /** The events running now, each by its caller's reject: a reset fails them at once. */
+  readonly #running = new Set<(e: unknown) => void>();
 
-  /** blockConcurrencyWhile() rejected (CF: the object is reset; queued events fail). */
-  #breakOn(e: unknown, byCode = false): void {
+  /**
+   * Reset, as workerd resets an object (its `broken.` exceptions): its own code broke it, or a
+   * commit failed. Unlike an object whose open failed, it is not reached again through a stub
+   * whose call reached it (namespace.ts's localEndpoint).
+   */
+  get reset(): boolean {
+    return this.#reset;
+  }
+
+  /**
+   * The object broke: its events fail with why (queued ones too), and the runtime builds the
+   * next instance for the next stub (a facet's next event does, workerd's `monitorOnBroken`
+   * erasing it). Its own code stops it as workerd's IoContext abort does: every event in flight
+   * fails at once, whatever it does next. The first cause stays.
+   */
+  #breakOn(e: unknown, by: BreakKind = "open"): void {
+    if (this.broken) return;
     this.broken = true;
     this.#brokenCause = e;
-    this.#brokenByCode = byCode;
+    this.#brokenBy = by;
+    this.#reset = by !== "open";
+    if (by === "open" || by === "storage") return;
+    const failed = this.#initFailed();
+    for (const fail of [...this.#running]) fail(failed);
+    for (const run of this.#queue.splice(0)) run();
+    if (this.#opts.facet) {
+      this.broken = false;
+      this.#reset = false;
+      this.#brokenCause = undefined;
+      this.#instance = undefined;
+      this.#hibernated = true;
+    }
   }
 
   #initFailed(): BrokenObjectError {
-    return new BrokenObjectError(this.#brokenCause, "its initialization failed", {
-      byCode: this.#brokenByCode,
+    const by = this.#brokenBy;
+    return new BrokenObjectError(this.#brokenCause, BROKEN_BECAUSE[by], {
+      byCode: by !== "open" && by !== "storage",
     });
   }
 
@@ -327,20 +375,25 @@ export class ObjectHost {
     if (opts.sqlExperimental === false)
       Object.defineProperty(this.#sql, "ingest", { value: undefined, configurable: true });
     const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
-      this.#breakOn(e, true),
+      this.#breakOn(e, "blockConcurrencyWhile"),
     );
     this.state = state;
     setObjectIdOf(storage, state.id.toString());
     state.attachDispatcher((fn) => this.deliver(fn));
-    // ctx.abort(reason) (workerd, celld): the object resets — a fresh instance on the same
-    // database serves the next event; the calling event fails with the reason. Writes the event
-    // already made still commit (workerd's Workflows engine aborts an instance after its delete).
-    // workerd's reason is a string, which the event fails with as an Error's message.
+    // ctx.abort(reason) (workerd's actor-state.c++, celld): the object resets with the reason, a
+    // string, as an Error's message ("broken.outputGateBroken; jsg.Error: <reason>"): every event
+    // in flight or queued fails with it, and so do the stubs that reached this instance; a new
+    // stub reaches a fresh instance on the same database. The code stops here: workerd ends its
+    // execution, CellB throws. Writes the event already made still commit (workerd's Workflows
+    // engine syncs its delete before it aborts).
     (state as unknown as { abort(reason?: unknown): never }).abort = (reason?: unknown): never => {
-      queueMicrotask(() => this.restart());
-      if (reason === undefined)
-        throw new Error("Durable Object reset because its code calls abort()");
-      throw reason instanceof Error ? reason : new Error(String(reason));
+      const e = new Error(
+        reason === undefined
+          ? "Application called abort() to reset Durable Object."
+          : String(reason),
+      );
+      this.#breakOn(e, "abort");
+      throw e;
     };
     state.exports = opts.exports ?? {};
     // ctx.restore(params): a persistent stub of the target [restore](params) returns. An object
@@ -423,7 +476,13 @@ export class ObjectHost {
       const io = newIoContext({ actor: true, bindsAsyncLocalStorage: opts.bindsAsyncLocalStorage });
       this.#io = io;
       setIoContextOf(state.storage, io);
-      return root(() => inIoContext(io, () => (this.#instance = new cls(state, env))));
+      try {
+        root(() => inIoContext(io, () => (this.#instance = new cls(state, env))));
+      } catch (e) {
+        // workerd (worker.c++): a constructor that throws resets the object
+        // ("broken.constructorFailed"), failing the events it was built for with what it threw.
+        this.#breakOn(e, "constructor");
+      }
     };
     this.#construct = construct;
     this.#replace = (c, e, props) => {
@@ -556,6 +615,7 @@ export class ObjectHost {
         if (this.broken) return reject(this.#initFailed());
         if (this.#closed) return reject(new ObjectClosedError(this.cellKey, { notStarted: true }));
         let started: Promise<T>;
+        this.#running.add(reject);
         this.#active++;
         try {
           started = Promise.resolve(
@@ -571,6 +631,7 @@ export class ObjectHost {
           started = Promise.reject(e);
         }
         const done = () => {
+          this.#running.delete(reject);
           this.#active--;
           this.lastActive = this.#now();
           if (!this.#active && !this.#queue.length) this.#notifyIdle();
@@ -632,7 +693,7 @@ export class ObjectHost {
       this.#sql.commit();
       await this.#out.barrier();
     } catch (e) {
-      this.broken = true;
+      this.#breakOn(e, "storage");
       try {
         this.#sql.rollback();
       } catch {}
@@ -1166,14 +1227,21 @@ function createFacets(
     last.set(name, target);
     return target;
   };
+  // A facet its own code reset fails its calls with what broke it.
+  const unbroken = (e: unknown) => {
+    throw e instanceof BrokenObjectError && e.byCode ? e.cause : e;
+  };
   const local = (h: ObjectHost): FacetTarget => ({
     call: (method, args) =>
-      h.deliver((obj) => {
-        const fn = obj[method];
-        if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
-        return fn.apply(obj, args);
-      }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))),
+      h
+        .deliver((obj) => {
+          const fn = obj[method];
+          if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
+          return fn.apply(obj, args);
+        })
+        .catch(unbroken),
+    fetch: (req) =>
+      h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))).catch(unbroken),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());

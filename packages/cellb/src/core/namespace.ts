@@ -32,42 +32,63 @@ export interface ObjectEndpoint {
 /**
  * An in-process object. `ready` (for a cell not open yet): a promise its first events await
  * before the host opens the cell's database (its store is making room), or undefined.
+ *
+ * The factory is one stub's: as workerd binds a stub to the instance its first call reaches, the
+ * stub keeps that instance, and once the instance was reset (`ObjectHost.reset`) every call
+ * through the stub fails as the reset did (never `remote`); only a new stub reaches the object's
+ * next instance. An instance closed for another reason (the runtime's, an open that failed) is
+ * replaced by the next one as before.
  */
 export function localEndpoint(
   host: () => ObjectHost,
   ready?: () => Promise<void> | undefined,
   enhancedErrors = false,
 ): () => ObjectEndpoint {
+  let bound: ObjectHost | undefined;
+  const reach = (): Reached => {
+    if (bound?.reset) return { h: bound, broken: true };
+    bound = host();
+    return { h: bound, broken: false };
+  };
   return () => {
     const wait = ready?.();
-    if (!wait) return endpointOf(host());
+    if (!wait) return endpointOf(reach());
     return {
       ready: wait,
       get local() {
-        return host();
+        return reach().h;
       },
       fetch: async (req) => {
         await wait;
-        return endpointOf(host()).fetch(req);
+        return endpointOf(reach()).fetch(req);
       },
       call: async (method, args) => {
         // the arguments as they are now, as for an open cell
         const copied = cross(args, undefined, undefined, enhancedErrors);
         await wait;
-        return deliverCall(host(), method, copied);
+        return deliverCall(reach(), method, copied);
       },
     };
   };
 }
 
-function endpointOf(h: ObjectHost): ObjectEndpoint {
+/** The instance a stub's call goes to, and whether the stub is broken already (localEndpoint). */
+interface Reached {
+  h: ObjectHost;
+  broken: boolean;
+}
+
+function endpointOf(reached: Reached): ObjectEndpoint {
+  const { h } = reached;
   return {
     local: h,
     fetch: (req) => {
       // The caller's span, before the event starts in the object's own async context.
       const parent = currentSpanContext();
-      return byCodeError(
-        h,
+      return resetError(
+        reached,
+        // workerd marks it `remote` when the fetch reached the object: not a broken stub's
+        !reached.broken,
         h.deliver(async (obj) => {
           if (typeof obj.fetch !== "function")
             throw failedIn(h, new Error("Handler does not export a fetch() function."));
@@ -99,14 +120,16 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
       );
     },
     call: async (method, args) =>
-      deliverCall(h, method, cross(args, undefined, undefined, h.enhancedErrors)),
+      deliverCall(reached, method, cross(args, undefined, undefined, h.enhancedErrors)),
   };
 }
 
-async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
+async function deliverCall(reached: Reached, method: string, copied: unknown[]): Promise<unknown> {
+  const { h } = reached;
   const parent = currentSpanContext();
-  const r = await byCodeError(
-    h,
+  const r = await resetError(
+    reached,
+    false,
     h.deliver((obj) => {
       const m = obj[method];
       if (typeof m !== "function")
@@ -147,13 +170,16 @@ function failedIn(h: ObjectHost, e: unknown): unknown {
 }
 
 /**
- * An object its own code broke (its blockConcurrencyWhile() callback threw) fails its callers
- * with that error, as workerd's reset object does. workerd names no `durableObjectId` for a
- * broken input gate (jsg's `maybeAddDurableObjectId`).
+ * An object its own code reset (its blockConcurrencyWhile() callback or its constructor threw,
+ * it called ctx.abort()) fails its callers with what broke it, as workerd's does: in the object's
+ * mode, marked `durableObjectReset` (and `remote` for a fetch() that reached the object), with no
+ * `durableObjectId` (jsg's `maybeAddDurableObjectId` adds none to a `broken.` exception). Every
+ * event in flight or queued fails so, and so do later calls through a stub that reached it.
  */
-function byCodeError<T>(h: ObjectHost, p: Promise<T>): Promise<T> {
+function resetError<T>(reached: Reached, remote: boolean, p: Promise<T>): Promise<T> {
   return p.catch((e) => {
-    throw e instanceof BrokenObjectError && e.byCode ? crossedError(e.cause, h.enhancedErrors) : e;
+    if (!(e instanceof BrokenObjectError && e.byCode)) throw e;
+    throw crossedError(e.cause, reached.h.enhancedErrors, { remote, durableObjectReset: true });
   });
 }
 

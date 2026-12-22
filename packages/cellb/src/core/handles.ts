@@ -11,7 +11,13 @@ import {
   isWorkerEntrypoint,
   isWorkflowEntrypoint,
 } from "./durable-object.js";
-import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
+import {
+  isDomException,
+  isNativeError,
+  rpcError,
+  type ThrownAcrossRpcOptions,
+  thrownAcrossRpc,
+} from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
 import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
@@ -400,7 +406,7 @@ function inRealm(v: object, enhanced = false, receiver = enhanced): unknown {
 export function crossedError(
   e: unknown,
   enhanced = false,
-  extra?: { durableObjectId?: string; inEveryMode?: boolean },
+  extra?: ThrownAcrossRpcOptions,
 ): unknown {
   return thrownAcrossRpc(e, enhanced, (x) => cross(x, undefined, undefined, enhanced), extra);
 }

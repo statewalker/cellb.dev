@@ -272,14 +272,26 @@ export function rpcError(
  * copy carries it (a call on the object's stub); and, for a call into an RpcTarget or a function
  * the object sent (`inEveryMode`), also as the exception's detail, which marks whatever error the
  * caller gets.
+ *
+ * An object that was reset (`durableObjectReset`: its blockConcurrencyWhile() callback or its
+ * constructor threw, its code called abort()) fails its callers with what broke it, marked as
+ * workerd's `addAdditionalInfo` marks a `broken.` exception, after `remote`; such an error is
+ * `remote` only when a fetch() brought it back from the object, not when a JS RPC call or a stub
+ * that is broken already gives it (`remote: false`).
  */
 export function thrownAcrossRpc(
   thrown: unknown,
   enhanced: boolean,
   crossValue: (v: unknown) => unknown,
-  extra: { durableObjectId?: string; inEveryMode?: boolean } = {},
+  extra: ThrownAcrossRpcOptions = {},
 ): unknown {
   const id = extra.durableObjectId;
+  const remote = extra.remote ?? true;
+  const mark = (e: object) => {
+    if (remote) Object.defineProperty(e, "remote", { ...own, value: true });
+    if (extra.durableObjectReset)
+      Object.defineProperty(e, "durableObjectReset", { ...own, value: true });
+  };
   if (
     enhanced &&
     thrown !== null &&
@@ -296,15 +308,27 @@ export function thrownAcrossRpc(
       // In workerd's order: the id is the thrown object's before it is copied, `remote` the
       // caller's addition.
       if (id !== undefined) Object.defineProperty(copy, "durableObjectId", { ...own, value: id });
-      Object.defineProperty(copy, "remote", { ...own, value: true });
+      mark(copy);
       return copy;
     }
   }
   const e = fromDescription(thrown);
-  Object.defineProperty(e, "remote", { ...own, value: true });
+  mark(e);
   if (id !== undefined && extra.inEveryMode)
     Object.defineProperty(e, "durableObjectId", { ...own, value: id });
   return e;
+}
+
+/** How an error crossing JS RPC is marked (thrownAcrossRpc). */
+export interface ThrownAcrossRpcOptions {
+  /** The Durable Object's id the error names (see thrownAcrossRpc). */
+  durableObjectId?: string;
+  /** The id marks the error in either mode (a call into what the object sent). */
+  inEveryMode?: boolean;
+  /** Whether the error is marked `remote` (default true). */
+  remote?: boolean;
+  /** The object was reset: the error is marked `durableObjectReset`. */
+  durableObjectReset?: boolean;
 }
 
 /** V8's description of a thrown value (`kj::str(handle)`: NoSideEffectsToString). */
