@@ -476,7 +476,14 @@ async function pump(body: ReadableStream, res: ServerResponse, length: number | 
       const bytes = bytesOf(value);
       sent += bytes.byteLength;
       if (length !== undefined && sent > length) throw new RangeError("more bytes than announced");
-      if (bytes.byteLength && !res.write(bytes)) await drained(res);
+      if (bytes.byteLength) {
+        const room = res.write(bytes);
+        // Each write its own chunk, as kj-http frames each write: Node 24's ServerResponse corks
+        // itself on a write and joins the writes of one tick into one chunk (its uncork).
+        // (Its uncork may emit `drain` at once: wait only while one is still due.)
+        while (res.writableCorked) res.uncork();
+        if (!room && res.writableNeedDrain) await drained(res);
+      }
       if (gone) return;
       next = reader.read();
     }
