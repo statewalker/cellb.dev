@@ -11,14 +11,13 @@
   justify-content: space-between;
   gap: 1rem;
 }
-.cr-button {
+.sl-markdown-content .cr-button {
   font: inherit;
-  font-weight: 600;
-  padding: 0.35rem 1rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--sl-color-accent);
-  color: var(--sl-color-black);
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--cb-border);
+  background: var(--cb-primary);
+  color: var(--cb-primary-foreground);
   cursor: pointer;
 }
 .cr-button:disabled {

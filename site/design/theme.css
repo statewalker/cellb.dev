@@ -136,16 +136,16 @@ header.header {
   font-size: 0.9em;
   color: var(--cb-primary);
 }
-/* Observable Inputs' own sheet sets `color: inherit` on its buttons with the same specificity as
-   `.sw-cell button` and loads later: the extra class wins (statewalker/statewalker-root#600). */
-.sl-markdown-content .sw-cell button {
-  font: inherit;
-  padding: 0.35rem 0.8rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--cb-border);
-  background: var(--cb-primary);
-  color: var(--cb-primary-foreground);
-  cursor: pointer;
+/* The kit's Inputs widgets (Inputs.button, select, range, table, ...) take the site's colours:
+   they read these variables on `.sw-input` (statewalker/statewalker-root#601). */
+.sw-input {
+  --sw-input-primary: var(--cb-primary);
+  --sw-input-primary-foreground: var(--cb-primary-foreground);
+  --sw-input-border: var(--cb-border);
+  --sw-input-background: var(--cb-background);
+  --sw-input-accent: var(--cb-accent);
+  --sw-input-muted: var(--cb-muted);
+  --sw-input-ring: var(--cb-primary);
 }
 .sw-cell form {
   margin: 0.25rem 0;
