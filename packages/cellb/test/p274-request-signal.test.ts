@@ -107,10 +107,19 @@ afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
 
-function project(c: Flags): string {
+/**
+ * A test's Worker: its module, and whether it declares the Durable Object class `Obj` (and a
+ * service binding `HOP` to its own entrypoint `Hop`).
+ */
+interface Worker {
+  source: string;
+  objects?: boolean;
+}
+
+function project(c: Flags, worker: Worker = { source: WORKER }): string {
   const dir = mkdtempSync(join(tmpdir(), "p274-signal-"));
   temps.push(dir);
-  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(join(dir, "index.js"), worker.source);
   writeFileSync(
     join(dir, "wrangler.jsonc"),
     JSON.stringify({
@@ -119,6 +128,11 @@ function project(c: Flags): string {
       compatibility_date: c.date,
       compatibility_flags: c.flags,
       vars: { ORIGIN: originUrl },
+      ...(worker.objects && {
+        durable_objects: { bindings: [{ name: "OBJ", class_name: "Obj" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["Obj"] }],
+        services: [{ binding: "HOP", service: "signal", entrypoint: "Hop" }],
+      }),
     }),
   );
   return dir;
@@ -137,8 +151,13 @@ interface Target {
   close(): Promise<unknown>;
 }
 
-async function startWorkerd(c: Flags): Promise<Target> {
-  const dir = project(c);
+async function startWorkerd(c: Flags, worker?: Worker): Promise<Target> {
+  const dir = project(c, worker);
+  const objects = worker?.objects
+    ? `
+  durableObjectNamespaces = [ (className = "Obj", uniqueKey = "obj-key", enableSql = true) ],
+  durableObjectStorage = (inMemory = void),`
+    : "";
   const port = await freePort();
   writeFileSync(
     join(dir, "config.capnp"),
@@ -155,7 +174,7 @@ const mainWorker :Workerd.Worker = (
   compatibilityDate = "${c.date}",
   compatibilityFlags = [${c.flags.map((f) => `"${f}"`).join(", ")}],
   globalOutbound = "net",
-  bindings = [ (name = "ORIGIN", text = "${originUrl}") ],
+  bindings = [ (name = "ORIGIN", text = "${originUrl}")${worker?.objects ? `, (name = "OBJ", durableObjectNamespace = "Obj"), (name = "HOP", service = (name = "main", entrypoint = "Hop"))` : ""} ],${objects}
 );
 `,
   );
@@ -185,9 +204,9 @@ const mainWorker :Workerd.Worker = (
   };
 }
 
-const startCellb = (format: "workerd" | "celld") => async (c: Flags) => {
+const startCellb = (format: "workerd" | "celld") => async (c: Flags, worker?: Worker) => {
   const node = await startFleetNode({
-    dir: project(c),
+    dir: project(c, worker),
     store: memoryObjectStore(),
     node: "a".repeat(32),
     listen: "127.0.0.1:0",
@@ -416,5 +435,193 @@ describe("P274 a page's request through a ServiceWorker (the browser host)", () 
       } finally {
         await runtime.close();
       }
+    });
+});
+
+/**
+ * The far side of a call through a Fetcher: a Durable Object (`via=object`), an entrypoint of
+ * `ctx.exports` (`via=hop`) and the same entrypoint through a service binding (`via=service`). Each keeps its request's signal (`/hold`, `/fixed`, `/pass`), and what
+ * a subrequest made with it got (`/pass`); the caller (`/call/<path>`) gives up on its call after
+ * 150 ms, or once it read the answer (`/call/fixed`).
+ */
+const CROSSING_WORKER = `import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+const describe = (s) => {
+  if (!s) return "none";
+  if (!s.aborted) return "not aborted";
+  const r = s.reason;
+  return \`aborted: \${Object.prototype.toString.call(r)} \${r?.name}: \${r?.message} (\${r?.code})\`;
+};
+const subrequest = (how, request, origin) =>
+  how === "copy" ? fetch(new Request(origin, request))
+  : how === "init" ? fetch(origin, { signal: request.signal })
+  : how === "clone" ? fetch(new Request(origin, { signal: request.clone().signal }))
+  : how === "new" ? fetch(new Request(origin, { signal: new Request(request).signal }))
+  : fetch(origin, { signal: AbortSignal.any([request.signal]) });
+class Far {
+  held = new Map();
+  passed = new Map();
+  async answer(request, env, ctx) {
+    const url = new URL(request.url);
+    const id = url.searchParams.get("id");
+    switch (url.pathname) {
+      case "/hold":
+      case "/pass":
+        this.held.set(id, request.signal);
+        if (url.pathname === "/pass")
+          ctx.waitUntil(
+            subrequest(url.searchParams.get("how"), request, env.ORIGIN + "/slow")
+              .then((r) => r.text())
+              .then(
+                (t) => this.passed.set(id, \`answered: \${t}\`),
+                (e) => this.passed.set(id, \`\${Object.prototype.toString.call(e)} \${e?.name}: \${e?.message}\`),
+              ),
+          );
+        await new Promise((r) => setTimeout(r, 1500));
+        return new Response("held\\n");
+      case "/fixed":
+        this.held.set(id, request.signal);
+        return new Response("fixed\\n");
+      case "/seen":
+        return new Response(describe(this.held.get(id)));
+      case "/passed":
+        return new Response(this.passed.get(id) ?? "pending");
+    }
+    return new Response("no route", { status: 404 });
+  }
+}
+const stateless = new Far();
+export class Obj extends DurableObject {
+  far = new Far();
+  fetch(request) {
+    return this.far.answer(request, this.env, this.ctx);
+  }
+}
+export class Hop extends WorkerEntrypoint {
+  fetch(request) {
+    return stateless.answer(request, this.env, this.ctx);
+  }
+}
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const via = url.searchParams.get("via");
+    const send =
+      via === "object"
+        ? (i, init) => env.OBJ.getByName("far").fetch(i, init)
+        : via === "service"
+          ? (i, init) => env.HOP.fetch(i, init)
+          : (i, init) => ctx.exports.Hop.fetch(i, init);
+    if (!url.pathname.startsWith("/call/")) return send("http://far" + url.pathname + url.search);
+    const far = "http://far" + url.pathname.slice("/call".length) + url.search;
+    const c = new AbortController();
+    if (url.pathname === "/call/fixed") {
+      const r = await send(far, { signal: c.signal });
+      await r.text();
+      c.abort();
+      return new Response("read\\n");
+    }
+    setTimeout(() => c.abort(), 150);
+    try {
+      await send(far, { signal: c.signal });
+      return new Response("answered\\n");
+    } catch (e) {
+      return new Response(\`\${e?.name}: \${e?.message}\\n\`);
+    }
+  },
+};
+`;
+
+/**
+ * The subrequests the far side makes with its signal. Not `new` (a signal read from a copy the code
+ * drops, `new Request(request).signal`): the host's copy follows the request's signal through a
+ * weak reference (undici), so a garbage collection before the abort loses it, and the subrequest
+ * is answered whatever the flags; workerd's copy holds the request's very signal.
+ */
+const HOWS_ACROSS = HOWS.filter((how) => how !== "new");
+
+/** What `c` makes of a caller giving up on its call: the far side's signal and subrequests. */
+function expectedAcross(c: Flags) {
+  return {
+    hold: c.on ? ABORTED : "not aborted",
+    fixed: "not aborted",
+    subrequests: Object.fromEntries(
+      HOWS_ACROSS.map((how) => [
+        how,
+        c.on && (c.passthrough || how === "any") ? SUBREQUEST_ABORTED : "answered: late",
+      ]),
+    ),
+  };
+}
+
+/** What the far side through `via` saw of its callers giving up, its calls made at once. */
+async function observedAcross(port: number, c: Flags, via: string) {
+  const tag = `${via}-${c.date}-${c.flags.join("+")}`;
+  const seenAcross = async (id: string, want: string) => {
+    let got = "";
+    for (let i = 0; i < 40; i++) {
+      got = await text(port, `/seen?via=${via}&id=${id}`);
+      if (got === want) break;
+      await sleep(25);
+    }
+    return got;
+  };
+  const want = expectedAcross(c);
+  const [hold, fixed, ...subrequests] = await Promise.all([
+    (async () => {
+      await text(port, `/call/hold?via=${via}&id=hold-${tag}`);
+      await sleep(300);
+      return seenAcross(`hold-${tag}`, want.hold);
+    })(),
+    (async () => {
+      await text(port, `/call/fixed?via=${via}&id=fixed-${tag}`);
+      await sleep(300);
+      return seenAcross(`fixed-${tag}`, want.fixed);
+    })(),
+    ...HOWS_ACROSS.map(async (how) => {
+      const id = `${how}-${tag}`;
+      await text(port, `/call/pass?via=${via}&how=${how}&id=${id}`);
+      let got = "pending";
+      for (let i = 0; i < 120 && got === "pending"; i++) {
+        await sleep(25);
+        got = await text(port, `/passed?via=${via}&id=${id}`);
+      }
+      return [how, got] as const;
+    }),
+  ]);
+  return { hold, fixed, subrequests: Object.fromEntries(subrequests) };
+}
+
+describe("P274 the far side's request signal when its caller gives up on a call (statewalker/cellb.dev#605)", () => {
+  // workerd gives every request a Worker's entrypoint receives the signal of the Worker's own flags
+  // (worker-entrypoint.c++): it aborts with workerd's reason once the caller's call is cancelled
+  // before its answer came, under `enable_request_signal`, and subrequests take it under
+  // `request_signal_passthrough` only. A call whose answer was read is over: giving it up then
+  // aborts nothing.
+  const worker: Worker = { source: CROSSING_WORKER, objects: true };
+  const targets: [string, (c: Flags, w?: Worker) => Promise<Target>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ["cellb serve, workerd format", startCellb("workerd")],
+    ["cellb serve, celld format", startCellb("celld")],
+  ];
+  for (const [name, start] of targets)
+    describe(name, () => {
+      it.each(
+        CONFIGS.flatMap((c) =>
+          ["object", "hop", "service"].map(
+            (via) => [`${via}, ${c.date} [${c.flags.join(", ")}]`, c, via] as const,
+          ),
+        ),
+      )(
+        "%s",
+        async (_, c, via) => {
+          const target = await start(c, worker);
+          try {
+            expect(await observedAcross(target.port, c, via)).toEqual(expectedAcross(c));
+          } finally {
+            await target.close();
+          }
+        },
+        30_000,
+      );
     });
 });

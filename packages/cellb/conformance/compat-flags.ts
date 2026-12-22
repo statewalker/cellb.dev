@@ -544,7 +544,7 @@ export const STATUS: Record<string, FlagStatus> = {
   enable_request_signal: honoured(
     [
       "src/project/wrangler.ts#requestSignalFlagsOf",
-      "src/core/object-host.ts#closingWith",
+      "src/core/closing-signal.ts#closingWith",
       "src/peer/workerd-http.ts#withClientSignal",
       "src/ws/request-signal.ts#disconnectsWith",
     ],

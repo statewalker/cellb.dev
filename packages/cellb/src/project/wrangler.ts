@@ -1070,6 +1070,7 @@ export function createProjectRuntime(
         runtime.exports,
         redirects,
         enhancedErrorSerialization(config),
+        requestSignalFlagsOf(config),
       );
   }
   // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a

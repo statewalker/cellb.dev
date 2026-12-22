@@ -11,7 +11,13 @@
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
 import { bodyCodingOf, decodedOnRead, encodedSourceOf, encodedStream } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
-import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
+import {
+  bodyLength,
+  carryBodyLength,
+  noteBodyLength,
+  noteProxiedBody,
+  proxiedBody,
+} from "./body-length.js";
 import {
   byteEntries,
   checkStatusText,
@@ -1312,19 +1318,53 @@ function framedRequest<R extends Request>(req: R, headers: Headers, length: numb
 }
 
 /**
+ * The signal of one call a Fetcher makes, which the far side reads on the request it receives
+ * (and makes its own, core/closing-signal.ts's `calledRequest`): it aborts with the caller's
+ * reason once the caller's `signal` aborts before the call is `over` (its answer came and the far
+ * side is done with it, or it failed), as workerd cancels the far side's request when the caller
+ * gives up on the call. It is made the first time the far side reads it.
+ */
+function callSignal(caller: AbortSignal): { readonly signal: AbortSignal; over(): void } {
+  let controller: AbortController | undefined;
+  let done = false;
+  const abort = () => controller?.abort(caller.reason);
+  return {
+    get signal(): AbortSignal {
+      if (!controller) {
+        controller = new AbortController();
+        if (done) return controller.signal;
+        if (caller.aborted) abort();
+        else caller.addEventListener("abort", abort, { once: true });
+      }
+      return controller.signal;
+    },
+    over() {
+      if (done) return;
+      done = true;
+      caller.removeEventListener("abort", abort);
+    },
+  };
+}
+
+/**
  * `body` as a Fetcher's answer gives it to a caller whose request had `signal`: once the signal
  * aborts, a read fails as workerd's does (`tunneledAbort`) and `body` is cancelled; a body read to
- * its end before is not touched. A byte stream, as the host's and workerd's bodies are (BYOB
+ * its end before is not touched. `over`: called once the body was read to its end, failed or was
+ * cancelled. A byte stream, as the host's and workerd's bodies are (BYOB
  * readers work); chunks are copied, since enqueueing into one detaches their buffers. It holds
  * what `body` holds: its length, where known (body-length.ts).
  */
 function abortableBody(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
+  over?: () => void,
 ): ReadableStream<Uint8Array> {
   const source = body.getReader();
   let onAbort = (): void => {};
-  const settle = () => signal.removeEventListener("abort", onAbort);
+  const settle = () => {
+    signal.removeEventListener("abort", onAbort);
+    over?.();
+  };
   const out = new ReadableStream({
     type: "bytes",
     start(c) {
@@ -1426,8 +1466,10 @@ const withoutFragment = (url: string): string => {
  * and its headers are immutable to Worker code, without the empty values kj does not keep
  * (`crossingHeaders`). Its body moves to it, unless it answers a HEAD request (`method`), and
  * reading it fails once the caller's `signal` aborts (`abortableBody`); a WebSocket handshake is
- * handed over as it is. `asSent`: the caller asked for the body as it is sent
- * (`encodeResponseBody: "manual"`).
+ * handed over as it is. `call`: whether the caller asked for the body as it is sent
+ * (`asSent`, `encodeResponseBody: "manual"`), and what is told once the call is over (`over`):
+ * at once for an answer without a body, or with a body the far side does not write itself (bytes,
+ * another answer's: `proxiedBody`), else once its body was read, failed or was cancelled.
  */
 export function crossedResponse(
   res: Response,
@@ -1435,13 +1477,22 @@ export function crossedResponse(
   redirected = false,
   method?: string,
   signal?: AbortSignal,
-  asSent = false,
+  call: { asSent?: boolean; over?: () => void } = {},
 ): Response {
+  const { asSent = false, over } = call;
+  // The far side's handler is done once its answer came, unless it streams the body itself.
+  if (proxiedBody(res.body)) over?.();
   // A body from elsewhere, which workerd's server writes once the caller's handler is done.
   noteProxiedBody(res.body);
-  if (handsOver(res)) return presentResponse(res);
+  if (handsOver(res)) {
+    over?.();
+    return presentResponse(res);
+  }
   const text = reasonPhrase(res);
-  if (res.bodyUsed || res.body?.locked) return crossedInPlace(res, text, url, redirected);
+  if (res.bodyUsed || res.body?.locked) {
+    over?.();
+    return crossedInPlace(res, text, url, redirected);
+  }
   const bytes = utf8Bytes(text);
   const statusText = hostReasonBytes(bytes);
   // The answer to a HEAD request has no body (workerd's makeHttpResponse): the sender's is read
@@ -1462,7 +1513,8 @@ export function crossedResponse(
     sent && coding && asSent && !manual
       ? (encodedSourceOf(sent, coding) ?? encodedStream(sent, coding))
       : sent;
-  const body = onWire && signal ? abortableBody(onWire, signal) : onWire;
+  if (!onWire) over?.();
+  const body = onWire && signal ? abortableBody(onWire, signal, over) : onWire;
   const received = body && coding && manual && !asSent ? decodedOnRead(body, coding) : body;
   const out = new CellsResponse(received, {
     status: res.status,
@@ -1886,14 +1938,32 @@ export async function fetchThrough(
     const length = bytes ? bytes.byteLength : knownStreamLength(req.body);
     addCacheHeaders(headers, cacheMode);
     const sent = framedRequest(farRequest(req, cacheMode, cf), headers, length);
-    const res = await whileWaiting(send(sent), signal);
+    // The far side reads the call's own signal (`callSignal`), which it makes its request's.
+    const call = signal ? callSignal(signal) : undefined;
+    if (call)
+      Object.defineProperty(sent, "signal", {
+        get: () => call.signal,
+        configurable: true,
+        enumerable: false,
+      });
+    let res: Response;
+    try {
+      res = await whileWaiting(send(sent), signal);
+    } catch (e) {
+      call?.over();
+      throw e;
+    }
     const status = res.status;
     const answer = () => {
-      const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal, asSent);
+      const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal, {
+        asSent,
+        over: call?.over,
+      });
       fetcherAnswers.add(out);
       return out;
     };
     if (!REDIRECT_STATUSES.has(status) || mode === "manual") return answer();
+    call?.over();
     if (mode === "error") {
       dropAnswer(res);
       throw new TypeError(REDIRECT_REFUSED);

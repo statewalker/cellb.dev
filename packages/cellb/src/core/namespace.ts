@@ -5,15 +5,10 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
-import {
-  fetchThrough,
-  hostRequest,
-  type RedirectPolicy,
-  receivedRequest,
-} from "../ws/workers-fetch.js";
+import { fetchThrough, hostRequest, type RedirectPolicy } from "../ws/workers-fetch.js";
 import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
-import { BrokenObjectError, closingWith, type ObjectHost } from "./object-host.js";
+import { BrokenObjectError, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
 import type { DurableObjectState } from "./state.js";
 import { runAsObject } from "./storage.js";
@@ -75,7 +70,7 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(receivedRequest(closingWith(req, h.closing)))),
+              async () => responseOf(obj.fetch(h.received(req))),
               (r, root) => root.push("http.response.status_code", r.status),
             );
             res = r;

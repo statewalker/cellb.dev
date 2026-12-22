@@ -190,8 +190,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside
   `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
-  also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
-  request `signal` follows its caller's `signal`, whatever the flags.
+  also aborts when the runtime closes, which workerd has no counterpart of. A request a Durable
+  Object, an entrypoint of `ctx.exports` or a service binding to the project's own entrypoint
+  receives gets the signal of its Worker's flags, as on workerd. One another project's entrypoint
+  receives (a fragment host's service binding) gets CellB's defaults (`enable_request_signal` on,
+  no `request_signal_passthrough`) whatever that project's flags say, and one a Worker Loader's
+  code receives in its own isolate never aborts: no abort crosses the isolate's port.
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.

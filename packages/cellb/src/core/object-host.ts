@@ -13,13 +13,13 @@ import type {
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
 import { carryBodyLength } from "../ws/body-length.js";
-import { ignoreForSubrequests } from "../ws/request-signal.js";
+import type { RequestSignalFlags } from "../ws/request-signal.js";
 import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
 import { CELLD_SCHEMA, LOG_SEQ_READ, LOG_SEQ_WRITE, LOG_TABLE, scopeOf } from "./celld-schema.js";
+import { calledRequest } from "./closing-signal.js";
 import { inObjectEvent } from "./critical-sections.js";
-import { guardWorkerSignal } from "./dispatch-exceptions.js";
 import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
@@ -38,77 +38,7 @@ import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, SyncKvStorage, setObjectIdOf } from "./storage.js";
 
-/** How `closingWith` merges a request's signal. */
-export interface ClosingOptions {
-  /**
-   * Whether the request's own signal stays in it (default true): a front-end's, which aborts when
-   * the client goes away (workerd's `enable_request_signal`; ws/request-signal.ts).
-   */
-  own?: boolean;
-  /** Whether a subrequest made with it does not take it (no `request_signal_passthrough`). */
-  ignoreForSubrequests?: boolean;
-}
-
-/**
- * The request as the object sees it: its signal also aborts when the host closes (the runtime
- * shuts down), as on Cloudflare when the client goes away; a long poll or an SSE stream that
- * waits on it then ends instead of running on into a closed database.
- *
- * The request is not copied: its `signal` becomes a getter that builds the merged signal the
- * first time it is read. Copying a Request and merging two signals cost about 7 µs a request, as
- * much as a small handler's whole turn, and most handlers never read the signal. The request is
- * the caller's own object (`runtime.fetch`) or a stub's fresh copy (a Durable Object's `fetch`);
- * `cf` and the upgrade's `headers` that cellb sets on it stay as they are. A copy the handler
- * makes itself (`new Request(req)`) takes the merged signal too (WorkersRequest), as workerd's
- * copy takes the request's.
- */
-export function closingWith(
-  req: Request,
-  closing: AbortSignal,
-  { own: keepOwn = true, ignoreForSubrequests: ignore = false }: ClosingOptions = {},
-): Request {
-  if (closing.aborted) return req;
-  const own = signalOf(req);
-  // Its own signal (never the runtime's shared one), whose listeners' exceptions are the Worker's
-  // (core/dispatch-exceptions.ts).
-  const merge = (before: AbortSignal | undefined) => {
-    const merged = guardWorkerSignal(
-      AbortSignal.any(keepOwn && before ? [before, closing] : [closing]),
-    );
-    return ignore ? ignoreForSubrequests(merged) : merged;
-  };
-  let merged: AbortSignal | undefined;
-  try {
-    Object.defineProperty(req, "signal", {
-      configurable: true,
-      enumerable: false,
-      get: () => {
-        merged ??= merge(own());
-        return merged;
-      },
-    });
-    return req;
-  } catch {
-    // A request whose `signal` cannot be redefined: a copy with the merged signal, as before.
-    const r = new Request(req, { signal: merge(req.signal) });
-    guardWorkerSignal(r.signal);
-    if (ignore) ignoreForSubrequests(r.signal);
-    for (const k of ["cf", "headers"]) {
-      const d = Object.getOwnPropertyDescriptor(req, k);
-      if (d) Object.defineProperty(r, k, d);
-    }
-    return r;
-  }
-}
-
-/** Reads `req.signal` as it is now: a getter set by an earlier `closingWith`, or the Request's own. */
-function signalOf(req: Request): () => AbortSignal | undefined {
-  for (let o: object | null = req; o; o = Object.getPrototypeOf(o)) {
-    const d = Object.getOwnPropertyDescriptor(o, "signal");
-    if (d) return d.get ? () => d.get?.call(req) : () => d.value;
-  }
-  return () => undefined;
-}
+export { type ClosingOptions, calledRequest, calledWith, closingWith } from "./closing-signal.js";
 
 /** The object's host was closed for good: its storage and events fail with this. */
 export class ObjectClosedError extends Error {
@@ -262,6 +192,11 @@ export class ObjectHost {
     now?: () => number;
     /** The Worker's compatibility flags its facets' `fetch` follows redirects under. */
     redirects?: RedirectPolicy;
+    /**
+     * The Worker's `enable_request_signal` and `request_signal_passthrough`: the signal of a
+     * request the object receives (`calledWith`).
+     */
+    requestSignal?: RequestSignalFlags;
   }) {
     this.#now = opts.now ?? Date.now;
     this.lastActive = this.#now();
@@ -651,6 +586,14 @@ export class ObjectHost {
     return !!this.#opts.enhancedErrors;
   }
 
+  /**
+   * `req`, a request a stub's `fetch()` delivers, as the object receives it: its signal its own
+   * by the Worker's flags (`calledWith`), which also aborts when the host closes (`closingWith`).
+   */
+  received(req: Request): Request {
+    return receivedRequest(calledRequest(req, this.#opts.requestSignal, this.closing));
+  }
+
   get idle(): boolean {
     return !this.#active && !this.#queue.length;
   }
@@ -922,7 +865,12 @@ export class ObjectHost {
     this.#wakeSeq = row.sequence;
     return () => publish(this.cellKey, row);
   }
-  readonly #opts: { durability: CellDurability; facet?: boolean; enhancedErrors?: boolean };
+  readonly #opts: {
+    durability: CellDurability;
+    facet?: boolean;
+    enhancedErrors?: boolean;
+    requestSignal?: RequestSignalFlags;
+  };
   readonly #telemetry?: { telemetry: Telemetry; service: string; entrypoint: string; id: string };
 
   /**
@@ -1173,7 +1121,7 @@ function createFacets(
         if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
         return fn.apply(obj, args);
       }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))),
+    fetch: (req) => h.deliver((obj) => obj.fetch(h.received(req))),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());

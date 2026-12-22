@@ -1,10 +1,12 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
+import type { RequestSignalFlags } from "../ws/request-signal.js";
 import {
   fetchThrough,
   type RedirectPolicy,
   receivedRequest,
   rpcCopy,
 } from "../ws/workers-fetch.js";
+import { calledRequest } from "./closing-signal.js";
 import {
   asExecutionContext,
   isRpcTarget,
@@ -491,9 +493,11 @@ function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown
  * as workerd creates one per request; `ctx.props` carries copied startup properties. Methods
  * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
  * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
- * headers, as an incoming request's. Its `fetch` follows redirects under `redirects`, the
- * caller's compatibility flags. `modes`: the error serialization of the caller (the arguments)
- * and of the entrypoint's Worker (its results and what it throws).
+ * headers, as an incoming request's, and a signal of its own by the entrypoint's Worker's flags
+ * (`requestSignal`, `calledRequest`): workerd gives every request an entrypoint receives one. Its
+ * `fetch` follows redirects under `redirects`, the caller's compatibility flags. `modes`: the
+ * error serialization of the caller (the arguments) and of the entrypoint's Worker (its results
+ * and what it throws).
  */
 export function entrypointStub(
   target: unknown,
@@ -502,6 +506,7 @@ export function entrypointStub(
   exports?: unknown,
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
+  requestSignal?: RequestSignalFlags,
 ): Record<string, any> {
   const { results: thrownMode } = errorModes(modes);
   const ctxOf = () =>
@@ -551,10 +556,12 @@ export function entrypointStub(
         const instance = make();
         if (typeof instance?.fetch !== "function")
           throw new Error("Handler does not export a fetch() function.");
+        // A facade of another realm's entrypoint gives the request there (isolate/host.ts).
         if (forwards) return await instance.fetch(req, env, ctxOf());
+        const received = receivedRequest(calledRequest(req, requestSignal));
         return await (typeof target === "function"
-          ? instance.fetch(receivedRequest(req))
-          : instance.fetch(receivedRequest(req), env, ctxOf()));
+          ? instance.fetch(received)
+          : instance.fetch(received, env, ctxOf()));
       } catch (e) {
         return crossing(e);
       }
@@ -603,7 +610,8 @@ const LOOPBACK =
  * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
  * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
  * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
- * compatibility flags (`redirects`), and its errors cross in the Worker's mode (`modes`).
+ * compatibility flags (`redirects`), the request it receives has the signal the Worker's flags
+ * make (`requestSignal`), and its errors cross in the Worker's mode (`modes`).
  */
 export function ctxExports(
   worker: Record<string, unknown>,
@@ -611,11 +619,12 @@ export function ctxExports(
   workflows: Record<string, unknown> = {},
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
+  requestSignal?: RequestSignalFlags,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
-      const stub = entrypointStub(value, env, o.props, exports, redirects, modes);
+      const stub = entrypointStub(value, env, o.props, exports, redirects, modes, requestSignal);
       return new Proxy(stub, {
         get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });

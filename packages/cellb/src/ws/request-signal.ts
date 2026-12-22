@@ -11,8 +11,14 @@
  *   (`new Request(request)`, which keeps it) and a stub's `fetch` (workerd's
  *   `IGNORE_FOR_SUBREQUESTS`). With the flag they do.
  *
- * CellB's runtime also aborts it when the runtime closes (core/object-host.ts's `closingWith`), so a
- * long poll ends instead of running into a closed database.
+ * A request a Worker's entrypoint receives through a Fetcher (a Durable Object's stub,
+ * `ctx.exports`, a service binding) gets its signal by the same flags, the Worker's own: workerd
+ * gives every request an entrypoint receives one (worker-entrypoint.c++). It aborts with workerd's
+ * reason once the caller gives up on the call before it is over (core/closing-signal.ts's
+ * `calledRequest`, over ws/workers-fetch.ts's call signal).
+ *
+ * CellB's runtime also aborts it when the runtime closes (core/closing-signal.ts's `closingWith`),
+ * so a long poll ends instead of running into a closed database.
  *
  * The marks are kept in one registry per realm (a global symbol's), whichever copy of this
  * module sets them.
@@ -22,6 +28,15 @@ const IGNORED = Symbol.for("cellb.ignoredForSubrequests");
 const realm = globalThis as { [IGNORED]?: WeakSet<AbortSignal> };
 if (!realm[IGNORED]) realm[IGNORED] = new WeakSet();
 const ignored = realm[IGNORED];
+
+/**
+ * A Worker's flags for the signal of the requests it receives: `enable_request_signal` (`enabled`)
+ * and `request_signal_passthrough` (`passthrough`).
+ */
+export interface RequestSignalFlags {
+  enabled?: boolean;
+  passthrough?: boolean;
+}
 
 /** workerd's reason for the abort when the client goes away (`DOMAbortError`, DISCONNECTED). */
 export const clientDisconnected = (): DOMException =>
@@ -41,7 +56,7 @@ export const ignoredForSubrequests = (signal: unknown): boolean =>
  * The signal a request made from `input` and `init` takes, where it differs from the one the
  * host's Request would take: `null` drops one a subrequest does not take (`subrequest`); the
  * signal of `input` as Worker code reads it, where the host's Request would take its own (a
- * request whose `signal` CellB set, closingWith). `undefined`: the host's choice is right.
+ * request whose `signal` CellB set, `closingWith`). `undefined`: the host's choice is right.
  */
 export function signalFor(
   input: unknown,
