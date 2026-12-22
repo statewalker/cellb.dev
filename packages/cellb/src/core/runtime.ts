@@ -36,6 +36,7 @@ import {
   type HostedFacets,
 } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
+import { inIoContext, newIoContext } from "./io-context.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
   CellOwnedElsewhereError,
@@ -272,6 +273,13 @@ export interface CellRuntimeOptions {
    */
   enhancedErrors?: boolean;
   /**
+   * workerd's `bind_asynclocalstorage_snapshot_to_request` (on from compatibility date
+   * 2025-06-16): a function `AsyncLocalStorage.snapshot()`, `bind()` or an `AsyncResource` binds
+   * in one of this Worker's events runs in that event's I/O context alone (core/io-context.ts).
+   * Default false; a wrangler project follows its date and flags.
+   */
+  bindAsyncLocalStorageSnapshot?: boolean;
+  /**
    * Whose storage format the objects follow: `celld` or `workerd`. It decides their internal
    * tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key), and must
    * match the storage's (`celldBucket` or `workerdBucket`). Default: the storage's, else the one
@@ -426,6 +434,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   );
   const root = asyncRoot();
   const eventsRoot: AsyncRoot = (fn) => root(() => rejections(fn));
+  // A stateless event (a fetch, a cron's, a queue batch) runs in an I/O context of its own.
+  const bindsAsyncLocalStorage = opts.bindAsyncLocalStorageSnapshot === true;
+  const inOwnIoContext = <R>(fn: () => R): R =>
+    inIoContext(newIoContext({ actor: false, bindsAsyncLocalStorage }), fn);
   const waitUntil = (p: Promise<unknown>) => {
     const t = p.catch(() => {}).finally(() => background.delete(t));
     background.add(t);
@@ -643,6 +655,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           classOf,
           facet: opts.facets,
           asyncRoot: eventsRoot,
+          bindsAsyncLocalStorage,
           enhancedErrors: nsEnhanced,
           telemetry: opts.telemetry && {
             telemetry: opts.telemetry,
@@ -1069,7 +1082,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         const call = async () => {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
-          const r = await rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
+          const r = await inOwnIoContext(() =>
+            rejections(() => inStatelessEvent(() => handler(req, env, ctx))),
+          );
           // A non-Response fails the request, as on workerd (its log says why), and so does
           // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
@@ -1104,13 +1119,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         );
       }
     },
-    runEvent: (fn) => rejections(fn),
+    runEvent: (fn) => inOwnIoContext(() => rejections(fn)),
     runTracedEvent: (event, fn) =>
       opts.telemetry
         ? opts.telemetry.invocation({ service: opts.scriptName ?? "worker", event }, () =>
-            rejections(() => inStatelessEvent(fn)),
+            inOwnIoContext(() => rejections(() => inStatelessEvent(fn))),
           )
-        : rejections(() => inStatelessEvent(fn)),
+        : inOwnIoContext(() => rejections(() => inStatelessEvent(fn))),
     evictAll() {
       for (const key of [...hosts.keys()]) retire(key);
     },

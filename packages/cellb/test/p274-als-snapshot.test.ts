@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { inIoContext, newIoContext, OTHER_REQUEST_MESSAGE } from "../src/core/io-context.js";
+import { buildProject, loadNodeProject, loadProject, nodeSqliteOpener } from "../src/node.js";
 import { AsyncLocalStorage, AsyncResource } from "../src/node-compat/async_hooks.js";
-import { loadNodeProject, nodeSqliteOpener } from "../src/node.js";
 
 // workerd's bind_asynclocalstorage_snapshot_to_request (on from 2025-06-16;
 // statewalker/cellb.dev#274): a function `AsyncLocalStorage.snapshot()` or `bind()` returns in a
@@ -60,7 +60,52 @@ export default {
   },
 };`;
 
-function project(date: string, flags: string[] = []): string {
+// A WebSocket pair made by a Durable Object, whose client end a stateless request accepts: each
+// end's listeners run in the request that accepted it (as `workerd serve` answers), not where its
+// frames come from.
+const WS_WORKER = `
+import { AsyncLocalStorage } from "node:async_hooks";
+import { DurableObject } from "cloudflare:workers";
+const als = new AsyncLocalStorage();
+const fn = () => "store=" + String(als.getStore());
+const attempt = (f) => {
+  try {
+    return f();
+  } catch (e) {
+    return e.constructor.name + ": " + e.message;
+  }
+};
+export class Obj extends DurableObject {
+  fetch() {
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    const snap = AsyncLocalStorage.snapshot();
+    server.addEventListener("message", (e) =>
+      server.send(e.data + " / object's own: " + attempt(() => snap(fn))),
+    );
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}
+export default {
+  async fetch(request, env) {
+    const resp = await env.OBJ.get(env.OBJ.idFromName("w")).fetch("http://t/ws", {
+      headers: { Upgrade: "websocket" },
+    });
+    const ws = resp.webSocket;
+    ws.accept();
+    const snap = AsyncLocalStorage.snapshot();
+    return Response.json(
+      await new Promise((resolve) => {
+        ws.addEventListener("message", (e) =>
+          resolve(e.data + " / client's: " + attempt(() => snap(fn))),
+        );
+        ws.send("hi");
+      }),
+    );
+  },
+};`;
+
+function project(date: string, flags: string[] = [], worker = WORKER): string {
   const dir = mkdtempSync(join(tmpdir(), "als-snapshot-"));
   writeFileSync(
     join(dir, "wrangler.jsonc"),
@@ -73,7 +118,7 @@ function project(date: string, flags: string[] = []): string {
       migrations: [{ tag: "v1", new_sqlite_classes: ["Obj"] }],
     }),
   );
-  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(join(dir, "index.js"), worker);
   return dir;
 }
 
@@ -95,10 +140,26 @@ async function answers(dir: string, paths: string[]): Promise<unknown[]> {
   });
   try {
     const out: unknown[] = [];
-    for (const p of paths) out.push(await (await runtime.fetch(new Request(`http://t${p}`))).json());
+    for (const p of paths)
+      out.push(await (await runtime.fetch(new Request(`http://t${p}`))).json());
     return out;
   } finally {
     await runtime.close();
+  }
+}
+
+/** The answers of `paths` from `cellb build`'s output of `dir` run on Node (the polyfill's). */
+async function builtAnswers(dir: string, paths: string[]): Promise<unknown[]> {
+  const out = mkdtempSync(join(tmpdir(), "als-snapshot-built-"));
+  await buildProject(dir, out);
+  const project = await loadProject(out);
+  try {
+    const got: unknown[] = [];
+    for (const p of paths)
+      got.push(await (await project.fetch(new Request(`http://t${p}`))).json());
+    return got;
+  } finally {
+    await project.close();
   }
 }
 
@@ -184,12 +245,27 @@ describe("P274 AsyncLocalStorage binds to the request (bind_asynclocalstorage_sn
     // A Durable Object's event has a frame: a resource made there binds.
     const actor = request(true, true);
     const resource = inIoContext(actor, () => new AsyncResource("x"));
-    expect(() => inIoContext(b, () => resource.runInAsyncScope(fn))).toThrow(
-      OTHER_REQUEST_MESSAGE,
-    );
+    expect(() => inIoContext(b, () => resource.runInAsyncScope(fn))).toThrow(OTHER_REQUEST_MESSAGE);
     // A Worker without the flag: run anywhere.
     const free = inIoContext(request(false), () => AsyncLocalStorage.snapshot());
     expect(inIoContext(b, () => free(fn))).toBeUndefined();
     expect(new AsyncResource("x").asyncId()).toBe(0);
   });
+
+  it("a WebSocket's listeners run in the request that accepted its end", async () => {
+    expect(await answers(project("2026-12-17", [], WS_WORKER), ["/ws"])).toEqual([
+      "hi / object's own: store=undefined / client's: store=undefined",
+    ]);
+  }, 30_000);
+
+  it("a build (cellb build) run on Node: its polyfill binds as Node's module does", async () => {
+    const paths = ["/make", "/use", "/top", "/make?id=a", "/use?id=b&from=a", "/use?from=a"];
+    for (const [date, flags] of [
+      ["2026-12-17", []],
+      ["2025-06-15", ["nodejs_als"]],
+    ] as const) {
+      const dir = project(date, [...flags]);
+      expect(await builtAnswers(dir, paths), date).toEqual(await answers(dir, paths));
+    }
+  }, 60_000);
 });

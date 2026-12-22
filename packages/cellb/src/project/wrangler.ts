@@ -37,7 +37,11 @@ import {
   workersFetch,
 } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
-import { cacheOptionEnabled, enhancedErrorSerialization } from "./compat-flags.js";
+import {
+  bindsAsyncLocalStorageSnapshot,
+  cacheOptionEnabled,
+  enhancedErrorSerialization,
+} from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
@@ -59,6 +63,7 @@ import {
 
 // Read here as for loaded code (compat-flags.ts).
 export {
+  bindsAsyncLocalStorageSnapshot,
   cacheOptionEnabled,
   enhancedErrorSerialization,
   NODE_COMPAT_GLOBALS,
@@ -796,6 +801,7 @@ export function createProjectRuntime(
     requestSignal: requestSignalFlagsOf(config),
     sqlExperimental: (config.compatibility_flags ?? []).includes("experimental"),
     enhancedErrors: enhancedErrorSerialization(config),
+    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(config),
     scriptName: config.name ?? "worker",
     // The Worker's listener exceptions: the host's, which its bundle's globals share, else one
     // for the project's spec_compliant_dispatch_exceptions.

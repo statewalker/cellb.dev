@@ -31,6 +31,7 @@ import {
   isClassHandle,
 } from "./handles.js";
 import { type DurableObjectId, DurableObjectId as DurableObjectIdClass } from "./id.js";
+import { type IoContext, inIoContext, newIoContext, setIoContextOf } from "./io-context.js";
 import { type ObjectTables, objectTables, type StorageFormat } from "./object-tables.js";
 import { persistentStub, RESTORE, restoreVia, runRestore } from "./persistent-stub.js";
 import { SqlStorage } from "./sql-storage.js";
@@ -245,6 +246,11 @@ export class ObjectHost {
     /** The async context events start in (`asyncRoot()`): not the caller's, as on Cloudflare. */
     asyncRoot?: AsyncRoot;
     /**
+     * The Worker's `bind_asynclocalstorage_snapshot_to_request` (CellRuntimeOptions): what its
+     * code binds in one instance's events runs in that instance alone.
+     */
+    bindsAsyncLocalStorage?: boolean;
+    /**
      * The Worker's `enhanced_error_serialization` (error-serialization.ts): how the values and
      * errors its JS RPC methods return and throw cross to their callers, and how its storage
      * writes errors.
@@ -403,7 +409,15 @@ export class ObjectHost {
     );
     const root = opts.asyncRoot ?? ((fn) => fn());
     this.#root = root;
-    const construct = () => root(() => (this.#instance = new opts.cls(state, opts.env)));
+    // Each instance runs its constructor and its events in one I/O context of its own, as a
+    // workerd actor keeps one IoContext while it lives (core/io-context.ts): a new instance (a
+    // wake from hibernation, a restart) a new one.
+    const construct = () => {
+      const io = newIoContext({ actor: true, bindsAsyncLocalStorage: opts.bindsAsyncLocalStorage });
+      this.#io = io;
+      setIoContextOf(state.storage, io);
+      return root(() => inIoContext(io, () => (this.#instance = new opts.cls(state, opts.env))));
+    };
     this.#construct = construct;
     const load = opts.backup?.load;
     const replay = opts.backup?.replay;
@@ -533,8 +547,10 @@ export class ObjectHost {
         try {
           started = Promise.resolve(
             this.#root(() =>
-              this.state.storage.runEvent(() =>
-                inObjectEvent(this.state.storage, () => fn(this.#instance, this.state)),
+              inIoContext(this.#io, () =>
+                this.state.storage.runEvent(() =>
+                  inObjectEvent(this.state.storage, () => fn(this.#instance, this.state)),
+                ),
               ),
             ),
           );
@@ -801,6 +817,8 @@ export class ObjectHost {
 
   #construct?: () => unknown;
   #root: AsyncRoot = (fn) => fn();
+  /** The instance's I/O context (set as it is constructed). */
+  #io: IoContext | undefined;
   readonly #open: () => void;
   #epoch: number | undefined;
 

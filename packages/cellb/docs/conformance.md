@@ -66,6 +66,11 @@ flags CellB honours both ways (a project of the pinned release's date, the same 
 off, an older date, and that date with the flags named) under `workerd serve`'s judgement, and
 what a Worker sees of its own flags (`compat-cloudflare-flags*`: `Cloudflare.compatibilityFlags`)
 and of its modules (`compat-import-meta*`: `import.meta` either side of `new_module_registry`).
+Two flags have projects of their own, a new project and one dated before the flag:
+`dispatch-exceptions*` (`spec_compliant_dispatch_exceptions`: what a listener's exception does)
+and `als-snapshot*` (`bind_asynclocalstorage_snapshot_to_request`: where a function
+`AsyncLocalStorage.snapshot()`, `bind()` or an `AsyncResource` binds may run, in stateless
+requests, Durable Objects and at the top level).
 
 ### Storage formats
 

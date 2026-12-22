@@ -60,4 +60,14 @@ describe("class names a host's minifier leaves", () => {
     );
     expect(new g.ErrorEvent("error").constructor.name).toBe("ErrorEvent");
   });
+
+  it("the browser's node:async_hooks (AsyncLocalStorage, AsyncResource)", async () => {
+    const m = await minified(
+      `export { AsyncLocalStorage, AsyncResource } from "./node-compat/async_hooks.ts";`,
+    );
+    expect({
+      AsyncLocalStorage: (m.AsyncLocalStorage as { name: string }).name,
+      AsyncResource: (m.AsyncResource as { name: string }).name,
+    }).toEqual({ AsyncLocalStorage: "AsyncLocalStorage", AsyncResource: "AsyncResource" });
+  });
 });

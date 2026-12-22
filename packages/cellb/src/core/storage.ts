@@ -3,6 +3,7 @@ import { serialize } from "../v8/serialize.js";
 import { asyncSlot, syncSlot } from "./async-context.js";
 import { cloneValue } from "./error-serialization.js";
 import type { InputGate } from "./gates.js";
+import { inIoContext, ioContextOf } from "./io-context.js";
 import { type Exec, type ObjectTables, objectTables } from "./object-tables.js";
 import type { SqlStorage } from "./sql-storage.js";
 
@@ -552,10 +553,11 @@ export function objectIdOf(storage: DurableObjectStorage | undefined): string | 
 
 /**
  * Runs `fn` as an event of the object `storage` belongs to (none: outside any object), as workerd
- * re-enters the I/O context an RpcTarget was sent from to call it.
+ * re-enters the I/O context an RpcTarget was sent from to call it: in its instance's I/O context
+ * (core/io-context.ts), or, sent from no object, in none CellB knows.
  */
 export function runAsObject<R>(storage: DurableObjectStorage | undefined, fn: () => R): R {
-  return currentObject.run(storage, fn);
+  return inIoContext(storage && ioContextOf(storage), () => currentObject.run(storage, fn));
 }
 
 const NO_PITR = "This Durable Object's storage back-end does not implement point-in-time recovery.";

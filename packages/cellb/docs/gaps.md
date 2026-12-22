@@ -274,6 +274,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
   polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
   throws.
+- **A function `AsyncLocalStorage` binds to a request runs where CellB cannot tell the request.**
+  With `bind_asynclocalstorage_snapshot_to_request`, workerd throws when such a function runs
+  outside the request that made it; CellB lets it run where it does not know the request, and in a
+  few places runs code in another request than workerd does. A call into the Worker's own
+  entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
+  workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
+  `process.getBuiltinModule("node:async_hooks")` on Node gives Node's module, which binds nothing;
+  a Worker Loader's code binds by its own flag to the request of the Worker that calls it, where
+  workerd gives each call a request of its own, and in an isolate binds nothing; an
+  `AsyncResource` made inside `als.run(undefined, …)` alone is taken as made outside every store.
+  The other way, a `MessagePort`'s listeners run in the request that made the port, where workerd
+  runs them in the request that posted the message: a function the poster bound throws there, and
+  one the port's maker bound runs. Details: the functions check CellB's I/O context
+  (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
+  AsyncContext, else the `node:async_hooks` polyfill's frames).
 - **An object's events start in the async context the runtime was made in.** The callee (and its
   constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
   see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host

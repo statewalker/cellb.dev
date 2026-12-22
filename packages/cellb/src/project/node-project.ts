@@ -10,7 +10,7 @@ import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Worker as NodeWorker } from "node:worker_threads";
-import { build } from "esbuild";
+import { build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
 import {
   analyzeModule,
@@ -32,6 +32,7 @@ import {
 } from "../bindings/worker-loader.js";
 import { type WorkerDispatch, workerDispatch } from "../core/dispatch-exceptions.js";
 import { ctxExports } from "../core/handles.js";
+import { inIoContext } from "../core/io-context.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
@@ -58,6 +59,7 @@ import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
+  bindsAsyncLocalStorageSnapshot,
   cacheOptionEnabled,
   checkRunnableConfig,
   cloudflareGlobalOf,
@@ -276,6 +278,11 @@ export async function bundleWorker(
     navigator?: { global: boolean; language: boolean };
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
+    /**
+     * `bind_asynclocalstorage_snapshot_to_request` (bindsAsyncLocalStorageSnapshot): the bundle's
+     * `node:async_hooks` is Node's with workerd's request binding (request-bound-async-hooks.ts).
+     */
+    bindAsyncLocalStorageSnapshot?: boolean;
     /**
      * The Worker's listener exceptions (core/dispatch-exceptions.ts): the bundle's global scope,
      * shared with the Worker's runtime (`CellRuntimeOptions.dispatch`). Default: one of its own
@@ -497,18 +504,22 @@ export async function bundleWorker(
               contents: MODULE_OVERLAY,
               loader: "js",
             }));
+            if (opts.bindAsyncLocalStorageSnapshot)
+              requestBoundAsyncHooks(b, /^(node:)?async_hooks$/);
             b.onResolve({ filter: /^node:/ }, (a) => ({ path: a.path, external: true }));
             // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
             b.onResolve({ filter: nodeBuiltinName }, (a) => ({
               path: `node:${a.path}`,
               external: true,
             }));
-          } else if (opts.nodeAls)
+          } else if (opts.nodeAls) {
             // nodejs_als: workerd's node:async_hooks alone (not its bare name), here Node's.
+            if (opts.bindAsyncLocalStorageSnapshot) requestBoundAsyncHooks(b, /^node:async_hooks$/);
             b.onResolve({ filter: /^node:async_hooks$/ }, (a) => ({
               path: a.path,
               external: true,
             }));
+          }
           b.onResolve({ filter: /^cellb:compat$/ }, () => ({
             path: "compat",
             namespace: "cells-compat",
@@ -601,7 +612,38 @@ export async function bundleWorker(
       moduleRulesPlugin(opts.rules),
     ],
   });
-  return (await import(/* @vite-ignore */ out)) as WorkerModule;
+  // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
+  // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
+  return (await inIoContext(undefined, () => import(/* @vite-ignore */ out))) as WorkerModule;
+}
+
+/**
+ * Takes `filter`'s `node:async_hooks` to Node's own module with workerd's request binding
+ * (`bind_asynclocalstorage_snapshot_to_request`): its `AsyncLocalStorage` and `AsyncResource`
+ * from requestBoundAsyncHooks, the rest as it is; imported or require()d alike.
+ */
+function requestBoundAsyncHooks(b: PluginBuild, filter: RegExp): void {
+  b.onResolve({ filter }, (a) =>
+    a.namespace === "cells-als"
+      ? { path: "node:async_hooks", external: true }
+      : { path: "async_hooks", namespace: "cells-als" },
+  );
+  b.onResolve({ filter: /^cellb:async-hooks$/ }, () => ({
+    path: ownModule(join(import.meta.dirname, "../node-compat"), "request-bound-async-hooks"),
+    external: true,
+  }));
+  b.onLoad({ filter: /.*/, namespace: "cells-als" }, () => ({
+    contents: [
+      'import * as hooks from "node:async_hooks";',
+      'import { requestBoundAsyncHooks } from "cellb:async-hooks";',
+      'export * from "node:async_hooks";',
+      "const own = requestBoundAsyncHooks(hooks);",
+      "export const AsyncLocalStorage = own.AsyncLocalStorage;",
+      "export const AsyncResource = own.AsyncResource;",
+      "export default { ...hooks.default, AsyncLocalStorage, AsyncResource };",
+    ].join("\n"),
+    loader: "js",
+  }));
 }
 
 /** esbuild `define`s that take nodejs_compat_v2's globals away from a bundle (hideNodeGlobals). */
@@ -626,6 +668,7 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
     scope,
     network,
     nodeCompat: nodeCompatModules(own),
+    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
     hideNodeGlobals: !nodeCompatGlobals(own),
     standardBinaryType: ws.standardBinaryType,
     pedanticWpt: ws.pedanticWpt,
@@ -687,6 +730,7 @@ export async function loadNodeProject(
         cloudflare,
         nodeCompat,
         nodeAls,
+        bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(config),
         standardBinaryType,
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),

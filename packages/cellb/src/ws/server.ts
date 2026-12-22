@@ -8,6 +8,7 @@ import {
   workerDispatchOf,
 } from "../core/dispatch-exceptions.js";
 import { cloneValue } from "../core/error-serialization.js";
+import { currentIoContext, type IoContext, inIoContext } from "../core/io-context.js";
 import {
   internalError,
   refusedUrlNow,
@@ -148,7 +149,18 @@ export class CfWebSocket extends ServerWebSocket {
     } catch {
       throw new TypeError("This WebSocket end was handed to a client; it cannot be accepted.");
     }
+    // Its events run in the request that accepted it, as workerd binds an accepted WebSocket to
+    // the current IoContext (core/io-context.ts), not where its frames come from.
+    this.#io = { context: currentIoContext() };
     serverEnds.add(this);
+  }
+
+  /** The I/O context of the request that accepted this end with `accept()`. */
+  #io?: { context: IoContext | undefined };
+
+  /** `run` in the I/O context of the request that accepted this end (as it is, if none did). */
+  #inOwnIoContext<R>(run: () => R): R {
+    return this.#io ? inIoContext(this.#io.context, run) : run();
   }
 
   /**
@@ -258,7 +270,9 @@ export class CfWebSocket extends ServerWebSocket {
    * the dispatch), then the first one fails the end (`#fail`).
    */
   protected override _dispatchMessage(data: string | ArrayBuffer): void {
-    const { error } = dispatchInternally(this, () => super._dispatchMessage(data));
+    const { error } = this.#inOwnIoContext(() =>
+      dispatchInternally(this, () => super._dispatchMessage(data)),
+    );
     if (error) this.#fail(error.value, data);
   }
 
@@ -272,7 +286,7 @@ export class CfWebSocket extends ServerWebSocket {
    * all; without it, the first ends the dispatch and fails the end (an `error` event).
    */
   #dispatchReportOnly(run: () => void): void {
-    const r = dispatchInternally(this, run);
+    const r = this.#inOwnIoContext(() => dispatchInternally(this, run));
     if (r.error && r.policy === "propagate") this.#fail(r.error.value);
   }
 
@@ -304,7 +318,7 @@ export class CfWebSocket extends ServerWebSocket {
       this._wakeDrainWaiters();
     }
     const event = new ErrorEventClass("error", { message: uncaughtMessage(error), error });
-    const r = dispatchInternally(this, () => this.dispatchEvent(event));
+    const r = this.#inOwnIoContext(() => dispatchInternally(this, () => this.dispatchEvent(event)));
     if (r.error && r.policy === "propagate") workerDispatchOf(this).logUncaught(r.error.value);
   }
 
