@@ -15,7 +15,10 @@ const config = (date: string, ...flags: string[]): WranglerConfig => ({
   compatibility_flags: flags,
 });
 
-/** The project's unsupported flags: those CellB reports. */
+/**
+ * The flags CellB reports for a project of the pinned release's date with `flags` (not the lines
+ * about the later-dated flags it always behaves as on, which every such project gets).
+ */
 async function reported(...flags: string[]): Promise<string[]> {
   const p = createProjectRuntime(
     { compatibility_date: "2026-12-17", compatibility_flags: flags },
@@ -23,7 +26,7 @@ async function reported(...flags: string[]): Promise<string[]> {
     { openSql: nodeSqliteOpener(), files: new MemFilesApi() },
   );
   try {
-    return p.unsupported;
+    return p.unsupported.filter((line) => !line.startsWith("compatibility_date: "));
   } finally {
     await p.runtime.close();
   }

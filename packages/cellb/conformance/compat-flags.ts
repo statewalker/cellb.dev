@@ -438,9 +438,9 @@ export const STATUS: Record<string, FlagStatus> = {
   cache_option_enabled: CACHE_MODES,
   kv_direct_binding: UNREAD,
   allow_custom_ports: FL,
-  increase_websocket_message_size: differsAs(
-    "enabled",
-    "CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag).",
+  increase_websocket_message_size: differs(
+    true,
+    "CellB's WebSockets have no message size limit. workerd's limits what a socket receives from the network (an HTTP client's socket through a 101 response, a `new WebSocket()` client's) to 32 MiB (`WEBSOCKET_MAX_MESSAGE_SIZE`; kj's own 1 MiB is overridden), 128 MiB with this experimental flag (`workerd serve --experimental`): the client of a bigger message gets close 1009 `Message is too large: <n> > 33554432`, and the Worker's end an `error` event (`WebSocket protocol error; protocolError.statusCode = 1009; protocolError.description = Message is too large: …`) and a `close` 1006 (`WebSocket disconnected without sending Close frame.`, not clean). The ends of a WebSocketPair, and the sockets between a Worker and its Durable Objects, have no limit in workerd either (`workerd serve` delivers 129 MiB), as in CellB. The network side is `cellb serve`'s wire and the host's `WebSocket`.",
   ),
   internal_writable_stream_abort_clears_queue: standard(
     "`abort()` clears a writable stream's queue at once",
