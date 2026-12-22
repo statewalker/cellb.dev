@@ -13,6 +13,7 @@ import {
   type PackageStore,
 } from "@statewalker/webrun-bundler";
 import { CELLS_GLOBALS_MODULE, cellbHostModule } from "./host-modules.js";
+import { nativeAsyncGenerators } from "./native-async-generators.js";
 import type { ProjectCompiler } from "./source-project.js";
 import { writableGlobalDefines } from "./workers-global-names.js";
 
@@ -76,7 +77,8 @@ export function bundleCompiler(options: BundleCompilerOptions): ProjectCompiler 
         // the operator): bundling must not rename them, as in `cellb build`.
         esbuildOptions: { keepNames: true },
       });
-      return { code: { bundle: code } };
+      // Its lowered async generators' objects as workerd's (native-async-generators.ts).
+      return { code: { bundle: nativeAsyncGenerators(code) } };
     },
   };
 }

@@ -1,0 +1,6 @@
+{
+  "name": "wd-loader-modules",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "worker_loaders": [{ "binding": "LOADER" }]
+}

@@ -1,0 +1,95 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /meta/new",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cloudflare": "[object Cloudflare]",
+        "flags": {
+          "new_module_registry": true,
+          "nodejs_compat": true,
+          "export_commonjs_default": true,
+          "set_tostring_tag": true
+        },
+        "main": {
+          "prototype": null,
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "values": {
+            "main": true,
+            "url": "file:///bundle/main.js",
+            "filename": "/bundle/main.js",
+            "dirname": "/bundle",
+            "resolve": "function"
+          },
+          "resolved": "file:///bundle/x.js"
+        },
+        "other": {
+          "prototype": null,
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "values": {
+            "main": false,
+            "url": "file:///bundle/lib/other.js",
+            "filename": "/bundle/lib/other.js",
+            "dirname": "/bundle/lib",
+            "resolve": "function"
+          },
+          "resolved": "file:///bundle/lib/x.js"
+        }
+      }
+    },
+    {
+      "request": "GET /meta/legacy",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cloudflare": "[object Cloudflare]",
+        "flags": {
+          "new_module_registry": false,
+          "nodejs_compat": true,
+          "export_commonjs_default": true,
+          "set_tostring_tag": true
+        },
+        "main": {
+          "prototype": null,
+          "keys": [],
+          "values": {},
+          "resolved": null
+        },
+        "other": {
+          "prototype": null,
+          "keys": [],
+          "values": {},
+          "resolved": null
+        }
+      }
+    },
+    {
+      "request": "GET /meta/old",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cloudflare": "[object Object]",
+        "flags": {
+          "new_module_registry": false,
+          "nodejs_compat": false,
+          "export_commonjs_default": false,
+          "set_tostring_tag": false
+        },
+        "main": {
+          "prototype": null,
+          "keys": [],
+          "values": {},
+          "resolved": null
+        },
+        "other": {
+          "prototype": null,
+          "keys": [],
+          "values": {},
+          "resolved": null
+        }
+      }
+    }
+  ]
+}

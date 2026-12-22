@@ -246,14 +246,14 @@ function parseRange(header: string): Range {
 
 /** local.rs `Local`: the store in the directory `root` of `files`. */
 export class LocalBucketStore implements BucketStore {
-  /** `Local::locked`: excludes every store over `root`, in this process and others (store-lock.ts). */
-  readonly locked: Locked;
   readonly files: FilesApi;
   readonly root: string;
   /** The least size of a part but the last, at completion. */
   readonly minPart: number;
   /** Runs before the store is first used (a migration of an older layout). */
   readonly prepare?: (store: LocalBucketStore) => Promise<void>;
+  /** `Local::locked`: excludes every store over `root`, in this process and others (store-lock.ts). */
+  readonly locked: Locked;
   #ready: Promise<void> | undefined;
 
   constructor(

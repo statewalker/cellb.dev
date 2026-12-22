@@ -10,7 +10,11 @@ import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
 import { nodeCompatGlobals } from "../project/compat-flags.js";
-import { ownSiteGlobals, workersHostRegistry } from "../project/site-loader.js";
+import {
+  installLoadedSiteGlobals,
+  ownSiteGlobals,
+  workersHostRegistry,
+} from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
 import { routeFunctionImports } from "./function-imports.js";
@@ -101,10 +105,21 @@ async function nodeGlobalsOf(
  */
 async function siteGlobalsOf(load: {
   consoleId: string;
+  mainModule: string;
+  moduleBase: string;
+  moduleNames: string[];
   compatibilityDate?: string;
   compatibilityFlags?: string[];
 }): Promise<void> {
   await nodeGlobalsOf(load);
+  // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559): the site maps the
+  // loaded modules' to these; this realm's `Cloudflare` is that one too.
+  installLoadedSiteGlobals(load.consoleId, load, {
+    names: load.moduleNames,
+    base: load.moduleBase,
+  });
+  const g = globalThis as Record<string, any>;
+  g.Cloudflare = g.__cellsLoadedCloudflares[load.consoleId];
   await ownSiteGlobals(load.consoleId, load, (input, init) => globalThis.fetch(input, init));
 }
 
@@ -135,11 +150,10 @@ serveIsolate(
       compatibilityFlags: load.compatibilityFlags,
     };
     await nodeGlobalsOf(code);
-    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, { functionImports: true })(
-      "isolate",
-      code,
-      (level, args) => logs(level, args),
-    );
+    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, {
+      functionImports: true,
+      ownRealm: true,
+    })("isolate", code, (level, args) => logs(level, args));
   },
   {
     patchConsole: false,

@@ -1,0 +1,8 @@
+{
+  // A new project: the new module registry by date (2026-11-17). A computed `import()` of anything
+  // but the one module workerd serve makes of it, or a built-in, rejects with
+  // `Module not found: <URL>` (statewalker/cellb.dev#557).
+  "name": "modules-dynamic-import",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

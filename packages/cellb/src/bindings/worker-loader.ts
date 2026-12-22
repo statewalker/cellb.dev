@@ -16,8 +16,9 @@ import {
   enhancedErrorSerialization,
   requestPolicyOf,
 } from "../project/compat-flags.js";
+import { compileCompatibilityFlags } from "../project/compatibility-flags.js";
 import { fetcherUnder, type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
-import { commonJsModule } from "./cjs-module.js";
+import { type CommonJsRequire, commonJsModule, requirePolicyOf } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
 const DYNAMIC_ENTRYPOINT =
@@ -115,12 +116,14 @@ function base64(bytes: BufferSource): string {
 /**
  * One `WorkerCode.modules` entry as ES module source; text and JSON become a default export,
  * data bytes an `ArrayBuffer`, wasm bytes a compiled `WebAssembly.Module`, and a CommonJS
- * module's `module.exports` the default export. `name` names a CommonJS module in stack traces.
+ * module's `module.exports` the default export. `name` names a CommonJS module in stack traces;
+ * `names` and `require` (commonJsRequireOf) are the code's modules and what its `require()` does.
  */
 export function moduleText(
   entry: WorkerCode["modules"][string],
   name = "module.cjs",
   names?: ReadonlySet<string>,
+  require?: CommonJsRequire,
 ): string {
   if (typeof entry === "string") return entry;
   const m = (entry instanceof WebAssembly.Module ? { wasm: entry } : entry) as {
@@ -132,7 +135,7 @@ export function moduleText(
     data?: BufferSource;
     wasm?: BufferSource | WebAssembly.Module;
   };
-  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names);
+  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names, { require });
   if (m.wasm instanceof WebAssembly.Module)
     return `export default globalThis.${WASM_TABLE}[${JSON.stringify(wasmModuleKey(m.wasm))}];`;
   if (m.wasm)
@@ -250,6 +253,29 @@ export function loadedCompat(code: WorkerCode): CompatConfig {
   return {
     compatibility_date: code.compatibilityDate,
     compatibility_flags: code.compatibilityFlags,
+  };
+}
+
+/**
+ * What `require()` in the CommonJS modules of `code` does, as on workerd: by the code's own
+ * compatibility date and flags, and whether each module it requires is an ES module (a string
+ * or `{ js }` entry; `{ cjs }`, text, JSON, data and wasm modules are not).
+ */
+export function commonJsRequireOf(code: WorkerCode): CommonJsRequire {
+  const esModules = new Set<string>();
+  for (const [name, m] of Object.entries(code.modules))
+    if (
+      typeof m === "string" ||
+      (typeof m === "object" &&
+        !(m instanceof WebAssembly.Module) &&
+        ("js" in m || "esModule" in m))
+    )
+      esModules.add(name);
+  return {
+    policy: requirePolicyOf(
+      compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags),
+    ),
+    esModules,
   };
 }
 

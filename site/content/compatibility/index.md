@@ -9,24 +9,27 @@ CellB's reference ([why](/compatibility/workerd-is-the-reference/)): CellB store
 format, joins its clusters, and replays the answers of the real `workerd serve`. It also runs
 Workers projects unchanged.
 
-- **152 / 156**: same answers as `workerd serve`;
-- **177**: recorded scenarios;
+- **162 / 168**: same answers as `workerd serve`;
+- **194**: recorded scenarios;
 - **2**: hosts replayed, Node and Chromium;
-- **4**: known gaps (scenarios CellB does not pass yet).
+- **7**: known gaps (scenarios CellB does not pass yet).
 
-`workerd serve` records answers for 156 scenarios, and CellB matches 152 of them. Two of the other
-four need what plain JavaScript cannot give: workerd's patched SQLite (`wd-sql-default`) and
+`workerd serve` records answers for 168 scenarios, and CellB matches 162 of them. Two of the other
+six need what plain JavaScript cannot give: workerd's patched SQLite (`wd-sql-default`) and
 holding the reactions of a `new Promise()` settled by another request
 (`do-cross-request-promises-executor`). The third is `TRACE`, which workerd's `Request` takes and
 the host's, which CellB's is built on, refuses (`request-flags-trace`). The fourth is a
 header name above U+007F, or an empty one, which workerd's `Headers` take and the host's refuse
-(`headers-text-names`).
-21 more cannot be recorded by `workerd serve`: 20 need a field its `wrangler.jsonc` cannot express
-(`services`, `worker_loaders`), and the same workerd records them through Miniflare, and CellB
-matches 20 of them. Only `vectordb`, whose SQL needs sqlite-vec, which workerd lacks, is still
-judged by celld.
-The [matrix](/compatibility/workerd-matrix/) lists every scenario. 4 scenarios are
-known differences, listed on [Known gaps](/compatibility/gaps/). All 177 recorded scenarios are
+(`headers-text-names`). Two more are what Worker code does at global scope: CellB gives
+random values there (`modules-global-scope-random`), where workerd refuses them, and its `env`
+holds no bindings there yet (`modules-global-scope-bindings`).
+26 more cannot be recorded by `workerd serve`: 25 need a field its `wrangler.jsonc` cannot express
+(`services`, `worker_loaders`), and the same workerd records them
+through Miniflare, and CellB matches 24 of them. The other is a `node:*` module imported by loaded
+code in a Node isolate or a browser, which CellB lacks (`wd-loader-import-node`). Only `vectordb`,
+whose SQL needs sqlite-vec, which workerd lacks, is still judged by celld.
+The [matrix](/compatibility/workerd-matrix/) lists every scenario. 7 scenarios are
+known differences, listed on [Known gaps](/compatibility/gaps/). All 194 recorded scenarios are
 replayed in Node on every pull request and in Chromium. How the recorded answers are judged is in
 [Conformance](/compatibility/conformance/).
 
@@ -41,7 +44,7 @@ to the recorded ones.
 
 | Feature | workerd serve | CellB (Node / Chromium) | CellB vs workerd | How CellB is checked |
 |---|---|---|---|---|
-| Workers (stateless handlers) | yes | yes | 57 of 59 alike; 5 of 5 alike through Miniflare | [hello](/compatibility/conformance/hello/), [fetcher-redirects](/compatibility/conformance/fetcher-redirects/), [fetcher-crossing](/compatibility/conformance/fetcher-crossing/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
+| Workers (stateless handlers) | yes | yes | 67 of 71 alike; 9 of 10 alike through Miniflare | [hello](/compatibility/conformance/hello/), [fetcher-redirects](/compatibility/conformance/fetcher-redirects/), [fetcher-crossing](/compatibility/conformance/fetcher-crossing/), [webapi](/compatibility/conformance/webapi/), [router](/compatibility/conformance/router/), [body](/compatibility/conformance/body/) |
 | Compatibility flags | yes: a project's date and flags, compiled by workerd | yes: compiled as workerd compiles them; 29 of workerd's 218 flags honoured both ways, each other one marked in the [matrix](/compatibility/workerd-matrix/#compatibility-flags) | 11 of 11 alike | [compat-dated](/compatibility/conformance/compat-dated/), [compat-early](/compatibility/conformance/compat-early/), [compat-early-on](/compatibility/conformance/compat-early-on/) |
 | Node.js compatibility | yes: `nodejs_compat` | yes: `node:*` modules, `Buffer` and `process`, AsyncLocalStorage | 4 of 4 alike | [node-compat](/compatibility/conformance/node-compat/), [wd-als](/compatibility/conformance/wd-als/), [als-snapshot](/compatibility/conformance/als-snapshot/) |
 | HTMLRewriter | yes | yes (lol-html, the parser workerd uses, compiled to WebAssembly) | 2 of 2 alike | [html-rewriter](/compatibility/conformance/html-rewriter/), [html-rewriter-async](/compatibility/conformance/html-rewriter-async/) |

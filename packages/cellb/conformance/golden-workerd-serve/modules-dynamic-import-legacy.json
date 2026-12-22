@@ -1,0 +1,103 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /import",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "./missing.js": {
+          "error": "Error: No such module \"missing.js\"."
+        },
+        "./lib/other.js": {
+          "error": "Error: No such module \"lib/other.js\"."
+        },
+        "./index.js": {
+          "keys": ["default"]
+        },
+        "/abs.js": {
+          "error": "Error: No such module \"abs.js\"."
+        },
+        "../up.js": {
+          "error": "Error: No such module \"../up.js\""
+        },
+        "lodash": {
+          "error": "Error: No such module \"lodash\"."
+        },
+        "lodash/fp": {
+          "error": "Error: No such module \"lodash/fp\"."
+        },
+        "nope": {
+          "error": "Error: No such module \"nope\"."
+        },
+        "node:nope": {
+          "error": "Error: No such module \"node:nope\"."
+        },
+        "cloudflare:nope": {
+          "error": "Error: No such module \"cloudflare:nope\"."
+        },
+        "workerd:nope": {
+          "error": "Error: No such module \"workerd:nope\"."
+        },
+        "https://example.com/x.js": {
+          "error": "Error: No such module \"https:/example.com/x.js\"."
+        },
+        "file:///bundle/index.js": {
+          "error": "Error: No such module \"file:/bundle/index.js\"."
+        },
+        "file:///bundle/missing.js": {
+          "error": "Error: No such module \"file:/bundle/missing.js\"."
+        },
+        "": {
+          "error": "Error: No such module \".\"."
+        },
+        "./a.js?x#y": {
+          "error": "Error: No such module \"a.js?x#y\"."
+        },
+        "./a b.js": {
+          "error": "Error: No such module \"a b.js\"."
+        },
+        "./lib/../a.js": {
+          "error": "Error: No such module \"a.js\"."
+        },
+        "./lib/../../a.js": {
+          "error": "Error: No such module \"./lib/../../a.js\""
+        },
+        "data:text/javascript,export default 1": {
+          "error": "Error: No such module \"data:text/javascript,export default 1\"."
+        },
+        "http://[": {
+          "error": "Error: No such module \"http:/[\"."
+        },
+        "symbol": {
+          "error": "TypeError: Cannot convert a Symbol value to a string"
+        },
+        "object": {
+          "keys": ["default"]
+        },
+        "sync": "rejected",
+        "other": 1
+      }
+    },
+    {
+      "request": "GET /builtins",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "node:path": {
+          "join": "function"
+        },
+        "path": {
+          "join": "function"
+        },
+        "cloudflare:workers": {
+          "DurableObject": "function"
+        },
+        "same": {
+          "node:path": true,
+          "cloudflare:workers": true
+        }
+      }
+    }
+  ]
+}

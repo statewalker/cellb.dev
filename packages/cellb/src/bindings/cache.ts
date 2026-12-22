@@ -22,6 +22,7 @@
  * service (a Worker Loader's) gets workerd's `No Cache was configured`.
  */
 
+import { GLOBAL_SCOPE_MESSAGE } from "../core/io-context.js";
 import { isWorkerStream, sentBody } from "../ws/body-chunks.js";
 import { bodyCodingOf, bytesOf, decodedOnRead, encoded } from "../ws/body-codings.js";
 import { bodyLength, noteBodyLength, noteProxiedBody, WHOLE } from "../ws/body-length.js";
@@ -48,8 +49,7 @@ const HostRequest = globalThis.Request;
 const HostResponse = globalThis.Response;
 const HostHeaders = globalThis.Headers;
 
-const DISALLOWED =
-  "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/";
+const DISALLOWED = GLOBAL_SCOPE_MESSAGE;
 const ILLEGAL_INVOCATION =
   "Illegal invocation: function called with incorrect `this` reference. See https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors for details.";
 
