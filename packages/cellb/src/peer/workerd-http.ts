@@ -7,7 +7,7 @@ import {
   type Gzip,
   constants as zlibConstants,
 } from "node:zlib";
-import { encoded, encodedSourceOf } from "../ws/body-codings.js";
+import { encodedSourceOf, encodedStream } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
 import {
@@ -236,7 +236,7 @@ export async function sendAnswer(
     ? body
     : isEventStream(contentType)
       ? flushedEncodedBody(body, encoding)
-      : encodedBody(body, encoding);
+      : encodedStream(body, encoding);
   await pump(sent, res, length);
 }
 
@@ -372,38 +372,6 @@ function flushedEncodedBody(
     cancel(reason) {
       void reader.cancel(reason).catch(() => {});
       codec?.destroy();
-    },
-  });
-}
-
-/**
- * `body` compressed as workerd's server compresses it (the Cache API's encoder); cancelling it
- * cancels the body, and a chunk that is not bytes fails it.
- */
-function encodedBody(body: ReadableStream, encoding: "gzip" | "br"): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  const out = encoded(
-    {
-      async next() {
-        const r = await reader.read();
-        return r.done ? { done: true, value: undefined } : { done: false, value: bytesOf(r.value) };
-      },
-      async return() {
-        await reader.cancel().catch(() => {});
-        return { done: true, value: undefined };
-      },
-    },
-    encoding,
-  );
-  return new ReadableStream<Uint8Array>({
-    async pull(ctl) {
-      const r = await out.next();
-      if (r.done) ctl.close();
-      else ctl.enqueue(r.value);
-    },
-    cancel(reason) {
-      void reader.cancel(reason).catch(() => {});
-      void out.return(undefined).catch(() => {});
     },
   });
 }

@@ -18,7 +18,7 @@
 //   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545);
 //   - a body goes encoded as its Content-Encoding says (statewalker/cellb.dev#544).
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as netServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -35,8 +35,49 @@ const bin =
     ? workerdBinary
     : (workerdBinary as unknown as { default: string }).default;
 
+/**
+ * A Worker Loader's code (statewalker/cellb.dev#574): bytes it gzipped itself with
+ * `encodeBody: "manual"`, a text its server encodes, and a plain text; the first also as an RPC
+ * method's result.
+ */
+const LOADED_WIRE = `import { WorkerEntrypoint } from "cloudflare:workers";
+
+const gzManual = async () => {
+  const gzipped = await new Response(
+    new Blob(["hello, loaded\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
+  ).arrayBuffer();
+  return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+};
+
+export class Api extends WorkerEntrypoint {
+  gzManual() {
+    return gzManual();
+  }
+}
+
+export default {
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/gz-manual") return gzManual();
+    if (path === "/gz")
+      return new Response("hello, loaded\\n", { headers: { "content-encoding": "gzip" } });
+    if (path === "/own-headers")
+      return new Response("hello, loaded\\n", {
+        headers: { "content-encoding": "gzip", "x-cellb-body": "length=1;coded", "x-cellb-body-x": "y" },
+      });
+    return new Response("hello, loaded\\n");
+  },
+};`;
+
 const WORKER = `import { DurableObject } from "cloudflare:workers";
 
+const LOADED = ${JSON.stringify(LOADED_WIRE)};
+const loaded = (env) =>
+  env.LOADER.get("wire", () => ({
+    compatibilityDate: "2026-01-01",
+    mainModule: "w.js",
+    modules: { "w.js": LOADED },
+  }));
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const contexts = new WeakMap();
 let canceled = 0;
@@ -140,6 +181,8 @@ async function route(url, req, env) {
       );
     case "/blob":
       return new Response(new Blob(["blob\\n"]));
+    case "/blob-stream":
+      return new Response(new Blob(["bstream\\n"]).stream());
     case "/form":
       return new Response(new URLSearchParams("a=1&b=2"));
     case "/s404":
@@ -243,6 +286,27 @@ async function route(url, req, env) {
       return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
         new Request("http://o" + url.searchParams.get("p"), req),
       );
+    case "/object-as-sent":
+      // A Durable Object's answer asked for as it is sent (statewalker/cellb.dev#608).
+      return env.OBJ.getByName("a").fetch("http://o" + url.searchParams.get("p"), {
+        encodeResponseBody: "manual",
+      });
+    case "/loader":
+    case "/loader-read": {
+      // A Worker Loader's code's answer, passed on or read as text (statewalker/cellb.dev#574).
+      const r = await loaded(env)
+        .getEntrypoint()
+        .fetch("http://l" + url.searchParams.get("p"));
+      return url.pathname === "/loader" ? r : new Response(await r.text());
+    }
+    case "/loader-rpc":
+    case "/loader-rpc-bytes": {
+      // An RPC method's answer: passed on, or how many bytes it reads as.
+      const r = await loaded(env).getEntrypoint("Api").gzManual();
+      return url.pathname === "/loader-rpc"
+        ? r
+        : new Response(String((await r.arrayBuffer()).byteLength));
+    }
     case "/object-read": {
       // A Durable Object's answer read through its stub, as text.
       const r = await env.OBJ.getByName("a").fetch(new Request("http://o" + url.searchParams.get("p")));
@@ -324,6 +388,18 @@ async function route(url, req, env) {
         new Blob(["hello, manual\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
       ).arrayBuffer();
       return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+    }
+    case "/cache-gz": {
+      // A gzip answer put in the cache, which stores it compressed, and matched
+      // (statewalker/cellb.dev#607).
+      const key = "http://cache.test/gz?" + url.searchParams.get("k");
+      await caches.default.put(
+        key,
+        new Response("hello, cached\\n", {
+          headers: { "content-encoding": "gzip", "cache-control": "max-age=3600" },
+        }),
+      );
+      return (await caches.default.match(key)) ?? new Response("missed\\n", { status: 500 });
     }
     case "/ws-headers": {
       // A 101 with the subprotocol the Worker chose and headers of its own.
@@ -425,6 +501,7 @@ const WRANGLER = {
   compatibility_date: "2026-01-01",
   durable_objects: { bindings: [{ name: "OBJ", class_name: "Obj" }] },
   migrations: [{ tag: "v1", new_sqlite_classes: ["Obj"] }],
+  worker_loaders: [{ binding: "LOADER" }],
 };
 
 /** The same Worker for `workerd serve`, which may reach the test's origin on 127.0.0.1. */
@@ -436,6 +513,7 @@ const config :Workerd.Config = (
   services = [
     (name = "main", worker = .mainWorker),
     (name = "net", network = (allow = ["public", "private", "local"])),
+    (name = "cache", cache = (path = "cache")),
   ],
   sockets = [ ( name = "http", address = "127.0.0.1:${port}", http = (), service = "main" ) ],
 );
@@ -444,7 +522,8 @@ const mainWorker :Workerd.Worker = (
   compatibilityDate = "2026-01-01",
   compatibilityFlags = [${flags.map((f) => JSON.stringify(f)).join(", ")}],
   globalOutbound = "net",
-  bindings = [ (name = "OBJ", durableObjectNamespace = "Obj") ],
+  cacheApiOutbound = "cache",
+  bindings = [ (name = "OBJ", durableObjectNamespace = "Obj"), (name = "LOADER", workerLoader = ()) ],
   durableObjectNamespaces = [ (className = "Obj", uniqueKey = "obj-key", enableSql = true) ],
   durableObjectStorage = (inMemory = void),
 );
@@ -484,8 +563,9 @@ async function startWorkerd(flags: string[] = []): Promise<{
   const dir = project(flags);
   const port = await freePort();
   writeFileSync(join(dir, "config.capnp"), capnp(port, flags));
-  const args = ["serve", "config.capnp", ...(flags.length ? ["--experimental"] : [])];
-  const proc: ChildProcess = spawn(bin, args, {
+  // The Cache API's directory (workerd's `cache` service, experimental).
+  mkdirSync(join(dir, "cache"));
+  const proc: ChildProcess = spawn(bin, ["serve", "--experimental", "config.capnp"], {
     cwd: dir,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -813,6 +893,8 @@ function cases(): Case[] {
       headOnly("content-length: 7", "content-type: application/json"),
     ),
     ...answerKinds("/blob", length(5, "blob\n"), headOnly("content-length: 5")),
+    // A Blob's stream knows its length, as workerd's (statewalker/cellb.dev#604).
+    ...answerKinds("/blob-stream", length(8, "bstream\n"), headOnly("content-length: 8")),
     ...answerKinds("/form", length(7, "a=1&b=2", form), headOnly("content-length: 7", form)),
     ...answerKinds(
       "/s404",
@@ -1342,6 +1424,124 @@ describe("P544 a body goes encoded as its Content-Encoding says, as workerd serv
         framing: "length",
         headers: ["content-length: 14", plain + ";charset=UTF-8"],
         body: "hello, manual\n",
+      },
+    ],
+    // From a Worker Loader's code, whose isolate is another realm in CellB
+    // (statewalker/cellb.dev#574): as through a Durable Object's stub.
+    [
+      "gzip, encodeBody manual, a Worker Loader's code",
+      ["GET", "/loader?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, loaded\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual, read from a Worker Loader's code",
+      ["GET", "/loader-read?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-length: 14", plain + ";charset=UTF-8"],
+        body: "hello, loaded\n",
+      },
+    ],
+    [
+      "gzip, a Worker Loader's code's text",
+      ["GET", "/loader?p=/gz"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain + ";charset=UTF-8", chunked],
+        body: "hello, loaded\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual, an RPC method of a Worker Loader's code",
+      ["GET", "/loader-rpc"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, loaded\n",
+      },
+    ],
+    [
+      "encodeBody manual, an RPC method's answer reads as its bytes",
+      ["GET", "/loader-rpc-bytes"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-length: 2", plain + ";charset=UTF-8"],
+        body: "34",
+      },
+    ],
+    [
+      "a Worker Loader's code's own headers named as CellB's isolate port's",
+      ["GET", "/loader?p=/own-headers"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: [
+          "content-encoding: gzip",
+          plain + ";charset=UTF-8",
+          chunked,
+          "x-cellb-body-x: y",
+          "x-cellb-body: length=1;coded",
+        ],
+        body: "hello, loaded\n",
+      },
+    ],
+    [
+      "a Worker Loader's code's plain text keeps its length",
+      ["GET", "/loader?p=/text"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-length: 14", plain + ";charset=UTF-8"],
+        body: "hello, loaded\n",
+      },
+    ],
+    // Asked for as it is sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608): the
+    // caller's answer is the bytes as the far side sent them, which its server sends as they are.
+    [
+      "gzip, asked for as it is sent through a Durable Object's stub",
+      ["GET", "/object-as-sent?p=/gz"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual, asked for as it is sent through a Durable Object's stub",
+      ["GET", "/object-as-sent?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, manual\n",
+      },
+    ],
+    // The cache stores a gzip answer compressed; its match reads decoded, and the server sends the
+    // stored bytes as they are, with their length (statewalker/cellb.dev#607).
+    [
+      "gzip, a cache's match",
+      ["GET", "/cache-gz?k=1"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: [
+          "cache-control: max-age=3600",
+          "cf-cache-status: HIT",
+          "content-encoding: gzip",
+          "content-length: 34",
+          plain + ";charset=UTF-8",
+        ],
+        body: "hello, cached\n",
       },
     ],
     [

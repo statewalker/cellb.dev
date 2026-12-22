@@ -1,0 +1,36 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /text-bytes",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "high put": {
+          "resolved": "undefined"
+        },
+        "high": {
+          "length": "5",
+          "type": "text/plain;charset=UTF-8",
+          "hex": "61 ed a0 80 62"
+        },
+        "low put": {
+          "resolved": "undefined"
+        },
+        "low": {
+          "length": "3",
+          "type": "text/plain;charset=UTF-8",
+          "hex": "ed b0 80"
+        },
+        "pair put": {
+          "resolved": "undefined"
+        },
+        "pair": {
+          "length": "4",
+          "type": "text/plain;charset=UTF-8",
+          "hex": "f0 9f 98 80"
+        }
+      }
+    }
+  ]
+}

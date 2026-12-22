@@ -1,0 +1,28 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /chunks",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "strings put": {
+          "resolved": "undefined"
+        },
+        "strings": "61 62 63 ef bf bd 64",
+        "buffers put": {
+          "resolved": "undefined"
+        },
+        "buffers": "61 62 63 64",
+        "numberMid put": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Draining read encountered a value that cannot be converted to bytes",
+            "type": "TypeError"
+          }
+        },
+        "numberMid": "miss"
+      }
+    }
+  ]
+}

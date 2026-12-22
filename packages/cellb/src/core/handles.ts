@@ -1,18 +1,29 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
+import type { RequestSignalFlags } from "../ws/request-signal.js";
 import {
+  FETCH_UNDER,
+  type FetchUnder,
   fetchThrough,
   type RedirectPolicy,
   receivedRequest,
   rpcCopy,
 } from "../ws/workers-fetch.js";
+import { calledRequest } from "./closing-signal.js";
 import {
   asExecutionContext,
   isRpcTarget,
   isWorkerEntrypoint,
   isWorkflowEntrypoint,
 } from "./durable-object.js";
-import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
+import {
+  isDomException,
+  isNativeError,
+  rpcError,
+  type ThrownAcrossRpcOptions,
+  thrownAcrossRpc,
+} from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
+import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
 
 export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
@@ -73,6 +84,11 @@ export interface HostedFacets {
   fetch(parentKey: string, name: string, cls: ClassHandle, req: Request): Promise<Response>;
   abort(parentKey: string, name: string, reason?: unknown): Promise<void>;
   delete(parentKey: string, name: string): Promise<void>;
+  /**
+   * The facet's next class runs in the caller's realm: its instance here goes and its database
+   * closes (after an abort's settling), so the caller's realm opens it alone.
+   */
+  close(parentKey: string, name: string): Promise<void>;
 }
 
 /** A Durable Object class that runs in an isolate: its instances and storage live there. */
@@ -271,8 +287,30 @@ export type Pipe = (path: string[], args: unknown[]) => unknown;
 export const RPC_PROMISE = Symbol.for("cellb.rpc-promise");
 /** Carried by a stub's method property (workerd's `instanceof RpcProperty`). */
 export const RPC_PROPERTY = Symbol.for("cellb.rpc-property");
-/** Answered `true` by a service binding's stub (workerd's `instanceof ServiceStub`). */
+/**
+ * Answered `true` by a service binding's stub and a Durable Object's (workerd's `instanceof
+ * ServiceStub`: both are `Fetcher`s).
+ */
 export const SERVICE_STUB = Symbol.for("cellb.service-stub");
+
+/**
+ * workerd's `Fetcher` (api/http.h), `ServiceStub` of `cloudflare:workers`: not constructible, and
+ * `instanceof` answers for what is one of cellb's (`SERVICE_STUB`). A Durable Object's stub
+ * inherits from its prototype (core/namespace.ts), as workerd's `DurableObject` stub type does.
+ */
+export const Fetcher = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  Fetcher: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { new (): never; prototype: object };
+resourceType(Fetcher, "Fetcher");
+Object.defineProperty(Fetcher, Symbol.hasInstance, {
+  value: (v: unknown): boolean =>
+    v != null &&
+    (typeof v === "object" || typeof v === "function") &&
+    (v as Record<symbol, unknown>)[SERVICE_STUB] === true,
+});
 
 /**
  * workerd's RpcPromise: what a call on a stub returns. It is awaited as a promise, and used
@@ -316,12 +354,25 @@ export function rpcCall(call: () => unknown, map?: (v: unknown) => unknown): any
   return rpcPromise(map ? result.then(map) : result, (path, args) => pipeTo(r, path, args));
 }
 
-/** Calls `path` of `r` (a value, a promise of one, or an RpcPromise) with `args`. */
-export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
+/**
+ * Calls `path` of `r` (a value, a promise of one, or an RpcPromise) with `args`. With `caller`,
+ * the request policy of the code that calls, a Fetcher's `fetch` reads that policy
+ * (`FETCH_UNDER`): workerd's Fetcher follows the calling isolate's flags.
+ */
+export function pipeTo(
+  r: unknown,
+  path: string[],
+  args: unknown[],
+  caller?: RedirectPolicy,
+): unknown {
   const callAt = (v: any) => {
     if (!path.length) return v(...args);
     const receiver = path.slice(0, -1).reduce((o, k) => o[k], v);
-    return receiver[path[path.length - 1]](...args);
+    const name = path[path.length - 1];
+    const under = caller && name === "fetch" ? receiver?.[FETCH_UNDER] : undefined;
+    if (typeof under === "function")
+      return (under as FetchUnder)(caller)(...(args as Parameters<typeof fetch>));
+    return receiver[name](...args);
   };
   return (r as Record<symbol, unknown>)?.[RPC_PROMISE]
     ? callAt(r)
@@ -377,7 +428,7 @@ function inRealm(v: object, enhanced = false, receiver = enhanced): unknown {
 export function crossedError(
   e: unknown,
   enhanced = false,
-  extra?: { durableObjectId?: string; inEveryMode?: boolean },
+  extra?: ThrownAcrossRpcOptions,
 ): unknown {
   return thrownAcrossRpc(e, enhanced, (x) => cross(x, undefined, undefined, enhanced), extra);
 }
@@ -402,6 +453,10 @@ export function asyncStub(
       get(_t, prop) {
         if (prop === STUB) return true;
         if (prop === SERVICE_STUB) return service;
+        // Its `fetch` under another caller's flags (loaded code's, statewalker/cellb.dev#609).
+        if (prop === FETCH_UNDER)
+          return ((policy) => (input, init) =>
+            fetchThrough(input, init, fetch, policy)) as FetchUnder;
         if (prop === "then" || typeof prop === "symbol") return undefined;
         // workerd's `stub.dup()`: in one realm, a stub holds nothing to release, so it is itself.
         if (prop === "dup") return () => stub;
@@ -491,9 +546,11 @@ function handlerArgs(fn: Function, method: string, args: unknown[], env: unknown
  * as workerd creates one per request; `ctx.props` carries copied startup properties. Methods
  * of a plain object receive `(arg, env, ctx)`, as its `fetch` receives `(request, env, ctx)`.
  * Calls are checked as workerd checks them, and the request a `fetch` handler gets has immutable
- * headers, as an incoming request's. Its `fetch` follows redirects under `redirects`, the
- * caller's compatibility flags. `modes`: the error serialization of the caller (the arguments)
- * and of the entrypoint's Worker (its results and what it throws).
+ * headers, as an incoming request's, and a signal of its own by the entrypoint's Worker's flags
+ * (`requestSignal`, `calledRequest`): workerd gives every request an entrypoint receives one. Its
+ * `fetch` follows redirects under `redirects`, the caller's compatibility flags. `modes`: the
+ * error serialization of the caller (the arguments) and of the entrypoint's Worker (its results
+ * and what it throws).
  */
 export function entrypointStub(
   target: unknown,
@@ -502,6 +559,7 @@ export function entrypointStub(
   exports?: unknown,
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
+  requestSignal?: RequestSignalFlags,
 ): Record<string, any> {
   const { results: thrownMode } = errorModes(modes);
   const ctxOf = () =>
@@ -551,10 +609,12 @@ export function entrypointStub(
         const instance = make();
         if (typeof instance?.fetch !== "function")
           throw new Error("Handler does not export a fetch() function.");
+        // A facade of another realm's entrypoint gives the request there (isolate/host.ts).
         if (forwards) return await instance.fetch(req, env, ctxOf());
+        const received = receivedRequest(calledRequest(req, requestSignal));
         return await (typeof target === "function"
-          ? instance.fetch(receivedRequest(req))
-          : instance.fetch(receivedRequest(req), env, ctxOf()));
+          ? instance.fetch(received)
+          : instance.fetch(received, env, ctxOf()));
       } catch (e) {
         return crossing(e);
       }
@@ -603,7 +663,8 @@ const LOOPBACK =
  * order (server/bindings.rs's loopback_globals): the default entrypoint, the objects, the
  * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
  * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
- * compatibility flags (`redirects`), and its errors cross in the Worker's mode (`modes`).
+ * compatibility flags (`redirects`), the request it receives has the signal the Worker's flags
+ * make (`requestSignal`), and its errors cross in the Worker's mode (`modes`).
  */
 export function ctxExports(
   worker: Record<string, unknown>,
@@ -611,11 +672,12 @@ export function ctxExports(
   workflows: Record<string, unknown> = {},
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
+  requestSignal?: RequestSignalFlags,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
-      const stub = entrypointStub(value, env, o.props, exports, redirects, modes);
+      const stub = entrypointStub(value, env, o.props, exports, redirects, modes, requestSignal);
       return new Proxy(stub, {
         get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });

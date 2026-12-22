@@ -11,8 +11,12 @@ import {
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
-import { type CompatConfig, enhancedErrorSerialization } from "../project/compat-flags.js";
-import { type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
+import {
+  type CompatConfig,
+  enhancedErrorSerialization,
+  requestPolicyOf,
+} from "../project/compat-flags.js";
+import { fetcherUnder, type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
 import { commonJsModule } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
@@ -249,6 +253,19 @@ export function loadedCompat(code: WorkerCode): CompatConfig {
   };
 }
 
+/**
+ * The env code loaded into its loader's realm reads: each Fetcher in it builds its requests and
+ * follows their redirects under the code's own date and flags (`fetcherUnder`), as workerd's
+ * Fetcher does in the isolate that calls it (statewalker/cellb.dev#609). Code in an isolate of
+ * its own calls its loader's Fetchers through its port, which reads them (isolate/host.ts).
+ */
+function inRealmEnv(code: WorkerCode): Record<string, unknown> {
+  const policy = requestPolicyOf(loadedCompat(code));
+  return Object.fromEntries(
+    Object.entries(code.env ?? {}).map(([k, v]) => [k, fetcherUnder(v, policy)]),
+  );
+}
+
 export function workerLoader(
   load: ModuleLoader,
   opts: {
@@ -319,8 +336,16 @@ export function workerLoader(
               forget(id, p!);
               if (own === p) own = undefined;
             });
-            const env = code.env ?? {};
-            const exports = ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code));
+            const isolated = (module as Record<symbol, unknown>)[ISOLATED] !== undefined;
+            const env = isolated ? (code.env ?? {}) : inRealmEnv(code);
+            // Its own Fetchers follow its own date and flags too (statewalker/cellb.dev#609).
+            const exports = ctxExports(
+              module,
+              env,
+              {},
+              requestPolicyOf(loadedCompat(code)),
+              loadedEnhancedErrors(code),
+            );
             return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
@@ -386,7 +411,7 @@ export function workerLoader(
               p = (async () => {
                 const code = await getCode();
                 checkWorkerCode(code);
-                return { module: await opts.classes!(id, code), env: code.env ?? {} };
+                return { module: await opts.classes!(id, code), env: inRealmEnv(code) };
               })();
               classCache.set(id, p);
             }

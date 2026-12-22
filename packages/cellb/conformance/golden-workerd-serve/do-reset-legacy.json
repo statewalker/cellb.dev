@@ -1,0 +1,359 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /kinds",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "plain": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "plain",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "coded": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "named": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "MyError: named",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "string": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "a string",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "dom": {
+          "error": {
+            "type": "DOMException",
+            "name": "DataCloneError",
+            "message": "dom one",
+            "own": ["durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "caught": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "caught in the method",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /stubs",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "fail": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "inFlight": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "breakerAgain": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "usedAgain": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "usedFetch": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "coded",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "unused": {
+          "fresh": true,
+          "sameAsNext": true
+        },
+        "byId": true
+      }
+    },
+    {
+      "request": "GET /abort",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "reason": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "a reason",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "default": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "Application called abort() to reset Durable Object.",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "error": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "RangeError: a range",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "number": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "42",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "caught": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "caught abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "aborted": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "a reason",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "again": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "a reason",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "next": true
+      }
+    },
+    {
+      "request": "GET /constructor",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "first": {
+          "error": {
+            "type": "RangeError",
+            "name": "RangeError",
+            "message": "constructor threw",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "again": {
+          "error": {
+            "type": "RangeError",
+            "name": "RangeError",
+            "message": "constructor threw",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "next": {
+          "error": {
+            "type": "RangeError",
+            "name": "RangeError",
+            "message": "constructor threw",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "fetch": {
+          "error": {
+            "type": "RangeError",
+            "name": "RangeError",
+            "message": "constructor threw",
+            "own": ["message", "remote", "durableObjectReset"],
+            "props": {
+              "remote": true,
+              "durableObjectReset": true
+            }
+          }
+        },
+        "blocks": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "constructor's block failed",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "blocksFetch": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "constructor's block failed",
+            "own": ["message", "remote", "durableObjectReset"],
+            "props": {
+              "remote": true,
+              "durableObjectReset": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /fetch",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "fail": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "fetch failed",
+            "own": ["message", "remote", "durableObjectReset"],
+            "props": {
+              "remote": true,
+              "durableObjectReset": true
+            }
+          }
+        },
+        "again": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "fetch failed",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "rpc": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "fetch failed",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "next": true,
+        "abort": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "fetch abort",
+            "own": ["message", "remote", "durableObjectReset"],
+            "props": {
+              "remote": true,
+              "durableObjectReset": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

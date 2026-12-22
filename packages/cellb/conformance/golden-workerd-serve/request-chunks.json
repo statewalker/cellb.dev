@@ -1,0 +1,127 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /chunks",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bytes": {
+          "text": "abcd",
+          "request": "61 62 63 64",
+          "iterable": "abcd",
+          "sent": {
+            "hex": "61 62 63 64",
+            "length": null,
+            "type": null
+          },
+          "answer": "61 62 63 64"
+        },
+        "strings": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "61 62 63 ef bf bd 64",
+            "length": null,
+            "type": null
+          },
+          "answer": "61 62 63 ef bf bd 64"
+        },
+        "buffers": {
+          "text": "abcdefg",
+          "request": "61 62 63 64 65 66 67",
+          "iterable": "abcdefg",
+          "sent": {
+            "hex": "61 62 63 64 65 66 67",
+            "length": null,
+            "type": null
+          },
+          "answer": "61 62 63 64 65 66 67"
+        },
+        "emptyString": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "78",
+            "length": null,
+            "type": null
+          },
+          "answer": "78"
+        },
+        "numberFirst": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "",
+            "length": null,
+            "type": null
+          },
+          "answer": "TypeError: Draining read encountered a value that cannot be converted to bytes"
+        },
+        "numberMid": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "",
+            "length": null,
+            "type": null
+          },
+          "answer": "TypeError: Draining read encountered a value that cannot be converted to bytes"
+        },
+        "objectMid": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "",
+            "length": null,
+            "type": null
+          },
+          "answer": "TypeError: Draining read encountered a value that cannot be converted to bytes"
+        },
+        "nullMid": {
+          "text": "TypeError: This ReadableStream did not return bytes.",
+          "request": "TypeError: This ReadableStream did not return bytes.",
+          "iterable": "TypeError: This ReadableStream did not return bytes.",
+          "sent": {
+            "hex": "",
+            "length": null,
+            "type": null
+          },
+          "answer": "TypeError: Draining read encountered a value that cannot be converted to bytes"
+        },
+        "later": {
+          "sent": ["61 62", "63 64", "done"],
+          "sentString": ["61 62", "73", "63 64", "done"],
+          "answer": ["61 62", "63 64", "done"]
+        },
+        "reader": ["string", "number", true],
+        "usedAfterFailure": ["TypeError: This ReadableStream did not return bytes.", true],
+        "cancelled": ["TypeError: This ReadableStream did not return bytes."],
+        "cloned": ["ab", "ab"],
+        "copied": "hi",
+        "asInit": "ab",
+        "json": [1],
+        "formData": [["a", "1"]],
+        "bytesRead": "41",
+        "blobSize": 1
+      }
+    },
+    {
+      "request": "GET /chunks-answer?k=strings",
+      "status": 200,
+      "contentType": null,
+      "body": "abc�d"
+    },
+    {
+      "request": "GET /chunks-answer?k=buffers",
+      "status": 200,
+      "contentType": null,
+      "body": "abcdefg"
+    }
+  ]
+}

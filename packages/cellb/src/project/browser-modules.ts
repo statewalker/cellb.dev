@@ -16,7 +16,8 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
-import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
+import { WorkersHeaders } from "../ws/fetch-text.js";
+import { requestClassOf, responseClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { requestPolicyOf } from "./compat-flags.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
@@ -46,7 +47,8 @@ export const PROJECT_WORKERS_MODULE_SHIM = `${WORKERS_CLASSES} export const env 
  * module. `cloudflare:workers` resolves to a shim reading the runtime's own classes from
  * `globalThis.__cellsWorkersModule` and the loaded code's own `env` and `exports` (or to
  * `workersModuleShim`, the same for every load); relative imports resolve to the Blob URLs of
- * sibling modules; with a log sink the module gets a module-scoped `console` (Tail Workers).
+ * sibling modules; each module gets module-scoped Workers globals of the code's own date and
+ * flags, and with a log sink a `console` of its own (Tail Workers).
  */
 export function browserModuleLoader(
   workersModuleShim?: string,
@@ -74,11 +76,9 @@ export function browserModuleLoader(
         `${WORKERS_CLASSES} const s = globalThis.__cellsWorkerScopes[${JSON.stringify(key)}]; export const env = s.env, exports = s.exports, waitUntil = s.waitUntil;`,
       );
     }
-    let consolePrelude = "";
+    // The globals of its own each module reads (`preludeOf`), as `name → global`.
+    const own: Record<string, unknown> = {};
     if (logs) {
-      const key = `c${Math.random().toString(36).slice(2)}`;
-      const g = globalThis as Record<string, unknown>;
-      g.__cellsConsoles ??= {};
       const real = globalThis.console;
       const wrap =
         (level: "log" | "info" | "warn" | "error" | "debug") =>
@@ -86,45 +86,43 @@ export function browserModuleLoader(
           logs(level, args);
           real[level](...args);
         };
-      (g.__cellsConsoles as Record<string, unknown>)[key] = Object.assign(Object.create(real), {
+      own.console = Object.assign(Object.create(real), {
         log: wrap("log"),
         info: wrap("info"),
         warn: wrap("warn"),
         error: wrap("error"),
         debug: wrap("debug"),
       });
-      consolePrelude = `const console = globalThis.__cellsConsoles[${JSON.stringify(key)}];\n`;
     }
-    // Its `Request` and `fetch()` read its own date and flags (requestPolicyOf), as on workerd.
-    // Without cache_option_enabled its `Request` is workerd's for them (requestClassOf), which
-    // refuses a RequestInit's `cache`; else the realm's.
+    // Its `Headers`, `Request`, `Response` and `fetch()` are workerd's, read by its own date and
+    // flags (requestPolicyOf), as in a Node isolate (isolate/node-entry.ts): `cache` refused
+    // without cache_option_enabled, header values and status texts of any text, `encodeBody`
+    // (statewalker/cellb.dev#590). Its `fetch()`: its globalOutbound's, else the realm's (read at
+    // each call).
     const policy = requestPolicyOf(loadedCompat(code));
-    const cacheless = policy.cacheOption === false;
-    if (cacheless) {
-      const key = `r${Math.random().toString(36).slice(2)}`;
-      const g = globalThis as Record<string, unknown>;
-      g.__cellsRequests ??= {};
-      (g.__cellsRequests as Record<string, unknown>)[key] = requestClassOf(policy);
-      consolePrelude += `const Request = globalThis.__cellsRequests[${JSON.stringify(key)}];\n`;
-    }
-    // Its `fetch()`: its globalOutbound's, else the realm's (read at each call), reading its
-    // RequestInit by those flags.
     const outbound = outboundFetch(code);
-    if (outbound || cacheless) {
-      const key = `o${Math.random().toString(36).slice(2)}`;
-      const g = globalThis as Record<string, unknown>;
-      g.__cellsOutbound ??= {};
-      (g.__cellsOutbound as Record<string, unknown>)[key] = workersFetch(
-        outbound ?? ((input, init) => globalThis.fetch(input, init)),
-        policy,
-      );
-      consolePrelude += `const fetch = globalThis.__cellsOutbound[${JSON.stringify(key)}];\n`;
-    }
+    Object.assign(own, {
+      Headers: WorkersHeaders,
+      Request: requestClassOf(policy),
+      Response: responseClassOf(policy),
+      fetch: workersFetch(outbound ?? ((input, init) => globalThis.fetch(input, init)), policy),
+    });
+    const ownKey = `g${Math.random().toString(36).slice(2)}`;
+    const g = globalThis as Record<string, unknown>;
+    g.__cellsLoadedGlobals ??= {};
+    (g.__cellsLoadedGlobals as Record<string, unknown>)[ownKey] = own;
+    // A module that declares one of these names itself keeps its own, as a module's declaration
+    // shadows the global on workerd (a second declaration would be a SyntaxError).
+    const preludeOf = (text: string) => {
+      const names = Object.keys(own).filter((n) => !mayDeclare(text, n));
+      return names.length
+        ? `const { ${names.join(", ")} } = globalThis.__cellsLoadedGlobals[${JSON.stringify(ownKey)}];\n`
+        : "";
+    };
     // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves
     // against this load's modules at run time (module-registry.ts).
     const names = new Set(Object.keys(code.modules));
     const importsKey = `i${Math.random().toString(36).slice(2)}`;
-    const g = globalThis as Record<string, unknown>;
     g.__cellsImports ??= {};
     const imports = g.__cellsImports as Record<string, unknown>;
     imports[importsKey] = (spec: unknown, importer: string) => {
@@ -196,7 +194,7 @@ export function browserModuleLoader(
         return undefined;
       });
       const url = URL.createObjectURL(
-        new Blob([consolePrelude + text], { type: "text/javascript" }),
+        new Blob([preludeOf(text) + text], { type: "text/javascript" }),
       );
       urls.set(name, url);
       making.pop();
@@ -212,4 +210,21 @@ export function browserModuleLoader(
     });
     return module;
   };
+}
+
+/**
+ * Whether a module's text may declare `name` at its top level: after `var`, `let`, `const`,
+ * `class` or `function`, in a destructuring after `var`, `let` or `const`, in an import clause, or
+ * as a later declarator (`, name =`). Words in strings, comments and nested scopes count too: a
+ * doubt is a declaration, which leaves the name to the module (it then reads the realm's global).
+ */
+export function mayDeclare(text: string, name: string): boolean {
+  if (!text.includes(name)) return false;
+  const word = `(?<![\\w$.])${name}(?![\\w$])`;
+  return [
+    `\\b(?:var|let|const|class|function)\\b[\\s*]*${name}(?![\\w$])`,
+    `\\b(?:var|let|const)\\s*[[{][^;]*${word}`,
+    `\\bimport\\b[^;"'\`(]*${word}`,
+    `,\\s*${name}\\s*[=;]`,
+  ].some((source) => new RegExp(source).test(text));
 }

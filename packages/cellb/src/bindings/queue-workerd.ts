@@ -1,3 +1,4 @@
+import { resourceType } from "../core/resource-type.js";
 import { enhancedErrorSerialization } from "../project/compat-flags.js";
 import { deserialize, serialize } from "../v8/serialize.js";
 import { jsgInt, statusTextOf } from "./kv-workerd.js";
@@ -248,6 +249,8 @@ export class WorkerdQueue {
     return metricsView((await this.#answer("metrics", r)) as QueueMetrics);
   }
 }
+// Worker code reads it as workerd's `WorkerQueue` (api/queue.h): `[object WorkerQueue]`.
+resourceType(WorkerdQueue, "WorkerQueue");
 
 // ---- The consumer's side ---------------------------------------------------------------
 

@@ -732,6 +732,55 @@ const cases = {
     return out;
   },
 
+  // A text body with a lone surrogate is stored as the bytes its Response holds: the surrogate as
+  // its own three bytes (WTF-8), as workerd writes it (statewalker/cellb.dev#568).
+  async "text-bytes"(c, u) {
+    const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join(" ");
+    const out = {};
+    for (const [name, body] of Object.entries({ high: "a\ud800b", low: "\udc00", pair: "\ud83d\ude00" })) {
+      const key = `${u}/${name}`;
+      out[`${name} put`] = await settle(() => c.put(key, new Response(body, { headers: HOUR })));
+      const r = await c.match(key);
+      out[name] = r
+        ? {
+            length: r.headers.get("content-length"),
+            type: r.headers.get("content-type"),
+            hex: hex(await r.arrayBuffer()),
+          }
+        : "miss";
+    }
+    return out;
+  },
+
+  // A body's stream is put as workerd's pump reads it (statewalker/cellb.dev#589): a buffer as
+  // its bytes, a string as its UTF-8, a value neither bytes nor text failing the put.
+  async chunks(c, u) {
+    const enc = new TextEncoder();
+    const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join(" ");
+    const stream = (chunks) =>
+      new ReadableStream({
+        start(ctl) {
+          for (const chunk of chunks) ctl.enqueue(chunk);
+          ctl.close();
+        },
+      });
+    const kinds = {
+      strings: [enc.encode("ab"), "c\ud800d"],
+      buffers: [new Uint16Array([0x6261]).buffer, new DataView(enc.encode("cd").buffer)],
+      numberMid: [enc.encode("ab"), 5],
+    };
+    const out = {};
+    for (const [name, chunks] of Object.entries(kinds)) {
+      const key = `${u}/${name}`;
+      out[`${name} put`] = await settle(() =>
+        c.put(key, new Response(stream(chunks), { headers: HOUR })),
+      );
+      const r = await c.match(key);
+      out[name] = r ? hex(await r.arrayBuffer()) : "miss";
+    }
+    return out;
+  },
+
   // A body of no bytes is stored as none, which then does not decompress.
   async "encoding-empty"(c, u) {
     const out = {};

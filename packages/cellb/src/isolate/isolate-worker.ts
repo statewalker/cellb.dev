@@ -9,11 +9,10 @@ import * as emailModule from "../project/cloudflare-email.js";
 import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
-import { nodeCompatGlobals, requestPolicyOf } from "../project/compat-flags.js";
-import { workersHostRegistry } from "../project/site-loader.js";
+import { nodeCompatGlobals } from "../project/compat-flags.js";
+import { ownSiteGlobals, workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
-import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import { routeFunctionImports } from "./function-imports.js";
 import { serveIsolate } from "./isolate.js";
 import { isolatePoolName } from "./pool-name.js";
@@ -81,41 +80,32 @@ Object.assign(globalThis, {
 });
 
 /**
- * The loaded code's own date and flags decide the globals a site's modules read, as they decide
- * those of code sent as modules (below, browser-modules.ts): its `process` and `Buffer` under its
- * own nodejs_compat_v2, else none; its `Request` and `fetch()` by its own `cache` flags
- * (statewalker/cellb.dev#350). The site maps those names to this realm's registry (site.ts, the
- * project's nodejs_compat deciding whether `process` is mapped) or reads them as this realm's
- * globals; this realm and its registry serve this loaded Worker alone.
+ * nodejs_compat_v2 (the loaded code's own date and flags): `process`, `Buffer` and `global` are
+ * globals of this realm, which is the loaded Worker's alone; without it, they are none, as on
+ * workerd.
  */
-async function ownSiteGlobals(load: {
+async function nodeGlobalsOf(
+  code: Pick<WorkerCode, "compatibilityDate" | "compatibilityFlags">,
+): Promise<void> {
+  if (!nodeCompatGlobals(loadedCompat(code as WorkerCode))) return;
+  (await import("../node-compat/install.js")).installNodeGlobals();
+  (globalThis as Record<string, unknown>).global ??= globalThis;
+}
+
+/**
+ * The loaded code's own date and flags decide the globals a site's modules read, as they decide
+ * those of code sent as modules (below, browser-modules.ts): site-loader.ts's `ownSiteGlobals`,
+ * whatever the project's flags (statewalker/cellb.dev#350, statewalker/cellb.dev#590,
+ * statewalker/cellb.dev#554), its `fetch()` reading this realm's at each call, which a
+ * globalOutbound replaces.
+ */
+async function siteGlobalsOf(load: {
   consoleId: string;
   compatibilityDate?: string;
   compatibilityFlags?: string[];
 }): Promise<void> {
-  const compat = loadedCompat(load as unknown as WorkerCode);
-  const g = globalThis as Record<string, any>;
-  const registry = g.__webrunHostRegistry as { set(k: string, v: unknown): void };
-  if (nodeCompatGlobals(compat)) {
-    (await import("../node-compat/install.js")).installNodeGlobals();
-    registry.set("process", g.process);
-    registry.set("Buffer", g.Buffer);
-  } else {
-    registry.set("process", undefined);
-    registry.set("Buffer", undefined);
-  }
-  // Without cache_option_enabled its `Request` is workerd's for its flags (requestClassOf), which
-  // refuses a RequestInit's `cache`, and so is its `fetch()` (reading this realm's at each call,
-  // which a globalOutbound replaces); else the realm's, as for code sent as modules.
-  const policy = requestPolicyOf(compat);
-  if (policy.cacheOption === false) {
-    registry.set("Request", requestClassOf(policy));
-    g.__cellsLoadedOutbound ??= {};
-    g.__cellsLoadedOutbound[load.consoleId] = workersFetch(
-      (input, init) => globalThis.fetch(input, init),
-      policy,
-    );
-  }
+  await nodeGlobalsOf(load);
+  await ownSiteGlobals(load.consoleId, load, (input, init) => globalThis.fetch(input, init));
 }
 
 // The global console is left alone (the dev server's client logs here too): loaded modules
@@ -135,7 +125,7 @@ serveIsolate(
       const g = globalThis as Record<string, any>;
       g.__cellsLoadedConsoles ??= {};
       g.__cellsLoadedConsoles[load.consoleId] = own;
-      await ownSiteGlobals(load);
+      await siteGlobalsOf(load);
       return (await import(/* @vite-ignore */ load.url)) as Record<string, unknown>;
     }
     const code = {
@@ -144,10 +134,7 @@ serveIsolate(
       compatibilityDate: load.compatibilityDate,
       compatibilityFlags: load.compatibilityFlags,
     };
-    // nodejs_compat_v2 (the loaded code's own date and flags): `process` and `Buffer` are globals
-    // of this realm, which is the loaded Worker's alone; without it, they are none, as on workerd.
-    if (nodeCompatGlobals(loadedCompat(code)))
-      (await import("../node-compat/install.js")).installNodeGlobals();
+    await nodeGlobalsOf(code);
     return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, { functionImports: true })(
       "isolate",
       code,

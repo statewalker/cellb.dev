@@ -29,6 +29,12 @@ export interface SyncSqlDriver {
    * disk, out of memory). Optional; without it the storage asks SQLite with a statement.
    */
   inTransaction?(): boolean;
+  /**
+   * Runs `fn` with SQLite's defensive mode off, so the shadow tables of virtual tables (FTS5,
+   * R*Tree) can be written, then on again. Optional: a driver whose SQLite has no defensive mode
+   * on (node:sqlite before Node 24, SQLite WASM) runs `fn` as it is.
+   */
+  unguarded?<T>(fn: () => T): T;
   close(): void;
   /** Loads a named SQLite extension (e.g. "sqlite_vec" for celld's `sqlite_vec` flag). */
   loadExtension(name: string): void;
