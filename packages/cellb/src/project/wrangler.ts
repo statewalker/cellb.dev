@@ -68,6 +68,7 @@ export {
   NODE_COMPAT_GLOBALS,
   nodeCompatGlobals,
   nodeCompatModules,
+  processVersionOf,
   requestPolicyOf,
 } from "./compat-flags.js";
 

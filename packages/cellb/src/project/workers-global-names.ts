@@ -129,6 +129,18 @@ export function workersGlobalDefines(): Record<string, string> {
 }
 
 /**
+ * nodejs_compat's global `process` (statewalker/cellb.dev#583): the bundle's own, read and
+ * written through the injected holder `__cellbProcessGlobal` whether named as `process`,
+ * `globalThis.process` or `self.process`, so an assignment replaces it for all three, as on
+ * workerd (a writable data property of the global object), and never the host realm's.
+ */
+export const PROCESS_GLOBAL_DEFINES: Record<string, string> = {
+  process: "__cellbProcessGlobal.process",
+  "globalThis.process": "__cellbProcessGlobal.process",
+  "self.process": "__cellbProcessGlobal.process",
+};
+
+/**
  * The injected globals module's `self` (the Worker's global scope, statewalker/cellb.dev#581):
  * the realm itself, which a browser worker's own `self` is, and Node's realm lacks.
  */

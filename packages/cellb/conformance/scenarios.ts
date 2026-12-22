@@ -577,6 +577,19 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
     siteGap: SITE_GLOBAL_OBJECT,
   },
+  // The Node.js version workerd's process reports (statewalker/cellb.dev#583): 24 with
+  // nodejs_process_version_24 (2026-11-24), 22 without, none before enable_nodejs_process_v2.
+  "compat-process-version": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-process-version-early": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-process-version-v1": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // The global `process` is a writable property of the global object: an assignment replaces it
+  // for `process` and `self.process` too, not for `node:process` (statewalker/cellb.dev#583).
+  "global-process": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get `process` by its bare name, bound when they load: an assignment to `globalThis.process` changes the realm's, not theirs (docs/gaps.md)",
+  },
   "compat-import-meta": {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",

@@ -42,7 +42,7 @@ import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
-import { installNodeGlobals } from "../node-compat/install.js";
+import { installNodeGlobals, setRealmProcessVersion } from "../node-compat/install.js";
 import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
@@ -71,6 +71,7 @@ import {
   navigatorFlagsOf,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   redirectsOf,
   socketFlagsOf,
   type WranglerConfig,
@@ -427,6 +428,10 @@ async function importWorkerCode(
     (globalThis as Record<string, unknown>).__cellsNodeModules = (
       await import("../node-compat/browser-registry.js")
     ).nodeRegistryEntries;
+    // The Node.js version workerd reports for the project's flags: the bundle's own `process`
+    // reads it when evaluated; a site's modules use this realm's.
+    (globalThis as Record<string, unknown>).__cellsProcessVersion = processVersionOf(config);
+    setRealmProcessVersion(processVersionOf(config));
     if (populatesProcessEnv(config)) {
       const env = processEnvOf(config);
       // The bundle's own `process` reads it when evaluated; a site's modules use this realm's.

@@ -73,6 +73,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   redirectsOf,
   socketFlagsOf,
   webSocketFlagsOf,
@@ -303,6 +304,9 @@ async function runBuilt(
     importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
   setRealmCloudflare((g.__cellsGlobals as { Cloudflare: object }).Cloudflare);
+  // The Node.js version the bundle's own `process` (node-compat/process.ts) reports when
+  // evaluated: workerd's for the project's flags.
+  g.__cellsProcessVersion = processVersionOf(config);
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);
     g.__cellsProcessEnv = env;

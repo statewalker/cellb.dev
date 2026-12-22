@@ -575,7 +575,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   enable_nodejs_process_v2: differs(
     true,
-    "On Node `process` is Node's own, whole, whatever the flag; in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …).",
+    "On Node `process` is Node's own, whole, whatever the flag (but for the Node.js version it reports, workerd's for the flags: `nodejs_process_version_24`); in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …). Without the flag workerd's first process reports no `version` or `versions`, and neither does CellB's.",
   ),
   set_event_target_this: standard(
     "a listener object's `handleEvent` runs with `this` the listener, and a listener function with `this` the target",
@@ -849,9 +849,13 @@ export const STATUS: Record<string, FlagStatus> = {
     "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
   ),
   python_zstd_snapshot: PYTHON,
-  nodejs_process_version_24: differs(
-    true,
-    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it.",
+  nodejs_process_version_24: honoured(
+    [
+      "src/project/compat-flags.ts#processVersionOf",
+      "src/node-compat/process-version.ts#workerdProcessVersion",
+      "src/project/node-project.ts#ownProcess",
+    ],
+    "By date and flag: Worker code's `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js version for the project's flags, not the host's: `v24.22.2` (`process.versions.node` `24.22.2`, every other component of `versions` empty) with it (on from 2026-11-24), `v22.23.4` without it, and neither `version` nor `versions` before `enable_nodejs_process_v2`. On Node a bundle's `process` is a view of the host's real one with these (and, for a fragment host's projects, its own `env`); a browser's is CellB's own. Code a Worker Loader loads into an isolate on Node reads its thread's real `process`.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",

@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**145 of 149** scenarios `workerd serve` records get the same answers from CellB.
+**149 of 153** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -34,10 +34,10 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
-| Compatibility flags | 16 | 16 | 16 | 0 | 0 |
+| Compatibility flags | 19 | 19 | 19 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 54 | 51 | 49 | 2 | 3 |
+| Workers (stateless handlers) | 55 | 52 | 50 | 2 | 3 |
 
 ## By scenario
 
@@ -138,6 +138,9 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | `compat-global-classes-early` | alike | workerd serve |
 | Compatibility flags | `compat-global-classes-mid` | alike | workerd serve |
 | Compatibility flags | `compat-global-classes-flags` | alike | workerd serve |
+| Compatibility flags | `compat-process-version` | alike | workerd serve |
+| Compatibility flags | `compat-process-version-early` | alike | workerd serve |
+| Compatibility flags | `compat-process-version-v1` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-legacy` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-early` | alike | workerd serve |
@@ -163,6 +166,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `global-process` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |
@@ -225,13 +229,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 31 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 32 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 118 | a Worker can tell CellB from workerd |
+| differs | 117 | a Worker can tell CellB from workerd |
 
-Of the 118 that differ, **22** differ for a new project (no flags, the
+Of the 117 that differ, **21** differ for a new project (no flags, the
 release's date 2026-12-17); the other 96 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -332,7 +336,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `throw_on_unrecognized_import_assertion` | `ignore_unrecognized_import_assertion` | 2025-06-16 |  |  | on | differs (old dates, flags) | Import attributes are esbuild's to check when CellB bundles: it refuses a `type` it does not know; workerd without the flag ignores unknown attributes. |
 | `python_workflows` | `disable_python_workflows` |  | `python_workers` from 2025-09-20 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `unsupported_process_actual_platform` |  |  |  | yes | off | differs (old dates, flags) | On Node `process.platform` is the host's own (`linux` only on Linux); CellB's browser `process` says `browser`. workerd says `linux` unless the flag. |
-| `enable_nodejs_process_v2` | `disable_nodejs_process_v2` |  | `nodejs_compat` from 2025-09-15 |  | on | **differs** (new projects too) | On Node `process` is Node's own, whole, whatever the flag; in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …). |
+| `enable_nodejs_process_v2` | `disable_nodejs_process_v2` |  | `nodejs_compat` from 2025-09-15 |  | on | **differs** (new projects too) | On Node `process` is Node's own, whole, whatever the flag (but for the Node.js version it reports, workerd's for the flags: `nodejs_process_version_24`); in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …). Without the flag workerd's first process reports no `version` or `versions`, and neither does CellB's. |
 | `set_event_target_this` | `no_set_event_target_this` | 2025-08-01 |  |  | on | differs (old dates, flags) | CellB: a listener object's `handleEvent` runs with `this` the listener, and a listener function with `this` the target (the host's, Node's and Chromium's). workerd without the flag: `this` is not set as the standard says. |
 | `set_forwardable_email_full_headers` | `set_forwardable_email_single_headers` | 2025-08-01 |  |  | on | not-applicable | Email events are not in CellB. |
 | `enable_nodejs_http_modules` | `disable_nodejs_http_modules` |  | `nodejs_compat` from 2025-08-15 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
@@ -437,7 +441,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `wasm_source_url_support` | `no_wasm_source_url_support` | 2026-12-01 |  |  | on | **differs** (new projects too) | A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default). |
 | `temporal` | `no_temporal` | 2026-12-01 |  |  | on | **differs** (new projects too) | Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node. |
 | `python_zstd_snapshot` |  |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
-| `nodejs_process_version_24` | `no_nodejs_process_version_24` | 2026-11-24 |  |  | on | **differs** (new projects too) | On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it. |
+| `nodejs_process_version_24` | `no_nodejs_process_version_24` | 2026-11-24 |  |  | on | honoured | By date and flag: Worker code's `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js version for the project's flags, not the host's: `v24.22.2` (`process.versions.node` `24.22.2`, every other component of `versions` empty) with it (on from 2026-11-24), `v22.23.4` without it, and neither `version` nor `versions` before `enable_nodejs_process_v2`. On Node a bundle's `process` is a view of the host's real one with these (and, for a fragment host's projects, its own `env`); a browser's is CellB's own. Code a Worker Loader loads into an isolate on Node reads its thread's real `process`. Code: `src/project/compat-flags.ts#processVersionOf`, `src/node-compat/process-version.ts#workerdProcessVersion`, `src/project/node-project.ts#ownProcess`. |
 | `r2_binding_jsrpc` |  |  |  | yes | off | not-applicable | It changes how workerd reaches the R2 service; CellB's R2 runs in process. |
 | `rpc_dispose_cancels_call` | `no_rpc_dispose_cancels_call` | 2027-01-12 |  |  | off | differs (old dates, flags) | Disposing a pending RPC promise does not cancel the call (core/rpc-stub.ts). |
 | `expose_serialization_test_class` |  |  |  | yes | off | not-applicable | `CloneableTestBox` is not in CellB. |

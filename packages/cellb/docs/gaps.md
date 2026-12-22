@@ -164,7 +164,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   where workerd has none (`import-scripts` and `import-scripts-early-on`), and for the classes a
   project's flags leave out: `globalThis.MessageChannel` and `globalThis.PerformanceMark` on a
   site are the browser's even where workerd has neither (`compat-global-classes-early`,
-  `-mid` and `-flags`).
+  `-mid` and `-flags`). A site's bare `process` is bound when its modules load, so an assignment
+  to `globalThis.process` changes the realm's and not theirs (`global-process`).
 - **`performance` is the host's.** Worker code's `performance` is Node's or the browser's, with
   its own time origin and all of its methods, whatever the project's flags. workerd's counts from
   the epoch (`timeOrigin` 0, `now()` as `Date.now()`), has only `now()` and `timeOrigin` without
@@ -180,6 +181,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date; `nodejs_compat_v2` alone does not imply it). A Node host shares its real `process`
   with the Worker, so a variable the host process already set keeps its value there.
+- **On Node, `process` is the host's but for its version.** Under nodejs_compat a bundle's
+  `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js
+  version for the project's flags (`v24.22.2` from 2026-11-24, `nodejs_process_version_24`, else
+  `v22.23.4`; none before `enable_nodejs_process_v2`), and is the host's real one otherwise:
+  `title`, `argv`, `pid`, `arch`, `release`, `execArgv` and the rest are Node's, where workerd's
+  say `workerd`, `['workerd']`, `1`, `x64`… In a browser it is CellB's own, with fewer members.
+  Code a Worker Loader loads into an isolate reads its thread's real `process`, and a bundle
+  built with `cellbHostModule` Node's `node:process`. `"process" in globalThis` and the global's
+  property descriptor are the host realm's.
 - **`cellb serve` writes a few things on the wire unlike workerd serve.** Its status line says
   `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
   the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a fetched answer

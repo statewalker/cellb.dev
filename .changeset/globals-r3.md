@@ -12,6 +12,12 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
   (`PerformanceMark`, `PerformanceObserver`…) only under `enable_global_performance_classes` or
   `enable_nodejs_perf_hooks_module` (implied by nodejs_compat from 2026-03-17), as on workerd;
   `EventCounts` never is. Projects dated earlier no longer get a `warnings` line for either flag.
+- Under nodejs_compat a project's `process` reports workerd's Node.js version for its flags,
+  not the host's: `v24.22.2` (`process.versions.node` `24.22.2`, the other components empty)
+  from 2026-11-24 (`nodejs_process_version_24`), `v22.23.4` before, and neither `version` nor
+  `versions` without `enable_nodejs_process_v2`, on Node (a view of the host's `process`) as in
+  a browser (CellB's own, which said `v22.0.0`). `globalThis.process` and `self.process` are the
+  bundle's `process`, and assigning one replaces the other, as on workerd, never the host's.
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".

@@ -38,6 +38,7 @@ import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
+import { type ProcessVersion, workerdProcessVersion } from "../node-compat/process-version.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
@@ -61,7 +62,11 @@ import {
   workerGlobalsFlagsOf,
 } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
-import { SELF_GLOBAL_SOURCE, workersGlobalDefines } from "./workers-global-names.js";
+import {
+  PROCESS_GLOBAL_DEFINES,
+  SELF_GLOBAL_SOURCE,
+  workersGlobalDefines,
+} from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bindsAsyncLocalStorageSnapshot,
@@ -85,6 +90,7 @@ import {
   type ProjectRuntime,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   readContainerFiles,
   redirectsOf,
   requestPolicyOf,
@@ -280,6 +286,12 @@ export async function bundleWorker(
      * are a view of the real process with this `env`), instead of the real one.
      */
     processEnv?: Record<string, string>;
+    /**
+     * With `nodeCompat`: the Node.js version the bundle's `process` reports, workerd's for the
+     * code's flags (`processVersionOf`; `null`: none, as workerd's first process), not this
+     * host's. Default: a new project's.
+     */
+    processVersion?: ProcessVersion;
     /** The addresses the bundle's `fetch` and `WebSocket` may reach (core/network.ts; default: public ones). */
     network?: NetworkOptions;
     /**
@@ -312,15 +324,16 @@ export async function bundleWorker(
     cloudflare?: object;
   } = {},
 ): Promise<WorkerModule> {
-  // A process of the bundle's own: the real one, but for `env`.
-  const processKey =
-    opts.nodeCompat && opts.processEnv ? `p${Math.random().toString(36).slice(2)}` : "";
+  // A process of the bundle's own: the real one, but for its version (workerd's for the code's
+  // flags) and, given one, its `env`.
+  const processKey = opts.nodeCompat ? `p${Math.random().toString(36).slice(2)}` : "";
   if (processKey) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsProcesses ??= {};
-    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess({
-      ...opts.processEnv,
-    });
+    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess(
+      opts.processEnv && { ...opts.processEnv },
+      opts.processVersion === undefined ? workerdProcessVersion(true, true) : opts.processVersion,
+    );
   }
   // `env` and `exports` of `cloudflare:workers` belong to one Worker: the bundle reads them
   // from its own scope (empty objects for code that has none).
@@ -447,6 +460,8 @@ export async function bundleWorker(
     },
     define: {
       ...workersGlobalDefines(),
+      // The bundle's own process, through the global object too, as on workerd.
+      ...(processKey && !opts.hideNodeGlobals ? PROCESS_GLOBAL_DEFINES : {}),
       ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
     },
     inject: [
@@ -467,8 +482,9 @@ export async function bundleWorker(
           // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts).
           if (opts.nodeCompat) {
             if (processKey) {
-              // The bundle's own process: the global, and `node:process` (or "process"),
-              // imported or require()d.
+              // The bundle's own process: the global (a writable property of the global object:
+              // PROCESS_GLOBAL_DEFINES), and `node:process` (or "process"), imported or
+              // require()d, which an assignment to the global leaves as it is.
               const own = `globalThis.__cellsProcesses[${JSON.stringify(processKey)}]`;
               b.onResolve({ filter: /^cellb:process-global$/ }, () => ({
                 path: "global",
@@ -482,7 +498,7 @@ export async function bundleWorker(
               b.onLoad({ filter: /.*/, namespace: "cells-process" }, (a) => ({
                 contents:
                   a.path === "global"
-                    ? `const p = ${own};\nexport { p as process };`
+                    ? `export const __cellbProcessGlobal = { process: ${own} };`
                     : // CommonJS: require() gets the process itself, and esbuild's ESM interop
                       // reads named imports (env, nextTick, …) from it.
                       `module.exports = ${own};`,
@@ -697,6 +713,7 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
     crossRequestPromises: handlesCrossRequestPromises(own),
     enhancedErrors: ws.enhancedErrors,
     requestPolicy: requestPolicyOf(own),
+    processVersion: processVersionOf(own),
   })) as Record<string, unknown>;
   scope.bind({ env, exports: ctxExports(module, env, {}, undefined, ws.enhancedErrors) });
   return module;
@@ -765,6 +782,7 @@ export async function loadNodeProject(
         rules: config.rules,
         network: host.network,
         ...(ownEnv ? { processEnv: textVars } : {}),
+        processVersion: processVersionOf(config),
       })
     : ({ default: {} } as WorkerModule);
   const assetFiles = config.assets?.directory
@@ -1040,18 +1058,42 @@ function installHostModuleGlobals(scope: WorkerScope): void {
 const requireBuiltin = createRequire(import.meta.url);
 
 /**
- * A view of Node's process whose `env` is `env`: everything else reads and writes the real one,
- * so `nextTick`, `cwd()`, `versions` and the event emitter behave as they do.
+ * A view of Node's process whose `version` and `versions` are `version`'s (none for `null`) and,
+ * given one, whose `env` is `env`: everything else reads and writes the real one, so `nextTick`,
+ * `cwd()` and the event emitter behave as they do. The Worker may assign its own.
  */
-function ownProcess(env: Record<string, string>): NodeJS.Process {
-  let own: Record<string, string | undefined> = env;
+function ownProcess(
+  env: Record<string, string> | undefined,
+  version: ProcessVersion,
+): NodeJS.Process {
+  // The bundle's own properties; a key mapped to `absent` reads as none.
+  const absent = Symbol("absent");
+  const own = new Map<string | symbol, unknown>([
+    ["version", version ? version.version : absent],
+    ["versions", version ? version.versions : absent],
+  ]);
+  if (env) own.set("env", env);
+  const present = (key: string | symbol) => own.has(key) && own.get(key) !== absent;
   return new Proxy(process, {
-    get: (target, key) => (key === "env" ? own : Reflect.get(target, key, target)),
+    get: (target, key) =>
+      own.has(key) ? (present(key) ? own.get(key) : undefined) : Reflect.get(target, key, target),
     set: (target, key, value) => {
-      if (key === "env") own = value;
+      if (own.has(key)) own.set(key, value);
       else Reflect.set(target, key, value, target);
       return true;
     },
-    has: (target, key) => key === "env" || Reflect.has(target, key),
+    has: (target, key) => (own.has(key) ? present(key) : Reflect.has(target, key)),
+    deleteProperty: (target, key) =>
+      own.has(key) ? (own.set(key, absent), true) : Reflect.deleteProperty(target, key),
+    ownKeys: (target) =>
+      Reflect.ownKeys(target)
+        .filter((key) => !own.has(key) || present(key))
+        .concat([...own.keys()].filter((key) => present(key) && !Reflect.has(target, key))),
+    getOwnPropertyDescriptor: (target, key) =>
+      own.has(key)
+        ? present(key)
+          ? { value: own.get(key), writable: true, enumerable: true, configurable: true }
+          : undefined
+        : Reflect.getOwnPropertyDescriptor(target, key),
   });
 }

@@ -16,6 +16,7 @@ import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
 import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
 import {
+  PROCESS_GLOBAL_DEFINES,
   SELF_GLOBAL_SOURCE,
   WORKERS_GLOBAL_NAMES,
   WRITABLE_GLOBALS_SOURCE,
@@ -97,7 +98,11 @@ export async function bundleWorkerForBrowser(
     logLevel: "silent",
     // workerd's `import.meta`, for the project's flags (import-meta.ts).
     banner: { js: IMPORT_META_PRELUDE },
-    define: workersGlobalDefines(),
+    define: {
+      ...workersGlobalDefines(),
+      // nodejs_compat: the bundle's own process, through the global object too, as on workerd.
+      ...(opts.nodeCompat ? PROCESS_GLOBAL_DEFINES : {}),
+    },
     inject: [
       "cells:globals",
       ...(opts.nodeCompat ? [ownModule(import.meta.dirname, "../node-compat/globals")] : []),
