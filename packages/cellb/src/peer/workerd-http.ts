@@ -1,5 +1,12 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
+import {
+  type BrotliCompress,
+  createBrotliCompress,
+  createGzip,
+  type Gzip,
+  constants as zlibConstants,
+} from "node:zlib";
 import { encoded, encodedSourceOf } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
@@ -30,13 +37,13 @@ import { encodesBodyManually, wireReason } from "../ws/workers-fetch.js";
  *
  * A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, its
  * length then unknown, unless the Response was made with `encodeBody: "manual"` (workerd's
- * `getContentEncoding`).
+ * `getContentEncoding`). A `text/event-stream` one is flushed after each write, as workerd's
+ * (statewalker/cellb.dev#573).
  *
  * What differs: the status line says HTTP/1.1 to an HTTP/1.0 client (Node writes no other;
  * workerd says HTTP/1.0), header names are lowercase and in the Headers' order; a fetched answer
  * the origin sent encoded goes encoded again (Node's fetch() decodes it, and keeps no way to the
- * bytes it received), where workerd sends the origin's bytes with their length; and an encoded
- * `text/event-stream` is not flushed after each write (the host's CompressionStream cannot).
+ * bytes it received), where workerd sends the origin's bytes with their length.
  */
 
 /** The headers the server sets itself, whatever the Worker set (kj's `connectionHeaders`). */
@@ -219,7 +226,13 @@ export async function sendAnswer(
     discard(body, req.socket);
     return;
   }
-  await pump(encoding ? encodedBody(body, encoding) : body, res, length);
+  const contentType = fields.find(([k]) => k === "content-type")?.[1];
+  const sent = !encoding
+    ? body
+    : isEventStream(contentType)
+      ? flushedEncodedBody(body, encoding)
+      : encodedBody(body, encoding);
+  await pump(sent, res, length);
 }
 
 /**
@@ -230,6 +243,132 @@ export async function sendAnswer(
 function encodingOf(fields: [string, string][]): "gzip" | "br" | undefined {
   const value = fields.find(([k]) => k === "content-encoding")?.[1];
   return value === "gzip" || value === "br" ? value : undefined;
+}
+
+/** A type or subtype of workerd's MIME parser: its token table holds `\` as well. */
+const MIME_TOKEN = /^[!#$%&'*+\\\-.^_`|~0-9A-Za-z]+$/;
+
+/**
+ * Whether workerd's server flushes an encoded body whose Content-Type is `value` after each write:
+ * when the type `MimeType::extract` finds is `text/event-stream`. The value's comma-separated
+ * types (a comma inside a quoted string, or after a backslash, separates nothing) are read in
+ * turn, and the last valid one wins, the wildcard type aside; a type is a token, a slash and a
+ * token, leading whitespace and the subtype's trailing whitespace aside, its parameters and case
+ * not counting.
+ */
+function isEventStream(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  let essence: string | undefined;
+  let start = 0;
+  const part = (end: number) => {
+    const text = value.slice(start, end).replace(/^[\r\n\t ]+/, "");
+    const slash = text.indexOf("/");
+    if (slash < 0) return;
+    const type = text.slice(0, slash);
+    const semicolon = text.indexOf(";", slash + 1);
+    const subtype = text
+      .slice(slash + 1, semicolon < 0 ? undefined : semicolon)
+      .replace(/[\r\n\t ]+$/, "");
+    if (!MIME_TOKEN.test(type) || !MIME_TOKEN.test(subtype)) return;
+    if (type === "*" && subtype === "*") return;
+    essence = `${type}/${subtype}`.toLowerCase();
+  };
+  for (let i = 0; i < value.length; i++) {
+    const escaped = i > 0 && value[i - 1] === "\\";
+    if (value[i] === '"' && !escaped) {
+      i++;
+      while (i < value.length && (value[i] !== '"' || value[i - 1] === "\\")) i++;
+    } else if (value[i] === "," && !escaped) {
+      part(i);
+      start = i + 1;
+    }
+  }
+  part(value.length);
+  return essence === "text/event-stream";
+}
+
+/** kj's compressor output buffers (`KJ_GZ_BUF_SIZE`, `KJ_BROTLI_BUF_SIZE`): its writes' largest. */
+const KJ_BUFFER = { gzip: 16_384, br: 8_192 } as const;
+
+/**
+ * `body` compressed as workerd's server compresses an event stream (`FlushCompressionAfterWrite`):
+ * each chunk written to kj's compressor, then flushed (`Z_SYNC_FLUSH`, `BROTLI_OPERATION_FLUSH`),
+ * an empty chunk too, and what each of those steps gives sent as chunks of at most kj's buffer;
+ * the end finishes the stream. Nothing for a body that gives no chunk. Node's zlib and Brotli
+ * give the bytes workerd's give.
+ */
+function flushedEncodedBody(
+  body: ReadableStream,
+  encoding: "gzip" | "br",
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let codec: Gzip | BrotliCompress | undefined;
+  let output: Buffer[] = [];
+  const open = () => {
+    const z =
+      encoding === "gzip"
+        ? createGzip({ chunkSize: KJ_BUFFER.gzip })
+        : createBrotliCompress({
+            chunkSize: KJ_BUFFER.br,
+            params: {
+              [zlibConstants.BROTLI_PARAM_QUALITY]: 5,
+              [zlibConstants.BROTLI_PARAM_LGWIN]: 19,
+            },
+          });
+    z.on("data", (b: Buffer) => output.push(b));
+    return z;
+  };
+  /** One step's output, as kj writes it: pieces of at most its buffer. */
+  const taken = () => {
+    const bytes = Buffer.concat(output);
+    output = [];
+    const pieces: Uint8Array[] = [];
+    for (let at = 0; at < bytes.length; at += KJ_BUFFER[encoding])
+      pieces.push(bytes.subarray(at, at + KJ_BUFFER[encoding]));
+    return pieces;
+  };
+  /** What one call into the compressor gives, `run` calling `done` once it is through. */
+  const step = (z: Gzip | BrotliCompress, run: (done: (e?: Error | null) => void) => void) =>
+    new Promise<Uint8Array[]>((resolve, reject) => {
+      const failed = (e: Error) => reject(e);
+      z.once("error", failed);
+      run((e) => {
+        z.off("error", failed);
+        if (e) reject(e);
+        else resolve(taken());
+      });
+    });
+  const flush =
+    encoding === "gzip" ? zlibConstants.Z_SYNC_FLUSH : zlibConstants.BROTLI_OPERATION_FLUSH;
+  return new ReadableStream<Uint8Array>({
+    // A pull that enqueues nothing is not called again: it reads on until a step gives bytes.
+    async pull(ctl) {
+      for (;;) {
+        const r = await reader.read();
+        if (r.done) {
+          const z = codec;
+          if (z)
+            for (const piece of await step(z, (done) => z.once("end", () => done()).end()))
+              ctl.enqueue(piece);
+          ctl.close();
+          return;
+        }
+        const bytes = bytesOf(r.value);
+        codec ??= open();
+        const z = codec;
+        const pieces = [
+          ...(await step(z, (done) => z.write(bytes, done))),
+          ...(await step(z, (done) => z.flush(flush, () => done()))),
+        ];
+        for (const piece of pieces) ctl.enqueue(piece);
+        if (pieces.length) return;
+      }
+    },
+    cancel(reason) {
+      void reader.cancel(reason).catch(() => {});
+      codec?.destroy();
+    },
+  });
 }
 
 /**

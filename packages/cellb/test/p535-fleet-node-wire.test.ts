@@ -297,6 +297,26 @@ async function route(url, req, env) {
       return new Response(null, { headers: { "content-encoding": "gzip" } });
     case "/gz-stream":
       return new Response(streamed("hello, streamed\\n"), { headers: { "content-encoding": "gzip" } });
+    case "/events": {
+      // An event, an empty write, another event, 500 ms apart, in the coding and type asked
+      // (statewalker/cellb.dev#573).
+      const { readable, writable } = new TransformStream();
+      const w = writable.getWriter();
+      (async () => {
+        await w.write(new TextEncoder().encode("data: one\\n\\n"));
+        await later(500);
+        await w.write(new Uint8Array(0));
+        await later(500);
+        await w.write(new TextEncoder().encode("data: two\\n\\n"));
+        await later(500);
+        await w.close();
+      })();
+      const headers = {
+        "content-encoding": url.searchParams.get("enc"),
+        "content-type": url.searchParams.get("type"),
+      };
+      return new Response(readable, { headers });
+    }
     case "/gz-manual": {
       const gzipped = await new Response(
         new Blob(["hello, manual\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
@@ -1473,6 +1493,124 @@ describe("P546 a Worker's 101, as workerd serve writes it", () => {
             ].join("\r\n"),
           ),
         );
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
+describe("P573 an encoded event stream is flushed after each write, as workerd serve's", () => {
+  // workerd's Response::send: a body it encodes whose Content-Type is `text/event-stream`
+  // (`MimeType::extract`: the last valid type of the list, any case, any parameters) goes through
+  // its compressor with a flush after each write (`FlushCompressionAfterWrite`: Z_SYNC_FLUSH,
+  // BROTLI_OPERATION_FLUSH), each output of kj's compressor a chunk of its own; any other is
+  // flushed only at its end (statewalker/cellb.dev#573).
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  /**
+   * The chunks of one answer (in hex, the terminator as ""), by the 500 ms step of the Worker's
+   * writes they came in, counted from the head.
+   */
+  const steps = (port: number, enc: string, type: string) =>
+    new Promise<string[][]>((resolve, reject) => {
+      const path = `/events?enc=${enc}&type=${encodeURIComponent(type)}`;
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(`GET ${path} HTTP/1.1\r\nHost: wire\r\n\r\n`),
+      );
+      const seen: string[][] = [[], [], [], []];
+      let buf = Buffer.alloc(0);
+      let headAt: number | undefined;
+      socket.on("error", reject);
+      socket.on("data", (b: Buffer) => {
+        buf = Buffer.concat([buf, b]);
+        if (headAt === undefined) {
+          const end = buf.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          headAt = Date.now();
+          buf = buf.subarray(end + 4);
+        }
+        for (;;) {
+          const crlf = buf.indexOf("\r\n");
+          if (crlf < 0) return;
+          const size = Number.parseInt(buf.subarray(0, crlf).toString(), 16);
+          if (buf.length < crlf + 4 + size) return;
+          const step = Math.min(3, Math.floor((Date.now() - headAt + 250) / 500));
+          seen[step].push(buf.subarray(crlf + 2, crlf + 2 + size).toString("hex"));
+          buf = buf.subarray(crlf + 4 + size);
+          if (size === 0) {
+            socket.destroy();
+            return resolve(seen);
+          }
+        }
+      });
+    });
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        const kinds: [string, string][] = [
+          ["gzip", "text/event-stream"],
+          ["br", "text/event-stream"],
+          ["gzip", "Text/Event-Stream; charset=utf-8"],
+          ["gzip", "text/plain, text/event-stream"],
+          ["gzip", "text/event-stream, */*"],
+          ["gzip", "text/event-stream, text/plain"],
+          ["br", "text/plain"],
+        ];
+        const seen = await Promise.all(kinds.map(([enc, type]) => steps(target.port, enc, type)));
+        const gzipFlushed = [
+          ["1f8b0800000000000003", "4a492c49b452c8cf4be5e202000000ffff"],
+          ["000000ffff"],
+          ["4a01334bcaf3b9b800000000ffff"],
+          ["0300a20d4a3f16000000", ""],
+        ];
+        expect(
+          Object.fromEntries(kinds.map(([enc, type], i) => [`${enc} ${type}`, seen[i]])),
+        ).toEqual({
+          "gzip text/event-stream": gzipFlushed,
+          "br text/event-stream": [
+            ["050580646174613a206f6e650a0a"],
+            [],
+            ["500000405ae18dee4e11a24a04b66000"],
+            ["03", ""],
+          ],
+          "gzip Text/Event-Stream; charset=utf-8": gzipFlushed,
+          "gzip text/plain, text/event-stream": gzipFlushed,
+          "gzip text/event-stream, */*": gzipFlushed,
+          "gzip text/event-stream, text/plain": [
+            ["1f8b0800000000000003"],
+            [],
+            [],
+            ["4b492c49b452c8cf4be5e24a01334bcaf3b9b800a20d4a3f16000000", ""],
+          ],
+          "br text/plain": [
+            [],
+            [],
+            [],
+            ["850a80646174613a206f6e650a0a646174613a2074776f0a0a03", ""],
+          ],
+        });
       } finally {
         await target.close();
       }
