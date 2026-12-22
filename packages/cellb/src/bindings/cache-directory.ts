@@ -568,8 +568,62 @@ function streamOf(chunks: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array>
   });
 }
 
+/**
+ * What the Cache API asks of its cache service (cache.ts): a directory of entries here, or one
+ * kept by another thread (`startProjectShards`' main thread's, as a multithreaded workerd keeps
+ * its cache services on its coordinator thread).
+ */
+export interface CacheService {
+  get(key: string, request?: CacheMatchRequest): Promise<CacheAnswer | undefined>;
+  put(
+    key: string,
+    payload: AsyncIterable<Uint8Array>,
+    authorization?: boolean,
+  ): Promise<204 | 400 | 413>;
+  purge(key: string): Promise<boolean>;
+}
+
+/**
+ * Moves the entries of the cache in `from`'s `fromRoot`, a directory nothing uses meanwhile, into
+ * the one in `into`'s `intoRoot`, then removes `fromRoot` (statewalker/cellb.dev#565: the caches
+ * the threads of `startProjectShards` kept apart). An entry the target holds already stays as it
+ * is; a draft (`.<name>…tmp`) is dropped. Each entry is written as a draft beside its place and
+ * moved into it, so a move cut short leaves no partial entry: the next one finishes it. The
+ * entries moved.
+ */
+export async function adoptCacheEntries(
+  from: FilesApi,
+  fromRoot: string,
+  into: FilesApi,
+  intoRoot: string,
+): Promise<number> {
+  let moved = 0;
+  const listed: { kind: string; path: string }[] = [];
+  for await (const f of from.list(fromRoot, { recursive: true })) listed.push(f);
+  for (const f of listed) {
+    if (f.kind !== "file") continue;
+    const name = f.path.slice(fromRoot.length + 1);
+    // `<cache>/<key>`, as `entryName` names an entry.
+    if (!/^(?:default|[0-9a-f]{64})\/[0-9a-f]{64}$/.test(name)) continue;
+    const path = `${intoRoot}/${name}`;
+    if (!(await into.exists(path))) {
+      const slash = path.lastIndexOf("/");
+      const draft = `${path.slice(0, slash + 1)}.${path.slice(slash + 1)}.${processId}.${drafts.nonce++}.tmp`;
+      await into.write(draft, from.read(f.path));
+      if (!(await into.move(draft, path))) {
+        await into.remove(draft).catch(() => {});
+        throw new Error(`Cache: could not move ${f.path} to ${path}`);
+      }
+      moved++;
+    }
+    await from.remove(f.path);
+  }
+  await from.remove(fromRoot);
+  return moved;
+}
+
 /** A cache service over a directory of `files` (`root`, `/cache` by default). */
-export class CacheDirectory {
+export class CacheDirectory implements CacheService {
   readonly #files: FilesApi;
   readonly #root: string;
   readonly #now: () => number;

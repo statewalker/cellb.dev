@@ -56,6 +56,7 @@ import {
   type ServiceResolver,
   serviceBinding,
 } from "./service-bindings.js";
+import type { SharedServices } from "./shared-services.js";
 
 // Read here as for loaded code (compat-flags.ts).
 export {
@@ -273,6 +274,12 @@ export interface ProjectHost
    * services (KV's large values in `kv/blobs/`): the data directory on Node; `files` by default.
    */
   stateFiles?: FilesApi;
+  /**
+   * R2's engine and the Cache API's service, kept by another thread that runs the project too
+   * (`startProjectShards`' main thread), as a multithreaded workerd keeps its local `bucket` and
+   * cache services on its coordinator thread: every thread then reads what any one stored.
+   */
+  sharedServices?: SharedServices;
   /** The OpenAI-compatible endpoint behind the `ai` binding; without it the binding is unsupported. */
   ai?: WorkersAiOptions;
   /** The CDP browser endpoint behind the `browser` binding (Kitesurf); without it the binding is unsupported. */
@@ -1104,8 +1111,9 @@ export function createProjectRuntime(
     } else {
       const { r2BucketOverEngine, workerdR2 } = binding(host, "r2Workerd", "r2_buckets");
       env[r2.binding] = r2BucketOverEngine(
-        // In the state directory's `r2/`, where workerd serve keeps it (statewalker/cellb.dev#274).
-        workerdR2(host.stateFiles ?? host.files),
+        // The engine of the thread that keeps the store, else the state directory's `r2/`, where
+        // workerd serve keeps it (statewalker/cellb.dev#274, #540).
+        host.sharedServices?.r2 ?? workerdR2(host.stateFiles ?? host.files),
         r2.bucket_name,
       );
     }
@@ -1162,12 +1170,14 @@ export function createProjectRuntime(
   // The Cache API's service (bindings/cache.ts): workerd serve's `<state>/cache/` (memory on a
   // host without a data directory, which keeps every service in memory); with celld's layout,
   // the project's files' `cache/`, as `<state>/cache/` marks workerd's (core/storage-format.ts).
+  // The thread that keeps the project's cache serves it to the others (statewalker/cellb.dev#565).
   setCacheService(
     runtime,
-    new CacheDirectory(workerdFormat ? (host.stateFiles ?? host.files) : host.files, {
-      root: "/cache",
-      now: () => (host.clock ?? systemClock).now(),
-    }),
+    host.sharedServices?.cache ??
+      new CacheDirectory(workerdFormat ? (host.stateFiles ?? host.files) : host.files, {
+        root: "/cache",
+        now: () => (host.clock ?? systemClock).now(),
+      }),
   );
   return { runtime, unsupported, warnings };
 }

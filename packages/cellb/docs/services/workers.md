@@ -95,9 +95,12 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   outlive a restart and either runtime reads the other's; without a data directory they are kept
   in memory, and in a browser in OPFS (`cache/` of its `filesDir`). Named caches are separate,
   `open("")` is the default one, and a name of 1024 UTF-8 bytes or more is refused (`Cache name
-  is too long.`). Each thread of `startProjectShards`, each node of a cluster and each shard or
-  tab in a browser keeps a cache of its own: what one stored, a request that another one serves
-  does not match ([Gaps](../gaps.md)).
+  is too long.`). The threads of `startProjectShards` share one cache, the main thread's (in
+  `files`' `cache/`, else `<data>/cache/`, else memory), which answers every thread over a port,
+  as a multithreaded workerd keeps its cache services on its coordinator thread; the caches the
+  threads of CellB 0.30 kept (`<data>/s<i>/files/cache/`) move into it when the project starts.
+  Each node of a cluster and each shard or tab in a browser keeps a cache of its own: what one
+  stored, a request that another one serves does not match ([Gaps](../gaps.md)).
   - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
     `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
     `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call),

@@ -446,8 +446,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   restart. A CellB node of a cluster (`cellb serve --bucket`, a browser host over a bucket) keeps
   a cache of its own, as a single `workerd serve` does, in its data directory when it has one, so
   a match served by another node misses, and a node with a data directory keeps its entries
-  across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
-  their own too.
+  across a restart. A browser's shards and tabs each keep their own too (the threads of
+  `startProjectShards` share the main thread's, as a multithreaded workerd's threads share its
+  coordinator's).
 - **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
   in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
   decompressed again when matched ([Workers](services/workers.md)). Chromium's
