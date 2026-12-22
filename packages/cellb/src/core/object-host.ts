@@ -1243,6 +1243,9 @@ function createFacets(
     string,
     { iso: IsolatedClass; cellKey: string; target: IsolatedFacetTarget }
   >();
+  // The facets whose last class ran in another realm (`parent.facetsElsewhere`): that realm
+  // holds the database until the facet's next class, if it runs elsewhere, has it let go.
+  const away = new Set<string>();
   // Each facet's last target: what a delete after an abort reaches (the host or isolated class
   // that still holds the database, or the realm the facet runs in).
   const last = new Map<string, FacetTarget>();
@@ -1367,6 +1370,7 @@ function createFacets(
       fetch: async (parentKey, name, cls, req) => facet(parentKey, name, cls).fetch(req),
       abort: async (parentKey, name, reason) => facetsAt(parentKey).abort(name, reason),
       delete: async (parentKey, name) => facetsAt(parentKey).delete(name),
+      close: async (parentKey, name) => facetsAt(parentKey).close(name),
     };
     /** The isolated facet ended: so do the facets it started here. */
     const end = async () => {
@@ -1445,8 +1449,8 @@ function createFacets(
   };
 
   /** Before facet `name` starts on `next` (an isolated class; `"elsewhere"`: a class of another
-   * realm; none: a class of this realm): the host or isolated class it ran on before closes its
-   * database, unless it is the same. */
+   * realm; none: a class of this realm): the host, isolated class or other realm it ran on before
+   * closes its database, unless it is the same. */
   const release = async (name: string, next?: IsolatedClass | "elsewhere") => {
     const h = hosts.get(name);
     if (h && next) {
@@ -1457,6 +1461,12 @@ function createFacets(
     if (prev && prev.iso !== next) {
       isolates.delete(name);
       await prev.target.letGo();
+    }
+    // It ran in another realm, and runs in this one now (or in an isolate): that realm closes its
+    // instance and database first (statewalker/cellb.dev#563).
+    if (away.has(name) && next !== "elsewhere") {
+      await parent.facetsElsewhere?.close(parent.cellKey, name);
+      away.delete(name);
     }
   };
   const targetOf = (name: string, start?: () => unknown): Promise<FacetTarget> => {
@@ -1493,6 +1503,7 @@ function createFacets(
             // it runs in another realm: a host of this realm, or an isolated class, lets its
             // database go first
             await release(name, "elsewhere");
+            away.add(name);
             return remember(name, elsewhere(name, r.remote));
           }
           ({ cls, env, props } = r);
@@ -1583,6 +1594,31 @@ function createFacets(
           if (settling.get(name) === settled) settling.delete(name);
         });
       settling.set(name, settled);
+    },
+    /**
+     * Facet `name`'s next class runs in the realm that started it from here (a class of another
+     * realm's, then one of its own): the facet's instance here goes, its stubs throw, and once an
+     * abort settled its database closes (the host or isolated class kept for it), so that realm
+     * opens it alone.
+     */
+    async close(name: string) {
+      const p = running.get(name);
+      if (p) {
+        generation.set(name, {
+          n: (generation.get(name)?.n ?? 0) + 1,
+          reason: new Error(`Facet "${name}" was aborted`),
+        });
+        running.delete(name);
+      }
+      await settling.get(name);
+      await p?.catch(() => {});
+      await release(name, "elsewhere");
+      // and the realm it ran in from here, if any
+      if (away.has(name)) {
+        await parent.facetsElsewhere?.close(parent.cellKey, name);
+        away.delete(name);
+      }
+      last.delete(name);
     },
     async delete(name: string) {
       const p = running.get(name);

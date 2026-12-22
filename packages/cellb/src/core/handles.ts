@@ -80,6 +80,11 @@ export interface HostedFacets {
   fetch(parentKey: string, name: string, cls: ClassHandle, req: Request): Promise<Response>;
   abort(parentKey: string, name: string, reason?: unknown): Promise<void>;
   delete(parentKey: string, name: string): Promise<void>;
+  /**
+   * The facet's next class runs in the caller's realm: its instance here goes and its database
+   * closes (after an abort's settling), so the caller's realm opens it alone.
+   */
+  close(parentKey: string, name: string): Promise<void>;
 }
 
 /** A Durable Object class that runs in an isolate: its instances and storage live there. */
