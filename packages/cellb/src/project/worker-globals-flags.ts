@@ -46,6 +46,11 @@ export interface WorkerGlobalsFlags {
    * return node:timers' `Timeout` objects, else numbers (core/workerd-timers.ts).
    */
   nodejsGlobalTimers: boolean;
+  /**
+   * `increase_websocket_message_size` (experimental): a WebSocketPair end takes messages of up
+   * to 128 MiB from the network, not 32 MiB (`CfWebSocket.maxMessageSize`).
+   */
+  largeWebSocketMessages: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
@@ -57,6 +62,7 @@ export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   performanceClasses: true,
   temporal: true,
   nodejsGlobalTimers: true,
+  largeWebSocketMessages: false,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
@@ -71,6 +77,7 @@ export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags
       compatibilityFlagOn(config, "enable_nodejs_perf_hooks_module"),
     temporal: compatibilityFlagOn(config, "temporal"),
     nodejsGlobalTimers: compatibilityFlagOn(config, "enable_nodejs_global_timers"),
+    largeWebSocketMessages: webSocketFlagsOf(config).largeMessages,
   };
 }
 

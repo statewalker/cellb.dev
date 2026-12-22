@@ -99,7 +99,13 @@ const seen = (page: Page, name: string, id: string) =>
  * after reading the first chunk of a body the Worker streams; then waits until the Worker is done
  * with it. What the Worker's `request.signal` said then, and how the page's fetch ended.
  */
-async function abandon(page: Page, name: string, path: "hold" | "stream", id: string) {
+async function abandon(
+  page: Page,
+  name: string,
+  path: "hold" | "stream",
+  id: string,
+  { tornDown = false } = {},
+) {
   await page.evaluate(
     ([n, p, i]) => {
       const gone = new AbortController();
@@ -129,7 +135,11 @@ async function abandon(page: Page, name: string, path: "hold" | "stream", id: st
     a.gone.abort();
     return (await a.ended) as string;
   }, path);
-  await expect.poll(() => seen(page, name, id), { timeout: 15_000 }).not.toBe("holding");
+  // An event whose code nothing tells of it (no `enable_request_signal`) is torn down instead:
+  // its timers never fire, so the Worker never says what its signal said (as workerd serve's,
+  // statewalker/cellb.dev#547); past the 5 s its timer would have waited, it is still holding.
+  if (tornDown) await page.waitForTimeout(6_000);
+  else await expect.poll(() => seen(page, name, id), { timeout: 15_000 }).not.toBe("holding");
   return { worker: await seen(page, name, id), page: ended };
 }
 
@@ -151,8 +161,9 @@ test("with disable_request_signal, the signal of a streamed answer the page give
   test.setTimeout(120_000);
   const name = `no-signal-${Date.now().toString(36)}`;
   await openTab(page, name, ["disable_request_signal"]);
-  expect(await abandon(page, name, "stream", "a")).toEqual({
-    worker: "not aborted",
+  // Its signal never aborts, and its 5 s timer goes with the event's teardown.
+  expect(await abandon(page, name, "stream", "a", { tornDown: true })).toEqual({
+    worker: "holding",
     page: GAVE_UP,
   });
 });

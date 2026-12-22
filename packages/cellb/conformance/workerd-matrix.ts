@@ -240,7 +240,9 @@ export function renderMatrix(): string {
         ? `; Chromium: ${cell(s.browserGap)}`
         : s.bundleGap
           ? `; Chromium, bundled projects: ${cell(s.bundleGap)}`
-          : "";
+          : s.cspGap
+            ? `; Chromium without 'unsafe-eval': ${cell(s.cspGap)}`
+            : "";
       lines.push(`| ${feature} | \`${name}\` | ${vs} | ${judgeOf(s)}${gap} |`);
     }
   }
