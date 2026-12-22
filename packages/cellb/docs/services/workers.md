@@ -223,9 +223,10 @@ from a date), and gives these flags both ways:
   flag. The `als-snapshot` projects check this against workerd.
 - `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
   `AbortError: The client has disconnected` when its client goes away before the handler is done
-  (on `cellb serve`, a reset connection; in a browser, a page request its ServiceWorker gives up
-  on). The handler is done once it threw or answered with no body, bytes or another server's body;
-  a body it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
+  (on `cellb serve`, a reset connection; in a browser, a page that gives up on an answer its
+  Worker streams, but not on one that has not started: [Gaps](../gaps.md#other-gaps)). The
+  handler is done once it threw or answered with no body, bytes or another server's body; a body
+  it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
   the request (`fetch(new Request(url, request))`, `{ signal: request.signal }`) takes the signal.
   Either way the signal also aborts when the runtime closes.
 - `enhanced_error_serialization` (from 2026-04-21, `legacy_error_serialization` turns it off):
