@@ -240,6 +240,43 @@ const LOADED_GZ = `export default {
   },
 };`;
 
+/**
+ * A loaded Worker reporting what its own Headers, Request and Response take: workerd's, by its
+ * own date and flags (statewalker/cellb.dev#590).
+ */
+const LOADED_CLASSES = `import { ownGlobals } from "./own.js";
+const tried = (f) => {
+  try {
+    return f();
+  } catch (e) {
+    return \`\${e?.constructor?.name}: \${e?.message}\`;
+  }
+};
+export default {
+  fetch() {
+    return Response.json({
+      headers: tried(() => new Headers({ "x-t": "\\u20ac" }).get("x-t")),
+      requestHeader: tried(() => new Request("http://x/", { headers: { "x-t": "\\u20ac" } }).headers.get("x-t")),
+      responseHeader: tried(() => new Response("x", { headers: { "x-t": "\\u20ac" } }).headers.get("x-t")),
+      statusText: tried(() => new Response("x", { statusText: "\\u20ac" }).statusText),
+      cache: tried(() => new Request("http://x/", { cache: "no-store" }).cache),
+      noCache: tried(() => new Request("http://x/", { cache: "no-cache" }).cache),
+      own: ownGlobals(),
+    });
+  },
+};`;
+
+/** A module of loaded code with its own top-level Headers, Request, Response and fetch. */
+const LOADED_OWN = `export class Response {
+  static who = "own Response";
+}
+const Headers = "own Headers";
+let Request = "own Request";
+function fetch() {
+  return "own fetch";
+}
+export const ownGlobals = () => [Response.who, Headers, Request, fetch()];`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -260,6 +297,16 @@ export default {
       case "/encoded-pass":
         // The answer itself, which the server sends on.
         return encodedVia(url.searchParams.get("via"))("http://x/gz-manual");
+      case "/loader-classes": {
+        const date = url.searchParams.get("date");
+        return env.LOADER.get(`classes-${date}`, () => ({
+          compatibilityDate: date,
+          mainModule: "loaded.js",
+          modules: { "loaded.js": LOADED_CLASSES, "own.js": LOADED_OWN },
+        }))
+          .getEntrypoint()
+          .fetch("http://loaded/");
+      }
       case "/run": {
         const binding = { self: env.SELF, hop: env.HOP }[url.searchParams.get("via")];
         return Response.json(await cases((i, init) => binding.fetch(i, init)));

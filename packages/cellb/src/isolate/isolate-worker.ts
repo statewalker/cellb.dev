@@ -13,7 +13,7 @@ import { nodeCompatGlobals, requestPolicyOf } from "../project/compat-flags.js";
 import { workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
-import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
+import { requestClassOf, responseClassOf, workersFetch } from "../ws/workers-fetch.js";
 import { routeFunctionImports } from "./function-imports.js";
 import { serveIsolate } from "./isolate.js";
 import { isolatePoolName } from "./pool-name.js";
@@ -83,10 +83,10 @@ Object.assign(globalThis, {
 /**
  * The loaded code's own date and flags decide the globals a site's modules read, as they decide
  * those of code sent as modules (below, browser-modules.ts): its `process` and `Buffer` under its
- * own nodejs_compat_v2, else none; its `Request` and `fetch()` by its own `cache` flags
- * (statewalker/cellb.dev#350). The site maps those names to this realm's registry (site.ts, the
- * project's nodejs_compat deciding whether `process` is mapped) or reads them as this realm's
- * globals; this realm and its registry serve this loaded Worker alone.
+ * own nodejs_compat_v2, else none; its `Request`, `Response` and `fetch()` by its own flags
+ * (statewalker/cellb.dev#350, statewalker/cellb.dev#590). The site maps those names to this
+ * realm's registry (site.ts, the project's nodejs_compat deciding whether `process` is mapped) or
+ * reads them as this realm's globals; this realm and its registry serve this loaded Worker alone.
  */
 async function ownSiteGlobals(load: {
   consoleId: string;
@@ -104,18 +104,18 @@ async function ownSiteGlobals(load: {
     registry.set("process", undefined);
     registry.set("Buffer", undefined);
   }
-  // Without cache_option_enabled its `Request` is workerd's for its flags (requestClassOf), which
-  // refuses a RequestInit's `cache`, and so is its `fetch()` (reading this realm's at each call,
-  // which a globalOutbound replaces); else the realm's, as for code sent as modules.
+  // Its `Request`, `Response` and `fetch()` are workerd's for its flags (requestClassOf,
+  // responseClassOf: `cache` refused without cache_option_enabled, its modes by their own flags),
+  // its `fetch()` reading this realm's at each call, which a globalOutbound replaces; as for code
+  // sent as modules.
   const policy = requestPolicyOf(compat);
-  if (policy.cacheOption === false) {
-    registry.set("Request", requestClassOf(policy));
-    g.__cellsLoadedOutbound ??= {};
-    g.__cellsLoadedOutbound[load.consoleId] = workersFetch(
-      (input, init) => globalThis.fetch(input, init),
-      policy,
-    );
-  }
+  registry.set("Request", requestClassOf(policy));
+  registry.set("Response", responseClassOf(policy));
+  g.__cellsLoadedOutbound ??= {};
+  g.__cellsLoadedOutbound[load.consoleId] = workersFetch(
+    (input, init) => globalThis.fetch(input, init),
+    policy,
+  );
 }
 
 // The global console is left alone (the dev server's client logs here too): loaded modules

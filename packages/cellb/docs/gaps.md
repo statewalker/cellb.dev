@@ -99,8 +99,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (await it), or use an alarm. Cloudflare's own idle timeout is longer for an object without
   hibernatable WebSockets; CellB uses one timeout for every object.
 - **The browser Worker Loader without `isolateScript` keeps a little per load.** Each load of
-  loaded code into the project's own realm registers its console, its outbound `fetch` and its
-  `import()` table on `globalThis` for its Blob-URL modules to read, and they are never freed:
+  loaded code into the project's own realm registers its globals (its console, `Headers`,
+  `Request`, `Response` and `fetch`) and its `import()` table on `globalThis` for its Blob-URL
+  modules to read, and they are never freed:
   a browser never unloads a module, so there is no point at which nothing can read them. With
   `isolateScript` (the default of `loadProject`) each loaded Worker has a Dedicated Worker of its
   own, and these go with it.
@@ -145,8 +146,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
   `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
   `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
-  `redirect: "error"`, bodies: `requestPolicyOf`; in a browser realm its `Request` is workerd's only
-  without `cache_option_enabled`, its `fetch()` only then or with a `globalOutbound`)
+  `redirect: "error"`, bodies: `requestPolicyOf`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
   others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
@@ -386,13 +386,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     and a header value holding a control character Headers take (U+0001 to U+001F but a tab, LF
     or CR, and DEL) fails the response where it leaves on Node: Node's HTTP server and an
     isolate's port refuse it. workerd sends both.
-  - In a browser, code a Worker Loader loads from Blob URLs (a runtime without a site) keeps the
-    browser's own `Headers`, `Request`, `Response` and `fetch`, which hold one byte per character
-    and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
-    `eval`. Such code's `Response` takes no `encodeBody` either: an answer it makes with
-    `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
-    (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
-    site, and on Node code a Worker Loader loads, have workerd's.
+  - Code an isolate builds with `Function` or `eval` keeps the realm's own `Headers`, `Request`,
+    `Response` and `fetch`, which hold one byte per character and refuse a character above
+    U+00FF, and whose `Response` takes no `encodeBody`. So does, in a browser, a module of code a
+    Worker Loader loads from Blob URLs (a runtime without a site) whose text may declare one of
+    those names (after `var`, `let`, `const`, `class` or `function`, or in an import, even in a
+    nested scope or a string): where its own declaration does not reach, it reads the realm's.
+    A project's own code, and the other code a Worker Loader loads, have workerd's.
 - **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
   On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a

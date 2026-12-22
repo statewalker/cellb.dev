@@ -960,8 +960,17 @@ export const scenarios: Record<string, Scenario> = {
     project: "fetcher-redirects-services",
     steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
     judge: "workerd",
-    browserGap:
-      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
+  },
+  // The Headers, Request and Response of code a Worker Loader loads: workerd's, by the code's own
+  // date and flags, before cache_option_enabled, with it alone and with cache_no_cache_enabled
+  // (statewalker/cellb.dev#590); a module of it that declares those names (and `fetch`) at its top
+  // level has its own.
+  "loader-own-classes": {
+    project: "fetcher-redirects-services",
+    steps: ["2024-01-01", "2025-01-01", "2026-01-01"].map((date) => ({
+      path: `/loader-classes?date=${date}`,
+    })),
+    judge: "workerd",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {

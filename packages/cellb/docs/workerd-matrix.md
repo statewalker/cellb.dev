@@ -9,9 +9,9 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
 **138 of 142** scenarios `workerd serve` records get the same answers from CellB.
-19 more cannot be recorded by `workerd serve` (it refuses a field of their
+20 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 52 | 49 | 47 | 2 | 3 |
+| Workers (stateless handlers) | 53 | 49 | 47 | 2 | 4 |
 
 ## By scenario
 
@@ -187,7 +187,8 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-encoded-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
-| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); Chromium: In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md) |
+| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `loader-own-classes` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |
