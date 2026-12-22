@@ -288,9 +288,9 @@ async function* chunksOf(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uin
 
 /**
  * `source` compressed as workerd compresses a body: nothing for a body without bytes (workerd
- * writes none), else the stream of the compressor.
+ * writes none), else the stream of the compressor. `cellb serve` sends answers through it too.
  */
-async function* encoded(
+export async function* encoded(
   source: AsyncIterator<Uint8Array>,
   encoding: "gzip" | "br",
 ): AsyncGenerator<Uint8Array> {
