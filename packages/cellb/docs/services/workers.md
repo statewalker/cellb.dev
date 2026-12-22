@@ -138,7 +138,9 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   which adds them, a browser without a CORS preflight), and through a Fetcher with the `cf`
   workerd makes of it (`cacheTtl`, `cacheLevel`, `cacheForceRevalidate`; `cacheControl` too before
   2026-11-17, `cache_option_preserves_cache_control`). The global `fetch()` refuses a redirect
-  under `redirect: "error"` with workerd's error. From 2026-02-19 (`fetch_iterable_type_support`)
+  under `redirect: "error"` with workerd's error; a `Request` takes `redirect: "error"` from
+  2026-12-22 (`fetch_redirect_error`), a date after workerd's release that `workerd serve` takes
+  once it is not in the future (the `request-flags-dated` project). From 2026-02-19 (`fetch_iterable_type_support`)
   a body that is an iterable or an async iterable (an Array, a Set, a generator), not a string, a
   buffer, a stream, a Blob, FormData or URLSearchParams, is a stream of its values, read one
   `next()` at a time, with no `Content-Type`; from 2026-01-15 with it

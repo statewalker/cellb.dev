@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**119 of 122** scenarios `workerd serve` records get the same answers from CellB.
+**120 of 123** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 36 | 35 | 34 | 1 | 1 |
+| Workers (stateless handlers) | 37 | 36 | 35 | 1 | 1 |
 
 ## By scenario
 
@@ -181,6 +181,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `request-bodies-off` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-early-on` | alike | workerd serve |
+| Workers (stateless handlers) | `request-flags-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-trace` | differs: workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request | workerd serve |
 
 ## Compatibility flags

@@ -895,6 +895,9 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // `redirect: "error"` taken by date (fetch_redirect_error, 2026-12-22), a date after workerd's
+  // release that `workerd serve` takes from that day.
+  "request-flags-dated": { steps: [{ path: "/redirect" }], judge: "workerd-serve" },
   // A TRACE request, which workerd takes and the host's Request refuses (pinned in
   // workerd-serve-differs.ts).
   "request-flags-trace": {

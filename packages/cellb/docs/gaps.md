@@ -361,6 +361,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
     one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
     A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.
+- **A compatibility date in the future is taken.** `workerd serve` refuses to start a Worker dated
+  after today (UTC), `Can't set compatibility date in the future: "<date>". Today's date (UTC) is
+  "<today>".`, or after its binary's newest date, `This Worker requires compatibility date
+  "<date>", but the newest date supported by this server binary is "2026-12-31".` (workerd
+  1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
+  date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
+  that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
