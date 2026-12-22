@@ -627,6 +627,13 @@ export const scenarios: Record<string, Scenario> = {
     })),
     judge: "workerd",
   },
+  // A loaded Worker's own `Cloudflare` global and each of its modules' own `import.meta`, by the
+  // loaded code's date and flags, not its loader's (statewalker/cellb.dev#559).
+  "wd-loader-meta": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "old"].map((c) => ({ path: `/meta/${c}` })),
+    judge: "workerd",
+  },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
     // A D1 bookmark is the time (12 hex digits) and a count.

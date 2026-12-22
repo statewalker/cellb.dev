@@ -43,6 +43,7 @@ import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { compileCompatibilityFlags } from "./compatibility-flags.js";
 import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -182,17 +183,65 @@ function loadedModuleTexts(
   const modules: Record<string, string> = {};
   const exports = new Map<string, ModuleExports>();
   for (const [name, text] of Object.entries(texts)) {
-    // One parse per module: the import() calls to route, and the exports the registry lists.
-    const analysis = analyzeModule(text, name);
+    // One parse per module: the import() calls to route, the exports the registry lists, and
+    // its `import.meta`, its own (`cellb:import-meta`, importMetaModule).
+    const analysis = analyzeModule(text, name, {
+      importMeta: `${IMPORT_META_OF}(${JSON.stringify(name)})`,
+    });
     exports.set(name, analysis?.exports ?? { names: [], stars: [] });
     const routed = analysis?.routed;
-    let prelude =
-      routed === undefined ? "" : `import { importFrom as ${IMPORT_FROM} } from "cellb:modules"; `;
+    let prelude = analysis?.routesImports
+      ? `import { importFrom as ${IMPORT_FROM} } from "cellb:modules"; `
+      : "";
     // The main module evaluates the registry, so it is there before any code runs.
     if (name === code.mainModule && !prelude) prelude = 'import "cellb:modules"; ';
-    modules[name] = prelude ? prefixModule(routed ?? text, prelude) : text;
+    modules[name] = prelude ? prefixModule(routed ?? text, prelude) : (routed ?? text);
   }
   return { modules, registry: registrySource(Object.keys(texts), exports, code.mainModule) };
+}
+
+/** Serves `cellb:import-meta` (importMetaModule) to a build of `code`'s modules. */
+function importMetaPlugin(b: PluginBuild, code: WorkerCode): void {
+  b.onResolve({ filter: /^cellb:import-meta$/ }, () => ({
+    path: "import-meta",
+    namespace: "cells-import-meta",
+  }));
+  b.onLoad({ filter: /.*/, namespace: "cells-import-meta" }, () => ({
+    contents: importMetaModule(code),
+    loader: "js",
+    resolveDir: import.meta.dirname,
+  }));
+}
+
+/** The function each module of loaded code reads its `import.meta` from (importMetaModule). */
+const IMPORT_META_OF = "__cellbImportMetaOf";
+
+/**
+ * The module (`cellb:import-meta`, injected into the bundle of loaded code) that gives each module
+ * of `code` its own `import.meta`, as workerd does a loaded Worker's modules: workerd's for the
+ * code's own date and flags (import-meta.ts), at `file:///bundle/<module name>`, `main` for its
+ * main module alone; one object per module.
+ */
+function importMetaModule(code: WorkerCode): string {
+  const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+  const read = ["new_module_registry", "python_workers", "nodejs_compat_v2"].filter((f) =>
+    flags.has(f),
+  );
+  const q = JSON.stringify;
+  return [
+    `import { workerdImportMeta } from ${q(ownModule(import.meta.dirname, "import-meta"))};`,
+    `const flags = new Set(${q(read)});`,
+    "const metas = new Map();",
+    `export function ${IMPORT_META_OF}(name) {`,
+    "  let meta = metas.get(name);",
+    "  if (meta === undefined) {",
+    "    meta = {};",
+    `    workerdImportMeta(meta, flags, { url: new URL(name, "file:///bundle/").href, main: name === ${q(code.mainModule)} });`,
+    "    metas.set(name, meta);",
+    "  }",
+    "  return meta;",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -250,6 +299,8 @@ export async function bundleWorker(
         main: string;
         /** The `cellb:modules` registry the modules import (loadedModuleTexts). */
         registry?: string;
+        /** The loaded code: its modules read their own `import.meta` (importMetaModule). */
+        code?: WorkerCode;
       },
   logs?: LogSink,
   outbound?: typeof fetch,
@@ -457,6 +508,7 @@ export async function bundleWorker(
       ...(processKey ? ["cellb:process-global"] : []),
       ...(logs ? ["cellb:console"] : []),
       "cellb:fetch",
+      ...("code" in entry && entry.code ? ["cellb:import-meta"] : []),
     ],
     plugins: [
       {
@@ -594,6 +646,7 @@ export async function bundleWorker(
             external: true,
           }));
           if (!memory) return;
+          if ("code" in entry && entry.code) importMetaPlugin(b, entry.code);
           b.onResolve({ filter: /^memory:/ }, (a) => ({
             path: a.path.slice(7),
             namespace: "memory",
@@ -688,9 +741,13 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   // Loaded code has its own compatibility date and flags (WorkerCode), not the loader's.
   const own = loadedCompat(code);
   const ws = webSocketFlagsOf(own);
-  const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
+  const flags = compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags);
+  const entry = { modules, main: code.mainModule, registry, code };
+  const module = (await bundleWorker(entry, logs, outbound, {
     scope,
     network,
+    // Its own `Cloudflare`, not the realm's (statewalker/cellb.dev#559).
+    cloudflare: cloudflareGlobalOf(flags),
     nodeCompat: nodeCompatModules(own),
     bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
     hideNodeGlobals: !nodeCompatGlobals(own),
@@ -864,8 +921,8 @@ const ISOLATE_GLOBALS = [
  * methods, cache modes (a RequestInit's `cache` refused without `cache_option_enabled`),
  * `redirect: "error"` and bodies by them, as workerd's.
  */
-const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal;`;
+const isolateGlobalsModule = (policy: RedirectPolicy, flags: readonly string[]) =>
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)});`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],
@@ -897,7 +954,12 @@ export function nodeIsolatedLoader(
       // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and how its
       // Request, Response and fetch() read their inits. They are part of what is prepared.
       const own = loadedCompat(code);
-      const compat = { nodeGlobals: nodeCompatGlobals(own), requestPolicy: requestPolicyOf(own) };
+      const compat = {
+        nodeGlobals: nodeCompatGlobals(own),
+        requestPolicy: requestPolicyOf(own),
+        // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559).
+        flags: [...compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags)],
+      };
       const key = preparedCacheKey(code.mainModule, {
         ...texts,
         "\0compat": JSON.stringify(compat),
@@ -919,7 +981,7 @@ export function nodeIsolatedLoader(
           ...ISOLATE_GLOBAL_DEFINES,
           ...(compat.nodeGlobals ? {} : HIDDEN_NODE_GLOBALS),
         },
-        inject: ["cellb:isolate-globals"],
+        inject: ["cellb:isolate-globals", "cellb:import-meta"],
         plugins: [
           {
             name: "isolate-modules",
@@ -929,9 +991,10 @@ export function nodeIsolatedLoader(
                 namespace: "isolate-globals",
               }));
               b.onLoad({ filter: /.*/, namespace: "isolate-globals" }, () => ({
-                contents: isolateGlobalsModule(compat.requestPolicy),
+                contents: isolateGlobalsModule(compat.requestPolicy, compat.flags),
                 loader: "js",
               }));
+              importMetaPlugin(b, code);
               // The loaded Worker is its thread's own: `env` and `exports` are the scope
               // serveIsolate keeps for it.
               b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({

@@ -60,6 +60,7 @@ export function browserIsolatedLoader(opts: {
       return {
         url: `${base}loaded/${dir}/~/${code.mainModule}`,
         consoleId: `isolate-${id}`,
+        mainModule: code.mainModule,
         // The loaded code's own: they decide its globals in the isolate, as above.
         compatibilityDate: code.compatibilityDate,
         compatibilityFlags: code.compatibilityFlags,

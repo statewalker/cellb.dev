@@ -106,6 +106,22 @@ export function workerdImportMeta(
 }
 
 /**
+ * What makes the `import.meta` of module `name` of a Worker Loader's code workerd's, as each
+ * loaded module has its own (statewalker/cellb.dev#559): at `file:///bundle/<name>`, `main` for
+ * the code's main module alone, by the code's own compiled flags.
+ */
+export function loadedImportMetaShaper(
+  flags: ReadonlySet<string>,
+  mainModule: string,
+): (meta: object, name: string) => void {
+  return (meta, name) =>
+    workerdImportMeta(meta, flags, {
+      url: new URL(name, "file:///bundle/").href,
+      main: name === mainModule,
+    });
+}
+
+/**
  * The function a host gives a bundle or a site's modules to make their `import.meta` workerd's
  * (`importMeta` of the realm's `__cellsGlobals`, or of the bundle's own table on Node).
  */

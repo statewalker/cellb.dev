@@ -41,6 +41,25 @@ function importMetaTransform(base: Transform): Transform {
 }
 
 /**
+ * `base`, then the modules of loaded code `id` that read `import.meta` start by making it their
+ * own (installLoadedSiteGlobals: `file:///bundle/<module>`, as workerd names a loaded Worker's
+ * modules), on the line the module starts on (after a `#!` line).
+ */
+function loadedImportMetaTransform(id: string, base: Transform): Transform {
+  return {
+    async transform(file, rewrite) {
+      const r = await base.transform(file, rewrite);
+      if (file.format === "cjs" || !USES_IMPORT_META.test(r.code)) return r;
+      const at = r.code.startsWith("#!") ? r.code.indexOf("\n") + 1 : 0;
+      if (r.code.startsWith("#!") && at === 0) return r;
+      const name = file.path.replace(/^\/+/, "");
+      const prelude = `globalThis.__cellsLoadedImportMetas?.[${JSON.stringify(id)}]?.(import.meta, ${JSON.stringify(name)});`;
+      return { ...r, code: `${r.code.slice(0, at)}${prelude}${r.code.slice(at)}` };
+    },
+  };
+}
+
+/**
  * A project served by an in-browser "HTTP server" (webrun-site-builder handler, hosted in a
  * ServiceWorker by webrun-site-host): the browser's own module loader then fetches the
  * Worker code from real URLs — no bundling, no Blob URLs.
@@ -132,11 +151,13 @@ export function createProjectSite(opts: {
         basePath: `/loaded/${encodeURIComponent(id)}/`,
         target: "browser",
         provided,
-        transform,
+        transform: loadedImportMetaTransform(id, transform ?? newDefaultTransform(true)),
         globals: {
           ...globals,
           console: `(globalThis.${LOADED_CONSOLES}?.[${JSON.stringify(id)}] ?? globalThis.console)`,
           fetch: `(globalThis.__cellsLoadedOutbound?.[${JSON.stringify(id)}] ?? globalThis.fetch)`,
+          // The loaded Worker's own (installLoadedSiteGlobals), not its loader's.
+          Cloudflare: `(globalThis.__cellsLoadedCloudflares?.[${JSON.stringify(id)}] ?? ${host}("Cloudflare"))`,
         },
       });
       l = { files, server, esm: new Set() };

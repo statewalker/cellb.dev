@@ -6,6 +6,9 @@ import {
   outboundFetch,
   type WorkerCode,
 } from "../bindings/worker-loader.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
+import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
+import { loadedImportMetaShaper } from "./import-meta.js";
 import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
 
 /**
@@ -159,6 +162,25 @@ export function putLoadedModule(
 }
 
 /**
+ * What the site's modules of loaded code `id` read as their own (site.ts maps them to these): its
+ * `Cloudflare` and each module's `import.meta`, by the code's own date and flags, as workerd gives
+ * each loaded Worker (statewalker/cellb.dev#559).
+ */
+export function installLoadedSiteGlobals(
+  id: string,
+  code: Pick<WorkerCode, "compatibilityDate" | "compatibilityFlags" | "mainModule">,
+): void {
+  const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+  const g = globalThis as unknown as Record<string, Record<string, unknown> | undefined>;
+  g.__cellsLoadedCloudflares ??= {};
+  g.__cellsLoadedCloudflares[id] = cloudflareGlobal(compatibilityFlagsObject(flags), {
+    toStringTag: flags.has("set_tostring_tag"),
+  });
+  g.__cellsLoadedImportMetas ??= {};
+  g.__cellsLoadedImportMetas[id] = loadedImportMetaShaper(flags, code.mainModule);
+}
+
+/**
  * Worker Loader over the site: `LOADER.get(id, () => code)` uploads the modules to
  * `/loaded-src/<id>/…` and imports `/loaded/<id>/~/<main>` — compiled by webrun-modules and
  * fetched by the browser like any other module. Works in pages, workers and ServiceWorkers.
@@ -171,6 +193,7 @@ export function siteModuleLoader(baseUrl: string): ModuleLoader {
       const res = await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m, code);
       if (!res.ok) throw new Error(`Worker Loader: cannot store ${id}/${name}: ${res.status}`);
     }
+    installLoadedSiteGlobals(id, code);
     const outbound = outboundFetch(code);
     if (outbound) {
       const g = globalThis as Record<string, unknown>;

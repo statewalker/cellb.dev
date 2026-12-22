@@ -252,8 +252,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   to its code by name and as `globalThis.Cloudflare` and `self.Cloudflare`, and a site's modules
   get it by name, as for `navigator`; but where projects share a realm (a fragment host, a
   browser shard, an in-browser site), code reading the realm's `globalThis.Cloudflare` outside a
-  bundle sees the last-loaded project's. Code a Worker Loader loads gets the realm's, not one of
-  its own `compatibilityFlags` ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+  bundle sees the last-loaded project's. Code a Worker Loader loads gets one of its own date and
+  flags by name, on every host; in an isolate (a worker thread on Node, a Dedicated Worker in a
+  browser) it is that realm's `globalThis.Cloudflare` too, but where loaded code shares its
+  loader's realm (`isolateScript` unset in a browser, a site without isolates),
+  `globalThis.Cloudflare` read as a property is its loader's.
 - **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
   one module, `index.js`, so CellB gives every module of a project what that module sees: from
   2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`
@@ -268,7 +271,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   built-in's CommonJS object), the polyfills in a browser, bare names whatever
   `nodejs_compat_v2`, the host's not-found errors. A dynamic `import()` the bundle cannot answer
   fails with the host's error, not workerd's (`Module not found: file:///bundle/<specifier>`,
-  `No such module "<specifier>".` before 2026-11-17).
+  `No such module "<specifier>".` before 2026-11-17). Code a Worker Loader loads is not bundled
+  by workerd: each of its modules has its own `import.meta`, as on workerd, at
+  `file:///bundle/<module name>` with `main` true for its main module alone, by the loaded code's
+  own date and flags, on every host.
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.

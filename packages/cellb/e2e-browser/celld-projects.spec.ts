@@ -24,8 +24,11 @@ const golden = (name: string) =>
     ),
   );
 
-/** Runs a scenario in the page and compares it, its logs too, with its recording. */
-async function check(page: Page, name: string, format?: "celld" | "workerd") {
+/**
+ * Runs a scenario in the page and compares it, its logs too, with its recording; with `noIsolate`
+ * the Workers it loads run in the project's realm instead of isolates.
+ */
+async function check(page: Page, name: string, format?: "celld" | "workerd", noIsolate?: boolean) {
   const s = scenarios[name];
   const ref = s.wsServer ? await startReferenceServer() : undefined;
   try {
@@ -37,6 +40,7 @@ async function check(page: Page, name: string, format?: "celld" | "workerd") {
       scenario: name,
       wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
       format,
+      noIsolate,
     });
     expect(r.ok, r.error).toBe(true);
     const expected = golden(name);
@@ -76,3 +80,12 @@ for (const name of Object.keys(scenarios)) {
       await check(page, name, "celld");
     });
 }
+
+// A loaded Worker in its loader's realm (a browser host without `isolateScript`) still has its
+// own `Cloudflare`, its modules' own `import.meta` and workerd's `require()`
+// (statewalker/cellb.dev#559, #562).
+for (const name of ["wd-loader-require", "wd-loader-meta"])
+  test(`${name} — loaded into the project's realm`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await check(page, name, undefined, true);
+  });

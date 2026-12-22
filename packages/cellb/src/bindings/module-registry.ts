@@ -48,14 +48,74 @@ export interface ModuleExports {
 export function analyzeModule(
   source: string,
   name: string,
-): { routed: string | undefined; exports: ModuleExports } | undefined {
+  options: { importMeta?: string } = {},
+): { routed: string | undefined; routesImports: boolean; exports: ModuleExports } | undefined {
   let ast: any;
   try {
     ast = parse(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
   } catch {
     return undefined;
   }
-  return { routed: routed(ast, source, name), exports: exportsOf(ast) };
+  const out = routed(ast, source, name, options.importMeta);
+  return { routed: out?.text, routesImports: !!out?.imports, exports: exportsOf(ast) };
+}
+
+/** Text that may read `import.meta`. */
+export const USES_IMPORT_META = /\bimport\s*\.\s*meta\b/;
+
+/**
+ * Whether ES module `source` declares `name` in its module scope (an import, a top-level `let`,
+ * `const`, `class` or `function`, or a `var` outside any function), where a binding a host adds
+ * at its top would clash with it; `true` when the module does not parse.
+ */
+export function declaresInModuleScope(source: string, name: string): boolean {
+  let ast: any;
+  try {
+    ast = parse(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
+  } catch {
+    return true;
+  }
+  const bound = (p: any): boolean => {
+    if (!p) return false;
+    switch (p.type) {
+      case "Identifier":
+        return p.name === name;
+      case "ObjectPattern":
+        return p.properties.some((q: any) => bound(q.type === "RestElement" ? q : q.value));
+      case "ArrayPattern":
+        return p.elements.some(bound);
+      case "AssignmentPattern":
+        return bound(p.left);
+      case "RestElement":
+        return bound(p.argument);
+      default:
+        return false;
+    }
+  };
+  const declares = (d: any): boolean =>
+    !!d &&
+    (d.type === "VariableDeclaration"
+      ? d.declarations.some((v: any) => bound(v.id))
+      : (d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") && d.id?.name === name);
+  for (const n of ast.body) {
+    if (n.type === "ImportDeclaration" && n.specifiers.some((x: any) => x.local.name === name))
+      return true;
+    if (declares(n.type.startsWith("Export") ? n.declaration : n)) return true;
+  }
+  // A `var` in a block, a loop or a `catch` still binds in the module scope.
+  let found = false;
+  const visit = (n: any) => {
+    if (found || !n || typeof n.type !== "string") return;
+    if (/Function/.test(n.type)) return;
+    if (n.type === "VariableDeclaration" && n.kind === "var" && declares(n)) found = true;
+    for (const key of Object.keys(n)) {
+      const v = n[key];
+      if (Array.isArray(v)) for (const c of v) visit(c);
+      else if (v && typeof v === "object" && typeof v.type === "string") visit(v);
+    }
+  };
+  visit(ast);
+  return found;
 }
 
 /**
@@ -81,8 +141,19 @@ export function moduleExports(source: string): ModuleExports | undefined {
   return analyzeModule(source, "")?.exports;
 }
 
-function routed(ast: any, source: string, name: string): string | undefined {
-  const calls: { start: number; sourceEnd: number }[] = [];
+/**
+ * `source` with its `import(spec)` calls the bundler cannot link routed (routeDynamicImports) and,
+ * with `importMeta`, each `import.meta` replaced by that expression. `undefined` when nothing
+ * changed; `imports` counts the routed calls.
+ */
+function routed(
+  ast: any,
+  source: string,
+  name: string,
+  importMeta?: string,
+): { text: string; imports: number } | undefined {
+  const edits: { start: number; end: number; text: string }[] = [];
+  let imports = 0;
   const visit = (n: any) => {
     if (!n || typeof n.type !== "string") return;
     if (n.type === "ImportExpression") {
@@ -90,9 +161,20 @@ function routed(ast: any, source: string, name: string): string | undefined {
         n.source.type === "Literal" && typeof n.source.value === "string"
           ? (n.source.value as string)
           : undefined;
-      if (literal === undefined || !/^\.{1,2}\//.test(literal))
-        calls.push({ start: n.start, sourceEnd: n.source.end });
+      if (literal === undefined || !/^\.{1,2}\//.test(literal)) {
+        imports++;
+        // `import(spec` → `__cellbImportFrom(spec, name`.
+        edits.push({ start: n.start, end: n.start + "import".length, text: IMPORT_FROM });
+        edits.push({ start: n.source.end, end: n.source.end, text: `, ${JSON.stringify(name)}` });
+      }
     }
+    if (
+      importMeta !== undefined &&
+      n.type === "MetaProperty" &&
+      n.meta?.name === "import" &&
+      n.property?.name === "meta"
+    )
+      edits.push({ start: n.start, end: n.end, text: importMeta });
     for (const key of Object.keys(n)) {
       const v = n[key];
       if (Array.isArray(v)) for (const c of v) visit(c);
@@ -100,17 +182,12 @@ function routed(ast: any, source: string, name: string): string | undefined {
     }
   };
   if (source.includes("import")) visit(ast);
-  if (!calls.length) return undefined;
+  if (!edits.length) return undefined;
   let out = source;
-  // From the end, so earlier positions stay valid: `import(spec` → `__cellbImportFrom(spec, name`.
-  for (const { start, sourceEnd } of calls.sort((a, b) => b.start - a.start))
-    out =
-      out.slice(0, start) +
-      IMPORT_FROM +
-      out.slice(start + "import".length, sourceEnd) +
-      `, ${JSON.stringify(name)}` +
-      out.slice(sourceEnd);
-  return out;
+  // From the end, so earlier positions stay valid (edits never overlap).
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start || b.end - a.end))
+    out = out.slice(0, start) + text + out.slice(end);
+  return { text: out, imports };
 }
 
 function exportsOf(ast: any): ModuleExports {

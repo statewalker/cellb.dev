@@ -10,7 +10,7 @@ import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
 import { nodeCompatGlobals, requestPolicyOf } from "../project/compat-flags.js";
-import { workersHostRegistry } from "../project/site-loader.js";
+import { installLoadedSiteGlobals, workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
 import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
@@ -90,12 +90,17 @@ Object.assign(globalThis, {
  */
 async function ownSiteGlobals(load: {
   consoleId: string;
+  mainModule: string;
   compatibilityDate?: string;
   compatibilityFlags?: string[];
 }): Promise<void> {
   const compat = loadedCompat(load as unknown as WorkerCode);
   const g = globalThis as Record<string, any>;
   const registry = g.__webrunHostRegistry as { set(k: string, v: unknown): void };
+  // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559): the site maps the
+  // loaded modules' to these; this realm's `Cloudflare` is that one too.
+  installLoadedSiteGlobals(load.consoleId, load);
+  g.Cloudflare = g.__cellsLoadedCloudflares[load.consoleId];
   if (nodeCompatGlobals(compat)) {
     (await import("../node-compat/install.js")).installNodeGlobals();
     registry.set("process", g.process);
@@ -148,11 +153,10 @@ serveIsolate(
     // of this realm, which is the loaded Worker's alone; without it, they are none, as on workerd.
     if (nodeCompatGlobals(loadedCompat(code)))
       (await import("../node-compat/install.js")).installNodeGlobals();
-    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, { functionImports: true })(
-      "isolate",
-      code,
-      (level, args) => logs(level, args),
-    );
+    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, {
+      functionImports: true,
+      ownRealm: true,
+    })("isolate", code, (level, args) => logs(level, args));
   },
   {
     patchConsole: false,

@@ -1,8 +1,10 @@
 import {
+  declaresInModuleScope,
   IMPORT_FROM,
   prefixModule,
   resolveModuleName,
   routeDynamicImports,
+  USES_IMPORT_META,
 } from "../bindings/module-registry.js";
 import {
   commonJsRequireOf,
@@ -16,10 +18,13 @@ import {
   type WorkerCode,
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
 import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { requestPolicyOf } from "./compat-flags.js";
+import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
+import { loadedImportMetaShaper } from "./import-meta.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
@@ -57,6 +62,12 @@ export function browserModuleLoader(
      * `Function` resolves against its modules too (isolate/function-imports.ts).
      */
     functionImports?: boolean;
+    /**
+     * This realm is the loaded Worker's own (an isolate): its `globalThis.Cloudflare` becomes the
+     * loaded code's, as workerd gives each Worker its own; else each module reads its own as a
+     * binding of its module scope.
+     */
+    ownRealm?: boolean;
   } = {},
 ): ModuleLoader {
   const blob = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -140,14 +151,37 @@ export function browserModuleLoader(
     if (opts.functionImports)
       g[FUNCTION_IMPORT] = (spec: unknown) =>
         (imports[importsKey] as (s: unknown, i: string) => Promise<unknown>)(spec, code.mainModule);
+    // Each module's `import.meta` its own, as on workerd: made so when the module starts.
+    const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+    // Its `Cloudflare`, by its own flags (statewalker/cellb.dev#559).
+    const cloudflare = cloudflareGlobal(compatibilityFlagsObject(flags), {
+      toStringTag: flags.has("set_tostring_tag"),
+    });
+    let cloudflarePrelude = "";
+    if (opts.ownRealm) g.Cloudflare = cloudflare;
+    else {
+      g.__cellsLoadedCloudflares ??= {};
+      (g.__cellsLoadedCloudflares as Record<string, unknown>)[importsKey] = cloudflare;
+      cloudflarePrelude = `const Cloudflare = globalThis.__cellsLoadedCloudflares[${JSON.stringify(importsKey)}];\n`;
+    }
+    g.__cellsLoadedImportMetas ??= {};
+    (g.__cellsLoadedImportMetas as Record<string, unknown>)[importsKey] = loadedImportMetaShaper(
+      flags,
+      code.mainModule,
+    );
     const routed = (name: string) => {
       const text = source(name);
       const out = routeDynamicImports(text, name);
+      const meta = USES_IMPORT_META.test(text)
+        ? `globalThis.__cellsLoadedImportMetas[${JSON.stringify(importsKey)}](import.meta, ${JSON.stringify(name)}); `
+        : "";
       return out === undefined
-        ? text
+        ? meta
+          ? prefixModule(text, meta)
+          : text
         : prefixModule(
             out,
-            `const ${IMPORT_FROM} = globalThis.__cellsImports[${JSON.stringify(importsKey)}]; `,
+            `const ${IMPORT_FROM} = globalThis.__cellsImports[${JSON.stringify(importsKey)}]; ${meta}`,
           );
     };
     // An import of none of the loaded modules fails when it runs, as on workerd, not when the
@@ -197,8 +231,15 @@ export function browserModuleLoader(
         }
         return undefined;
       });
+      // Only a module reading the name binds it, and only where that does not clash.
+      const own =
+        cloudflarePrelude &&
+        /\bCloudflare\b/.test(text) &&
+        !declaresInModuleScope(text, "Cloudflare")
+          ? cloudflarePrelude
+          : "";
       const url = URL.createObjectURL(
-        new Blob([consolePrelude + text], { type: "text/javascript" }),
+        new Blob([consolePrelude + own + text], { type: "text/javascript" }),
       );
       urls.set(name, url);
       making.pop();

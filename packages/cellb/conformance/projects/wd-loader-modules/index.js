@@ -88,6 +88,40 @@ const requireCode = (compatibilityDate, compatibilityFlags = []) => ({
   },
 });
 
+// The loaded Worker's own `Cloudflare` and each module's own `import.meta`.
+const META_MAIN = `
+import { metaOfAnotherModule } from "./lib/other.js";
+const describeMeta = (meta) => ({
+  prototype: Object.getPrototypeOf(meta) === null ? null : "object",
+  keys: Reflect.ownKeys(meta).map(String),
+  values: Object.fromEntries(
+    Reflect.ownKeys(meta).map((key) => [String(key), typeof meta[key] === "function" ? "function" : meta[key]]),
+  ),
+  resolved: typeof meta.resolve === "function" ? meta.resolve("./x.js") : null,
+});
+const FLAGS = ["new_module_registry", "nodejs_compat", "export_commonjs_default", "set_tostring_tag"];
+export default {
+  fetch() {
+    return Response.json({
+      cloudflare: String(Cloudflare),
+      flags: Object.fromEntries(FLAGS.map((f) => [f, Cloudflare.compatibilityFlags[f]])),
+      main: describeMeta(import.meta),
+      other: describeMeta(metaOfAnotherModule()),
+    });
+  },
+};
+`;
+
+const metaCode = (compatibilityDate, compatibilityFlags = []) => ({
+  compatibilityDate,
+  compatibilityFlags,
+  mainModule: "main.js",
+  modules: {
+    "main.js": META_MAIN,
+    "lib/other.js": "export const metaOfAnotherModule = () => import.meta;",
+  },
+});
+
 const CASES = {
   // new_module_registry, nodejs_compat and require_returns_default_export by date.
   new: ["2026-12-17"],
@@ -107,9 +141,10 @@ export default {
   async fetch(request, env) {
     const [, what, name] = new URL(request.url).pathname.split("/");
     const c = CASES[name];
-    if (what !== "require" || !c) return new Response("not found", { status: 404 });
+    const code = { require: requireCode, meta: metaCode }[what];
+    if (!code || !c) return new Response("not found", { status: 404 });
     try {
-      const worker = env.LOADER.get(`${what}-${name}`, () => requireCode(...c));
+      const worker = env.LOADER.get(`${what}-${name}`, () => code(...c));
       return await worker.getEntrypoint().fetch(request);
     } catch (e) {
       return new Response(`${e.name}: ${e.message}`, { status: 500 });

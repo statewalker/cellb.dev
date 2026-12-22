@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { projectForSite } from "../conformance/browser-bundle.ts";
 import {
   alignBrowserDifferences,
@@ -37,26 +37,44 @@ for (const name of Object.keys(scenarios)) {
     test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
     test.fail(!!(s.browserGap ?? s.siteGap), `browser gap: ${s.browserGap ?? s.siteGap}`);
     test.setTimeout(wait + 60_000);
-    const ref = s.wsServer ? await startReferenceServer() : undefined;
-    try {
-      await page.goto("/site-projects/");
-      await page.waitForFunction(() => document.body.dataset.ready === "true");
-      const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
-        ...projectForSite(name),
-        scenario: name,
-        wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
-      });
-      expect(r.ok, r.error).toBe(true);
-      if (r.moduleUrl)
-        expect(r.moduleUrl).toMatch(/^http:\/\/localhost:\d+\/site-[^/]+\/modules\/~\//);
-      const expected = golden(name);
-      const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
-      expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
-      if (expected.logs) expect(r.logs).toEqual(expected.logs);
-    } finally {
-      await ref?.close();
-    }
+    await checkOnSite(page, name);
   });
+}
+
+// A loaded Worker in the site project's realm (no isolates) still has its own `Cloudflare`, its
+// modules' own `import.meta` and workerd's `require()` (statewalker/cellb.dev#559, #562).
+for (const name of ["wd-loader-require", "wd-loader-meta"])
+  test(`${name} — loaded into the project's realm`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await checkOnSite(page, name, true);
+  });
+
+/**
+ * Runs a scenario on a site and compares it, its logs too, with its recording; with `noIsolate`
+ * the Workers it loads run in the project's realm instead of isolates.
+ */
+async function checkOnSite(page: Page, name: string, noIsolate?: boolean) {
+  const s = scenarios[name];
+  const ref = s.wsServer ? await startReferenceServer() : undefined;
+  try {
+    await page.goto("/site-projects/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
+      ...projectForSite(name),
+      scenario: name,
+      wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
+      noIsolate,
+    });
+    expect(r.ok, r.error).toBe(true);
+    if (r.moduleUrl)
+      expect(r.moduleUrl).toMatch(/^http:\/\/localhost:\d+\/site-[^/]+\/modules\/~\//);
+    const expected = golden(name);
+    const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
+    expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
+    if (expected.logs) expect(r.logs).toEqual(expected.logs);
+  } finally {
+    await ref?.close();
+  }
 }
 
 // A project on a site gets its own `env` and `exports` from `cloudflare:workers` (at load too)
