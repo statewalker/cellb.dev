@@ -1,0 +1,10 @@
+{
+  // The day before bind_asynclocalstorage_snapshot_to_request (2025-06-16): what AsyncLocalStorage
+  // binds runs in any request (statewalker/cellb.dev#274). node:async_hooks by nodejs_als.
+  "name": "als-snapshot-early",
+  "main": "index.js",
+  "compatibility_date": "2025-06-15",
+  "compatibility_flags": ["nodejs_als"],
+  "durable_objects": { "bindings": [{ "name": "PROBE", "class_name": "Probe" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }]
+}

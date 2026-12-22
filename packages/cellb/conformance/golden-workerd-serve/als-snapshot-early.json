@@ -1,0 +1,206 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /make",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "now": {
+          "snapshot": "ok store=undefined",
+          "snapshotIn": "ok store=in",
+          "snapshotNotAFunction": "TypeError",
+          "bind": "ok store=undefined",
+          "bindIn": "ok store=in",
+          "resourceBind": "ok store=undefined",
+          "resourceBindIn": "ok store=in",
+          "resourceRun": "ok store=undefined",
+          "resourceRunIn": "ok store=in",
+          "resourceLater": "ok store=undefined",
+          "resourceLaterIn": "ok store=in",
+          "staticBind": "ok store=undefined",
+          "staticBindIn": "ok store=in"
+        },
+        "afterTimer": {
+          "snapshot": "ok store=undefined",
+          "snapshotIn": "ok store=in",
+          "snapshotNotAFunction": "TypeError",
+          "bind": "ok store=undefined",
+          "bindIn": "ok store=in",
+          "resourceBind": "ok store=undefined",
+          "resourceBindIn": "ok store=in",
+          "resourceRun": "ok store=undefined",
+          "resourceRunIn": "ok store=in",
+          "resourceLater": "ok store=undefined",
+          "resourceLaterIn": "ok store=in",
+          "staticBind": "ok store=undefined",
+          "staticBindIn": "ok store=in"
+        }
+      }
+    },
+    {
+      "request": "GET /late",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /use",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /top",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /do/make?id=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    },
+    {
+      "request": "GET /do/use?id=a&from=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    },
+    {
+      "request": "GET /do/use?id=b&from=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    },
+    {
+      "request": "GET /do/use?id=a&from=stateless",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in"
+      }
+    },
+    {
+      "request": "GET /use-object?id=a",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "snapshot": "ok store=undefined",
+        "snapshotIn": "ok store=in",
+        "snapshotNotAFunction": "TypeError",
+        "bind": "ok store=undefined",
+        "bindIn": "ok store=in",
+        "resourceBind": "ok store=undefined",
+        "resourceBindIn": "ok store=in",
+        "resourceRun": "ok store=undefined",
+        "resourceRunIn": "ok store=in",
+        "resourceLater": "ok store=undefined",
+        "resourceLaterIn": "ok store=in",
+        "staticBind": "ok store=undefined",
+        "staticBindIn": "ok store=in",
+        "constructed": "ok store=undefined"
+      }
+    }
+  ]
+}

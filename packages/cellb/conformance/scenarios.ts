@@ -146,6 +146,21 @@ const DISPATCH_EXCEPTION_ROUTES = [
   "/report",
 ];
 
+// The steps of conformance/projects/als-snapshot{,-early}: functions bound in one request (a
+// stateless one, a Durable Object's) or at the top level, called in it, in another, in another
+// object.
+const ALS_SNAPSHOT_STEPS = [
+  "/make",
+  "/late",
+  "/use",
+  "/top",
+  "/do/make?id=a",
+  "/do/use?id=a&from=a",
+  "/do/use?id=b&from=a",
+  "/do/use?id=a&from=stateless",
+  "/use-object?id=a",
+].map((path) => ({ path }));
+
 export const scenarios: Record<string, Scenario> = {
   hello: { steps: [{ path: "/" }, { path: "/a/b?x=1" }], judge: "workerd-serve" },
   webapi: { steps: [{ path: "/p/q?foo=bar&x=1" }], judge: "workerd-serve" },
@@ -507,6 +522,10 @@ export const scenarios: Record<string, Scenario> = {
     steps: DISPATCH_EXCEPTION_ROUTES.map((path) => ({ path })),
     judge: "workerd-serve",
   },
+  // bind_asynclocalstorage_snapshot_to_request either side of its date (statewalker/cellb.dev#274):
+  // a function AsyncLocalStorage binds in one request throws in another, or runs anywhere.
+  "als-snapshot": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
+  "als-snapshot-early": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
   // The navigator through the global object (`globalThis.navigator`), with the flag and without.
   "compat-dated-global": {
     project: "compat-dated",
