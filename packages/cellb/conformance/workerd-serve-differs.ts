@@ -11,4 +11,7 @@ export const differs: Record<string, string> = {
   "do-cross-request-promises-executor":
     "new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  // statewalker/cellb.dev#274: a method kj knows that the Fetch standard forbids.
+  "request-flags-trace":
+    "workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request",
 };

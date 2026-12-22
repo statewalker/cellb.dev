@@ -1,0 +1,284 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /methods",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": {
+          "7": "TypeError: Invalid HTTP method string: 7",
+          "get": "GET",
+          "Get": "GET",
+          "POST": "POST",
+          "put": "PUT",
+          "delete": "DELETE",
+          "head": "HEAD",
+          "options": "OPTIONS",
+          "patch": "PATCH",
+          "Patch": "PATCH",
+          "PATCH": "PATCH",
+          "purge": "PURGE",
+          "propfind": "PROPFIND",
+          "PROPPATCH": "PROPPATCH",
+          "msearch": "MSEARCH",
+          "M-SEARCH": "TypeError: Invalid HTTP method string: M-SEARCH",
+          "query": "QUERY",
+          "ban": "BAN",
+          "acl": "ACL",
+          "notify": "NOTIFY",
+          "unsubscribe": "UNSUBSCRIBE",
+          "Search": "SEARCH",
+          "mkcol": "MKCOL",
+          "track": "TypeError: Invalid HTTP method string: track",
+          "connect": "TypeError: Invalid HTTP method string: connect",
+          "CONNECT": "TypeError: Invalid HTTP method string: CONNECT",
+          "Connect": "TypeError: Invalid HTTP method string: Connect",
+          "foo": "TypeError: Invalid HTTP method string: foo",
+          "FOO": "TypeError: Invalid HTTP method string: FOO",
+          "pätch": "TypeError: Invalid HTTP method string: pätch",
+          "ſearch": "TypeError: Invalid HTTP method string: ſearch",
+          "": "TypeError: Invalid HTTP method string: ",
+          " GET": "TypeError: Invalid HTTP method string:  GET",
+          "null": "TypeError: Invalid HTTP method string: null"
+        },
+        "absent": "GET",
+        "copied": "PATCH",
+        "replaced": "DELETE",
+        "asInit": "PATCH",
+        "fetch": "rejected TypeError: Invalid HTTP method string: foo",
+        "fetchConnect": "rejected TypeError: Invalid HTTP method string: connect",
+        "sent": {
+          "method": "PATCH",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        },
+        "sentPurge": {
+          "method": "PURGE",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        }
+      }
+    },
+    {
+      "request": "GET /cache",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "prototype": true,
+        "instance": true,
+        "none": "<undefined>",
+        "absent": "<undefined>",
+        "modes": {
+          "no-store": "no-store",
+          "no-cache": "TypeError: Unsupported cache mode: no-cache",
+          "reload": "TypeError: Unsupported cache mode: reload",
+          "default": "TypeError: Unsupported cache mode: default",
+          "force-cache": "TypeError: Unsupported cache mode: force-cache",
+          "only-if-cached": "TypeError: Unsupported cache mode: only-if-cached",
+          "NO-STORE": "TypeError: Unsupported cache mode: NO-STORE",
+          "bogus": "TypeError: Unsupported cache mode: bogus",
+          "null": "TypeError: Unsupported cache mode: null",
+          "": "TypeError: Unsupported cache mode: "
+        },
+        "copied": "no-store",
+        "cloned": "no-store",
+        "replaced": "no-store",
+        "asInit": "no-store",
+        "beforeMethod": "TypeError: Unsupported cache mode: bogus",
+        "cacheControl": "TypeError: The 'cacheControl' option on cf cannot be used together with the 'cache' request option. The 'cache' option ('no-store'/'no-cache') maps to cache TTL behavior internally, which conflicts with explicit Cache-Control directives.",
+        "cacheControlTtl": "TypeError: The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+        "fetch": "rejected TypeError: Unsupported cache mode: default",
+        "fetchTtl": "rejected TypeError: CacheTtl: 5, is not compatible with cache: no-store header."
+      }
+    },
+    {
+      "request": "GET /cache-sent",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "no-store": {
+          "method": "GET",
+          "cacheControl": "no-cache",
+          "pragma": "no-cache",
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": -1,
+            "cacheLevel": "bypass",
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "no-store with headers": {
+          "method": "GET",
+          "cacheControl": "max-age=5",
+          "pragma": "x",
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": -1,
+            "cacheLevel": "bypass",
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "no-cache": "TypeError: Unsupported cache mode: no-cache",
+        "no-cache with headers": "TypeError: Unsupported cache mode: no-cache",
+        "reload": "TypeError: Unsupported cache mode: reload",
+        "reload with headers": "TypeError: Unsupported cache mode: reload",
+        "request": {
+          "method": "GET",
+          "cacheControl": "no-cache",
+          "pragma": "no-cache",
+          "cache": "<undefined>",
+          "cf": {
+            "a": 1,
+            "cacheTtl": -1,
+            "cacheLevel": "bypass",
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "cacheTtl": "TypeError: CacheTtl: 5, is not compatible with cache: no-store header.",
+        "noStoreTtl": {
+          "method": "GET",
+          "cacheControl": "no-cache",
+          "pragma": "no-cache",
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": -1,
+            "cacheLevel": "bypass",
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "noCacheTtl": "TypeError: Unsupported cache mode: no-cache"
+      }
+    },
+    {
+      "request": "GET /cf",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "none": "<undefined>",
+        "given": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "same": false,
+        "frozen": false,
+        "cloned": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "clonedSame": false,
+        "copied": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "replaced": {
+          "c": 3
+        },
+        "kept": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "asInit": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "sent": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "a": 1,
+            "nested": {
+              "b": [2]
+            }
+          },
+          "frozen": true
+        },
+        "sentRequest": {
+          "method": "POST",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "a": 1,
+            "nested": {
+              "b": [2]
+            }
+          },
+          "frozen": true
+        },
+        "sentTtl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": 5,
+            "cacheControl": "max-age=5"
+          },
+          "frozen": true
+        },
+        "sentTtlFraction": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": 2.5
+          },
+          "frozen": true
+        },
+        "sentNoStoreTtl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": -1,
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "sentCacheControl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheControl": "max-age=9"
+          },
+          "frozen": true
+        },
+        "sentNone": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        }
+      }
+    }
+  ]
+}

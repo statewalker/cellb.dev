@@ -16,9 +16,9 @@ import {
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
-import { cachelessFetch, cachelessRequest, workersFetch } from "../ws/workers-fetch.js";
+import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
-import { cacheOptionEnabled } from "./compat-flags.js";
+import { requestPolicyOf } from "./compat-flags.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
@@ -95,25 +95,29 @@ export function browserModuleLoader(
       });
       consolePrelude = `const console = globalThis.__cellsConsoles[${JSON.stringify(key)}];\n`;
     }
-    // Without cache_option_enabled (the code's own date and flags), its `Request` refuses a
-    // RequestInit's `cache`, as on workerd.
-    const cacheless = !cacheOptionEnabled(loadedCompat(code));
+    // Its `Request` and `fetch()` read its own date and flags (requestPolicyOf), as on workerd.
+    // Without cache_option_enabled its `Request` is workerd's for them (requestClassOf), which
+    // refuses a RequestInit's `cache`; else the realm's.
+    const policy = requestPolicyOf(loadedCompat(code));
+    const cacheless = policy.cacheOption === false;
     if (cacheless) {
+      const key = `r${Math.random().toString(36).slice(2)}`;
       const g = globalThis as Record<string, unknown>;
-      g.__cellsCachelessRequest ??= cachelessRequest(globalThis.Request);
-      consolePrelude += "const Request = globalThis.__cellsCachelessRequest;\n";
+      g.__cellsRequests ??= {};
+      (g.__cellsRequests as Record<string, unknown>)[key] = requestClassOf(policy);
+      consolePrelude += `const Request = globalThis.__cellsRequests[${JSON.stringify(key)}];\n`;
     }
-    // Its `fetch()`: its globalOutbound's, else the realm's (read at each call); without
-    // cache_option_enabled, one that refuses a RequestInit's `cache` too.
+    // Its `fetch()`: its globalOutbound's, else the realm's (read at each call), reading its
+    // RequestInit by those flags.
     const outbound = outboundFetch(code);
     if (outbound || cacheless) {
       const key = `o${Math.random().toString(36).slice(2)}`;
       const g = globalThis as Record<string, unknown>;
       g.__cellsOutbound ??= {};
-      const own: typeof fetch = outbound
-        ? workersFetch(outbound)
-        : (input, init) => globalThis.fetch(input, init);
-      (g.__cellsOutbound as Record<string, unknown>)[key] = cacheless ? cachelessFetch(own) : own;
+      (g.__cellsOutbound as Record<string, unknown>)[key] = workersFetch(
+        outbound ?? ((input, init) => globalThis.fetch(input, init)),
+        policy,
+      );
       consolePrelude += `const fetch = globalThis.__cellsOutbound[${JSON.stringify(key)}];\n`;
     }
     // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves

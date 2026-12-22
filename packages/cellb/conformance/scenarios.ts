@@ -909,6 +909,43 @@ export const scenarios: Record<string, Scenario> = {
     ],
     judge: "workerd-serve",
   },
+  // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
+  // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
+  // mode adds, the `cf` the far side reads), either side of each flag's date.
+  ...Object.fromEntries(
+    ["", "-off", "-2025-09", "-2025", "-early", "-early-on"].map((variant) => [
+      `request-flags${variant}`,
+      {
+        steps: ["/methods", "/cache", "/cache-sent", "/cf"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // The bodies a Request, a Response and a Fetcher read as iterables (fetch_iterable_type_support,
+  // on from 2026-02-19) or as text, and the objects its override adjustment keeps as text: by
+  // date, turned off by flag, by date before, and the flag alone (no adjustment before 2026-01-15).
+  ...Object.fromEntries(
+    ["", "-off", "-2025", "-early-on"].map((variant) => [
+      `request-bodies${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/bodies" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // `redirect: "error"` taken by date (fetch_redirect_error, 2026-12-22), a date after workerd's
+  // release that `workerd serve` takes from that day.
+  "request-flags-dated": { steps: [{ path: "/redirect" }], judge: "workerd-serve" },
+  // A TRACE request, which workerd takes and the host's Request refuses (pinned in
+  // workerd-serve-differs.ts).
+  "request-flags-trace": {
+    project: "request-flags",
+    steps: [{ path: "/trace" }],
+    judge: "workerd-serve",
+    knownGap:
+      "TRACE, which kj knows and the Fetch standard forbids: the host's Request refuses it (workerd-serve-differs.ts, docs/gaps.md)",
+  },
   // `ctx.exports` holds a declared workflow as that workflow, and no other Workflow class nor the
   // classes of the services the bindings use (statewalker/cellb.dev#533).
   "workflow-exports": {

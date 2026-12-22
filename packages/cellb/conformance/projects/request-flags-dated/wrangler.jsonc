@@ -1,0 +1,8 @@
+{
+  // Dated 2026-12-22, fetch_redirect_error's date and after workerd's own release (2026-12-17):
+  // `workerd serve` takes a date up to today (UTC) and its newest, 2026-12-31, and turns the flag
+  // on by it, as CellB does (statewalker/cellb.dev#274).
+  "name": "request-flags-dated",
+  "main": "index.js",
+  "compatibility_date": "2026-12-22"
+}
