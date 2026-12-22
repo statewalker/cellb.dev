@@ -1,0 +1,87 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /meta",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "index": {
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "main": true,
+          "url": "file:///bundle/index.js",
+          "filename": "/bundle/index.js",
+          "dirname": "/bundle",
+          "resolved": "file:///bundle/x.js"
+        },
+        "other": {
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "main": false,
+          "url": "file:///bundle/lib/other.js",
+          "filename": "/bundle/lib/other.js",
+          "dirname": "/bundle/lib",
+          "resolved": "file:///bundle/lib/x.js"
+        },
+        "util": {
+          "keys": ["main", "url", "filename", "dirname", "resolve"],
+          "main": false,
+          "url": "file:///bundle/lib/util.mjs",
+          "filename": "/bundle/lib/util.mjs",
+          "dirname": "/bundle/lib",
+          "resolved": "file:///bundle/lib/x.js"
+        },
+        "sameObject": true
+      }
+    },
+    {
+      "request": "GET /modules",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "greeting": "Hello from a text module.\n",
+        "counter": [1, 2, "function"],
+        "sameInstance": true,
+        "computedSame": true,
+        "computedText": {
+          "keys": ["default"],
+          "default": "Hello from a text module.\n"
+        },
+        "computedUnused": {
+          "keys": ["default"],
+          "default": "never imported"
+        },
+        "fromOther": {
+          "keys": ["meta"],
+          "default": "undefined"
+        },
+        "fromOtherParent": {
+          "keys": ["default"],
+          "default": "never imported"
+        },
+        "json": "Error: Module not found: file:///bundle/lib/data.json",
+        "missing": "Error: Module not found: file:///bundle/lib/missing.js",
+        "byUrl": {
+          "keys": ["meta"],
+          "default": "undefined"
+        }
+      }
+    },
+    {
+      "request": "GET /require",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "path": "function",
+        "other": ["importHere", "meta", "metaOf"],
+        "otherSame": true,
+        "byUrl": true,
+        "counter": 3,
+        "text": "Hello from a text module.\n",
+        "self": ["default"],
+        "fromOther": ["meta"],
+        "missing": "Error: Module not found: ./lib/missing.js",
+        "json": "Error: Module not found: ./lib/data.json"
+      }
+    }
+  ]
+}

@@ -15,6 +15,9 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `headers-text-names` | `workerd serve` | workerd's `Headers` take a name above U+007F, or an empty one; CellB's are built over the host's, which refuse any name that is not a token (also pinned in `conformance/workerd-serve-differs.ts`; see the header entry below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
+| `modules-global-scope-random` | `workerd serve` | At global scope (while the module is evaluated, and in the microtasks queued then), workerd refuses random values: `crypto.getRandomValues()` and `crypto.randomUUID()` throw `Disallowed operation called within global scope. …`, `crypto.subtle.generateKey()` rejects with it. CellB gives them: Worker code has the realm's `crypto`, which does not know its Worker's global scope (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). CellB refuses `fetch()`, `connect()` and the Cache API's I/O there, as workerd does. |
+| `modules-global-scope-bindings` | `workerd serve` | At global scope, workerd's `env` (of `cloudflare:workers`) holds the bindings, whose calls throw `Disallowed operation called within global scope. …` (`env.KV.get()`). CellB's `env` holds only the project's `vars` (and `ai`) until its runtime exists, after the module ran, so `env.KV` is undefined there (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). |
+| `wd-loader-import-node` | workerd (Miniflare) | A Worker Loader's code imports a `node:*` module, statically or by a computed specifier, and gets workerd's module. Loaded code in a Node isolate or a browser has no `node:*` modules, so the import fails there (statewalker/cellb.dev#635). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -293,8 +296,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   to its code by name and as `globalThis.Cloudflare` and `self.Cloudflare`, and a site's modules
   get it by name, as for `navigator`; but where projects share a realm (a fragment host, a
   browser shard, an in-browser site), code reading the realm's `globalThis.Cloudflare` outside a
-  bundle sees the last-loaded project's. Code a Worker Loader loads gets the realm's, not one of
-  its own `compatibilityFlags` ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+  bundle sees the last-loaded project's. Code a Worker Loader loads gets one of its own date and
+  flags by name, on every host; in an isolate (a worker thread on Node, a Dedicated Worker in a
+  browser) it is that realm's `globalThis.Cloudflare` too, but where loaded code shares its
+  loader's realm (`isolateScript` unset in a browser, a site without isolates),
+  `globalThis.Cloudflare` read as a property is its loader's.
 - **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
   one module, `index.js`, so CellB gives every module of a project what that module sees: from
   2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`
@@ -305,11 +311,32 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `import.meta` finds `/bundle`, and before 2026-11-17 `createRequire(import.meta.url)` throws
   workerd's `ERR_INVALID_ARG_VALUE` TypeError: `node:module`'s `createRequire()` takes what
   workerd's takes, a `file:` URL or an absolute path (CellB's own `require` for nodejs_compat
-  bundles is made before). The `require()` it makes is the host's: Node's on Node (a Node.js
-  built-in's CommonJS object), the polyfills in a browser, bare names whatever
-  `nodejs_compat_v2`, the host's not-found errors. A dynamic `import()` the bundle cannot answer
-  fails with the host's error, not workerd's (`Module not found: file:///bundle/<specifier>`,
-  `No such module "<specifier>".` before 2026-11-17).
+  bundles is made before). The `require()` it makes is workerd's, by the project's flags, on
+  Node, in browser bundles and on sites: it finds that one module and the built-in modules
+  workerd registers (the bundle's own instance of each it imports), with workerd's errors and
+  values. Code a Worker Loader loads, and a bundle for a browser realm that
+  `bundleWorkerForBrowser` did not build, keep the host's: Node's on Node (a Node.js built-in's
+  CommonJS object), the polyfills in a browser, bare names whatever `nodejs_compat_v2`, the
+  host's not-found errors. Code a Worker Loader loads is not bundled
+  by workerd: each of its modules has its own `import.meta`, as on workerd, at
+  `file:///bundle/<module name>` with `main` true for its main module alone, by the loaded code's
+  own date and flags, on every host.
+- **A dynamic `import()` left to run time finds what workerd's finds, but for a few modules.** A
+  computed specifier resolves as in workerd serve's one module `index.js`, by the project's
+  flags, on Node, in browser bundles and on sites: the bundle itself (`./index.js`), a built-in
+  module workerd registers (the bundle's own instance of one it also imports), else workerd's
+  error (`Module not found: <URL>`, `No such module "<path>".` before 2026-11-17); code a Worker
+  Loader loads, against its own modules. A built-in workerd has and the host lacks rejects with
+  the host's error (Node's, or `<specifier> is not available in browsers`). Not routed (the
+  host's `import()` answers): the CommonJS modules of a site, a bundle for a browser realm that
+  `bundleWorkerForBrowser` did not build, and in a Node isolate an `import()` in code built with
+  `Function` of anything but the loaded modules.
+- **Code a Worker Loader loads into an isolate, or into a browser realm, has no Node.js modules.**
+  Its `import "node:path"` does not load (on workerd it does under the loaded code's
+  `nodejs_compat`): a Node isolate's bundle links the loaded modules and the `cloudflare:`
+  modules only, and a browser resolves no `node:*` import of its modules (in its isolate, or in
+  its loader's realm). Code a Node host loads into its own realm has them (`wd-loader-import-node`
+  is a `knownGap` scenario).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.
@@ -325,11 +352,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   into one. On Node, every other path is the host's real file system.
   Other Node.js modules without a browser polyfill (`node:child_process`, `node:readline`, …) load
   as stubs whose exports throw when called, as wrangler's nodejs_compat stubs do on Cloudflare.
-- **`AsyncLocalStorage` in a browser loses its store in a few places.** After an `await` in an
-  async generator, in a site's async function that uses `super` or `new.target`, or at top level,
-  code runs with no store; so do event listeners (`addEventListener`, MessagePort `onmessage`, on
-  Node too) and the callbacks of a custom thenable (an object with its own `then`, which is why
-  workerd's `wd-als` test fails in a browser). Read the store before such points and pass it on.
+- **`AsyncLocalStorage` in a browser loses its store in a few places.** After an `await` in a
+  site's async generator or in a site's async function that uses `super` or `new.target`, or at
+  top level, code runs with no store; so do event listeners (`addEventListener`, MessagePort
+  `onmessage`, on Node too) and the callbacks of a custom thenable (an object with its own `then`,
+  which is why workerd's `wd-als` test fails in a browser). Read the store before such points and pass it on.
   Details: the `node:async_hooks` polyfill carries stores through `Promise.prototype.then`, timers
   and `queueMicrotask`, and with nodejs_compat `await` is lowered to generators
   (`bundleWorkerForBrowser` with esbuild, `createProjectSite` with `lowerAwait`), so most code
@@ -351,13 +378,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   one the port's maker bound runs. Details: the functions check CellB's I/O context
   (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
   AsyncContext, else the `node:async_hooks` polyfill's frames).
-- **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
-  AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
-  and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`
-  give `[object Object]` where workerd gives `[object AsyncGenerator]`, so one given as a body read
-  as text (`no_fetch_iterable_type_support`) is `[object Object]`. Read as a stream, as a new
-  project reads it, it is the same everywhere. A site (`createProjectSite`) and Node keep them
-  native (pinned in `e2e-browser/request-flags.spec.ts`).
+- **In a browser bundle, a nodejs_compat project's async generator functions are plain
+  functions.** To carry AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser`
+  (and `bundleCompiler`) has esbuild lower them. Their objects are AsyncGenerators, as on workerd
+  (`[object AsyncGenerator]`, `AsyncGenerator.prototype`'s methods), but the function is a plain
+  one (`Object.prototype.toString` gives `[object Function]`, `String()` its lowered source), and
+  its objects' prototype is one that every lowered generator's objects share, not the function's
+  `prototype` (`gen instanceof g` is false). In such a realm `AsyncGenerator.prototype`'s `next`,
+  `return` and `throw` are CellB's (they run a lowered generator's body, and are the native ones
+  for any other). A site (`createProjectSite`) and Node keep them native.
 - **An object's events start in the async context the runtime was made in.** The callee (and its
   constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
   see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host
@@ -505,6 +534,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   a match served by another node misses, and a node with a data directory keeps its entries
   across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
   their own too.
+- **A `no_bundle` project loads its modules one by one on Node only.** As `workerd serve` does,
+  CellB on Node does not bundle such a project's `main`: its modules are the files of main's
+  folder by wrangler's module rules (`node_modules` and dot-folders left out), each named by its
+  path from that folder, with its own `import.meta`, and `import()` and `require()` find them by
+  name (statewalker/cellb.dev#560; `modules-no-bundle`, `modules-no-bundle-legacy`). What still
+  differs:
+  - A browser bundle, a site and a `cellb build` folder still bundle `main` into one module, as
+    without `no_bundle`: every module sees that module's `import.meta`, and `import()` and
+    `require()` find none of the other files (both scenarios, pinned in browsers).
+  - CellB compiles every module when the project loads, as workerd's original module registry
+    does: a file of the folder that does not parse fails the load, where workerd's new registry
+    (from 2026-11-17) compiles a module only when it is imported.
+  - A module nothing has imported yet is not found by `require()`: workerd evaluates it then.
+  - CellB's `/bundle` (`node:fs`) holds none of the modules, where workerd's holds the Worker's
+    modules (io/worker-fs.h).
 - **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
   in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
   decompressed again when matched ([Workers](services/workers.md)). Chromium's

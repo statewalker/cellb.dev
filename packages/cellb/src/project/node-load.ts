@@ -30,6 +30,7 @@ import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import type { CellStorage } from "../ports.js";
 import { workersFetch } from "../ws/workers-fetch.js";
+import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
 import {
   BUILD_MANIFEST,
   BUILT_WORKER,
@@ -44,10 +45,13 @@ import {
   readBuiltProject,
   urlReader,
 } from "./built-project.js";
+import { type BundleGlobals, realmRequireHost } from "./bundle-builtins.js";
 import { assertNotHandedOver } from "./cell-files.js";
 import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { bundleImportFrom, importModuleSource } from "./dynamic-import.js";
 import { importMetaShaper } from "./import-meta.js";
+import { builtinNamespace } from "./node-builtin-namespace.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import {
   loadNodeProject,
@@ -56,8 +60,9 @@ import {
   writeStderr,
 } from "./node-project.js";
 import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
-import { workerScope } from "./worker-scope.js";
+import { afterMicrotasks, workerScope } from "./worker-scope.js";
 import { WorkerdMessageChannel } from "./workerd-message-channel.js";
+import { workerdCreateRequire } from "./workerd-require.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
@@ -249,6 +254,7 @@ async function runBuilt(
   const fetch = workersFetch(
     host.workerFetch ?? nodeWorkerFetch(host.network),
     redirectsOf(config),
+    scope, // refused at global scope
   );
   // workerd's Response, reading the project's flags: bodies (iterables), status texts
   // (`pedantic_wpt`).
@@ -310,11 +316,41 @@ async function runBuilt(
     const tmp = mkdtempSync(join(tmpdir(), "cellb-built-"));
     const file = join(tmp, BUILT_WORKER.replace(/\.js$/, ".mjs"));
     writeFileSync(file, built.code);
+    const url = pathToFileURL(file).href;
+    // An `import()` the bundle leaves to run time (browser-bundle.ts) as workerd serve's one
+    // module resolves it (statewalker/cellb.dev#557): the bundle itself (imported again from
+    // Node's module map, the file gone), else Node's modules and the runtime's; and the
+    // `require()` of its node:module's createRequire() (statewalker/cellb.dev#558), the same.
+    const globals = g.__cellsGlobals as BundleGlobals & Record<string, unknown>;
+    globals.importFrom = bundleImportFrom(
+      compatibilityFlagsOf(config),
+      () => import(/* @vite-ignore */ url),
+      nodeBuiltinModule,
+      () => globals.bundleBuiltins,
+    );
+    const cloudflare: Record<string, object> = {
+      "cloudflare:workers": {
+        ...workersClasses,
+        env: scope.env,
+        exports: scope.exports,
+        waitUntil: scope.waitUntil,
+      },
+      "cloudflare:email": await import("./cloudflare-email.js"),
+      "cloudflare:sockets": await import("./cloudflare-sockets.js"),
+      "cloudflare:workflows": await import("./cloudflare-workflows.js"),
+    };
+    globals.createRequire = workerdCreateRequire(
+      compatibilityFlagsOf(config),
+      realmRequireHost(globals, (spec) => cloudflare[spec] ?? builtinNamespace(spec)),
+    );
     try {
-      module = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as WorkerModule;
+      module = (await import(/* @vite-ignore */ url)) as WorkerModule;
+      globals.mainModule = { namespace: module, evaluating: false };
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+    // The microtasks the module queued run at its global scope too, before its scope is bound.
+    await afterMicrotasks();
   }
   const project = createProjectRuntime(config, module, {
     bindings: await loadProjectBindings(config),
@@ -367,6 +403,15 @@ function fsReader(dir: string): ProjectReader {
       return existsSync(full) ? statSync(full, { bigint: true }).mtimeNs : undefined;
     },
   };
+}
+
+/** A built-in module a built bundle has no instance of: Node's, and the runtime's own. */
+async function nodeBuiltinModule(spec: string): Promise<unknown> {
+  if (spec === "cloudflare:email") return import("./cloudflare-email.js");
+  if (spec === "cloudflare:sockets") return import("./cloudflare-sockets.js");
+  if (spec === "cloudflare:workflows") return import("./cloudflare-workflows.js");
+  if (spec === "cloudflare:workers") return importModuleSource(PROJECT_WORKERS_MODULE_SHIM);
+  return import(/* @vite-ignore */ spec);
 }
 
 /** Copies a FilesApi's files into a temporary folder (esbuild bundles from disk). */

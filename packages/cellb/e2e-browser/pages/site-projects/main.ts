@@ -13,6 +13,8 @@ interface Job {
   files: [string, string][]; // project files: path, base64
   assets: [string, string, string?][]; // path, base64, mtime in ns
   wsServer?: string;
+  /** Loaded Workers in the project's realm instead of isolates. */
+  noIsolate?: boolean;
 }
 
 (window as any).__runOnSite = async (job: Job) => {
@@ -29,7 +31,7 @@ interface Job {
     : undefined;
   const site = await new HostedSiteBuilder()
     .setSiteKey(`site-${job.name}-${Math.random().toString(36).slice(2, 8)}`)
-    .setHandler(createProjectSite({ projectFiles, nodeCompat, nodeModules }))
+    .setHandler(createProjectSite({ projectFiles, nodeCompat, nodeModules, main: job.config.main }))
     .build();
   const worker = new Worker(new URL("./site-worker.ts", import.meta.url), { type: "module" });
   try {

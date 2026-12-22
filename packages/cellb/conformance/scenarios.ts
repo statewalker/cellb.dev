@@ -137,8 +137,15 @@ const json = { "content-type": "application/json" };
 const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
+/** Why a `no_bundle` project differs in browsers (docs/gaps.md). */
+const NO_BUNDLE_IN_BROWSERS =
+  "A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md)";
+
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
+
+const LOADED_NODE_MODULES =
+  'code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md)';
 
 // The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
 const DISPATCH_EXCEPTION_ROUTES = [
@@ -570,6 +577,73 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
+  // A `no_bundle` project: modules loaded one by one, each with its own `import.meta`
+  // (statewalker/cellb.dev#560).
+  "modules-no-bundle": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
+  },
+  "modules-no-bundle-legacy": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
+  },
+  // A computed `import()` of anything but the project's one bundled module or a built-in rejects
+  // with the registry's error, as on workerd serve (statewalker/cellb.dev#557).
+  "modules-dynamic-import": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
+  "modules-dynamic-import-legacy": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
+  // An async generator's object, values and AsyncLocalStorage store, where a browser bundle
+  // lowers `await` (statewalker/cellb.dev#587).
+  "modules-async-generators": {
+    steps: [{ path: "/shape" }, { path: "/values" }],
+    judge: "workerd-serve",
+  },
+  "modules-async-generators-als": {
+    project: "modules-async-generators",
+    steps: [{ path: "/als" }],
+    judge: "workerd-serve",
+    siteGap:
+      "an in-browser site keeps its async generators native: after an `await` in one, its body sees no AsyncLocalStorage store (docs/gaps.md)",
+  },
+  // What workerd refuses while a Worker's module is evaluated (statewalker/cellb.dev#569).
+  // What workerd refuses at global scope (statewalker/cellb.dev#569): while the module is
+  // evaluated, and in the microtasks queued then, `fetch()` and `connect()` throw workerd's error
+  // (refused there in CellB as in workerd)…
+  "modules-global-scope-io": { steps: [{ path: "/io" }], judge: "workerd-serve" },
+  // …and random values and bindings' I/O, which CellB does not refuse yet.
+  "modules-global-scope-random": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/random" }],
+    judge: "workerd-serve",
+    knownGap:
+      "random values at global scope (`crypto.getRandomValues()`, `randomUUID()`, `subtle.generateKey()`): CellB's Worker code has the realm's `crypto`, which does not know its Worker's global scope (docs/gaps.md)",
+  },
+  "modules-global-scope-bindings": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/bindings" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a binding at global scope: CellB's `env` holds only the project's vars until its runtime exists, so `env.KV` is undefined there, where workerd's is the binding, whose calls throw (docs/gaps.md)",
+  },
+  "modules-create-require": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-legacy": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-namespace": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",
@@ -623,6 +697,44 @@ export const scenarios: Record<string, Scenario> = {
   },
   "isolation-api": {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
+    judge: "workerd",
+  },
+  // What `require()` in a loaded Worker's CommonJS module gives, and its errors, by the loaded
+  // code's own date and flags (statewalker/cellb.dev#562).
+  "wd-loader-require": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "legacy-copy", "old", "early", "new-namespace"].map((c) => ({
+      path: `/require/${c}`,
+    })),
+    judge: "workerd",
+  },
+  // A loaded Worker's own `Cloudflare` global and each of its modules' own `import.meta`, by the
+  // loaded code's date and flags, not its loader's (statewalker/cellb.dev#559).
+  "wd-loader-meta": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "old"].map((c) => ({ path: `/meta/${c}` })),
+    judge: "workerd",
+  },
+  // A computed `import()` in a loaded Worker's modules: its modules, the built-ins and workerd's
+  // errors, by the loaded code's own date and flags (statewalker/cellb.dev#557).
+  "wd-loader-import": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import/new" }, { path: "/import/legacy" }],
+    judge: "workerd",
+  },
+  // A Node.js module of loaded code, imported statically and by a computed specifier: the same
+  // module on workerd.
+  "wd-loader-import-node": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
+    judge: "workerd",
+    knownGap: LOADED_NODE_MODULES,
+  },
+  // What a loaded Worker's own global scope refuses, while its loader runs a request
+  // (statewalker/cellb.dev#569).
+  "wd-loader-global-scope": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/global-scope/new" }],
     judge: "workerd",
   },
   "d1-details": {

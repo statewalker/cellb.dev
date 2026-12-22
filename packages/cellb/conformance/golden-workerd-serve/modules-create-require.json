@@ -1,0 +1,431 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /create",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "name": "",
+        "length": 0,
+        "own": ["length", "name", "prototype"],
+        "proto": true,
+        "resolve": "undefined",
+        "cache": "undefined",
+        "fresh": true,
+        "node:module": {
+          "tag": "[object Function]",
+          "proto": "other",
+          "extensible": true,
+          "createRequire": "same"
+        },
+        "sameCreateRequire": true
+      }
+    },
+    {
+      "request": "GET /require",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "node:path": "node:path default",
+        "path": "node:path default",
+        "node:process": "node:process default",
+        "process": "node:process default",
+        "cloudflare:workers": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "DurableObject": "same"
+        },
+        "cloudflare:sockets": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "connect": "function"
+        },
+        "cloudflare:workflows": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "NonRetryableError": "function"
+        },
+        "node:fs": {
+          "tag": "[object Object]",
+          "proto": "Object.prototype",
+          "extensible": true,
+          "readFileSync": "function"
+        },
+        "fs": {
+          "tag": "[object Object]",
+          "proto": "Object.prototype",
+          "extensible": true,
+          "readFileSync": "function"
+        },
+        "node:module": {
+          "tag": "[object Function]",
+          "proto": "other",
+          "extensible": true,
+          "createRequire": "same"
+        },
+        "sys": {
+          "tag": "[object Object]",
+          "proto": "Object.prototype",
+          "extensible": true,
+          "inspect": "function"
+        },
+        "node:sys": {
+          "tag": "[object Object]",
+          "proto": "Object.prototype",
+          "extensible": true,
+          "inspect": "function"
+        },
+        "node:nope": {
+          "error": "Error: Module not found: node:nope"
+        },
+        "nope": {
+          "error": "Error: Module not found: nope"
+        },
+        "lodash": {
+          "error": "Error: Module not found: lodash"
+        },
+        "cloudflare:nope": {
+          "error": "Error: Module not found: cloudflare:nope"
+        },
+        "workerd:nope": {
+          "error": "Error: Module not found: workerd:nope"
+        },
+        "./index.js": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "./missing.js": {
+          "error": "Error: Module not found: ./missing.js"
+        },
+        "../index.js": {
+          "error": "Error: Module not found: ../index.js"
+        },
+        "/index.js": {
+          "error": "Error: Module not found: /index.js"
+        },
+        "/bundle/index.js": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "file:///bundle/index.js": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "file:///index.js": {
+          "error": "Error: Module not found: file:///index.js"
+        },
+        "./index.js?x": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "./index.js#y": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        ".": {
+          "error": "Error: Module not found: ."
+        },
+        "./": {
+          "error": "Error: Module not found: ./"
+        },
+        "http://[": {
+          "error": "TypeError: Invalid module specifier: http://["
+        },
+        "https://example.com/x.js": {
+          "error": "Error: Module not found: https://example.com/x.js"
+        },
+        "data:text/javascript,export default 1": {
+          "error": "Error: Module not found: data:text/javascript,export default 1"
+        },
+        "./lib/../index.js": {
+          "tag": "[object Module]",
+          "proto": null,
+          "extensible": false,
+          "keys": ["Marker", "default"]
+        },
+        "./a\u0000b.js": {
+          "error": "Error: Module not found: ./a\u0000b.js"
+        },
+        "(symbol)": {
+          "error": "TypeError: Cannot convert a Symbol value to a string"
+        },
+        "(number)": {
+          "error": "Error: Module not found: 1"
+        },
+        "(none)": {
+          "error": "Error: Module not found: undefined"
+        },
+        "(null)": {
+          "error": "Error: Module not found: null"
+        },
+        "(object)": "node:path default",
+        "(array)": "node:path default",
+        "(two)": "node:path default"
+      }
+    },
+    {
+      "request": "GET /bases",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "file:///index.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "/index.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///bundle/index.js": {
+          "./index.js": {
+            "tag": "[object Module]",
+            "proto": null,
+            "extensible": false,
+            "keys": ["Marker", "default"]
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "/bundle/index.js": {
+          "./index.js": {
+            "tag": "[object Module]",
+            "proto": null,
+            "extensible": false,
+            "keys": ["Marker", "default"]
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "/": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///bundle/index.js?q=1": {
+          "./index.js": {
+            "tag": "[object Module]",
+            "proto": null,
+            "extensible": false,
+            "keys": ["Marker", "default"]
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///bundle/index.js#h": {
+          "./index.js": {
+            "tag": "[object Module]",
+            "proto": null,
+            "extensible": false,
+            "keys": ["Marker", "default"]
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "/index.js?q=1": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///bundle/lib/x.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "tag": "[object Module]",
+            "proto": null,
+            "extensible": false,
+            "keys": ["Marker", "default"]
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:///a%20b/c.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file:////x.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "file://host/x.js": {
+          "./index.js": {
+            "error": "Error: Module not found: ./index.js"
+          },
+          "../index.js": {
+            "error": "Error: Module not found: ../index.js"
+          },
+          "/index.js": {
+            "error": "Error: Module not found: /index.js"
+          },
+          "node:path": "node:path default",
+          "./missing.js": {
+            "error": "Error: Module not found: ./missing.js"
+          }
+        },
+        "relative.js": {
+          "create": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'relative.js'"
+        },
+        "https://example.com/": {
+          "create": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'https://example.com/'"
+        },
+        "": {
+          "create": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received ''"
+        },
+        "(undefined)": {
+          "error": "TypeError: The argument 'path' The argument must be a file URL object, a file URL string, or an absolute path string.. Received 'undefined'"
+        },
+        "(url)": "node:path default"
+      }
+    },
+    {
+      "request": "GET /top-level",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "./index.js": {
+          "error": "Error: Circular dependency when resolving module: file:///bundle/index.js"
+        },
+        "node:path": "node:path default",
+        "./missing.js": {
+          "error": "Error: Module not found: ./missing.js"
+        }
+      }
+    }
+  ]
+}

@@ -5,20 +5,17 @@
  * call from any thread runs in the owner's. Ingress goes round robin over the threads.
  *
  *   main thread:  startProjectShards({ shards, dir, data?, files? })  → { fetch, shards, close }
- *   each thread:  node-shard-entry.ts (built once with esbuild, as the isolate entry is)
+ *   each thread:  node-shard-entry.ts (CellB's own module, as the project's bundle imports it)
  *
  * With `files`, the cells' LTX log goes to that FilesApi, served from the main thread over a port
  * per thread. The cells then belong to the FilesApi: a later run with another number of threads,
  * or empty data directories, opens them where the last one left off.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import type { FilesApi } from "@statewalker/webrun-files";
-import { build } from "esbuild";
 import { dataDirFormatOf } from "../adapters/node-sqlite.js";
 import type { NetworkOptions } from "../core/network.js";
 import { chooseStorageFormat, combinedFormat, type StorageFormat } from "../core/storage-format.js";
@@ -88,55 +85,35 @@ export interface NodeProjectShards {
   close(): Promise<void>;
 }
 
-let entry: Promise<string> | undefined;
-/** The thread's script, bundled once per process (from the TS sources or the built package). */
-function shardEntry(): Promise<string> {
-  entry ??= (async () => {
-    const outfile = join(mkdtempSync(join(tmpdir(), "cellb-shard-")), "shard.mjs");
-    await build({
-      entryPoints: [ownModule(import.meta.dirname, "./node-shard-entry")],
-      outfile,
-      bundle: true,
-      format: "esm",
-      platform: "node",
-      target: "node22",
-      logLevel: "silent",
-      // The thread bundles the project's Worker with esbuild, a native package: it is imported from
-      // where this module resolves it, since the script lives in a temporary directory.
-      plugins: [
-        {
-          name: "cellb-esbuild-external",
-          setup(b) {
-            const path = createRequire(import.meta.url).resolve("esbuild");
-            b.onResolve({ filter: /^esbuild$/ }, () => ({ path, external: true }));
-          },
-        },
-        {
-          // The project loader finds its own files (the cloudflare:workers module, the globals) from
-          // `import.meta.dirname`: each of cellb's modules keeps its real location in the bundle.
-          name: "cellb-own-location",
-          setup(b) {
-            b.onLoad({ filter: /[\\/]cellb[\\/](src|dist)[\\/].*\.[jt]s$/ }, (args) => {
-              const code = readFileSync(args.path, "utf8")
-                .replaceAll("import.meta.dirname", JSON.stringify(dirname(args.path)))
-                .replaceAll("import.meta.filename", JSON.stringify(args.path))
-                .replaceAll("import.meta.url", JSON.stringify(pathToFileURL(args.path).href));
-              return { contents: code, loader: args.path.endsWith(".ts") ? "ts" : "js" };
-            });
-          },
-        },
-      ],
-      banner: {
-        js: "import { createRequire as __cellbRequire } from 'node:module'; const require = __cellbRequire(import.meta.url);",
-      },
-    });
-    return outfile;
-  })();
-  entry.catch(() => {
-    entry = undefined; // a failed build is tried again by the next call
-  });
-  return entry;
+/**
+ * The thread's script: a module that imports CellB's own `node-shard-entry`, not a bundle of it,
+ * so that the thread holds one copy of CellB's modules, the one the project's bundle imports
+ * (its `cloudflare:workers`, `cellb:ws`): what one copy registers about an object (an empty
+ * status text, an immutable Headers, a manual body…), the other reads (statewalker/cellb.dev#566).
+ * From the TypeScript sources (cellb's own tests) Node strips their types but resolves no `.js`
+ * to `.ts`, so the script first registers a hook that does; the built package (`dist/`) needs none.
+ */
+function shardScript(): URL {
+  const entry = pathToFileURL(ownModule(import.meta.dirname, "./node-shard-entry")).href;
+  const lines = entry.endsWith(".ts")
+    ? [
+        'import { register } from "node:module";',
+        `register(${JSON.stringify(`data:text/javascript,${encodeURIComponent(TS_RESOLVE_HOOK)}`)});`,
+      ]
+    : [];
+  lines.push(`await import(${JSON.stringify(entry)});`);
+  return new URL(`data:text/javascript,${encodeURIComponent(lines.join("\n"))}`);
 }
+
+/** A `.js` import of a `.ts` file, from a `.ts` file, resolved to it. */
+const TS_RESOLVE_HOOK = `export async function resolve(spec, ctx, next) {
+  try {
+    return await next(spec, ctx);
+  } catch (err) {
+    if (!spec.endsWith(".js") || !ctx.parentURL?.endsWith(".ts")) throw err;
+    return next(spec.slice(0, -3) + ".ts", ctx);
+  }
+}`;
 
 /** Runs one project over several worker threads, routing each request to the thread that owns its cell. */
 export async function startProjectShards(
@@ -146,7 +123,7 @@ export async function startProjectShards(
     throw new Error(`startProjectShards: shards must be a positive integer, got ${opts.shards}`);
   if (opts.data && !opts.files) checkThreadCount(opts.data, opts.shards);
   const format = shardsFormatOf(opts);
-  const script = await shardEntry();
+  const script = shardScript();
   const workers = Array.from(
     { length: opts.shards },
     (_, i) =>

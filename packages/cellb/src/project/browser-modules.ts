@@ -1,10 +1,11 @@
 import {
   IMPORT_FROM,
   prefixModule,
-  resolveModuleName,
   routeDynamicImports,
+  USES_IMPORT_META,
 } from "../bindings/module-registry.js";
 import {
+  commonJsRequireOf,
   compileWasmModules,
   type LogSink,
   loadedCompat,
@@ -15,21 +16,29 @@ import {
   type WorkerCode,
 } from "../bindings/worker-loader.js";
 import { ctxExports } from "../core/handles.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
 import { WorkersHeaders } from "../ws/fetch-text.js";
 import { requestClassOf, responseClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { requestPolicyOf } from "./compat-flags.js";
+import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
+import { workerdDynamicImport } from "./dynamic-import.js";
+import { loadedImportMetaShaper } from "./import-meta.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
 
-/** Every name of cellb's `cloudflare:workers` (src/project/cloudflare-workers.ts), read from it. */
+/**
+ * Every name of cellb's `cloudflare:workers` (src/project/cloudflare-workers.ts), read from it.
+ * No default export: workerd's module has none (a `require()` of it gives its namespace,
+ * statewalker/cellb.dev#558).
+ */
 const WORKERS_CLASSES = `const m = globalThis.__cellsWorkersModule; export const ${Object.keys(
   workersModule,
 )
   .filter((n) => n !== "ABORT_ISOLATE")
   .map((n) => `${n} = m.${n}`)
-  .join(", ")}; export default m;`;
+  .join(", ")};`;
 
 /**
  * `cloudflare:workers` for a project's own bundle: the classes, and the project's `env` and
@@ -58,6 +67,12 @@ export function browserModuleLoader(
      * `Function` resolves against its modules too (isolate/function-imports.ts).
      */
     functionImports?: boolean;
+    /**
+     * This realm is the loaded Worker's own (an isolate): its `globalThis.Cloudflare` becomes the
+     * loaded code's, as workerd gives each Worker its own; else each module reads its own as a
+     * binding of its module scope.
+     */
+    ownRealm?: boolean;
   } = {},
 ): ModuleLoader {
   const blob = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -119,31 +134,51 @@ export function browserModuleLoader(
         ? `const { ${names.join(", ")} } = globalThis.__cellsLoadedGlobals[${JSON.stringify(ownKey)}];\n`
         : "";
     };
-    // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves
-    // against this load's modules at run time (module-registry.ts).
+    const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+    // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) as workerd
+    // resolves it, by the code's own flags (dynamic-import.ts, statewalker/cellb.dev#557): this
+    // load's modules by name from the importer's, a built-in as a static import of it links (a
+    // computed `import("cloudflare:workers")` the load's own shim), else workerd's error.
     const names = new Set(Object.keys(code.modules));
+    const require = commonJsRequireOf(code);
     const importsKey = `i${Math.random().toString(36).slice(2)}`;
     g.__cellsImports ??= {};
     const imports = g.__cellsImports as Record<string, unknown>;
-    imports[importsKey] = (spec: unknown, importer: string) => {
-      const name = resolveModuleName(String(spec), importer, names);
-      // a computed `import("cloudflare:workers")`: the load's own shim, as a literal one links
-      if (name === undefined && spec === "cloudflare:workers" && shimUrl)
-        return import(/* @vite-ignore */ shimUrl);
-      return import(/* @vite-ignore */ name === undefined ? String(spec) : urlOf(name));
-    };
+    const importFrom = workerdDynamicImport(flags, {
+      modules: names,
+      load: (name) => import(/* @vite-ignore */ urlOf(name)),
+      builtin: (spec) =>
+        import(/* @vite-ignore */ spec === "cloudflare:workers" && shimUrl ? shimUrl : spec),
+    });
+    imports[importsKey] = importFrom;
     // Code built with `Function` has no module of its own: it resolves from the main module.
     if (opts.functionImports)
-      g[FUNCTION_IMPORT] = (spec: unknown) =>
-        (imports[importsKey] as (s: unknown, i: string) => Promise<unknown>)(spec, code.mainModule);
+      g[FUNCTION_IMPORT] = (spec: unknown) => importFrom(spec, code.mainModule);
+    // Each module's `import.meta` its own, as on workerd: made so when the module starts.
+    // Its `Cloudflare`, by its own flags (statewalker/cellb.dev#559).
+    const cloudflare = cloudflareGlobal(compatibilityFlagsObject(flags), {
+      toStringTag: flags.has("set_tostring_tag"),
+    });
+    if (opts.ownRealm) g.Cloudflare = cloudflare;
+    else own.Cloudflare = cloudflare;
+    g.__cellsLoadedImportMetas ??= {};
+    (g.__cellsLoadedImportMetas as Record<string, unknown>)[importsKey] = loadedImportMetaShaper(
+      flags,
+      code.mainModule,
+    );
     const routed = (name: string) => {
       const text = source(name);
       const out = routeDynamicImports(text, name);
+      const meta = USES_IMPORT_META.test(text)
+        ? `globalThis.__cellsLoadedImportMetas[${JSON.stringify(importsKey)}](import.meta, ${JSON.stringify(name)}); `
+        : "";
       return out === undefined
-        ? text
+        ? meta
+          ? prefixModule(text, meta)
+          : text
         : prefixModule(
             out,
-            `const ${IMPORT_FROM} = globalThis.__cellsImports[${JSON.stringify(importsKey)}]; `,
+            `const ${IMPORT_FROM} = globalThis.__cellsImports[${JSON.stringify(importsKey)}]; ${meta}`,
           );
     };
     // An import of none of the loaded modules fails when it runs, as on workerd, not when the
@@ -165,7 +200,7 @@ export function browserModuleLoader(
     const source = (name: string) => {
       const m = code.modules[name];
       if (m === undefined) throw new Error(`Worker Loader: module "${name}" not found`);
-      return moduleText(m, name, names);
+      return moduleText(m, name, names, require);
     };
     const urlOf = (name: string): string => {
       const known = urls.get(name);

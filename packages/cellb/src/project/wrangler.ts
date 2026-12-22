@@ -110,6 +110,11 @@ export interface WranglerConfig {
   /** Module rules: how imports of non-JS files load (`CompiledWasm`, `Data`, `Text`). */
   rules?: ModuleRule[];
   /**
+   * Load `main` and the modules of its folder one by one instead of bundling them, as `workerd
+   * serve` does (node-unbundled.ts): each module then has its own `import.meta`.
+   */
+  no_bundle?: boolean;
+  /**
    * Containers: celld runs them with Docker or Podman; cellb with the host's container engine
    * (`ProjectHost.containers`) and the image of `cellb.containers[class_name]`.
    */
