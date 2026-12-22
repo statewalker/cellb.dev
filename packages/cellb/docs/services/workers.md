@@ -45,6 +45,14 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
   is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
   connection (before the head if it failed first); a body whose client goes away is cancelled.
+  A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
+  on a connection that goes on serving; any other upgrade (`Upgrade: h2c`) is a plain request,
+  with the client's `Upgrade` and `Connection`
+  ([#546](https://github.com/statewalker/cellb.dev/issues/546)). A node's `close()` drains as
+  workerd serve does on SIGTERM: no new connection, the idle ones closed, the requests in flight
+  answered with `Connection: close`, an answer already streaming finished, each connection ended
+  after its answer, an open WebSocket kept until it closes, all within `drainMs` (5 s)
+  ([#545](https://github.com/statewalker/cellb.dev/issues/545)).
 - An inbound request has `request.cf` set to `{ clientIp }`, the connecting peer's socket address
   as workerd serve spells it, port included (`127.0.0.1:52144`, `[::1]:52144`); `X-Forwarded-For`
   and `CF-Connecting-IP` change nothing (celld: `{}`). `cellb serve` gives it; a server of your

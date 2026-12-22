@@ -1,10 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { Server as NetServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
@@ -15,7 +12,6 @@ import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
-import { withClientAddress } from "../core/client-address.js";
 import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
@@ -32,17 +28,11 @@ import {
   telemetryFromEnvironment,
 } from "../telemetry/index.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
-import { withUpgrade } from "../ws/upgrade.js";
-import { bridgeUpgrade, celldPeers, startCelldPeerServer } from "./celld-peer.js";
+import { celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";
 import { createLogLeader } from "./log-leader.js";
 import { createLogRecoverer } from "./log-recoverer.js";
-import {
-  sendAnswer,
-  sendInternalError,
-  servesAsWorkerd,
-  withClientSignal,
-} from "./workerd-http.js";
+import { startPublicListener } from "./public-listener.js";
 
 /**
  * A cellb node in a celld fleet, as `celld --bucket …` runs one: the project's Worker on a
@@ -287,96 +277,22 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     leader.start();
   }
 
-  const toRequest = async (req: IncomingMessage, body?: Uint8Array) => {
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers))
-      if (typeof v === "string") headers.set(k, v);
-      else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-    return withClientAddress(
-      new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-        method: req.method,
-        headers,
-        body: body as BodyInit | undefined,
-      }),
-      peerOf(req),
-    );
-  };
-  let inFlight = 0;
-  let drained: (() => void) | undefined;
-  let leaving = false;
-  const server: Server = createServer(async (req, res) => {
-    inFlight++;
-    res.once("close", () => {
-      if (--inFlight === 0) drained?.();
-    });
-    let answer: Response;
-    try {
-      const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      const chunks: Buffer[] = [];
-      // Read whole: a stream the handler cancels unread can crash Node's adapter.
-      if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
-      answer = await ingress(
-        withClientSignal(
-          await toRequest(req, hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined),
-          res,
-        ),
-      );
-    } catch (e) {
-      return failed(req, res, e, o);
-    }
-    // Leaving: answered, and the client told not to send more on this connection (workerd's
-    // draining server), whatever the Worker's answer says.
-    await sendAnswer(req, res, answer, leaving);
-  });
-  servesAsWorkerd(server);
-  server.keepAliveTimeout = 65_000;
-  const sockets = new Set<Socket>();
-  server.on("connection", (s: Socket) => {
-    sockets.add(s);
-    s.once("close", () => sockets.delete(s));
-  });
-  const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
-  // Upgraded sockets hold server.close() open and closeAllConnections() does not reach them.
-  const upgraded = new Set<Duplex>();
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    upgraded.add(socket);
-    socket.once("close", () => upgraded.delete(socket));
-    const fail = (status: number, body: string) =>
-      socket.end(
-        `HTTP/1.1 ${status} Error\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
-      );
-    if (String(req.headers.upgrade).toLowerCase() !== "websocket")
-      return fail(400, "only WebSocket upgrades are served");
-    const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
-    void bridgeUpgrade(
-      wss,
-      req,
-      socket,
-      head,
-      async () =>
-        runtime.fetch(
-          withUpgrade(
-            await toRequest(req),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
-          ),
-        ),
-      (e) => fail(500, String((e as Error)?.message ?? e)),
-      fail,
-    );
-  });
   const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve());
+  const listener = await startPublicListener({
+    host,
+    port,
+    ingress,
+    upgrade: (req) => runtime.fetch(req),
+    log: o.log ?? console.error,
+    drainMs: o.drainMs,
+    // A request a client sent as the node leaves is answered (statewalker/cellb.dev#222).
+    lingerMs: LINGER_MS,
+    keepAliveTimeout: 65_000,
   });
-  const bound = (server.address() as { port: number }).port;
   let closing: Promise<void> | undefined;
   return {
     node,
-    url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}`,
+    url: listener.url,
     addr,
     runtime,
     unsupported: project.unsupported ?? [],
@@ -386,26 +302,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
         // (for at most the grace period); then the cells are released while the peer server
         // still answers, so a request routed here meanwhile is told to re-resolve the owner
         // (stale-owner) instead of finding no one; then the peer server stops.
-        // A request a client sent on a kept-alive connection just before the leave began is still
-        // on its way: the open connections stay a moment (http.Server's close() would drop the
-        // idle ones at once, resetting it), and every answer meanwhile closes its connection.
-        leaving = true;
-        const listening = new Promise<void>((r) =>
-          NetServer.prototype.close.call(server, () => r()),
-        );
-        if (sockets.size > 0)
-          await new Promise((r) => setTimeout(r, Math.min(LINGER_MS, o.drainMs ?? 5_000)));
-        // http.Server's own close(): drops the idle connections and stops its connection timer
-        server.close();
-        if (inFlight > 0)
-          await new Promise<void>((r) => {
-            drained = r;
-            setTimeout(r, o.drainMs ?? 5_000).unref?.();
-          });
-        server.closeAllConnections?.();
-        for (const c of wss.clients) c.terminate();
-        for (const u of upgraded) u.destroy();
-        await listening;
+        await listener.close();
         // releases every owned cell (own.json → released) and deletes the node record
         // no more shipping; the session sealed once the bucket holds what it shipped
         await leader?.close();
@@ -465,7 +362,15 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     advertise: o.advertise,
     scriptName,
   });
-  const served = await serveRuntime(runtime, ingress, o);
+  const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
+  const served = await startPublicListener({
+    host,
+    port,
+    ingress,
+    upgrade: (req) => runtime.fetch(req),
+    log: o.log ?? console.error,
+    drainMs: o.drainMs,
+  });
   let closing: Promise<void> | undefined;
   return {
     node,
@@ -492,112 +397,11 @@ const flushTelemetry = (t: CreatedTelemetry | undefined) =>
 const closeTelemetry = (t: CreatedTelemetry | undefined) =>
   t?.close().catch((e) => console.warn(`telemetry: ${(e as Error)?.message ?? e}`));
 
-/** The TCP peer of a request, for workerd serve's `request.cf.clientIp`. */
-const peerOf = (req: IncomingMessage) => ({
-  address: req.socket.remoteAddress,
-  port: req.socket.remotePort,
-  family: req.socket.remoteFamily,
-});
-
-/**
- * A request the node could not hand to its Worker (its URL, the migration's wake route): logged,
- * and answered as workerd answers an exception, with a bare 500 that closes the connection.
- */
-function failed(req: IncomingMessage, res: ServerResponse, e: unknown, o: FleetNodeOptions) {
-  (o.log ?? console.error)(`cellb serve: ${req.method} ${req.url}: ${(e as Error)?.stack ?? e}`);
-  sendInternalError(req, res);
-}
-
 /** The node's requests: the migration's wake route when migrating, then the Worker. */
 function ingressOf(runtime: CellRuntime, o: FleetNodeOptions) {
   const token = o.migrateFrom?.token;
   if (!token) return (req: Request) => runtime.fetch(req);
   return (req: Request) => cloudflareWakeRoute(req, runtime, token) ?? runtime.fetch(req);
-}
-
-/** The public listener of a workerd-format node: requests and WebSocket upgrades to the runtime. */
-async function serveRuntime(
-  runtime: CellRuntime,
-  ingress: (req: Request) => Promise<Response>,
-  o: FleetNodeOptions,
-) {
-  const server = createServer(async (req, res) => {
-    let answer: Response;
-    try {
-      const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      const chunks: Buffer[] = [];
-      if (hasBody) for await (const c of req) chunks.push(c as Buffer);
-      const headers = new Headers();
-      for (const [k, v] of Object.entries(req.headers))
-        if (typeof v === "string") headers.set(k, v);
-        else if (Array.isArray(v)) for (const x of v) headers.append(k, x);
-      // Its signal aborts when the client goes away first (workerd's `enable_request_signal`).
-      answer = await ingress(
-        withClientSignal(
-          withClientAddress(
-            new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-              method: req.method,
-              headers,
-              body: hasBody ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-            }),
-            peerOf(req),
-          ),
-          res,
-        ),
-      );
-    } catch (e) {
-      return failed(req, res, e, o);
-    }
-    await sendAnswer(req, res, answer);
-  });
-  servesAsWorkerd(server);
-  const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const fail = (status: number, body: string) =>
-      socket.end(
-        `HTTP/1.1 ${status} Error\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
-      );
-    const protocols = req.headers["sec-websocket-protocol"] as string | undefined;
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
-    void bridgeUpgrade(
-      wss,
-      req,
-      socket,
-      head,
-      async () =>
-        runtime.fetch(
-          withUpgrade(
-            withClientAddress(
-              new Request(`http://${req.headers.host ?? "localhost"}${req.url ?? "/"}`, {
-                headers,
-              }),
-              peerOf(req),
-            ),
-            "websocket",
-            protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
-          ),
-        ),
-      (e) => fail(500, String((e as Error)?.message ?? e)),
-      fail,
-    );
-  });
-  const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => resolve());
-  });
-  const bound = (server.address() as { port: number }).port;
-  return {
-    url: `http://${host.includes(":") ? `[${host}]` : host}:${bound}`,
-    close: () =>
-      new Promise<void>((r) => {
-        for (const c of wss.clients) c.terminate();
-        server.closeAllConnections?.();
-        server.close(() => r());
-      }),
-  };
 }
 
 export interface ServeArgs {

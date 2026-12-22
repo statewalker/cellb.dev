@@ -12,7 +12,10 @@
 //   - `Connection: close` (last) when the client asked to close, and the connection ends after
 //     the answer; none otherwise, and the connection stays; no `Date` the Worker did not set;
 //   - an exception is a bare `500 Internal Server Error`, `Connection: close` (first), and the
-//     connection ends; a body that fails drops the connection, before the head if it failed first.
+//     connection ends; a body that fails drops the connection, before the head if it failed first;
+//   - a WebSocket upgrade the Worker refuses gets its answer as any other, on a connection that
+//     goes on serving, and any other upgrade is a plain request (statewalker/cellb.dev#546);
+//   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545).
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -21,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
+import { WebSocket } from "ws";
 import { memoryObjectStore } from "../src/index.js";
 import { type FleetNode, PRIVATE_NETWORK, startFleetNode } from "../src/node.js";
 
@@ -34,6 +38,11 @@ const WORKER = `import { DurableObject } from "cloudflare:workers";
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const contexts = new WeakMap();
 let canceled = 0;
+// The answers held while a node drains (statewalker/cellb.dev#545): how many /hold requests came,
+// and what the "release" message of a WebSocket to /ws lets go.
+let entered = 0;
+let release;
+let released = new Promise((r) => (release = r));
 
 /** A body still being written when the handler returns. */
 function streamed(text, ms = 20) {
@@ -230,6 +239,55 @@ async function route(url, req, env) {
       return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
         new Request("http://o" + url.searchParams.get("p"), req),
       );
+    case "/hold":
+      // Answered once released, whatever the Worker's own connection headers say.
+      entered++;
+      await Promise.race([released, later(10_000)]);
+      return new Response("held\\n", {
+        headers: { connection: "keep-alive", "keep-alive": "timeout=5" },
+      });
+    case "/drip":
+      // Its head and first bytes at once, the rest once released.
+      return new Response(
+        new ReadableStream({
+          async start(c) {
+            c.enqueue(new TextEncoder().encode("a\\n"));
+            await Promise.race([released, later(10_000)]);
+            c.enqueue(new TextEncoder().encode("b\\n"));
+            c.close();
+          },
+        }),
+      );
+    case "/ws": {
+      if (req.headers.get("upgrade") !== "websocket")
+        return new Response("not a WebSocket\\n", { status: 426 });
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      server.addEventListener("message", (e) => {
+        if (e.data === "release") {
+          release();
+          released = new Promise((r) => (release = r));
+        }
+        server.send(e.data === "entered?" ? \`entered \${entered}\` : \`echo \${e.data}\`);
+      });
+      server.addEventListener("close", (e) => server.close(e.code, e.reason));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    case "/ws-403":
+      return new Response("forbidden\\n", {
+        status: 403,
+        statusText: "Nope",
+        headers: { "x-why": "test" },
+      });
+    case "/ws-426":
+      return new Response("upgrade required\\n", {
+        status: 426,
+        headers: { upgrade: "websocket", connection: "upgrade" },
+      });
+    case "/echo-upgrade":
+      return new Response(
+        \`upgrade: \${req.headers.get("upgrade")}; connection: \${req.headers.get("connection")}\\n\`,
+      );
     case "/throw":
       throw new Error("boom");
     case "/throw-later":
@@ -308,7 +366,11 @@ const freePort = () =>
     });
   });
 
-async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }> {
+async function startWorkerd(): Promise<{
+  port: number;
+  drain(): Promise<void>;
+  close(): Promise<void>;
+}> {
   const dir = project();
   const port = await freePort();
   writeFileSync(join(dir, "config.capnp"), capnp(port));
@@ -328,13 +390,17 @@ async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }>
     if (i > 300 || proc.exitCode !== null) throw new Error(`workerd did not start: ${output}`);
     await new Promise((r) => setTimeout(r, 100));
   }
+  const stop = async (signal: NodeJS.Signals) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill(signal);
+    await exited;
+  };
   return {
     port,
-    close: async () => {
-      const exited = new Promise((r) => proc.once("exit", r));
-      proc.kill("SIGKILL");
-      await exited;
-    },
+    /** workerd serve's drain: SIGTERM, then its exit once its connections are done. */
+    drain: () => stop("SIGTERM"),
+    close: () => stop("SIGKILL"),
   };
 }
 
@@ -516,6 +582,13 @@ function exchange(port: number, requests: Sent[], halfClose = false): Promise<Ex
 }
 
 const CLOSE = ["Connection: close"];
+/** A WebSocket handshake's headers (RFC 6455's example key). */
+const WEBSOCKET = [
+  "Connection: Upgrade",
+  "Upgrade: websocket",
+  "Sec-WebSocket-Version: 13",
+  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+];
 const text = "content-type: text/plain;charset=UTF-8";
 const form = "content-type: application/x-www-form-urlencoded;charset=UTF-8";
 const cookies = ["set-cookie: a=1", "set-cookie: b=2", "x-b: 1"];
@@ -793,6 +866,88 @@ function cases(): Case[] {
       ],
       connection: "ended",
     },
+    // A WebSocket upgrade the Worker refuses: its answer, as any other, on a connection that goes
+    // on serving; an exception's bare 500; any other upgrade a plain request, its headers as sent
+    // (statewalker/cellb.dev#546).
+    {
+      name: "WebSocket upgrade answered 403, with a body",
+      requests: [["GET", "/ws-403", WEBSOCKET]],
+      answers: [{ status: "403 Nope", ...length(10, "forbidden\n", text, "x-why: test") }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 426",
+      requests: [["GET", "/ws-426", WEBSOCKET]],
+      answers: [{ status: "426 Upgrade Required", ...length(17, "upgrade required\n", text) }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 200",
+      requests: [["GET", "/text", WEBSOCKET]],
+      answers: [{ status: "200 OK", ...length(6, "hello\n", text) }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 403, then a pipelined request",
+      requests: [
+        ["GET", "/ws-403", WEBSOCKET],
+        ["GET", "/text"],
+      ],
+      answers: [
+        { status: "403 Nope", ...length(10, "forbidden\n", text, "x-why: test") },
+        { status: "200 OK", ...length(6, "hello\n", text) },
+      ],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade, the Worker throws",
+      requests: [["GET", "/throw", WEBSOCKET]],
+      answers: [
+        {
+          status: "500 Internal Server Error",
+          headers: ["connection: close", "content-length: 21"],
+          body: "Internal Server Error",
+          framing: "length",
+          complete: true,
+        },
+      ],
+      connection: "ended",
+    },
+    {
+      name: "Upgrade: websocket without a handshake, as the Worker sees it",
+      requests: [["GET", "/echo-upgrade", ["Connection: Upgrade", "Upgrade: websocket"]]],
+      answers: [
+        { status: "200 OK", ...length(40, "upgrade: websocket; connection: Upgrade\n", text) },
+      ],
+      connection: "open",
+    },
+    {
+      name: "Upgrade: h2c is a plain request",
+      requests: [
+        [
+          "GET",
+          "/echo-upgrade",
+          [
+            "Connection: Upgrade, HTTP2-Settings",
+            "Upgrade: h2c",
+            "HTTP2-Settings: AAMAAABkAAQAAP__",
+          ],
+        ],
+      ],
+      answers: [
+        {
+          status: "200 OK",
+          ...length(50, "upgrade: h2c; connection: Upgrade, HTTP2-Settings\n", text),
+        },
+      ],
+      connection: "open",
+    },
+    {
+      name: "Upgrade: h2c without Connection: Upgrade",
+      requests: [["GET", "/echo-upgrade", ["Upgrade: h2c"]]],
+      answers: [{ status: "200 OK", ...length(31, "upgrade: h2c; connection: null\n", text) }],
+      connection: "open",
+    },
     // HTTP/1.0: no chunks (the body ends with the connection), and a connection kept only when
     // asked.
     {
@@ -954,6 +1109,130 @@ describe("P536 a leaving node", () => {
       await node.close();
     }
   }, 60_000);
+});
+
+describe("P545 a node that drains lets its connections finish, as workerd serve on SIGTERM", () => {
+  // workerd serve's drain (kj-hyper's Shutdown): no new connection; an idle one closes; a request
+  // in flight is answered with `Connection: close`, an answer already streaming finishes, and
+  // each connection then ends; an open WebSocket goes on until it closes; then the server stops.
+  // A fleet node's close() is that drain (statewalker/cellb.dev#545).
+  const targets: [
+    string,
+    () => Promise<{ port: number; drain(): Promise<unknown>; close(): Promise<unknown> }>,
+  ][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return {
+              port: Number(new URL(node.url).port),
+              drain: () => node.close(),
+              close: () => node.close(),
+            };
+          },
+        ] as [
+          string,
+          () => Promise<{ port: number; drain(): Promise<unknown>; close(): Promise<unknown> }>,
+        ],
+    ),
+  ];
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      const until = async (what: () => boolean) => {
+        for (let i = 0; i < 1000 && !what(); i++) await new Promise((r) => setTimeout(r, 10));
+      };
+      const raw = (request: string) => {
+        const socket = connect({ port: target.port, host: "127.0.0.1", allowHalfOpen: true });
+        const chunks: Buffer[] = [];
+        const state = { ended: false, got: () => Buffer.concat(chunks) };
+        socket.on("data", (b: Buffer) => chunks.push(b));
+        socket.on("end", () => (state.ended = true));
+        socket.on("error", () => (state.ended = true));
+        socket.once("connect", () => socket.write(request));
+        return state;
+      };
+      const ws = new WebSocket(`ws://127.0.0.1:${target.port}/ws`);
+      const messages: string[] = [];
+      let closed: [number, string] | undefined;
+      ws.on("message", (m: Buffer) => messages.push(String(m)));
+      ws.on("close", (code: number, reason: Buffer) => (closed = [code, String(reason)]));
+      try {
+        await new Promise((r, j) => (ws.once("open", r), ws.once("error", j)));
+        // idle, once answered
+        const idle = raw("GET /text HTTP/1.1\r\nHost: wire\r\n\r\n");
+        await until(() => parse(idle.got(), ["GET"], false)[0]?.complete === true);
+        const answered = idle.got().length;
+        // in its handler
+        const held = raw("GET /hold HTTP/1.1\r\nHost: wire\r\n\r\n");
+        for (let i = 0; i < 500 && !messages.includes("entered 1"); i++) {
+          ws.send("entered?");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        // its head and first bytes sent
+        const dripped = raw("GET /drip HTTP/1.1\r\nHost: wire\r\n\r\n");
+        await until(() => dripped.got().includes("a\n"));
+        const draining = target.drain();
+        // once the drain closed the idle connection, the Worker lets the others go
+        await until(() => idle.ended);
+        ws.send("release");
+        await until(() => held.ended && dripped.ended && messages.includes("echo release"));
+        ws.close(1000, "bye");
+        await until(() => closed !== undefined);
+        await draining;
+        expect({
+          idle: { more: idle.got().length - answered, ended: idle.ended },
+          held: parse(held.got(), ["GET"], held.ended),
+          heldEnded: held.ended,
+          dripped: parse(dripped.got(), ["GET"], dripped.ended),
+          drippedEnded: dripped.ended,
+          messages: messages.filter((m) => !m.startsWith("entered")),
+          closed,
+        }).toEqual({
+          idle: { more: 0, ended: true },
+          held: [
+            {
+              status: "200 OK",
+              version: "HTTP/1.1",
+              headers: ["connection: close", "content-length: 5", text],
+              body: "held\n",
+              framing: "length",
+              complete: true,
+            },
+          ],
+          heldEnded: true,
+          dripped: [
+            {
+              status: "200 OK",
+              version: "HTTP/1.1",
+              headers: ["transfer-encoding: chunked"],
+              body: "a\nb\n",
+              framing: "chunked",
+              complete: true,
+            },
+          ],
+          drippedEnded: true,
+          messages: ["echo release"],
+          closed: [1000, "bye"],
+        });
+      } finally {
+        ws.terminate();
+        await target.close();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("P536 a Worker without a fetch handler", () => {

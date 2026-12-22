@@ -128,9 +128,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
   the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a body is never
   compressed for the `Content-Encoding` the Worker set (workerd's `encodeBody: "automatic"`); a
-  FormData body is the host's multipart text, with another boundary; a WebSocket upgrade CellB
-  refuses is answered `HTTP/1.1 <status> Error`; a workerd-format node's `close()` drops the
-  requests in flight, where a celld-format node's drains them.
+  FormData body is the host's multipart text, with another boundary. An idle kept-alive
+  connection closes after 5 s (65 s on a celld-format node), where workerd's closes after 15 s;
+  requests a client pipelines after one asking for an upgrade other than a WebSocket's (`Upgrade:
+  h2c`) in the same packet go unanswered (Node's parser drops them; no client sends them, as the
+  connection might change protocols). A celld-format node that leaves keeps its idle connections
+  500 ms, so that a request already on its way is answered
+  ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
+  them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
+  workerd waits for its connections as long as they take.
 - **The client going away aborts the request's signal, and stops nothing else.** With
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside
