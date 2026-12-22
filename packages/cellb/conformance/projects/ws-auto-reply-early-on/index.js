@@ -8,6 +8,32 @@ import { DurableObject } from "cloudflare:workers";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Resolves on `ws`'s next `type` event, or after `ms` without one: each step waits for the
+ * events it expects (so a loaded host keeps the order), and for a while where none may come.
+ */
+const next = (ws, type, ms) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    ws.addEventListener(
+      type,
+      () => {
+        clearTimeout(timer);
+        resolve(true);
+      },
+      { once: true },
+    );
+  });
+
+/** Until the Room has seen its webSocketClose() (at most `ms`). */
+async function closeSeen(stub, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
+    const seen = await stub.lastClose();
+    if (seen !== "no webSocketClose") return seen;
+  }
+  return stub.lastClose();
+}
+
 export class Room extends DurableObject {
   async fetch() {
     const [client, server] = new WebSocketPair();
@@ -33,10 +59,12 @@ async function hibernatable(env, reason) {
   ws.addEventListener("close", (e) =>
     log.push(`client close ${e.code} ${JSON.stringify(e.reason)} wasClean=${e.wasClean} readyState=${ws.readyState}`),
   );
+  const replied = next(ws, "close", reason === "reply" ? 5000 : 300);
   ws.close(4000, reason);
-  await sleep(300);
+  const seen = await closeSeen(stub, 5000);
+  await replied;
   log.push(`client readyState=${ws.readyState}`);
-  log.push(await stub.lastClose());
+  log.push(seen);
   return log;
 }
 
@@ -63,15 +91,23 @@ async function run({ acceptClient = (ws) => ws.accept(), onClientClose, closeArg
       if (name === "client") onClientClose?.(client, e, log);
     });
   }
+  const clientClosed = next(client, "close", 5000);
+  const serverClosed = next(server, "close", 5000);
   server.close(...closeArgs);
   log.push(`server after close() readyState=${server.readyState}`);
-  await sleep(100);
+  // The client always gets the close frame; the server's close event comes once it replied.
+  await clientClosed;
+  if (client.readyState === 3) await serverClosed;
+  else await sleep(50);
   log.push(`settled client=${client.readyState} server=${server.readyState}`);
-  log.push(attempt("client send", () => client.send("late")));
-  await sleep(50);
+  const delivered = next(server, "message", 5000);
+  const sent = attempt("client send", () => client.send("late"));
+  log.push(sent);
+  if (sent.endsWith(": ok")) await delivered;
   log.push(attempt("client close", () => client.close(4001, "reply")));
   log.push(`client after close() readyState=${client.readyState}`);
-  await sleep(100);
+  if (server.readyState !== 3) await serverClosed;
+  else await sleep(50);
   log.push(`final client=${client.readyState} server=${server.readyState}`);
   log.push(attempt("client send again", () => client.send("later")));
   return log;
@@ -90,7 +126,7 @@ async function acceptedWith(options) {
   server.accept();
   const seen = new Promise((resolve) => {
     client.addEventListener("close", () => resolve(client.readyState));
-    setTimeout(() => resolve("no close event"), 200);
+    setTimeout(() => resolve("no close event"), 5000);
   });
   server.close(1000);
   return seen;
