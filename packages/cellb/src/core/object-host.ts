@@ -262,6 +262,11 @@ export class ObjectHost {
     now?: () => number;
     /** The Worker's compatibility flags its facets' `fetch` follows redirects under. */
     redirects?: RedirectPolicy;
+    /**
+     * The Worker's `enable_request_signal` (default on): the signal of a request the object is
+     * handed follows its caller's going away (`requestSignal`).
+     */
+    requestSignal?: boolean;
   }) {
     this.#now = opts.now ?? Date.now;
     this.lastActive = this.#now();
@@ -672,6 +677,14 @@ export class ObjectHost {
   get closing(): AbortSignal {
     return this.#closing.signal;
   }
+  /**
+   * Whether the signal of a request the object is handed also aborts when its caller goes away
+   * (the Worker's `enable_request_signal`), as workerd aborts it only by that flag
+   * (io/worker-entrypoint.c++); else only the host's closing does.
+   */
+  get requestSignal(): boolean {
+    return this.#opts.requestSignal ?? true;
+  }
   /** The first step of a shutdown: requests in flight see their signal abort. */
   shutdown(): void {
     if (this.#closing.signal.aborted) return;
@@ -922,7 +935,12 @@ export class ObjectHost {
     this.#wakeSeq = row.sequence;
     return () => publish(this.cellKey, row);
   }
-  readonly #opts: { durability: CellDurability; facet?: boolean; enhancedErrors?: boolean };
+  readonly #opts: {
+    durability: CellDurability;
+    facet?: boolean;
+    enhancedErrors?: boolean;
+    requestSignal?: boolean;
+  };
   readonly #telemetry?: { telemetry: Telemetry; service: string; entrypoint: string; id: string };
 
   /**
@@ -1173,7 +1191,10 @@ function createFacets(
         if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
         return fn.apply(obj, args);
       }),
-    fetch: (req) => h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))),
+    fetch: (req) =>
+      h.deliver((obj) =>
+        obj.fetch(receivedRequest(closingWith(req, h.closing, { own: h.requestSignal }))),
+      ),
     restart: () => h.restart(),
     delete: async () => {
       await h.deliver((_o, state) => state.storage.deleteAll());

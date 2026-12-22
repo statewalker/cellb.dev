@@ -10,7 +10,12 @@ import {
 import { encoded, encodedSourceOf } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
-import { clientDisconnected } from "../ws/request-signal.js";
+import {
+  type ClientGoneListener,
+  clientDisconnected,
+  clientGoneWith,
+  tellClientGone,
+} from "../ws/request-signal.js";
 import { encodesBodyManually, wireReason } from "../ws/workers-fetch.js";
 
 /**
@@ -511,10 +516,17 @@ const settled = new WeakSet<ServerResponse>();
 export function withClientSignal<R extends Request>(request: R, res: ServerResponse): R {
   let controller: AbortController | undefined;
   let gone = false;
+  const listeners: ClientGoneListener[] = [];
+  const abort = () => controller?.abort(clientDisconnected());
   res.once("close", () => {
     if (res.writableFinished || settled.has(res)) return;
     gone = true;
-    controller?.abort(clientDisconnected());
+    tellClientGone(listeners, abort);
+  });
+  // The runtime hears it too, signal or none (the event's work goes with it, core/event-work.ts).
+  clientGoneWith(request, (listener) => {
+    if (gone) listener(abort);
+    else listeners.push(listener);
   });
   Object.defineProperty(request, "signal", {
     configurable: true,
@@ -522,7 +534,7 @@ export function withClientSignal<R extends Request>(request: R, res: ServerRespo
     get: () => {
       if (!controller) {
         controller = new AbortController();
-        if (gone) controller.abort(clientDisconnected());
+        if (gone) abort();
       }
       return controller.signal;
     },

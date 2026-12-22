@@ -9,6 +9,13 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
+import {
+  cancelSignalOf,
+  currentEvent,
+  never,
+  type StatelessEvent,
+  unlessTornDown,
+} from "../core/event-work.js";
 import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
@@ -34,7 +41,7 @@ import {
 import { ignoreForSubrequests, signalFor, takesIgnoredSignal } from "./request-signal.js";
 import { CellsResponse, type CfWebSocket } from "./server.js";
 import { CellsRequest } from "./upgrade.js";
-import { followsSignal, tunneledAbort } from "./workers-abort.js";
+import { followsSignal, tunneledAbort, WorkersAbortSignal } from "./workers-abort.js";
 
 /** The host's own classes, as this module sees them (it is external to user bundles). */
 const HostRequest = globalThis.Request;
@@ -673,6 +680,27 @@ function withSignal(
   }
   dict.signal = signal;
   return dict as RequestInit;
+}
+
+/**
+ * `init` as the host sends `sent` with it in a stateless `event`: its signal (the init's, else the
+ * request's) also aborting when the event is torn down, which cancels the subrequest
+ * (core/event-work.ts). Outside one, `init` as it is.
+ */
+function withCancel(
+  init: RequestInit | undefined,
+  sent: unknown,
+  event: StatelessEvent | undefined,
+): RequestInit | undefined {
+  if (!event) return init;
+  const cancel = cancelSignalOf(event);
+  const own =
+    init && "signal" in init
+      ? (init.signal ?? undefined)
+      : sent instanceof HostRequest
+        ? sent.signal
+        : undefined;
+  return withSignal(init, own ? AbortSignal.any([own, cancel]) : cancel);
 }
 
 /**
@@ -1795,6 +1823,12 @@ export async function fetchThrough(
   send: (req: Request) => Promise<Response>,
   policy: RedirectPolicy = {},
 ): Promise<Response> {
+  // A stateless event's call goes with its event (core/event-work.ts, statewalker/cellb.dev#547):
+  // when the event is torn down, the far side sees its client go away, and the call never
+  // settles; once it is, nothing is sent.
+  const event = currentEvent();
+  if (event?.down) return never<Response>();
+  const cancel = event && cancelSignalOf(event);
   const Self = requestClassOf(policy);
   // The first request is a subrequest: a signal a subrequest does not take stays behind
   // (ws/request-signal.ts).
@@ -1802,6 +1836,9 @@ export async function fetchThrough(
   // workerd checks it before the call: aborted, the call rejects with its very reason.
   const signal: AbortSignal | undefined = req.signal;
   if (signal?.aborted) throw signal.reason;
+  // What the call's waits follow: the request's signal, and the event's teardown, which fails
+  // them as the request's own abort does when it comes first.
+  const waits = cancel && signal ? WorkersAbortSignal.any([signal, cancel]) : (cancel ?? signal);
   // What its cache mode makes workerd send (`addCacheHeaders`), and the `cf` the far side reads,
   // each time (`cfBlobOf`, which refuses a `cacheTtl` the mode cannot go with).
   const cacheMode = cacheModes.get(req);
@@ -1821,12 +1858,19 @@ export async function fetchThrough(
   for (;;) {
     // Aborted once the call began: as workerd's wait fails (its own check comes first only).
     if (signal?.aborted) throw tunneledAbort(signal);
+    if (event?.down) return never<Response>();
     const length = bytes ? bytes.byteLength : knownStreamLength(req.body);
     addCacheHeaders(headers, cacheMode);
     const sent = framedRequest(farRequest(req, cacheMode, cf), headers, length);
-    const res = await whileWaiting(send(sent), signal);
+    const res = await unlessTornDown(
+      event,
+      whileWaiting(cancel ? sendGoing(sent, send, cancel) : send(sent), waits),
+      dropAnswer,
+    );
     const status = res.status;
     const answer = () => {
+      // Its body follows the request's own signal only: a listener on the event's teardown would
+      // keep the answer's stream, and the Durable Object behind it, in memory while the event lives.
       const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal);
       fetcherAnswers.add(out);
       return out;
@@ -1839,7 +1883,7 @@ export async function fetchThrough(
     // An empty Location is none: workerd's headers drop it.
     const location = hostGet(res.headers, "location");
     if (!location) return answer();
-    await drain(res.body, signal);
+    await unlessTornDown(event, drain(res.body, waits));
     const base = urls.at(-1) as string;
     const next = redirectTarget(utf8Text(location), base);
     if (!next) throw new TypeError("Invalid Location header; unable to follow redirect.");
@@ -1862,6 +1906,29 @@ export async function fetchThrough(
     // The same request, as workerd's goes on: its cache mode and `cf` are sent again (above).
     req = new Self(sentUrl(next.href), { method, headers, body: bytes, redirect: "manual" });
   }
+}
+
+/**
+ * Sends `sent` with `send` in a stateless event whose teardown aborts `cancel`: the far side sees
+ * its client go away (the request's signal aborts, with workerd's reason) when the event is torn
+ * down before it answered, as workerd's cancelled subrequest drops the far side's request.
+ */
+function sendGoing(
+  sent: Request,
+  send: (req: Request) => Promise<Response>,
+  cancel: AbortSignal,
+): Promise<Response> {
+  const gone = new AbortController();
+  const leave = () => gone.abort(cancel.reason);
+  cancel.addEventListener("abort", leave, { once: true });
+  Object.defineProperty(sent, "signal", {
+    value: WorkersAbortSignal.any([sent.signal, gone.signal]),
+    configurable: true,
+  });
+  const answered = send(sent);
+  const done = () => cancel.removeEventListener("abort", leave);
+  answered.then(done, done);
+  return answered;
 }
 
 /** Whether the host is Node, whose `fetch()` (undici's) hands a 3xx back under "manual". */
@@ -1948,6 +2015,10 @@ export function workersFetch(
   const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
   const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    // A stateless event's subrequest goes with its event: cancelled when it is torn down, and
+    // never sent once it is (core/event-work.ts, statewalker/cellb.dev#547).
+    const event = currentEvent();
+    if (event?.down) return never<Response>();
     const from = input instanceof HostRequest ? input : undefined;
     const checked = hostRequestInit(init, policy);
     const { mode, cache } = requestTraits(input, init, checked);
@@ -1960,19 +2031,27 @@ export function workersFetch(
         : credentialed === undefined
           ? input
           : withoutCredentials(credentialed);
-      const sentInit = withSignal(host, signalFor(input, host, true));
-      res = await (nested ? base(sent, sentInit) : base(...unframed(sent, sentInit)));
+      const sentInit = withCancel(withSignal(host, signalFor(input, host, true)), sent, event);
+      res = await unlessTornDown(
+        event,
+        nested ? base(sent, sentInit) : base(...unframed(sent, sentInit)),
+        dropAnswer,
+      );
     } else {
       // workerd's Request, as its fetch() sends it: without a signal a subrequest does not take.
       const req = subrequestOf(input as RequestInfo, init, Self);
       cfBlobOf(cfOf(req), cache, policy);
       if (!network && !nested) addCacheHeaders(req.headers, cache);
-      const hostInit: RequestInit = {};
+      const hostInit: RequestInit = withCancel({}, req, event) ?? {};
       if (network && cache !== undefined) hostInit.cache = "no-store";
       if (mode === "error") hostInit.redirect = "manual";
-      res = nested
-        ? await base(req, hostInit)
-        : await base(...unframed(hostRequest(req), hostFetchInit(req, mode, hostInit)));
+      res = await unlessTornDown(
+        event,
+        nested
+          ? base(req, hostInit)
+          : base(...unframed(hostRequest(req), hostFetchInit(req, mode, hostInit))),
+        dropAnswer,
+      );
       if (
         mode === "error" &&
         (REDIRECT_STATUSES.has(res.status) || res.type === "opaqueredirect")

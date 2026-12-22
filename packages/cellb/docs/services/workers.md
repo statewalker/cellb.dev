@@ -227,7 +227,17 @@ from a date), and gives these flags both ways:
   on). The handler is done once it threw or answered with no body, bytes or another server's body;
   a body it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
   the request (`fetch(new Request(url, request))`, `{ signal: request.signal }`) takes the signal.
-  Either way the signal also aborts when the runtime closes.
+  Either way the signal also aborts when the runtime closes. A Durable Object's request `signal`
+  follows its caller's by the object's Worker's flag.
+- A request whose client goes away before its answer is complete is not waited for any more,
+  whatever `enable_request_signal` says: what its handler returns or throws then goes nowhere and
+  is not logged. Once the `waitUntil()` work of its event is done (what the signal's listeners
+  add included), its pending subrequests are cancelled, the far side seeing its client go away (a
+  Durable Object's or a service's `request.signal` aborts, by its own flag), and its timers are
+  cleared; a subrequest or a timer it starts after that never runs, and a promise waiting for one
+  never settles, as workerd tears the request's IoContext down
+  ([#547](https://github.com/statewalker/cellb.dev/issues/547); what it does not do yet:
+  [gaps](../gaps.md)).
 - `enhanced_error_serialization` (from 2026-04-21, `legacy_error_serialization` turns it off):
   errors cross `structuredClone()`, storage, queues, attachments and RPC in workerd's own encoding
   (custom names and own properties kept), else V8's

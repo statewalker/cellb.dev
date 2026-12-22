@@ -188,15 +188,26 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   set`): an unmasked client frame, a close frame of one byte or with a code `ws` deems invalid
   (1004 to 1006, 1015 to 2999, from 5000), and, at their header where kj-http refuses them once
   their payload came, a reserved opcode and RSV1 on a data frame.
-- **The client going away aborts the request's signal, and stops nothing else.** With
-  `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
-  workerd also cancels the request's own work then (its subrequests and timers outside
-  `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
-  also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
-  request `signal` follows its caller's `signal`, whatever the flags.
-- **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
-  not tied to the event that called it, since nothing in CellB cancels an event's work after its
-  response.
+- **A request's work is torn down only when its client goes away, and only its timers and
+  subrequests.** When the client goes away before the answer is complete, CellB stops waiting for
+  the handler and, once the event's `waitUntil()` work is done, cancels its subrequests (a Durable
+  Object's or a service's request among them) and clears its timers, as workerd tears down the
+  request's IoContext ([#547](https://github.com/statewalker/cellb.dev/issues/547)). workerd also
+  tears it down once a complete answer went out and the `waitUntil()` work is done, so a timer or
+  a subrequest left pending outside `waitUntil()` after the answer never runs there; in CellB it
+  runs on. workerd runs none of the event's code after the teardown, and closes what it opened,
+  while CellB stops only those two (`fetch()` and Fetcher calls, timers): the body of a Fetcher
+  call that already answered is not stopped by the teardown, where workerd's read never settles;
+  a `connect()` socket or a `new WebSocket()` it opened stays open; and a call through another
+  binding (KV, R2, D1, a queue, an RPC method of a Durable Object or a service) is not cancelled,
+  and what the code waiting on it does then still happens, but for the subrequests and timers it
+  starts. A Durable Object
+  another node owns is not told that its caller went away. In a browser this holds where CellB
+  can tell the event's context (`core/io-context.ts`), and it is not checked against workerd
+  there. `request.signal` also aborts when the runtime closes, which workerd has no counterpart
+  of, and, with `enable_request_signal`, a Durable Object's request `signal` aborts with its
+  caller's own `signal` and that signal's reason (an `AbortSignal.timeout()`'s `TimeoutError`),
+  where workerd's aborts with `The client has disconnected`.
 - **`node:crypto` in a browser has no signature checks.** `createPublicKey` returns a `KeyObject`
   (type and DER/PEM export), but `verify` and `createVerify` throw, because a synchronous check
   would need a pure-JS implementation. `node:module`'s `require` serves only the built-ins CellB polyfills.

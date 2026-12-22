@@ -64,25 +64,90 @@ export function takesIgnoredSignal(input: unknown, init: RequestInit | null | un
   return input instanceof Request && ignoredForSubrequests(input.signal);
 }
 
+const GONE = Symbol.for("cellb.clientGone");
+
+/**
+ * Told that the client of a request went away (`whenClientGone`): `abort` aborts the request's
+ * signal, which the listener calls where the signal's listeners are to run (in the event's own
+ * context, as workerd aborts it with a task of the event's IoContext).
+ */
+export type ClientGoneListener = (abort: () => void) => void;
+type GoneHook = (listener: ClientGoneListener) => void;
+
+/**
+ * Lets the runtime hear that the client of `request` went away before its answer was complete
+ * (`whenClientGone`) without making the request's signal, which a front-end makes the first time
+ * it is read: `register` calls each listener once, when that happens, with what aborts the
+ * signal, which it aborts itself after them.
+ */
+export function clientGoneWith<R extends Request>(request: R, register: GoneHook): R {
+  Object.defineProperty(request, GONE, { value: register, configurable: true });
+  return request;
+}
+
+/**
+ * Calls `listener` once the client of `request` goes away before its answer is complete, as its
+ * front-end tells (`clientGoneWith`), else when the request's own signal aborts, whatever the
+ * Worker's `enable_request_signal` says (workerd's IoContext goes with its client all the same).
+ */
+export function whenClientGone(request: Request, listener: ClientGoneListener): void {
+  const hook = (request as Request & { [GONE]?: GoneHook })[GONE];
+  if (hook) {
+    hook(listener);
+    return;
+  }
+  let signal: AbortSignal | undefined;
+  for (let o: object | null = request; o; o = Object.getPrototypeOf(o)) {
+    const d = Object.getOwnPropertyDescriptor(o, "signal");
+    if (d) {
+      signal = (d.get ? d.get.call(request) : d.value) as AbortSignal | undefined;
+      break;
+    }
+  }
+  if (!signal) return;
+  const told = () => listener(() => {});
+  if (signal.aborted) told();
+  else signal.addEventListener("abort", told, { once: true });
+}
+
+/**
+ * What a front-end does when the client of its request goes away: tells each listener, with
+ * `abort`, then aborts the signal (`abort` again, which does nothing the second time).
+ */
+export function tellClientGone(listeners: readonly ClientGoneListener[], abort: () => void): void {
+  for (const listener of listeners) {
+    try {
+      listener(abort);
+    } catch {}
+  }
+  abort();
+}
+
 /**
  * `request`, its signal aborting with workerd's reason (`clientDisconnected`) when `gone` aborts:
  * a transport's signal, which aborts when the caller abandons the exchange before it is over (a
  * page's fetch, through a ServiceWorker). It is made the first time it is read.
  */
 export function disconnectsWith<R extends Request>(request: R, gone: AbortSignal): R {
-  let signal: AbortSignal | undefined;
+  let controller: AbortController | undefined;
+  const listeners: ClientGoneListener[] = [];
+  const abort = () => controller?.abort(clientDisconnected());
+  if (!gone.aborted)
+    gone.addEventListener("abort", () => tellClientGone(listeners, abort), { once: true });
+  // The runtime hears it too, signal or none (the event's work goes with it, core/event-work.ts).
+  clientGoneWith(request, (listener) => {
+    if (gone.aborted) listener(abort);
+    else listeners.push(listener);
+  });
   Object.defineProperty(request, "signal", {
     configurable: true,
     enumerable: false,
     get: () => {
-      if (!signal) {
-        const controller = new AbortController();
-        const abort = () => controller.abort(clientDisconnected());
+      if (!controller) {
+        controller = new AbortController();
         if (gone.aborted) abort();
-        else gone.addEventListener("abort", abort, { once: true });
-        signal = controller.signal;
       }
-      return signal;
+      return controller.signal;
     },
   });
   return request;

@@ -75,7 +75,10 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(receivedRequest(closingWith(req, h.closing)))),
+              async () =>
+                responseOf(
+                  obj.fetch(receivedRequest(closingWith(req, h.closing, { own: h.requestSignal }))),
+                ),
               (r, root) => root.push("http.response.status_code", r.status),
             );
             res = r;
