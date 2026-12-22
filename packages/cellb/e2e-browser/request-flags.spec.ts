@@ -143,3 +143,52 @@ test("a tab's fetch() sends and refuses requests as workerd's", async ({ page })
     server.close();
   }
 });
+
+// Pinned (docs/gaps.md): a nodejs_compat project's browser bundle lowers async generators to
+// esbuild's plain objects (browser-bundle.ts, so that AsyncLocalStorage stores survive their
+// awaits), so one read as a body's text (no_fetch_iterable_type_support) is `[object Object]`.
+// workerd reads it as `[object AsyncGenerator]`, as a site (lower-await.ts keeps them native)
+// and Node do; read as a stream, the flag's default, it is the same everywhere.
+const ASYNC_GENERATOR_TEXT: [string, string][] = [
+  [
+    "/wrangler.jsonc",
+    JSON.stringify({
+      name: "async-generator-text",
+      main: "src/index.js",
+      compatibility_date: "2026-12-17",
+      compatibility_flags: ["no_fetch_iterable_type_support"],
+    }),
+  ],
+  [
+    "/src/index.js",
+    `export default {
+      async fetch() {
+        const gen = (async function* () { yield "a"; })();
+        return Response.json({ text: await new Response(gen).text(), tag: Object.prototype.toString.call(gen) });
+      },
+    };`,
+  ],
+].map(([p, t]) => [p, Buffer.from(t).toString("base64")]);
+
+test("a bundled project's async generator, read as a body's text, is workerd's", async ({
+  page,
+}) => {
+  test.fail(
+    true,
+    "a nodejs_compat bundle lowers async generators to plain objects: `[object Object]` (docs/gaps.md)",
+  );
+  await page.goto("/load-project/");
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  const r = await page.evaluate((a) => (window as any).__loadProject(a), {
+    sources: ASYNC_GENERATOR_TEXT,
+    compile: "bundle",
+    data: `ag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    runs: [["/"]],
+  });
+  expect(r.ok, r.error).toBe(true);
+  const body = JSON.parse((r.out[0] as { body: string }[])[0].body);
+  expect(body).toEqual({
+    text: "[object AsyncGenerator]",
+    tag: "[object AsyncGenerator]",
+  });
+});

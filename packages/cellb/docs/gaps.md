@@ -277,6 +277,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
   polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
   throws.
+- **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
+  AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
+  and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`
+  give `[object Object]` where workerd gives `[object AsyncGenerator]`, so one given as a body read
+  as text (`no_fetch_iterable_type_support`) is `[object Object]`. Read as a stream, as a new
+  project reads it, it is the same everywhere. A site (`createProjectSite`) and Node keep them
+  native (pinned in `e2e-browser/request-flags.spec.ts`).
 - **An object's events start in the async context the runtime was made in.** The callee (and its
   constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
   see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host
