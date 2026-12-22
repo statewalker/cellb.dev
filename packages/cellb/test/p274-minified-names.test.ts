@@ -91,6 +91,24 @@ describe("class names a host's minifier leaves", () => {
     });
   });
 
+  it("workerd's D1 client (D1Database, D1DatabaseSession, D1PreparedStatement)", async () => {
+    // vendor/miniflare/d1-api.js is workerd's d1-api.ts bundled: its classes keep their names only
+    // if the vendoring pins them (a minified site answered `env.DB.constructor.name` as "ee").
+    const m = await minified(`export { makeD1Binding } from "./miniflare-compat/vendored.ts";`);
+    const db = (
+      m.makeD1Binding as (env: unknown) => { prepare(query: string): object; withSession(): object }
+    )({ fetcher: { fetch: () => Promise.reject(new Error("not called")) } });
+    expect({
+      database: db.constructor.name,
+      session: db.withSession().constructor.name,
+      statement: db.prepare("SELECT 1").constructor.name,
+    }).toEqual({
+      database: "D1Database",
+      session: "D1DatabaseSession",
+      statement: "D1PreparedStatement",
+    });
+  });
+
   it("workerd's event targets (EventTarget, AbortController, AbortSignal, MessageChannel, ErrorEvent)", async () => {
     const m = await minified(
       `import { workerDispatch, workerEventGlobals } from "./core/dispatch-exceptions.ts";

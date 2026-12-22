@@ -92,6 +92,8 @@ export default {
         dbFetcher: "fetcher" in env.DB,
         statementOwn: Object.keys(statement).sort(),
         sessionOwn: Object.keys(env.DB.withSession()),
+        session: of(env.DB.withSession()),
+        statement: of(statement),
       });
     }
     if (url.pathname === "/use") {

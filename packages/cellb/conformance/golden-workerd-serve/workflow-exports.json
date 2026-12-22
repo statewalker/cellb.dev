@@ -50,7 +50,9 @@
         "dbOwn": [],
         "dbFetcher": false,
         "statementOwn": ["params", "statement"],
-        "sessionOwn": []
+        "sessionOwn": [],
+        "session": ["[object Object]", "D1DatabaseSession"],
+        "statement": ["[object Object]", "D1PreparedStatement"]
       }
     },
     {
