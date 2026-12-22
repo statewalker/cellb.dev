@@ -342,11 +342,25 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
   CellB's own links and workerd's cluster protocol keep it empty.
-- **The Cache API keeps nothing.** On `workerd serve`, `caches.default` and `caches.open(name)`
-  keep what `put()` stores: a response put with `Cache-Control: max-age=600` matches right after,
-  and the response `match()` gives has headers Worker code cannot change (`Can't modify immutable
-  headers.`, its `clone()`'s too), as every response it receives. CellB's Cache API always misses
-  ([services/workers.md](services/workers.md)), so it gives no such response.
+- **The nodes of a cluster do not share a cache.** `workerd serve --cluster-addr` keeps one
+  Cache API store across its nodes (server/services/cache-cluster.rs: each key held by the node
+  rendezvous hashing ranks first, near copies leased to the others), and nothing of it across a
+  restart. A CellB node of a cluster (`cellb serve --bucket`, a browser host over a bucket) keeps
+  a cache of its own, as a single `workerd serve` does, in its data directory when it has one, so
+  a match served by another node misses, and a node with a data directory keeps its entries
+  across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
+  their own too.
+- **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
+  in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
+  decompressed again when matched ([Workers](services/workers.md)). Chromium's
+  `CompressionStream` and `DecompressionStream` take only gzip, deflate and deflate-raw, and CellB
+  bundles no Brotli codec, so in a browser the body is stored as given, with its own
+  `Content-Length` (`cache-api-brotli`, pinned). gzip is compressed as on workerd everywhere.
+- **In Chromium, reading a body whose stream fails rejects with `TypeError: Failed to fetch`.**
+  On workerd, and in Node, `text()`, `arrayBuffer()` and `json()` reject with the stream's own
+  error: a cached `Content-Encoding: gzip` body of no bytes gives `Gzip compressed stream ended
+  prematurely.` (`cache-api-gzip-empty`, pinned). Chromium's body methods report any failure of
+  the stream as their own `TypeError: Failed to fetch`.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set

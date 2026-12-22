@@ -9,6 +9,9 @@ export const WORKERS_GLOBAL_NAMES = [
   "Response",
   "WebSocketPair",
   "caches",
+  // workerd's own classes of `caches` (a browser's are another API's).
+  "Cache",
+  "CacheStorage",
   "HTMLRewriter",
   "WebSocketRequestResponsePair",
   "WebSocket",

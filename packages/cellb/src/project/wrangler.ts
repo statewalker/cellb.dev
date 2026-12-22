@@ -1,6 +1,8 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
 import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
+import { setCacheService } from "../bindings/cache.js";
+import { CacheDirectory } from "../bindings/cache-directory.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
@@ -1123,6 +1125,16 @@ export function createProjectRuntime(
       fetcher: d1Fetcher(d1Env.DATABASE, database as string) as never,
     });
   }
+  // The Cache API's service (bindings/cache.ts): workerd serve's `<state>/cache/` (memory on a
+  // host without a data directory, which keeps every service in memory); with celld's layout,
+  // the project's files' `cache/`, as `<state>/cache/` marks workerd's (core/storage-format.ts).
+  setCacheService(
+    runtime,
+    new CacheDirectory(workerdFormat ? (host.stateFiles ?? host.files) : host.files, {
+      root: "/cache",
+      now: () => (host.clock ?? systemClock).now(),
+    }),
+  );
   return { runtime, unsupported };
 }
 

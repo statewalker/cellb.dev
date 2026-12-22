@@ -1,0 +1,33 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /brotli",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "put": {
+          "resolved": "undefined"
+        },
+        "match": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "br"],
+              ["content-length", "24"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli hello brotli "
+          }
+        }
+      }
+    }
+  ]
+}

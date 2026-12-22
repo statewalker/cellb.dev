@@ -240,6 +240,9 @@ async function runBuilt(
     workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
     config,
   );
+  const Response = webSocketFlagsOf(config).pedanticWpt
+    ? workersGlobals.PedanticWorkersResponse
+    : workersGlobals.WorkersResponse;
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
@@ -248,9 +251,9 @@ async function runBuilt(
     Request: requestGlobalOf(workersGlobals, config),
     // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
     structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
