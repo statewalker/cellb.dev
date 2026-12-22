@@ -91,7 +91,11 @@ KV is eventually consistent too), and `getWithMetadata()` then reports `cacheSta
 share one bucket's namespace and large values (`e2e/p11s-workerd-cluster-blobs.test.ts`). The
 threads of `startProjectShards({ files })` keep the blobs in the files they share, below
 `services/kv/`, and read every row from the namespace's object (one runtime per thread, no node
-cache).
+cache). So do a browser's shards and tabs on one LTX store (`bucket: { ltx }`): the blobs are
+kept beside the cells, below `services/kv/` of the store's FilesApi, which every runtime over the
+store reads through its store (`src/ltx/ltx-objects.ts`); the blobs a runtime of an earlier CellB
+kept in its own files (`<name>-files-<shard>/kv/blobs/`, which no other shard read) move there
+when it starts, each written where its key is free before it leaves (`src/bindings/disk-blobs.ts`).
 
 Data an older CellB kept in celld's layout (a cell `__KvNamespace:<id>/0`, values over 1 MiB in
 `files/kv-blobs/`) moves into the service the first time the project opens, in either format, from

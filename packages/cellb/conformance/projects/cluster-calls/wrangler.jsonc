@@ -1,6 +1,7 @@
 {
   // Calls between objects owned by different live nodes of one workerd cluster: workerd
-  // instances, CellB on Node, CellB in a browser (P11o, P75, e2e-browser/workerd-cluster.spec.ts).
+  // instances, CellB on Node, CellB in a browser (P11o, P75, e2e-browser/workerd-cluster.spec.ts);
+  // and the Cache API they share (`/cache`, P78, statewalker/cellb.dev#564).
   "name": "cluster-calls",
   "main": "index.js",
   "compatibility_date": "2026-10-01",

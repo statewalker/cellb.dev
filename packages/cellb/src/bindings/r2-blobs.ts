@@ -608,6 +608,66 @@ export class LocalBucketStore implements BucketStore {
       }
     });
   }
+
+  /** A copy of blob `id` of `from` here, read and written as a stream: its new id. */
+  async #copyBlob(from: LocalBucketStore, id: string): Promise<string> {
+    const copy = random();
+    const temp = this.path("tmp", random());
+    await this.files.write(temp, from.files.read(from.path("blobs", id)));
+    if (!(await this.files.move(temp, this.path("blobs", copy))))
+      throw new Error(`could not move ${temp} to ${this.path("blobs", copy)}`);
+    return copy;
+  }
+
+  /**
+   * Moves every object and open upload of `from`, a store nothing else uses meanwhile, into this
+   * one, then removes `from`'s directory (statewalker/cellb.dev#540: the R2 stores the threads of
+   * `startProjectShards` kept apart). An object keeps its bytes (its blobs copied as streams),
+   * headers, metadata, version, ETag and time; of a key this store holds already, the newer one
+   * stays. An upload keeps its ID and parts. Each is in place here (blobs, then its record, each
+   * renamed into place) before it leaves `from`, so a move cut short anywhere is finished by the
+   * next: it finds what was copied already in both, and keeps this store's.
+   */
+  async adopt(from: LocalBucketStore): Promise<{ objects: number; uploads: number }> {
+    await this.open();
+    await from.open();
+    let objects = 0;
+    let uploads = 0;
+    for (const m of await from.index()) {
+      await this.locked(async () => {
+        const current = await this.meta(m.key);
+        if (current && current.object.modified >= m.object.modified) return;
+        const blobs: [string, number][] = [];
+        for (const [id, size] of m.blobs) blobs.push([await this.#copyBlob(from, id), size]);
+        await this.save("objects", objectFile(m.key), metaJson({ ...m, blobs }));
+        if (current) await this.#dropBlobs(current.blobs);
+        objects++;
+      });
+      // Its record first: no record of `from` names a blob gone.
+      await from.files.remove(from.path("objects", objectFile(m.key)));
+      await from.#dropBlobs(m.blobs);
+    }
+    const listed: { kind: string; name: string; path: string }[] = [];
+    for await (const f of from.files.list(`${from.root}/uploads`)) listed.push(f);
+    for (const f of listed) {
+      if (f.kind !== "file") continue;
+      const upload = uploadOf(await readJson(from.files, f.path));
+      if (!upload) continue;
+      await this.locked(async () => {
+        if (uploadOf(await readJson(this.files, this.path("uploads", f.name)))) return;
+        const parts = new Map<number, Part>();
+        for (const [n, [etag, size, blob]] of upload.parts)
+          parts.set(n, [etag, size, await this.#copyBlob(from, blob)]);
+        await this.save("uploads", f.name, uploadJson({ ...upload, parts }));
+        uploads++;
+      });
+      await from.files.remove(f.path);
+      for (const [, , blob] of upload.parts.values())
+        await from.files.remove(from.path("blobs", blob));
+    }
+    await from.files.remove(from.root);
+    return { objects, uploads };
+  }
 }
 
 /** A write's guard: `If-Match: <x-version>` or `If-None-Match: *`. */

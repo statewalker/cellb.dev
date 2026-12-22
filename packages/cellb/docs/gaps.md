@@ -613,14 +613,36 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
   CellB's own links and workerd's cluster protocol keep it empty.
-- **The nodes of a cluster do not share a cache.** `workerd serve --cluster-addr` keeps one
-  Cache API store across its nodes (server/services/cache-cluster.rs: each key held by the node
-  rendezvous hashing ranks first, near copies leased to the others), and nothing of it across a
-  restart. A CellB node of a cluster (`cellb serve --bucket`, a browser host over a bucket) keeps
-  a cache of its own, as a single `workerd serve` does, in its data directory when it has one, so
-  a match served by another node misses, and a node with a data directory keeps its entries
-  across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
-  their own too.
+- **A workerd cluster's cache holds its values in memory on CellB's nodes.** The nodes of a
+  workerd cluster share one Cache API cache, CellB's and workerd's alike, as
+  `workerd serve --cluster-addr` keeps it (server/services/cache-cluster.rs,
+  statewalker/cellb.dev#564), and nothing of it across a restart. workerd spools each value its
+  node holds, or keeps a near copy of, to a file in `<path>/cluster-<node>/`; CellB holds it whole
+  in memory until the protocol drops it, so a CellB node's share of the cache is bounded by its
+  memory rather than its disk. Keep large responses out of the Cache API on such a node.
+- **A CellB node's cluster cache answers its peers only.** Through the cluster port, a request to
+  a node's `<script>-cache` that names no sender (`forwardedBy`) is served on workerd by the
+  cache's own protocol (a Worker's Cache API subrequests: `GET`, `PUT`, `PURGE`); CellB refuses
+  it. workerd's nodes always name themselves, so a cluster of the two runtimes does not see this.
+- **A node of the listing that serves no cluster port holds keys nobody can reach.** A browser
+  host over a workerd-format bucket without `cluster` takes a node lease like any node once it
+  runs a Durable Object, so every node (workerd's too) ranks it for its share of the cache's
+  keys, which then miss everywhere, and whose deletes reject (`Unable to delete cached
+  response.`), as for any node of a workerd cluster that cannot be reached. Its Durable Objects
+  cannot be called from the other nodes either: give every node over a shared bucket the
+  cluster key.
+- **A celld-format fleet's nodes keep a cache each.** `cellb serve --bucket` in celld's format
+  keeps a cache per node, as a single `workerd serve` does, in its data directory when it has
+  one, so a match served by another node misses, and a node with a data directory keeps its
+  entries across a restart. (The threads of `startProjectShards` share the main thread's cache,
+  as a multithreaded workerd's threads share its coordinator's, and a browser's shards and tabs
+  one OPFS directory.)
+- **A browser's shards and tabs on one LTX store do not share R2's objects.** A multithreaded
+  `workerd serve` keeps one local `bucket` service for its threads, and the threads of Node's
+  `startProjectShards` share the main thread's store. In a browser, each shard or tab keeps R2's
+  objects in its own files (`<name>-files-<shard>/r2/`), so an object put through one shard is not
+  found through another. KV's values over 64 KiB are shared there (below `services/kv/` of the LTX
+  store's FilesApi).
 - **A `no_bundle` project loads its modules one by one on Node only.** As `workerd serve` does,
   CellB on Node does not bundle such a project's `main`: its modules are the files of main's
   folder by wrangler's module rules (`node_modules` and dot-folders left out), each named by its

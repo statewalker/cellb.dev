@@ -42,12 +42,7 @@ import {
   WorkersResponse,
   withStatusText,
 } from "../ws/workers-fetch.js";
-import {
-  type CacheAnswer,
-  type CacheDirectory,
-  entryName,
-  stringBytes,
-} from "./cache-directory.js";
+import { type CacheAnswer, type CacheService, entryName, stringBytes } from "./cache-directory.js";
 
 /** The host's own classes, as this module sees them (it is external to user bundles). */
 const HostRequest = globalThis.Request;
@@ -65,7 +60,7 @@ const ILLEGAL_INVOCATION =
  * imports CellB's own files, and each copy makes the `caches` of its own classes over it.
  */
 export interface CacheBinding {
-  service: CacheDirectory | null | undefined;
+  service: CacheService | null | undefined;
 }
 
 /** A CacheStorage's binding, and `Response`, the class of its matches (the Worker's own). */
@@ -183,7 +178,7 @@ function entryOf(request: CacheRequest, namespace: Uint8Array): () => string {
 }
 
 /** The service, once workerd would have asked for its client. */
-function serviceOf(backend: Backend): CacheDirectory {
+function serviceOf(backend: Backend): CacheService {
   const service = backend.binding.service;
   if (!service) throw new Error("No Cache was configured");
   return service;
@@ -269,7 +264,11 @@ async function remove(
   const entry = entryOf(request, state.namespace);
   const service = serviceOf(state.backend);
   checkedUrl(request.url);
-  return service.purge(entry());
+  const had = await service.purge(entry());
+  // An outcome the service does not know (a cluster's cache: its 500), as api/cache.c++ takes
+  // a PURGE answered neither 200 nor 404.
+  if (had === undefined) throw new Error("Unable to delete cached response.");
+  return had;
 }
 
 /** Connection headers kj's `serializeResponse` does not write as the response's own. */
@@ -365,7 +364,7 @@ function put(
     for (let r = await first; !r.done; r = await reader.read()) yield bytesOf(r.value);
   }
   return (async () => {
-    let service: CacheDirectory;
+    let service: CacheService;
     try {
       service = serviceOf(state.backend);
       checkedUrl(request.url);
@@ -526,7 +525,7 @@ export function createCacheBinding(): CacheBinding {
 }
 
 /** Points `binding` at `service` (null: no cache configured), once the Worker's module ran. */
-export function bindCaches(binding: CacheBinding, service: CacheDirectory | null): void {
+export function bindCaches(binding: CacheBinding, service: CacheService | null): void {
   binding.service = service;
 }
 
@@ -554,12 +553,12 @@ export const unconfiguredCaches = newStorage({
 });
 
 /** Each runtime's cache service (createProjectRuntime registers it). */
-const services = new WeakMap<object, CacheDirectory>();
+const services = new WeakMap<object, CacheService>();
 
-export function setCacheService(runtime: object, service: CacheDirectory): void {
+export function setCacheService(runtime: object, service: CacheService): void {
   services.set(runtime, service);
 }
 
 /** The cache service of `runtime`, or null where it has none. */
-export const cacheServiceOf = (runtime: object): CacheDirectory | null =>
+export const cacheServiceOf = (runtime: object): CacheService | null =>
   services.get(runtime) ?? null;

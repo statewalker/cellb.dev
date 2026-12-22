@@ -16,6 +16,7 @@ import { shardOf } from "../core/shard.js";
 import { rpcFilesClient } from "../ltx/files-rpc.js";
 import { linkOverPort, serveRuntime } from "../transport/port.js";
 import { loadNodeProject } from "./node-project.js";
+import { sharedServicesOver } from "./shared-services.js";
 
 const { shard, shards, dir, data, network, format } = workerData as {
   shard: number;
@@ -32,6 +33,8 @@ interface Wiring {
   ingress: MessagePort;
   peers: { shard: number; role: "link" | "serve"; port: MessagePort }[];
   files?: MessagePort;
+  /** R2's store and the cache, kept by the main thread (shared-services.ts). */
+  services: MessagePort;
 }
 
 const parent = parentPort as NonNullable<typeof parentPort>;
@@ -44,6 +47,7 @@ parent.once("message", async (m: Wiring) => {
         links.set(peer.shard, (await linkOverPort(peer.port as never)).send);
       else served.push(peer.port);
     const storage = m.files ? filesApiLtxLog(rpcFilesClient(m.files as never)) : undefined;
+    const sharedServices = sharedServicesOver((await linkOverPort(m.services as never)).send);
     let files: FilesApi = new MemFilesApi();
     if (data) {
       mkdirSync(join(data, "files"), { recursive: true });
@@ -60,6 +64,7 @@ parent.once("message", async (m: Wiring) => {
       ...(storage || !data ? {} : { dataDir: data }),
       files,
       storage,
+      sharedServices,
       route: (_key, id) => {
         const owner = shardOf(id.toString(), shards);
         return owner === shard ? undefined : links.get(owner);

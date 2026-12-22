@@ -1,3 +1,4 @@
+import type { FilesApi } from "@statewalker/webrun-files";
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { installLtxVfs } from "../adapters/ltx-vfs.js";
 import { opfsPoolFileNames } from "../adapters/opfs-pool-names.js";
@@ -10,6 +11,13 @@ import {
 } from "../adapters/wasm-sqlite.js";
 import type { AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
+import {
+  adoptCacheEntries,
+  CacheDirectory,
+  type CacheService,
+} from "../bindings/cache-directory.js";
+import { opfsCacheOpener, webCacheLocks } from "../bindings/cache-locks.js";
+import { moveDiskBlobs } from "../bindings/disk-blobs.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import { celldBucket } from "../bucket/celld-cells.js";
 import { idbObjectStore } from "../bucket/idb-object-store.js";
@@ -40,11 +48,13 @@ import {
 } from "../core/storage-format.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
+import { type LtxObjectsOpen, ltxObjectsClient } from "../ltx/ltx-objects.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals, setRealmProcessVersion } from "../node-compat/install.js";
 import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
+import { type ClusterCacheBucket, clusterCache } from "../workerd-peer/cluster-cache.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { workersFetch } from "../ws/workers-fetch.js";
@@ -231,6 +241,13 @@ export interface BrowserProjectOptions {
   shardPools?: string[];
   /** OPFS directory for the project's FilesApi (Workers' fs-like bindings, R2 without bucket). */
   filesDir: string;
+  /**
+   * The OPFS directory of the Cache API's cache, which every runtime of the project uses at once
+   * (its shards and tabs: one cache, as `workerd serve` keeps one per Worker for all its
+   * threads), each entry reached under its Web Lock. The entries the runtime kept in `filesDir`
+   * move in when it starts. Without it, the runtime's own cache, in `filesDir`'s `cache/`.
+   */
+  cacheDir?: string;
   assetFiles?: AssetFiles;
   bucket?: BrowserBucket;
   /**
@@ -293,6 +310,25 @@ function bucketName(b: BrowserBucket): string {
  * the OPFS pool holds (with `shardPools`, the one every shard's pool holds together), else
  * `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
  */
+/**
+ * The Cache API's cache the runtimes of a project share in a browser: the OPFS directory `dir`,
+ * each entry under its Web Lock and read from one version of its file (bindings/cache-locks.ts).
+ * The entries a runtime kept in its own files (`own`'s `cache/`) move in first, each under its
+ * lock, written beside its place and moved into it before it leaves `own`: one already there
+ * stays.
+ */
+async function sharedBrowserCache(
+  root: FileSystemDirectoryHandle,
+  dir: string,
+  own: FilesApi,
+): Promise<CacheService> {
+  const handle = await root.getDirectoryHandle(dir, { create: true });
+  const files = new BrowserFilesApi({ rootHandle: handle });
+  const lock = webCacheLocks(`cellb:cache:${dir}`);
+  if (await own.exists("/cache")) await adoptCacheEntries(own, "/cache", files, "", lock);
+  return new CacheDirectory(files, { root: "", lock, open: opfsCacheOpener(handle) });
+}
+
 async function browserFormatOf(
   opts: BrowserProjectOptions,
   store: ObjectStore | undefined,
@@ -355,13 +391,13 @@ export async function ltxOpener(
   ltxStore?: { sab: SharedArrayBuffer; port: MessagePort },
 ) {
   let sab: SharedArrayBuffer;
-  let post: (m: unknown) => void;
+  let post: (m: unknown, transfer?: Transferable[]) => void;
   let release: () => void;
   if (ltxStore) {
     // The store runs elsewhere (serveLtxStore): only the VFS here.
     sab = ltxStore.sab;
     const port = ltxStore.port;
-    post = (m) => port.postMessage(m);
+    post = (m, transfer = []) => port.postMessage(m, transfer);
     release = () => port.close();
   } else {
     const store = new Worker(
@@ -391,9 +427,14 @@ export async function ltxOpener(
       store.terminate(); // a store worker that did not start is not left behind
       throw err;
     }
-    post = (m) => store.postMessage(m);
+    post = (m, transfer = []) => store.postMessage(m, transfer);
     release = () => store.terminate();
   }
+  // The objects beside the cells, which every runtime over the store reads (`services/`: KV's
+  // values over 64 KiB), on a port of their own (ltx-objects.ts, statewalker/cellb.dev#541).
+  const channel = new MessageChannel();
+  post({ op: "objects", port: channel.port2 } satisfies LtxObjectsOpen, [channel.port2]);
+  const objects = ltxObjectsClient(channel.port1);
   const { name, holds } = installLtxVfs(sqlite3, { sab, post });
   const s3 = sqlite3 as { oo1: { DB: new (o: Record<string, unknown>) => any } };
   const open = (cellKey: string) => {
@@ -404,10 +445,15 @@ export async function ltxOpener(
     return new WasmSqliteDriver(db, undefined, undefined, (sqlite3 as { capi: never }).capi);
   };
   return Object.assign(open, {
-    release,
+    release() {
+      objects.close();
+      release();
+    },
     reserve: async (n: number) => n,
     /** Whether the directory holds the cell, from the store's listing (the cell not opened). */
     holds: async (cellKey: string) => holds(cellKey),
+    /** The store's objects beside the cells, as a bucket every runtime over it reads. */
+    objects: objects as ObjectStore,
   });
 }
 
@@ -746,6 +792,14 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           })
         : celldBucket(store, { node: opts.bucket.node, leaseTtlMs: opts.bucket.leaseTtlMs })
       : undefined;
+  // An LTX store's objects beside its cells: workerd's `bucket` services (KV's values over 64
+  // KiB) are kept there, which every shard and tab over the store reads; the ones this runtime
+  // kept in its own files move in first (statewalker/cellb.dev#541).
+  const ltxObjects = (openSql as { objects?: ObjectStore }).objects;
+  const servicesBucket = ltxObjects && { store: ltxObjects, prefix: "services/" };
+  if (servicesBucket) await moveDiskBlobs(files, "/kv/blobs", servicesBucket, "kv", opts.log);
+  // One Cache API cache for the project's shards and tabs (statewalker/cellb.dev#565).
+  const cache = opts.cacheDir ? await sharedBrowserCache(root, opts.cacheDir, files) : undefined;
   const cluster =
     shared && "advertise" in shared && opts.bucket?.cluster
       ? browserClusterNode(shared as unknown as WorkerdCluster, {
@@ -753,6 +807,15 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           scriptName: opts.config.name ?? "worker",
         })
       : undefined;
+  // In a workerd cluster, the cluster's one cache, as workerd's in a cluster
+  // (statewalker/cellb.dev#564): nothing kept across a reload.
+  const clustered =
+    cluster &&
+    clusterCache(shared as unknown as ClusterCacheBucket, cluster.peers, {
+      scriptName: opts.config.name ?? "worker",
+      leaseTtlMs: opts.bucket?.leaseTtlMs,
+    });
+  const cacheService = clustered?.service ?? cache;
   const { runtime, unsupported, warnings } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
     closeGraceMs: opts.closeGraceMs,
@@ -777,6 +840,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         })
       : undefined,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
+    ...(servicesBucket && { servicesBucket }),
+    ...(cacheService && { sharedServices: { cache: cacheService } }),
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
@@ -786,7 +851,9 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     dispatch,
   });
   scope.bind(runtime);
-  const serving = cluster ? await cluster.serve(runtime) : undefined;
+  const serving = cluster
+    ? await cluster.serve(runtime, { services: clustered?.services })
+    : undefined;
   return {
     runtime,
     unsupported,
@@ -796,7 +863,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     exportCells: async (): Promise<[string, Uint8Array][]> =>
       (openSql as { exportFiles?: () => [string, Uint8Array][] }).exportFiles?.() ?? [],
     close: async () => {
+      // The cache stops serving its keys, and waits out the leases it granted on them.
+      await clustered?.leave();
       await runtime.close();
+      clustered?.close();
       serving?.close();
       await cluster?.close(); // its sessions and the relay's pipe
       openSql.release(); // the pool's files, for the next worker that opens it

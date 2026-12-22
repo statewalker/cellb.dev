@@ -340,5 +340,11 @@ export interface CellStorage {
    * own listing, neither opening nor claiming the cell (an open only to look would create it).
    */
   holds?(cellKey: string): Promise<boolean>;
+  /**
+   * Whether this node may act as the owner of its cells now: its lease holds, short of its end by
+   * the margin a workerd cluster keeps (a cluster's storage). A write outside the cells' own (an
+   * object moved into a services directory) is made only while it answers true.
+   */
+  authorized?(): boolean;
   close?(): Promise<void>;
 }

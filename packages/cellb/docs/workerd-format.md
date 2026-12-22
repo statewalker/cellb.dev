@@ -218,6 +218,14 @@ Tests:
   Each chain of object-to-object stub calls, HTTP requests and errors crosses every ordered pair.
 - `test/p75-workerd-peers.test.ts` and `test/p78-cluster-relay.test.ts` run CellB nodes against
   each other through the same protocol, over TCP and through the relay.
+- The services' own objects are called as workerd names them, classes of the services' Workers
+  (cli/project.rs): `KVNamespace` of `<script>-kv`, `QueueShard` of `<script>-queues`,
+  `D1Database` of `<script>-d1`, `Schedule` of `<script>-cron`. So a KV read, a D1 query or a
+  queue send reaches the object whichever runtime's node leads it, and a call naming a Worker or
+  class the node does not have fails as workerd's (`Worker "<service>" not found`, `no clustered
+  Durable Object class "<class>" in "<service>"`). `e2e/p11s-workerd-cluster-blobs.test.ts` runs
+  them between a workerd node and a CellB node; `test/p538-service-objects-peers.test.ts` checks
+  the names both ways.
 
 ## What differs from workerd
 
@@ -233,12 +241,6 @@ Tests:
   until then, a workerd node fails a request for an object the new node owns.
 - **Values of stub calls between runtimes** cross as V8 serialization: stubs, `RpcTarget`s,
   functions and streams inside them are refused, as between CellB nodes.
-- **The services' own objects are not called between runtimes.** CellB names KV's, D1's and
-  Queues' objects as classes of the project's script (`workerd-state:kv:KVNamespace`), workerd as
-  classes of their own Workers (`KVNamespace` of `<script>-kv`): a CellB node's call to a
-  namespace a workerd node owns fails (`no clustered Durable Object class
-  "workerd-state:kv:KVNamespace" in "<script>"`) until the object moves to a CellB node, as it does
-  when its owner stops. Both read the same objects and blobs once they own them.
 - **The `ltx` browser storage** (the LTX VFS) is celld's LTX only ([cellb.dev#271](https://github.com/statewalker/cellb.dev/issues/271)); the
   other browser buckets (`opfs`, `idb`, `s3`, `store`) take `format: "workerd"`.
 - **Retry counts of a failing alarm** are kept in memory, as workerd keeps them.

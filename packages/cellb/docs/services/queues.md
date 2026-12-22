@@ -84,6 +84,15 @@ CellB's default delay for its sends.
 This holds in both storage formats: celld's format keeps celld's layout for Durable Objects, D1
 and R2, but Queues run workerd's service there too.
 
+On a bucket several nodes share (a fleet node's, celld's fleet or workerd's cluster) the service
+gets `CLUSTERED`, as `queues_services` gives it when workerd joins a cluster: each node is an
+instance (its process id), each isolate picks shards by a random seed of its own, so each node's
+producers send to shards their first send placed on that node, and those deliver to that node's
+consumer; a shard answering from another node moves the pick on. Without a bucket (one process,
+and the threads of `startProjectShards`) the seed is fixed, so every send goes to one shard, and a
+restart sends to the same one. A node that is gone leaves its shards to the others: their alarms
+fire on another node, which delivers what is left (`test/p539-queues-clustered.test.ts`).
+
 Messages an older CellB kept pending in celld's layout (a cell `__Queue:<queue>`) move into the
 service the first time the project opens, in either format, from a data directory, a bucket or an
 LTX store, with their remaining delay; their attempt counts start afresh

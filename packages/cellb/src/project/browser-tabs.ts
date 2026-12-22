@@ -171,6 +171,7 @@ export function joinProjectShards(opts: ProjectTabsOptions): Promise<ProjectTabs
         pools: Array.from({ length: opts.shards }, (_, i) => `${opts.name}-shard-${i}`),
         ...(opts.format ? { format: opts.format } : {}),
         filesDir: `${opts.name}-files-${shard}`,
+        cacheDir: `${opts.name}-cache`,
       } satisfies TabShardInit),
   });
 }

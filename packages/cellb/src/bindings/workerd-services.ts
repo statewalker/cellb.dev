@@ -37,7 +37,9 @@ export { RETRY_MOVE_MS } from "./ready-gate.js";
  * - Queues are the Worker `<name>-queues`: its class `QueueShard` (uniqueKey `QueueShard`) is
  *   `SHARD`, stored in `queues/`; `CONSUMERS` is each consumed queue's settings, and `worker` the
  *   service binding whose `queue()` handler receives their batches. A producer is workerd's
- *   Queue binding over that Worker with props `{"queue": <name>}`.
+ *   Queue binding over that Worker with props `{"queue": <name>}`. On a bucket several nodes
+ *   share (`queues_services` when joining a cluster), `CLUSTERED` is true: each node is an
+ *   instance whose producers send to shards of their own, which deliver to its consumer.
  *
  * So the state directory holds what workerd serve's `--data-dir` holds, in its format (see
  * `WORKERD_STATE` in core/workerd-state.ts for the object databases' paths).
@@ -245,6 +247,11 @@ export function workerdQueues(opts: {
   runConsumer: (batch: unknown) => Promise<void>;
   compatibilityDate?: string;
   compatibilityFlags?: string[];
+  /**
+   * On a bucket several nodes share, as a workerd cluster's node (`queues_services` when
+   * joining): `CLUSTERED`, so each node's producers send to shards of their own.
+   */
+  clustered?: boolean;
 }) {
   const settings: Record<string, Record<string, unknown>> = {};
   for (const c of opts.consumers) {
@@ -259,6 +266,7 @@ export function workerdQueues(opts: {
   }
   // As a JSON binding: parsed afresh, so the service cannot change the configuration.
   const env: Record<string, unknown> = { CONSUMERS: JSON.parse(JSON.stringify(settings)) };
+  if (opts.clustered) env.CLUSTERED = true;
   if (opts.consumers.length)
     env.worker = {
       // workerd's Fetcher.queue() (service_binding_extra_handlers): the consumer's queue event.

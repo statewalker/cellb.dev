@@ -54,6 +54,8 @@ interface ShardInit {
   pools: string[];
   format?: StorageFormat;
   filesDir: string;
+  /** The Cache API's cache, every shard's (`browserProjectRuntime`'s `cacheDir`). */
+  cacheDir?: string;
   /** For ports[2..]: the shard each port links to (`link`) or is served to (`serve`). */
   peers: { shard: number; role: "link" | "serve" }[];
 }
@@ -114,6 +116,7 @@ export function serveProjectShard(opts: {
           ...(init.pools ? { shardPools: init.pools } : {}),
           ...(init.format ? { format: init.format } : {}),
           filesDir: init.filesDir,
+          ...(init.cacheDir ? { cacheDir: init.cacheDir } : {}),
           isolateScript: opts.isolateScript,
           ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
           route: throughRouter(
@@ -155,6 +158,7 @@ export function serveProjectShard(opts: {
         shardPools: init.pools,
         ...(init.format ? { format: init.format } : {}),
         filesDir: init.filesDir,
+        ...(init.cacheDir ? { cacheDir: init.cacheDir } : {}),
         isolateScript: opts.isolateScript,
         ownDatabasesScope: init.shards > 1 ? `s${init.shard}` : undefined,
         route: (_key, id) => {
@@ -335,6 +339,7 @@ export async function startProjectShards(opts: {
             pools: workers.map((_, j) => `${opts.name}-${j}`),
             ...(opts.format ? { format: opts.format } : {}),
             filesDir: `${opts.name}-files-${i}`,
+            cacheDir: `${opts.name}-cache`,
             peers: wiring[i].peers,
           } satisfies ShardInit,
           // The bucket's own ports last: the shard reads ingress and peers by index.

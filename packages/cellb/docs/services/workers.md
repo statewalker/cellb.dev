@@ -96,9 +96,28 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   outlive a restart and either runtime reads the other's; without a data directory they are kept
   in memory, and in a browser in OPFS (`cache/` of its `filesDir`). Named caches are separate,
   `open("")` is the default one, and a name of 1024 UTF-8 bytes or more is refused (`Cache name
-  is too long.`). Each thread of `startProjectShards`, each node of a cluster and each shard or
-  tab in a browser keeps a cache of its own: what one stored, a request that another one serves
-  does not match ([Gaps](../gaps.md)).
+  is too long.`). The threads of `startProjectShards` share one cache, the main thread's (in
+  `files`' `cache/`, else `<data>/cache/`, else memory), which answers every thread over a port,
+  as a multithreaded workerd keeps its cache services on its coordinator thread; the caches the
+  threads of CellB 0.30 kept (`<data>/s<i>/files/cache/`) move into it when the project starts.
+  So do a browser's shards and tabs (`startProjectShards`, `joinProjectShards`): one cache in the
+  OPFS directory `<name>-cache`, which each runtime uses under the entries' Web Locks (shared to
+  match one, exclusive to put or delete it), a match reading its head and body from one version
+  of the entry's file, so a put replacing an entry waits until a body being read is read, as
+  workerd's open file keeps reading a record renamed over; the entries a shard kept before
+  (`<name>-files-<shard>/cache/`) move in when it starts. The nodes of a workerd cluster
+  (`cellb serve --bucket` in workerd's format, a browser host given `cluster`, and workerd's own
+  nodes) share one cache, as workerd's `<script>-cache` in a cluster: each key is held by the
+  node rendezvous hashing ranks first among the live nodes, which the others ask over the
+  cluster port and whose answers they keep for a lease (1 s by default), so a match served by
+  any node finds what any other stored, and a put or delete is acknowledged once no node can
+  still serve the old value. A node serves its keys 25 s after it joined (the keys it would
+  hold miss meanwhile) and stops as it leaves; nothing is kept across a restart, and a delete
+  whose holder cannot be reached rejects (`Unable to delete cached response.`). The cache's
+  times follow the node's lease (`leaseTtlMs`, workerd's 20 s by default), as workerd's
+  `unsafeTimeDivisor` divides both: give every node of a cluster the same lease, or their times
+  disagree and a node may serve a near copy of a value a write replaced. A celld-format fleet's
+  nodes keep a cache each ([Gaps](../gaps.md)).
   - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
     `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
     `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call),

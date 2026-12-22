@@ -32,18 +32,33 @@ import { once, readyGate } from "./ready-gate.js";
  *   *`), then deleted from celld's: a move that stops goes on from what is left, and never
  *   writes over an object workerd's layout holds. Before each, the mover commits a write of its
  *   own (`ctx.storage.sync()`, which a node whose lease lapsed cannot make), so a node that lost
- *   the cell stops before the next object.
+ *   the cell stops before the next object; and it writes the object only while its node's lease
+ *   holds (`authorized`, which stops short of the lease's end by the margin workerd keeps), checked
+ *   again once the write is in: a node that stalled past its lease between the two sends nothing,
+ *   and one whose lease lapsed during the write leaves the object in celld's layout too, for the
+ *   next owner to find in both and delete there (statewalker/cellb.dev#542). Only a write that
+ *   takes longer than that margin to reach the bucket can land after another node took over.
  * - A pass that got through every object marks the cell moved: later starts move nothing more,
  *   so what stayed is never written over what the Worker wrote (or deleted) since.
  *
  * What stays in celld's layout, named in a warning at each start: an object of a key workerd's
  * layout already holds with other bytes (that one is read), and one the bucket refuses to store
- * (S3's 2 KiB of user metadata, which workerd's record takes a little more of). Open multipart
- * uploads (`r2-uploads/<bucket>/`) are not carried over.
+ * (S3's 2 KiB of user metadata, which workerd's record takes a little more of).
+ *
+ * The multipart uploads CellB 0.30 left open (`r2-uploads/<bucket>/<uploadId>/`) are aborted once
+ * the objects moved, each named in a warning: workerd's engine knows none of them (on S3 an
+ * upload's ID is S3's own), so none could be completed or listed again. As R2 aborts an upload
+ * left open (after 7 days) and workerd's local store one left a day, its parts are removed.
+ *
+ * An object moves whole (read, then written: the binding itself reads objects whole in this
+ * layout, cluster-bucket.ts); a copy made by the store itself (S3's `CopyObject`) is not used, as
+ * its write is not known to be conditional on every store.
  */
 
 /** Where CellB 0.30 kept R2 bucket `bucket`'s objects, in any bucket: celld's layout. */
 const celldPrefix = (bucket: string) => `r2/${bucket}/`;
+/** Where CellB 0.30 kept the open multipart uploads of R2 bucket `bucket` (r2-celld.ts). */
+const celldUploads = (bucket: string) => `r2-uploads/${bucket}/`;
 
 const engines = new WeakMap<ObjectStore, Map<string, WorkerdR2<ObjectStoreBucket>>>();
 
@@ -66,9 +81,15 @@ export function clusterR2(services: ServicesBucket): WorkerdR2<ObjectStoreBucket
   return engine;
 }
 
-/** Whether `store` holds objects of R2 bucket `bucket` in celld's layout (one key listed). */
+/**
+ * Whether `store` holds objects, or open multipart uploads, of R2 bucket `bucket` in celld's
+ * layout (one key listed of each).
+ */
 export async function holdsCelldR2(store: ObjectStore, bucket: string): Promise<boolean> {
-  return (await store.list(celldPrefix(bucket), { limit: 1 })).length > 0;
+  return (
+    (await store.list(celldPrefix(bucket), { limit: 1 })).length > 0 ||
+    (await store.list(celldUploads(bucket), { limit: 1 })).length > 0
+  );
 }
 
 /**
@@ -97,6 +118,15 @@ export interface CelldR2MoveEnv {
   /** Where workerd's cluster keeps its services' objects: R2's below `<prefix>r2/`. */
   services: ServicesBucket;
   log?: (message: string) => void;
+  /** Whether this node's lease holds now (`CellStorage.authorized`): checked around each write. */
+  authorized?: () => boolean;
+}
+
+/** A multipart upload CellB 0.30 left open in celld's layout, aborted by the move. */
+export interface R2AbortedUpload {
+  uploadId: string;
+  /** The key it was of, when its record (`upload.json`) was still there. */
+  key?: string;
 }
 
 /** What a move left in celld's layout, and why. */
@@ -119,18 +149,25 @@ export class CelldR2Move extends DurableObject<CelldR2MoveEnv> {
     return once(this.#moving, bucket, async () => {
       const storage = this.ctx.storage;
       const earlier = (await storage.get(MOVED)) !== undefined;
-      const { moved, kept } = await moveCelldR2(this.env.objects, this.env.services, bucket, {
-        earlier,
-        fence: async (key) => {
-          await storage.put(AT, key);
-          await storage.sync();
+      const { moved, kept, aborted } = await moveCelldR2(
+        this.env.objects,
+        this.env.services,
+        bucket,
+        {
+          earlier,
+          fence: async (key) => {
+            await storage.put(AT, key);
+            await storage.sync();
+          },
+          authorized: this.env.authorized,
         },
-      });
+      );
       if (!earlier) {
         await storage.put(MOVED, Date.now());
         await storage.sync();
       }
-      for (const warning of keptWarnings(bucket, kept)) (this.env.log ?? console.warn)(warning);
+      for (const warning of keptWarnings(bucket, kept, aborted))
+        (this.env.log ?? console.warn)(warning);
       return moved;
     });
   }
@@ -142,23 +179,33 @@ const AT = "at";
 
 /**
  * Moves R2 bucket `bucket`'s objects from celld's layout in `objects` into workerd's in
- * `services`; with `earlier`, only says what is left. `fence` runs before each object's move:
- * its failure stops the move.
+ * `services`, then aborts the multipart uploads left open there; with `earlier`, only says what
+ * is left (and aborts the uploads). `fence` runs before each object's move: its failure stops the
+ * move; so does `authorized` answering false before an object's write or after it (the object
+ * then stays in celld's layout too).
  */
 export async function moveCelldR2(
   objects: ObjectStore,
   services: ServicesBucket,
   bucket: string,
-  o: { earlier: boolean; fence: (key: string) => Promise<void> },
-): Promise<{ moved: number; kept: R2Kept }> {
+  o: {
+    earlier: boolean;
+    fence: (key: string) => Promise<void>;
+    authorized?: () => boolean;
+  },
+): Promise<{ moved: number; kept: R2Kept; aborted: R2AbortedUpload[] }> {
   const from = celldPrefix(bucket);
   const into = `${services.prefix}r2/${encodeURIComponent(bucket)}/`;
   const kept: R2Kept = { both: [], refused: [], earlier: [] };
   const keys = await objects.list(from);
   if (o.earlier) {
     kept.earlier = keys.map((k) => k.slice(from.length));
-    return { moved: 0, kept };
+    return { moved: 0, kept, aborted: await abortCelldUploads(objects, bucket) };
   }
+  const leased = (key: string, when: string) => {
+    if (o.authorized && !o.authorized())
+      throw new Error(`R2 bucket "${bucket}": this node's lease lapsed ${when} "${key}" moved`);
+  };
   let moved = 0;
   for (const k of keys) {
     const key = k.slice(from.length);
@@ -167,7 +214,11 @@ export async function moveCelldR2(
     await o.fence(key);
     const attrs = workerdAttrsOf(old);
     try {
+      leased(key, "before");
       await services.store.put(into + key, old.body, { ifNoneMatch: "*" }, attrs);
+      // Written while another node may own the move: kept in celld's layout as well, which
+      // the next owner finds in both and deletes there.
+      leased(key, "while");
     } catch (e) {
       if (refusal(e)) {
         kept.refused.push([key, (e as Error).message]);
@@ -184,7 +235,37 @@ export async function moveCelldR2(
     await objects.delete(k);
     moved++;
   }
-  return { moved, kept };
+  return { moved, kept, aborted: await abortCelldUploads(objects, bucket) };
+}
+
+/**
+ * Aborts the multipart uploads CellB 0.30 left open in celld's layout: each upload's parts, then
+ * its record (`upload.json`, which names its key), so a pass cut short leaves what names it.
+ */
+async function abortCelldUploads(objects: ObjectStore, bucket: string): Promise<R2AbortedUpload[]> {
+  const at = celldUploads(bucket);
+  const files = new Map<string, string[]>();
+  for (const k of await objects.list(at)) {
+    const rest = k.slice(at.length);
+    const slash = rest.indexOf("/");
+    const id = slash < 0 ? rest : rest.slice(0, slash);
+    files.set(id, [...(files.get(id) ?? []), k]);
+  }
+  const aborted: R2AbortedUpload[] = [];
+  for (const [uploadId, keys] of files) {
+    const record = `${at}${uploadId}/upload.json`;
+    let key: string | undefined;
+    try {
+      const raw = (await objects.get(record))?.body;
+      const parsed = raw ? (JSON.parse(new TextDecoder().decode(raw)) as unknown) : undefined;
+      const k = (parsed as { key?: unknown } | undefined)?.key;
+      if (typeof k === "string") key = k;
+    } catch {}
+    for (const k of keys) if (k !== record) await objects.delete(k);
+    if (keys.includes(record)) await objects.delete(record);
+    aborted.push(key === undefined ? { uploadId } : { uploadId, key });
+  }
+  return aborted;
 }
 
 /** A store's refusal to keep an object (a 4xx, but a timeout or a rate limit): it stays. */
@@ -224,21 +305,31 @@ const asciiJson = (v: unknown) =>
  * An object without celld's record keeps its user metadata, its customMetadata in both.
  */
 function workerdAttrsOf(o: StoredObject): ObjectAttributes {
-  const attrs: ObjectAttributes = {};
-  for (const f of HTTP) if (o.attrs?.[f] !== undefined) attrs[f] = o.attrs[f];
   const meta = o.attrs?.metadata ?? {};
   let env: { custom?: Record<string, string>; http?: { cacheExpiry?: unknown } } | undefined;
   try {
     const parsed = meta["celld-r2"] ? (JSON.parse(meta["celld-r2"]) as unknown) : undefined;
     if (typeof parsed === "object" && parsed !== null) env = parsed as typeof env;
   } catch {}
+  // CellB 0.29 made its writes with fetch's `cache: "no-store"`, for which fetch adds
+  // `Cache-Control: no-cache` to a request without one, and S3 kept it as the object's: a
+  // `no-cache` that celld's record (which names every content header the writer gave) does not
+  // name is that one, and is not the object's (statewalker/cellb.dev#542).
+  const stray =
+    typeof env?.http === "object" &&
+    env.http !== null &&
+    !("cacheControl" in env.http) &&
+    o.attrs?.cacheControl === "no-cache";
+  const given = (f: HttpField) => !(stray && f === "cacheControl");
+  const attrs: ObjectAttributes = {};
+  for (const f of HTTP) if (o.attrs?.[f] !== undefined && given(f)) attrs[f] = o.attrs[f];
   if (!env) {
     const rest = Object.entries(meta).filter(([k]) => k !== "celld-r2");
     if (rest.length) attrs.metadata = Object.fromEntries(rest);
     return attrs;
   }
   const http: Record<string, unknown> = {};
-  for (const f of HTTP) if (o.attrs?.[f]) http[f] = o.attrs[f];
+  for (const f of HTTP) if (o.attrs?.[f] && given(f)) http[f] = o.attrs[f];
   if (typeof env.http?.cacheExpiry === "number") http.cacheExpiry = env.http.cacheExpiry;
   const record: Record<string, unknown> = {
     custom: env.custom ?? {},
@@ -264,8 +355,8 @@ function sameObject(there: StoredObject, body: Uint8Array, attrs: ObjectAttribut
   return Object.keys(m).length === keys.length && keys.every((k) => m[k] === n[k]);
 }
 
-/** The warnings of what stayed in celld's layout. */
-function keptWarnings(bucket: string, kept: R2Kept): string[] {
+/** The warnings of what stayed in celld's layout, and of the uploads aborted. */
+function keptWarnings(bucket: string, kept: R2Kept, aborted: R2AbortedUpload[]): string[] {
   const names = (keys: string[]) => keys.map((k) => JSON.stringify(k)).join(", ");
   const at = celldPrefix(bucket);
   const out: string[] = [];
@@ -286,6 +377,13 @@ function keptWarnings(bucket: string, kept: R2Kept): string[] {
       `cellb: R2 bucket "${bucket}": the object(s) ${names(kept.earlier)} stay where CellB ` +
         `kept them (${at}), unread: its move into workerd's layout is done, and does not write ` +
         `them over what the Worker wrote since`,
+    );
+  if (aborted.length)
+    out.push(
+      `cellb: R2 bucket "${bucket}": the multipart upload(s) ` +
+        `${aborted.map((u) => (u.key === undefined ? u.uploadId : `${u.uploadId} (of ${JSON.stringify(u.key)})`)).join(", ")} ` +
+        `CellB 0.30 left open (${celldUploads(bucket)}) are aborted: workerd's layout cannot ` +
+        `continue them; begin them again`,
     );
   return out;
 }

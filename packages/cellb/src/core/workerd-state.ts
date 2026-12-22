@@ -28,6 +28,42 @@ export function workerdStatePath(cellKey: string): string | undefined {
   return `${segments.join("/")}.sqlite`;
 }
 
+/**
+ * The Worker and class a workerd cluster names an object of storage `storage` by, between its
+ * nodes (`WorkerdDebugPort.getActor`): a bundled service's (`workerd-state:<kind>:<Class>`) is
+ * class `<Class>` of the service's own Worker, `<script>-<kind>` (cli/project.rs names them so:
+ * `<script>-kv`'s `KVNamespace`, `<script>-queues`' `QueueShard`, `<script>-d1`'s `D1Database`,
+ * `<script>-cron`'s `Schedule`); any other is class `storage` of the project's Worker `script`.
+ */
+export function workerdActorClass(
+  storage: string,
+  script: string,
+): { service: string; className: string } {
+  const kind = storage.startsWith(WORKERD_STATE)
+    ? /^([\w.-]+):([\w.-]+)$/.exec(storage.slice(WORKERD_STATE.length))
+    : null;
+  return kind
+    ? { service: `${script}-${kind[1]}`, className: kind[2] }
+    : { service: script, className: storage };
+}
+
+/**
+ * The storage of the object a workerd cluster names as class `className` of Worker `service`
+ * (the inverse of {@link workerdActorClass}), for the project `script`; undefined for a Worker
+ * that is not the project's nor one of its bundled services'.
+ */
+export function storageOfWorkerdActor(
+  service: string,
+  className: string,
+  script: string,
+): string | undefined {
+  if (service === script) return className;
+  if (!service.startsWith(`${script}-`)) return undefined;
+  const kind = service.slice(script.length + 1);
+  if (!/^[\w.-]+$/.test(kind) || !/^[\w.-]+$/.test(className)) return undefined;
+  return workerdStateStorage(`${kind}/${className}`);
+}
+
 /** Whether a cell key is a namespace's alarm index (`metadata.sqlite`), not an object. */
 export const isWorkerdAlarmIndex = (cellKey: string) =>
   cellKey.startsWith(WORKERD_STATE) && cellKey.endsWith("/metadata");

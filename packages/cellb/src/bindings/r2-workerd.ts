@@ -333,7 +333,7 @@ function checkRangeNumber(what: string, label: string, v: number) {
  * An R2 binding of bucket `bucket` on `engine`: workerd's C++ R2Bucket, which builds each
  * request for the engine and parses its answer.
  */
-export function r2BucketOverEngine(engine: WorkerdR2<BucketStore>, bucket: string) {
+export function r2BucketOverEngine(engine: Pick<WorkerdR2<BucketStore>, "call">, bucket: string) {
   const read = async (req: Record<string, unknown>) => {
     // The request's JSON in UTF-8, as the C++ binding sets it (a key may hold any character),
     // and the header as workerd's Headers gives the engine's JS its text (workerd-headers.ts).
