@@ -18,6 +18,8 @@
  * otherwise are taken out first and put back as copies (cloneValue).
  */
 
+import { unserializableMessage, unserializableType } from "./unserializable.js";
+
 /** The kinds workerd's enhanced serialization keeps (jsg/ser.c++'s ErrorTag, from 1). */
 export const ERROR_KINDS = [
   "Error",
@@ -165,6 +167,12 @@ export function workersDOMException(
 }
 
 const dataCloneError = (message: string) => new DOMException(message, "DataCloneError");
+
+/** Throws workerd's DataCloneError for an object of a workerd type that does not serialize. */
+function refuseUnserializable(v: object): void {
+  const type = unserializableType(v);
+  if (type !== undefined) throw dataCloneError(unserializableMessage(type));
+}
 
 /**
  * The parts of an error enhanced serialization writes (jsg/ser.c++'s Serializer): its name (when
@@ -367,6 +375,7 @@ export function cloneValue(
     if (v === null || typeof v !== "object") return v;
     const done = skeleton.get(v);
     if (done !== undefined) return done;
+    refuseUnserializable(v);
     if (isDomException(v) || (enhanced && isNativeError(v))) {
       const marker = { parts: undefined as unknown } as ErrorMarker;
       skeleton.set(v, marker);
@@ -502,12 +511,17 @@ function isOrdinaryObject(v: object): boolean {
   return tag === "[object Object]" && typeof v !== "function";
 }
 
-/** Whether `value` holds an error this mode encodes otherwise than the realm's structuredClone. */
+/**
+ * Whether `value` holds an error this mode encodes otherwise than the realm's structuredClone.
+ * Throws workerd's DataCloneError when it holds an object of a workerd type that does not
+ * serialize (`Cloudflare`), first in the order the realm's would reach it.
+ */
 function holdsErrors(value: unknown, enhanced: boolean): boolean {
   const seen = new Set<object>();
   const visit = (v: unknown): boolean => {
     if (v === null || typeof v !== "object" || seen.has(v)) return false;
     seen.add(v);
+    refuseUnserializable(v);
     if (isDomException(v)) return true;
     if (isNativeError(v)) {
       if (enhanced) return true;

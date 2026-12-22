@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**139 of 143** scenarios `workerd serve` records get the same answers from CellB.
+**140 of 144** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -34,7 +34,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
-| Compatibility flags | 11 | 11 | 11 | 0 | 0 |
+| Compatibility flags | 12 | 12 | 12 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
 | Workers (stateless handlers) | 53 | 50 | 48 | 2 | 3 |
@@ -133,6 +133,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | `compat-early-global` | alike | workerd serve |
 | Compatibility flags | `compat-cloudflare-flags` | alike | workerd serve |
 | Compatibility flags | `compat-cloudflare-flags-early` | alike | workerd serve |
+| Compatibility flags | `compat-redundant-flags` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-legacy` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-early` | alike | workerd serve |

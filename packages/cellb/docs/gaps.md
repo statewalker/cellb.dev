@@ -125,7 +125,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (logged as `… warning: …` by browser tabs and `cellb serve`): each flag CellB always behaves
   as on that the project's date leaves off but a later date turns on (`compatibility_date:
   <flag> is off until <date>, but CellB behaves as with it on`, below). A host that refuses a
-  project with `unsupported` configuration still runs one with warnings.
+  project with `unsupported` configuration still runs one with warnings. What `workerd serve`
+  itself warns about as it starts goes to the host's log (`log`, else `console.warn`) in its
+  words, `service <name>: …`: each flag the project names that its date turns on anyway ("The
+  compatibility flag nodejs_compat became the default as of 2026-08-04 so does not need to be
+  specified anymore."), and the assets service's `_redirects` and `_headers` rules.
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
   a project's `compatibility_date` and `compatibility_flags` as workerd does, and honours both
   ways the flags listed as `honoured` in the

@@ -206,3 +206,36 @@ export function alwaysOnFlagsOffByDate(
   }
   return table.flatMap((f) => from.get(f) ?? []);
 }
+
+/** A flag a Worker names that its date turns on anyway (`redundantCompatibilityFlags`). */
+export interface RedundantFlag {
+  /** Its enable name. */
+  flag: string;
+  /** The date it is on from (its `$compatEnableDate`); none for a flag on at every date. */
+  from?: string;
+}
+
+/**
+ * The enable flags `flags` names that `date` turns on by itself (not through another flag), in
+ * workerd's code order. workerd warns about each as it starts the Worker (compile.rs
+ * `report_field`, `redundantFlagWarning`) and runs it.
+ */
+export function redundantCompatibilityFlags(
+  date: string | undefined,
+  flags: readonly string[] | undefined,
+): RedundantFlag[] {
+  const named = new Set(flags ?? []);
+  const day = date ?? "";
+  return compatibilityFlagTable()
+    .filter(
+      (f) => named.has(f.enable) && (f.date === "*" || (f.date !== undefined && day >= f.date)),
+    )
+    .map((f) => (f.date === "*" ? { flag: f.enable } : { flag: f.enable, from: f.date }));
+}
+
+/** workerd's warning about a flag the date turns on anyway, as `workerd serve` prints it. */
+export function redundantFlagWarning({ flag, from }: RedundantFlag): string {
+  return from === undefined
+    ? `The compatibility flag ${flag} is the default, so does not need to be specified anymore.`
+    : `The compatibility flag ${flag} became the default as of ${from} so does not need to be specified anymore.`;
+}

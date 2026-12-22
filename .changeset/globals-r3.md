@@ -7,5 +7,11 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".
+- `structuredClone(Cloudflare)`, or of anything holding the `Cloudflare` global, throws
+  workerd's `DataCloneError`: 'Could not serialize object of type "Cloudflare". This type does
+  not support serialization.'
+- A flag a project names that its date turns on anyway gets `workerd serve`'s warning on the
+  host's log (`log`, else `console.warn`): "service <name>: The compatibility flag
+  nodejs_compat became the default as of 2026-08-04 so does not need to be specified anymore."
 
 Nothing stored changes.

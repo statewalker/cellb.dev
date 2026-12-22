@@ -43,6 +43,8 @@ import {
   compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
+  redundantCompatibilityFlags,
+  redundantFlagWarning,
 } from "./compatibility-flags.js";
 import {
   BINDING_KINDS,
@@ -248,8 +250,8 @@ export interface ProjectHost
   assetFiles?: AssetFiles;
   /**
    * The host's own log, where `workerd serve` prints its diagnostics about the config (its
-   * stderr: the assets service's warnings about `_redirects` and `_headers`), never the
-   * Worker's console or its Tail Workers. Default: `console.warn`.
+   * stderr: a flag the date turns on anyway, the assets service's warnings about `_redirects`
+   * and `_headers`), never the Worker's console or its Tail Workers. Default: `console.warn`.
    */
   log?: (message: string) => void;
   /**
@@ -784,6 +786,14 @@ export function createProjectRuntime(
   for (const [enable, disable] of contradictoryCompatibilityFlags(config.compatibility_flags))
     unsupported.push(
       `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
+    );
+  // As workerd serve warns at startup, on the host's log: each flag the date turns on anyway.
+  for (const redundant of redundantCompatibilityFlags(
+    config.compatibility_date,
+    config.compatibility_flags,
+  ))
+    (host.log ?? console.warn)(
+      `service ${config.name ?? "worker"}: ${redundantFlagWarning(redundant)}`,
     );
   // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
   // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.

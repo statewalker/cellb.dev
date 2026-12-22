@@ -1,0 +1,25 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "nodejs_compat": true,
+        "nodejs_compat_v2": true,
+        "global_navigator": true
+      }
+    },
+    {
+      "request": "HOST LOG",
+      "messages": [
+        "service compat-redundant-flags: The compatibility flag global_navigator became the default as of 2022-03-21 so does not need to be specified anymore.",
+        "service compat-redundant-flags: The compatibility flag r2_public_beta_bindings is the default, so does not need to be specified anymore.",
+        "service compat-redundant-flags: The compatibility flag nodejs_compat became the default as of 2026-08-04 so does not need to be specified anymore.",
+        "service compat-redundant-flags: The compatibility flag no_global_importscripts became the default as of 2024-03-04 so does not need to be specified anymore.",
+        "service compat-redundant-flags: The compatibility flag nodejs_compat_v2 became the default as of 2026-08-04 so does not need to be specified anymore."
+      ]
+    }
+  ]
+}

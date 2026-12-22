@@ -15,6 +15,7 @@
  */
 import { noteBodyLength } from "../ws/body-length.js";
 import { RpcPromise, RpcProperty, RpcStub, ServiceStub } from "./rpc-stub.js";
+import { markUnserializable } from "./unserializable.js";
 
 const g = globalThis as Record<string, unknown>;
 
@@ -130,7 +131,8 @@ function cloudflareClass(toStringTag: boolean): { prototype: object } {
  * A `Cloudflare` global as workerd gives a Worker: an instance of workerd's class whose own
  * `compatibilityFlags` (read-only, enumerable, configurable, as workerd's) is `flags`, the Worker's
  * compiled flags (project/compatibility-flags.ts, `compatibilityFlagsObject`). Extensible, as
- * workerd's: one per Worker, so what one adds to it no other sees.
+ * workerd's: one per Worker, so what one adds to it no other sees. It does not serialize, as
+ * workerd's jsg resource: a Worker's structuredClone() of it throws a DataCloneError.
  */
 export function cloudflareGlobal(
   flags: Readonly<Record<string, boolean>>,
@@ -142,7 +144,7 @@ export function cloudflareGlobal(
     enumerable: true,
     configurable: true,
   });
-  return cloudflare;
+  return markUnserializable(cloudflare, "Cloudflare");
 }
 
 // The realm's own, until a host loads a project: one with no flags. A realm that has a

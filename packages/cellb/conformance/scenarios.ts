@@ -544,11 +544,18 @@ export const scenarios: Record<string, Scenario> = {
   // A project's own `Cloudflare.compatibilityFlags` (every enable flag, compiled from its date and
   // flags) and `import.meta` (by the module registry its date picks), statewalker/cellb.dev#274.
   "compat-cloudflare-flags": {
-    steps: [{ path: "/flags" }, { path: "/shape" }],
+    steps: [{ path: "/flags" }, { path: "/shape" }, { path: "/clone" }],
     judge: "workerd-serve",
   },
   "compat-cloudflare-flags-early": {
-    steps: [{ path: "/flags" }, { path: "/shape" }],
+    steps: [{ path: "/flags" }, { path: "/shape" }, { path: "/clone" }],
+    judge: "workerd-serve",
+  },
+  // Flags a project names that its date already turns on: workerd serve's warning about each in
+  // the host's log, as it prints them at startup (statewalker/cellb.dev#561).
+  "compat-redundant-flags": {
+    steps: [{ path: "/" }],
+    hostLog: true,
     judge: "workerd-serve",
   },
   "compat-import-meta": {
