@@ -850,9 +850,13 @@ export const STATUS: Record<string, FlagStatus> = {
   connect_handler_immediate_tls: notApplicable(
     "`connect()` handlers (inbound sockets) are not in CellB.",
   ),
-  udp_ingress: differs(
-    true,
-    "CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`).",
+  udp_ingress: honoured(
+    [
+      "src/project/wrangler.ts#socketFlagsOf",
+      "src/project/cloudflare-sockets.ts#connectWithin",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: `connect()`'s socket (workerd's `Socket`, its members on its prototype) gives `protocol` (`tcp`, the `protocol` option ignored without udp_egress) from 2026-12-16 or with the flag (`experimental` too), none with `no_udp_ingress` or before. CellB has no `connect()` handler (socket ingress), which the flag also enables in workerd.",
   ),
   fetch_redirect_error: honoured(
     ["src/ws/workers-fetch.ts#redirectPolicyOf", "src/ws/workers-fetch.ts#requestClassOf"],

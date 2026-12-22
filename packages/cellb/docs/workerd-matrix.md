@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**108 of 110** scenarios `workerd serve` records get the same answers from CellB.
+**112 of 114** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 20 | 19 | 19 | 0 | 1 |
+| Workers (stateless handlers) | 24 | 23 | 23 | 0 | 1 |
 
 ## By scenario
 
@@ -156,6 +156,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-off` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-early` | alike | workerd serve |
+| Workers (stateless handlers) | `socket-protocol-early-on` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-enhanced` | alike | workerd serve |
@@ -184,13 +188,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 18 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 19 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 131 | a Worker can tell CellB from workerd |
+| differs | 130 | a Worker can tell CellB from workerd |
 
-Of the 131 that differ, **30** differ for a new project (no flags, the
+Of the 130 that differ, **29** differ for a new project (no flags, the
 release's date 2026-12-17); the other 101 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -404,7 +408,7 @@ release's date 2026-12-17); the other 101 only for an older date or a flag named
 | `websocket_standard_url_and_extensions` | `websocket_legacy_url_and_extensions` |  |  |  | off | differs (old dates, flags) | CellB does not read it: a client `WebSocket`'s `url`, `protocol` and `extensions` are the host's (WHATWG URL parsing, `""` for none), as with the flag; a WebSocketPair end's `url` and `protocol` are null. |
 | `fetch_invalid_response_type_error` | `fetch_invalid_response_legacy_error` |  |  |  | off | **differs** (new projects too) | `fetch()` rejects an unparsable response, or a connection that fails, with the host's TypeError (`fetch failed` on Node); workerd rejects with an Error (a TypeError with the flag) whose message names the cause. |
 | `connect_handler_immediate_tls` |  |  |  | yes | off | not-applicable | `connect()` handlers (inbound sockets) are not in CellB. |
-| `udp_ingress` | `no_udp_ingress` | 2026-12-16 |  |  | on | **differs** (new projects too) | CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`). |
+| `udp_ingress` | `no_udp_ingress` | 2026-12-16 |  |  | on | honoured | By date and flag: `connect()`'s socket (workerd's `Socket`, its members on its prototype) gives `protocol` (`tcp`, the `protocol` option ignored without udp_egress) from 2026-12-16 or with the flag (`experimental` too), none with `no_udp_ingress` or before. CellB has no `connect()` handler (socket ingress), which the flag also enables in workerd. Code: `src/project/wrangler.ts#socketFlagsOf`, `src/project/cloudflare-sockets.ts#connectWithin`, `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`. |
 | `fetch_redirect_error` | `no_fetch_redirect_error` | 2026-12-22 |  |  | off | honoured | By date and flag: from 2026-12-22 (or with the flag) a `Request` takes `redirect: "error"` and a Fetcher or `fetch()` then refuses every redirect (`Received a redirect response with redirect mode set to "error".`); before, `redirect: "error"` is refused as workerd refuses it (`TypeError: Invalid redirect value. Use "follow" or "manual". …`). Code: `src/ws/workers-fetch.ts#redirectPolicyOf`, `src/ws/workers-fetch.ts#requestClassOf`. |
 | `webcrypto_ed25519_spec_verify` | `no_webcrypto_ed25519_spec_verify` | 2027-01-12 |  |  | off | **differs** (new projects too) | Ed25519 `verify()` of a signature that is not 64 bytes gives false (the host's); workerd without the flag rejects (`DOMException: Invalid Ed25519 signature length`). |
 | `internal_new_http_client` |  |  |  | yes | off | not-applicable | `internalNewHttpClient()` of `cloudflare:sockets` is not in CellB. |

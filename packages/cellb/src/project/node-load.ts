@@ -40,7 +40,7 @@ import {
   urlReader,
 } from "./built-project.js";
 import { assertNotHandedOver } from "./cell-files.js";
-import { REALM_NETWORK } from "./cloudflare-sockets.js";
+import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
@@ -68,6 +68,7 @@ import {
   processEnvOf,
   redirectsOf,
   requestGlobalOf,
+  socketFlagsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
 
@@ -236,6 +237,7 @@ async function runBuilt(
   g.__cellsWorkersModule = workersClasses;
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
+  (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
   const fetch = fetchGlobalOf(
     workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
     config,

@@ -683,6 +683,13 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/codes" }, { path: "/reasons" }],
     judge: "workerd-serve",
   },
+  // A connect() socket's `protocol`, by date and flag (udp_ingress, statewalker/cellb.dev#274).
+  ...Object.fromEntries(
+    ["", "-off", "-early", "-early-on"].map((variant) => [
+      `socket-protocol${variant}`,
+      { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
+    ]),
+  ),
   // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
   // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
   // never does (statewalker/cellb.dev#274).

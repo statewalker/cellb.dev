@@ -1400,6 +1400,16 @@ export function webSocketFlagsOf(config: WranglerConfig): {
 }
 
 /**
+ * A project's `cloudflare:sockets` flags, as workerd reads them: `udp_ingress` (on from
+ * compatibility date 2026-12-16, `no_udp_ingress` turns it off; workerd's `isUdpIngressEnabled`
+ * also takes `experimental`), which gives a socket its `protocol` (cloudflare-sockets.ts).
+ */
+export function socketFlagsOf(config: WranglerConfig): { udpIngress: boolean } {
+  const flags = compatibilityFlagsOf(config);
+  return { udpIngress: flags.has("udp_ingress") || flags.has("experimental") };
+}
+
+/**
  * workerd fills `process.env` with the project's text `vars` under Node.js compatibility when
  * `nodejs_compat_populate_process_env` is on: by flag, or implied by `nodejs_compat` (not
  * `nodejs_compat_v2`) from compatibility date 2025-04-01, unless

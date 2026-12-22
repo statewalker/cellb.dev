@@ -4,7 +4,7 @@ import { createProjectRuntime } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
 import { workerGlobalsFlagsOf } from "../src/project/worker-globals-flags.js";
-import { type WranglerConfig, webSocketFlagsOf } from "../src/project/wrangler.js";
+import { socketFlagsOf, type WranglerConfig, webSocketFlagsOf } from "../src/project/wrangler.js";
 import { webSocketPairClass } from "../src/ws/server.js";
 
 // The compatibility flags that shape the globals Worker code sees (worker-globals-flags.ts), by
@@ -62,8 +62,16 @@ describe("P274 the globals' compatibility flags", () => {
     expect(await states(false)).toBe(2);
   });
 
-  it("does not report the disable flags it honours", async () => {
-    for (const flag of ["web_socket_manual_reply_to_close"]) {
+  it("gives connect()'s sockets `protocol` from 2026-12-16 (udp_ingress)", () => {
+    expect(socketFlagsOf(config("2026-12-15")).udpIngress).toBe(false);
+    expect(socketFlagsOf(config("2026-12-16")).udpIngress).toBe(true);
+    expect(socketFlagsOf(config("2026-12-15", "udp_ingress")).udpIngress).toBe(true);
+    expect(socketFlagsOf(config("2026-12-17", "no_udp_ingress")).udpIngress).toBe(false);
+    expect(workerGlobalsFlagsOf(config("2026-12-15")).udpIngress).toBe(false);
+  });
+
+  it("does not report the flags it honours", async () => {
+    for (const flag of ["web_socket_manual_reply_to_close", "udp_ingress", "no_udp_ingress"]) {
       expect(KNOWN_COMPATIBILITY_FLAGS).toContain(flag);
       expect(await reported(flag)).toEqual([]);
     }

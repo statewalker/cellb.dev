@@ -1,4 +1,4 @@
-import { type WranglerConfig, webSocketFlagsOf } from "./wrangler.js";
+import { socketFlagsOf, type WranglerConfig, webSocketFlagsOf } from "./wrangler.js";
 
 /**
  * What a project's compatibility flags make of the globals its Worker code sees, besides those
@@ -12,17 +12,21 @@ export interface WorkerGlobalsFlags {
    * gives no `allowHalfOpen` replies to a close frame by itself (`CfWebSocket.autoReplyToClose`).
    */
   autoReplyToClose: boolean;
+  /** `udp_ingress` (on from 2026-12-16): `connect()`'s sockets give `protocol` (cloudflare-sockets.ts). */
+  udpIngress: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
 export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   autoReplyToClose: true,
+  udpIngress: true,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
 export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags {
   return {
     autoReplyToClose: webSocketFlagsOf(config).autoReplyToClose,
+    udpIngress: socketFlagsOf(config).udpIngress,
   };
 }
 

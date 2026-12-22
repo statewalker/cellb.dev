@@ -14,5 +14,9 @@ More compatibility flags behave as workerd 1.20261217.1's, by date and by flag
   by itself, whatever the date, as workerd's: `webSocketClose()` sees it CLOSING, and its
   `close()` is the reply (partyserver and the Agents SDK make it); a handler that does not
   close leaves the client waiting, as on workerd.
+- `udp_ingress` (on from 2026-12-16): `connect()`'s socket is workerd's `Socket`, its members on
+  its prototype, and gives `protocol` ("tcp") from that date or with the flag, none before it or
+  with `no_udp_ingress`. `udp_ingress` and `no_udp_ingress` are no longer reported as flags
+  CellB does not honour.
 
 Nothing stored changes.

@@ -540,13 +540,13 @@ export async function bundleWorker(
             path: ownModule(import.meta.dirname, "cloudflare-email"),
             external: true,
           }));
-          // The bundle's own `connect()`: within its internet service.
+          // The bundle's own `connect()`: within its internet service, with its project's flags.
           b.onResolve({ filter: /^cloudflare:sockets$/ }, () => ({
             path: "sockets",
             namespace: "cells-sockets",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-sockets" }, () => ({
-            contents: `import { connectWithin } from "cellb:sockets"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]);`,
+            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress });`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:sockets$/ }, () => ({
