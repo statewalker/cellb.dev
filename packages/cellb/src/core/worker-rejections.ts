@@ -19,6 +19,17 @@
  * dispatches both events itself.
  */
 
+/**
+ * What a scope needs of the Worker's listener exceptions: core/dispatch-exceptions.ts's
+ * `WorkerDispatch` (not imported, as that module imports `reportUncaught` from here).
+ */
+export interface GlobalDispatch {
+  /** The Worker's global scope as an event target (its global `addEventListener`). */
+  readonly global: EventTarget;
+  /** Dispatches `event` at the global as the runtime does (`WorkerDispatch.dispatchFromRuntime`). */
+  dispatchFromRuntime(event: Event, policy?: "report" | "propagate"): boolean;
+}
+
 /** Receives a Worker's unhandled rejection. */
 export type RejectionHandler = (reason: unknown, promise: Promise<unknown>) => void;
 
@@ -43,6 +54,21 @@ export interface RejectionStore {
   handler: RejectionHandler;
   /** The Worker's global scope as an event target (`addEventListener` of Worker code). */
   events: EventTarget;
+  /**
+   * The Worker's listener exceptions (core/dispatch-exceptions.ts), whose global is `events`:
+   * the event targets Worker code creates in this scope are this Worker's.
+   */
+  dispatch?: GlobalDispatch;
+}
+
+/**
+ * The runtime's dispatch of `event` at the Worker's global: as workerd dispatches
+ * `unhandledrejection` and `rejectionhandled` (whatever `spec_compliant_dispatch_exceptions`
+ * says), a listener's exception ends the dispatch and is logged, never thrown into the host.
+ */
+function dispatchAtGlobal(store: RejectionStore, event: Event): void {
+  if (store.dispatch) store.dispatch.dispatchFromRuntime(event, "propagate");
+  else store.events.dispatchEvent(event);
 }
 
 /** workerd's PromiseRejectionEvent: cancelable, with the promise and its reason. */
@@ -78,7 +104,7 @@ function install(): Als<RejectionStore> | undefined {
         const [reason, promise] = args as [unknown, Promise<unknown>];
         reported.set(promise, { store, reason });
         const ev = new PromiseRejectionEvent("unhandledrejection", { promise, reason });
-        store.events.dispatchEvent(ev);
+        dispatchAtGlobal(store, ev);
         if (!ev.defaultPrevented) store.handler(reason, promise);
         return true;
       }
@@ -89,7 +115,7 @@ function install(): Als<RejectionStore> | undefined {
       if (r) {
         reported.delete(promise);
         const ev = new PromiseRejectionEvent("rejectionhandled", { promise, reason: r.reason });
-        r.store.events.dispatchEvent(ev);
+        dispatchAtGlobal(r.store, ev);
         return true;
       }
     }
@@ -122,23 +148,18 @@ export function reportUncaught(name: string, error: unknown): void {
 }
 
 /**
- * A scope routing unhandled rejections to `events` (the Worker's global event target), then
- * to `handler` (on Node; elsewhere `fn` runs as is).
+ * A scope routing unhandled rejections to the Worker's global event target (`dispatch`'s, else
+ * one of its own), then to `handler` (on Node; elsewhere `fn` runs as is).
  */
 export function rejectionScope(
   handler: RejectionHandler,
-  events: EventTarget = new EventTarget(),
+  dispatch?: GlobalDispatch,
 ): RejectionScope {
   const scope = install();
-  const store: RejectionStore = { handler, events };
+  const store: RejectionStore = {
+    handler,
+    events: dispatch?.global ?? new EventTarget(),
+    dispatch,
+  };
   return scope ? (fn) => scope.run(store, fn) : (fn) => fn();
-}
-
-/**
- * The global event target of the Worker whose event runs now (Node), else undefined: what
- * Worker code's `addEventListener` reaches (workers-globals.ts reads it through the same key).
- */
-export function currentWorkerEvents(): EventTarget | undefined {
-  const g = globalThis as Record<symbol, unknown>;
-  return (g[KEY] as Als<RejectionStore> | undefined)?.getStore()?.events;
 }

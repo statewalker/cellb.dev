@@ -69,6 +69,11 @@ and of its modules (`compat-import-meta*`: `import.meta` either side of `new_mod
 Flags with scenarios of their own run the same four ways: `ws-auto-reply*`
 (`web_socket_auto_reply_to_close`), `socket-protocol*` (`udp_ingress`) and `import-scripts*`
 (`no_global_importscripts`).
+Two flags have projects of their own, a new project and one dated before the flag:
+`dispatch-exceptions*` (`spec_compliant_dispatch_exceptions`: what a listener's exception does)
+and `als-snapshot*` (`bind_asynclocalstorage_snapshot_to_request`: where a function
+`AsyncLocalStorage.snapshot()`, `bind()` or an `AsyncResource` binds may run, in stateless
+requests, Durable Objects and at the top level).
 
 ### Storage formats
 

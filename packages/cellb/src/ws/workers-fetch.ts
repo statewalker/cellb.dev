@@ -8,6 +8,7 @@
  * ASCII alone.
  */
 
+import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
 import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
@@ -737,6 +738,11 @@ export class WorkersRequest extends CellsRequest {
   /** workerd's: with the credentials it was given (`http://user:pass@host/`). */
   override get url(): string {
     return credentialedUrls.get(this) ?? super.url;
+  }
+
+  /** Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts). */
+  override get signal(): AbortSignal {
+    return guardWorkerSignal(super.signal);
   }
 
   /** workerd's: "follow", "manual" (an incoming request's), or "error". */
@@ -1934,7 +1940,10 @@ type MarkedFetch = typeof fetch & { [HOST_NETWORK_FETCH]?: boolean; [WORKERS_FET
  * A URL's credentials are not sent but kept in the answer's `url` (as workerd's Request holds
  * them), and no `transfer-encoding` goes to the host (`unframed`). Wrapping twice changes nothing.
  */
-export function workersFetch(base: typeof fetch, policy: RedirectPolicy = {}): typeof fetch {
+export function workersFetch(
+  base: typeof globalThis.fetch,
+  policy: RedirectPolicy = {},
+): typeof globalThis.fetch {
   const Self = requestClassOf(policy);
   const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
   const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;

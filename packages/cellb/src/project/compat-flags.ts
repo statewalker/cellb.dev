@@ -59,6 +59,16 @@ export const NODE_COMPAT_GLOBALS = [
 ] as const;
 
 /**
+ * workerd's `bind_asynclocalstorage_snapshot_to_request` (on from compatibility date 2025-06-16,
+ * off with `do_not_bind_asynclocalstorage_snapshot_to-request`): a function
+ * `AsyncLocalStorage.snapshot()` or `bind()` returns in a request, or an `AsyncResource` made in
+ * one inside a store, throws when it runs in another (node-compat/request-bound-async-hooks.ts).
+ */
+export function bindsAsyncLocalStorageSnapshot(config: CompatConfig): boolean {
+  return compatFlagOn(config, "bind_asynclocalstorage_snapshot_to_request");
+}
+
+/**
  * workerd's `cache_option_enabled` (on from compatibility date 2024-11-11, off with
  * `cache_option_disabled`): a RequestInit may give `cache`.
  */

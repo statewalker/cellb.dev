@@ -16,11 +16,20 @@ export const WORKERS_GLOBAL_NAMES = [
   "WebSocketRequestResponsePair",
   "WebSocket",
   "CloseEvent",
-  // workerd's: a signal aborted without a reason holds workerd's (workers-abort.ts).
-  "AbortController",
-  "AbortSignal",
   // The internet service's fetch (core/network.ts): by default public addresses only.
   "fetch",
+  // workerd's event targets and global scope, whose listeners' exceptions are the Worker's
+  // (core/dispatch-exceptions.ts, spec_compliant_dispatch_exceptions), and whose signals abort
+  // with workerd's reasons (ws/workers-abort.ts).
+  "EventTarget",
+  "AbortController",
+  "AbortSignal",
+  "MessageChannel",
+  "ErrorEvent",
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "reportError",
   // workerd's `Cloudflare`, whose `compatibilityFlags` are the Worker's own
   // (core/workerd-extensions.ts).
   "Cloudflare",

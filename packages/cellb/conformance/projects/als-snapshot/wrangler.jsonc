@@ -1,0 +1,10 @@
+{
+  // A new project (no flags, the pinned workerd's date): bind_asynclocalstorage_snapshot_to_request
+  // by date (2025-06-16), node:async_hooks by nodejs_compat's date (2026-08-04). A function
+  // AsyncLocalStorage binds in one request throws in another (statewalker/cellb.dev#274).
+  "name": "als-snapshot",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "durable_objects": { "bindings": [{ "name": "PROBE", "class_name": "Probe" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }]
+}

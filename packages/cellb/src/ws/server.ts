@@ -1,5 +1,14 @@
 import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
+import {
+  adoptInstance,
+  dispatchInternally,
+  ErrorEventClass,
+  guardPrototype,
+  uncaughtMessage,
+  workerDispatchOf,
+} from "../core/dispatch-exceptions.js";
 import { cloneValue } from "../core/error-serialization.js";
+import { currentIoContext, type IoContext, inIoContext } from "../core/io-context.js";
 import {
   internalError,
   refusedUrlNow,
@@ -14,6 +23,9 @@ import {
   DEFAULT_CLOSE_RULES,
   type Frame,
 } from "./frames.js";
+
+/** workerd's close event of a WebSocket whose peer went away without a close frame. */
+const DISCONNECTED = "WebSocket disconnected without sending Close frame.";
 
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
 const NOT_ACCEPTED =
@@ -121,6 +133,8 @@ export class CfWebSocket extends ServerWebSocket {
     Object.defineProperty(this, "protocol", { value: null, writable: true, configurable: true });
     // Ahead of anything from the port, which reaches this end in a later task.
     if (queued.length) (this as unknown as QueueOf)._queue.unshift(...queued);
+    // Its listeners' exceptions are the Worker's whose code made it (core/dispatch-exceptions.ts).
+    adoptInstance(this);
   }
 
   /** The other end of the WebSocketPair (the runtime checks how the server end was accepted). */
@@ -144,7 +158,18 @@ export class CfWebSocket extends ServerWebSocket {
     } catch {
       throw new TypeError("This WebSocket end was handed to a client; it cannot be accepted.");
     }
+    // Its events run in the request that accepted it, as workerd binds an accepted WebSocket to
+    // the current IoContext (core/io-context.ts), not where its frames come from.
+    this.#io = { context: currentIoContext() };
     serverEnds.add(this);
+  }
+
+  /** The I/O context of the request that accepted this end with `accept()`. */
+  #io?: { context: IoContext | undefined };
+
+  /** `run` in the I/O context of the request that accepted this end (as it is, if none did). */
+  #inOwnIoContext<R>(run: () => R): R {
+    return this.#io ? inIoContext(this.#io.context, run) : run();
   }
 
   /**
@@ -153,6 +178,17 @@ export class CfWebSocket extends ServerWebSocket {
    * `send()` calls around it.
    */
   override send(data: string | ArrayBuffer | ArrayBufferView | Blob): void {
+    // workerd: once the end failed or its peer went away (not after its own close()), what is
+    // sent is dropped, and still counted in `bufferedAmount`.
+    if (this.#released && !this.#closeCalled) {
+      (this as unknown as { _discarded: number })._discarded +=
+        typeof Blob !== "undefined" && data instanceof Blob
+          ? data.size
+          : data instanceof ArrayBuffer || ArrayBuffer.isView(data)
+            ? data.byteLength
+            : byteSize(String(data));
+      return;
+    }
     // Half-open, an end that has the peer's close but has not replied may still send (workerd
     // refuses only once this end's own close is queued).
     if ((this.readyState !== 1 && !this.#peerClosed) || this.#closeQueued)
@@ -184,6 +220,7 @@ export class CfWebSocket extends ServerWebSocket {
   override close(code?: number, reason?: string): void {
     checkClose(code, reason, this.closeRules);
     if (!this.accepted && this.readyState === 1) throw new TypeError(NOT_ACCEPTED);
+    this.#closeCalled = true;
     if (this.#peerClosed && this.readyState === 2) {
       // Half-open: the peer's close event was dispatched; this is the reply, and the end is done
       // (CLOSED at once, as workerd's), after the Blobs still being read.
@@ -227,13 +264,87 @@ export class CfWebSocket extends ServerWebSocket {
   }
 
   protected override _onCloseFrame(code: number, reason: string): void {
+    // The peer's end went away without a close frame (its listener failed it, `#fail`): closed
+    // with 1006 and no reply, as workerd reports a disconnect.
+    if (code === 1006) {
+      this.#released = true;
+      this._finish(1006, reason, false);
+      return;
+    }
     if (!this.#halfOpen || this.readyState !== 1) {
       super._onCloseFrame(code, reason);
       return;
     }
     this._state = 2;
     this.#peerClosed = true;
-    this.dispatchEvent(newCloseEvent({ code, reason, wasClean: true }));
+    this.#dispatchReportOnly(() =>
+      this.dispatchEvent(newCloseEvent({ code, reason, wasClean: true })),
+    );
+  }
+
+  /** `close()` was called (send() then throws, whatever happened since). */
+  #closeCalled = false;
+  /** workerd's `outgoingAborted` or released end: send() drops what it is given. */
+  #released = false;
+  /** The exception that failed the end (only the first one is dispatched as `error`). */
+  #error?: { value: unknown };
+
+  /**
+   * workerd's `dispatchWithFailFast` (web-socket.c++), for a message: every listener's
+   * exception is reported (with `spec_compliant_dispatch_exceptions`; without it the first ends
+   * the dispatch), then the first one fails the end (`#fail`).
+   */
+  protected override _dispatchMessage(data: string | ArrayBuffer): void {
+    const { error } = this.#inOwnIoContext(() =>
+      dispatchInternally(this, () => super._dispatchMessage(data)),
+    );
+    if (error) this.#fail(error.value, data);
+  }
+
+  /** The `error` and `close` events of a finished end are dispatched report-only. */
+  protected override _finish(code: number, reason: string, wasClean: boolean, error = false): void {
+    this.#dispatchReportOnly(() => super._finish(code, reason, wasClean, error));
+  }
+
+  /**
+   * workerd's `dispatchReportOnly`: with the flag a listener's exception is reported and that is
+   * all; without it, the first ends the dispatch and fails the end (an `error` event).
+   */
+  #dispatchReportOnly(run: () => void): void {
+    const r = this.#inOwnIoContext(() => dispatchInternally(this, run));
+    if (r.error && r.policy === "propagate") this.#fail(r.error.value);
+  }
+
+  /**
+   * A listener's exception errors the end out, as workerd's read loop does: the end is CLOSED
+   * (no `close` event), its peer is disconnected (close 1006), later sends are dropped, and an
+   * `error` event carries the exception (the first one only). `delivered`: the message whose
+   * listener threw, which the peer counts as read.
+   */
+  #fail(error: unknown, delivered?: string | ArrayBuffer): void {
+    if (this.#error) return;
+    this.#error = { value: error };
+    this.#released = true;
+    if (this._state !== 3) {
+      const own = this as unknown as { _toAck: number };
+      const read = own._toAck + (delivered === undefined ? 0 : byteSize(delivered));
+      own._toAck = 0;
+      if (read > 0) this._post({ t: "a", n: read });
+      this._post({ t: "c", code: 1006, reason: DISCONNECTED });
+      this._state = 3;
+      this._onClosed();
+      const port = this._port;
+      if (port) {
+        port.onmessage = null;
+        try {
+          port.close();
+        } catch {}
+      }
+      this._wakeDrainWaiters();
+    }
+    const event = new ErrorEventClass("error", { message: uncaughtMessage(error), error });
+    const r = this.#inOwnIoContext(() => dispatchInternally(this, () => this.dispatchEvent(event)));
+    if (r.error && r.policy === "propagate") workerDispatchOf(this).logUncaught(r.error.value);
   }
 
   /** Half-open, after the peer's close: still sent (the peer, closing, still dispatches them). */
@@ -345,6 +456,8 @@ export class CfWebSocket extends ServerWebSocket {
   }
 }
 
+guardPrototype(CfWebSocket.prototype);
+
 /** The host's own WebSocket (Node's, or the browser's): the client sockets Worker code opens. */
 interface HostSocket {
   readonly readyState: number;
@@ -357,20 +470,6 @@ type HostSocketClass = new (
   p?: string | string[] | Record<string, unknown>,
 ) => HostSocket;
 const HostWebSocket = (globalThis as { WebSocket?: HostSocketClass }).WebSocket;
-
-/** The host's `ErrorEvent` (browsers), or one of the same shape (Node 22 has none). */
-const ErrorEventClass =
-  (globalThis as unknown as { ErrorEvent?: new (type: string, init: object) => Event })
-    .ErrorEvent ??
-  class ErrorEvent extends Event {
-    readonly message: string;
-    readonly error: unknown;
-    constructor(type: string, init: { message?: string; error?: unknown } = {}) {
-      super(type);
-      this.message = init.message ?? "";
-      this.error = init.error;
-    }
-  };
 
 /**
  * The client socket `new WebSocket(url)` gives for an address the internet service refuses, as
@@ -396,19 +495,24 @@ class RefusedClientSocket extends EventTarget {
     super();
     this.url = url;
     this.#pedantic = pedantic;
+    adoptInstance(this);
     setTimeout(() => {
       this.readyState = 3;
       const error = internalError();
-      this.dispatchEvent(
-        new ErrorEventClass("error", { message: `Uncaught Error: ${error.message}`, error }),
-      );
-      this.dispatchEvent(
-        new WorkersCloseEvent("close", {
-          code: 1006,
-          reason: "Failed to establish websocket connection",
-          wasClean: false,
-        }),
-      );
+      // Report-only, as workerd's: a listener's exception never leaves the timer.
+      const r = dispatchInternally(this, () => {
+        this.dispatchEvent(
+          new ErrorEventClass("error", { message: `Uncaught Error: ${error.message}`, error }),
+        );
+        this.dispatchEvent(
+          new WorkersCloseEvent("close", {
+            code: 1006,
+            reason: "Failed to establish websocket connection",
+            wasClean: false,
+          }),
+        );
+      });
+      if (r.error && r.policy === "propagate") workerDispatchOf(this).logUncaught(r.error.value);
     }, 0);
   }
   get binaryType(): string {
@@ -461,6 +565,7 @@ class RefusedClientSocket extends EventTarget {
     this.#setHandler("close", v);
   }
 }
+guardPrototype(RefusedClientSocket.prototype);
 
 /**
  * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only
@@ -471,10 +576,11 @@ class RefusedClientSocket extends EventTarget {
 function workerdClientClass(pedantic: boolean, standard: boolean) {
   if (!HostWebSocket) return undefined;
   const Host = HostWebSocket;
-  return class WebSocket extends Host {
+  const Client = class WebSocket extends Host {
     constructor(...args: ConstructorParameters<typeof Host>) {
       super(...args);
       if (!standard) super.binaryType = "arraybuffer";
+      adoptInstance(this);
     }
     override get binaryType(): string {
       return super.binaryType;
@@ -487,6 +593,13 @@ function workerdClientClass(pedantic: boolean, standard: boolean) {
       super.send(data);
     }
   };
+  // Its listeners (and handler attributes, which the host's own accessors would add unguarded)
+  // are the Worker's; the host's own listeners and dispatches stay its own.
+  guardPrototype(Client.prototype, {
+    hostInternals: true,
+    handlers: ["open", "message", "error", "close"],
+  });
+  return Client;
 }
 
 /** The absolute URL of `new WebSocket(url)`, or undefined (the host's class then throws its SyntaxError). */
