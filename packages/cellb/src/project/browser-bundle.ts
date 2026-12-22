@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { type BuildOptions, build } from "esbuild";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
 import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
@@ -93,6 +94,8 @@ export async function bundleWorkerForBrowser(
       ? { supported: { "async-await": false, "async-generator": false, "for-await": false } }
       : {}),
     logLevel: "silent",
+    // workerd's `import.meta`, for the project's flags (import-meta.ts).
+    banner: { js: IMPORT_META_PRELUDE },
     define: workersGlobalDefines(),
     inject: [
       "cells:globals",

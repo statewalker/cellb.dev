@@ -157,6 +157,31 @@ export function renderFlagTableModule(
     " */",
     `export const COMPATIBILITY_FLAG_TABLE = \`\n${lines.join("\n")}\n\`;`,
     "",
+    "/**",
+    " * The schema field number (`@<n>`) of each line of the table, in the table's order: workerd's",
+    " * `Cloudflare.compatibilityFlags` lists the flags by it, which is not quite the code order.",
+    " */",
+    "export const COMPATIBILITY_FLAG_ORDINALS =",
+    `  "${flags.map((f) => f.ordinal).join(" ")}";`,
+    "",
+    "/**",
+    " * The flags CellB behaves as with on, observably, whatever a project's date and flags (the",
+    ' * `differs` entries `as: "enabled"` of conformance/compat-flags.ts): `createProjectRuntime`',
+    " * reports each one a project's date leaves off.",
+    " */",
+    "export const ALWAYS_ON_FLAGS =",
+    `  "${flags
+      .filter((f) => STATUS[f.enable]?.status === "differs" && STATUS[f.enable]?.as === "enabled")
+      .map((f) => f.enable)
+      .join(" ")}";`,
+    "",
+    "/** Those of them that are Node.js modules: CellB gives them under nodejs_compat only. */",
+    "export const NODE_MODULE_FLAGS =",
+    `  "${flags
+      .filter((f) => STATUS[f.enable] === NODE_MODULE)
+      .map((f) => f.enable)
+      .join(" ")}";`,
+    "",
   ].join("\n");
 }
 
@@ -401,14 +426,14 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   nodejs_compat_v2: differs(
     false,
-    "Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd (except in Chromium without `isolateScript`, where it runs in the page's realm and sees the page's globals).",
+    "Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd (except in Chromium without `isolateScript`, where it runs in the page's realm and sees the page's globals). `import.meta.resolve()` names a bare built-in `node:<name>` under this flag only, as workerd's; the `require()` of `createRequire()` takes bare names whatever the flag.",
   ),
   global_fetch_strictly_public: notApplicable(
     "No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's.",
   ),
   new_module_registry: differs(
     true,
-    "CellB bundles a Worker with esbuild: `import.meta.url` is the bundle's file (`file:///tmp/…/worker.mjs` on Node) and `import.meta.main` false. workerd with the flag gives `file:///bundle/<module>` and `main` true, without it no `import.meta.url`.",
+    "`import.meta` is workerd serve's by date and flag, on Node, in browser bundles and on sites (src/project/import-meta.ts, `workerdImportMeta`: the host reshapes the module's own): with the flag `main` true, `url` `file:///bundle/index.js` (workerd serve bundles a project into one module, `index.js`), `filename`, `dirname` and `resolve()` (workerd's errors; Node.js built-ins as `node:` under nodejs_compat_v2), without it an empty object with no prototype. `node:module`'s `createRequire()` takes what workerd's takes, with its errors (so `createRequire(import.meta.url)` throws without the flag; src/node-compat/module.ts, `createRequirePath`). Still the host's: a dynamic `import()` the bundle cannot answer fails with the host's error, where workerd's is `Error: Module not found: file:///bundle/<specifier>` with the flag and `Error: No such module \"<specifier>\".` without; the `require()` `createRequire()` makes (require_returns_default_export), whose not-found errors are the host's (workerd: `Module not found: <specifier>` with the flag, `No such module \"bundle/<specifier>\".` without), and which takes a `file:` URL with a query or a fragment where workerd refuses it without the flag.",
   ),
   cache_option_enabled: CACHE_MODES,
   kv_direct_binding: UNREAD,
@@ -431,9 +456,9 @@ export const STATUS: Record<string, FlagStatus> = {
     ["src/project/wrangler.ts#handlesCrossRequestPromises"],
     "By date and flags: a Durable Object's promise settled from another request runs its continuations once the object's open `blockConcurrencyWhile()` sections end.",
   ),
-  set_tostring_tag: standard(
-    "API objects have their `Symbol.toStringTag` (`[object Headers]`)",
-    "`[object Object]`",
+  set_tostring_tag: differsAs(
+    "enabled",
+    "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
   ),
   upper_case_all_http_methods: differs(
     true,
@@ -663,9 +688,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "A byte stream has `autoAllocateChunkSize` only when given (the host's streams); workerd without the flag defaults it to 4096, so every read of a byte stream gets a `byobRequest`.",
   ),
   python_workflows_implicit_dependencies: PYTHON,
-  require_returns_default_export: differsAs(
-    "disabled",
-    "`require()` of an ES module gives its namespace (bindings/cjs-module.ts for CommonJS modules, esbuild's interop in bundles); workerd's `require()` with the flag gives its default export.",
+  require_returns_default_export: differs(
+    false,
+    "Legacy module registry only (new_module_registry ignores it). workerd's `require()` of an ES module gives its `default` when it exports `__cjsUnwrapDefault` true, else its `module.exports` export, else (`createRequire()`) with the flag its `default` (a mutable copy of the namespace when it has none), without it the namespace; a CommonJS module's own `require()` gives the `default` under export_commonjs_default. In a workerd serve project (one bundled module) only the `require()` of `node:module`'s `createRequire()` shows it, for a built-in. CellB: on Node, Node's own `require()` (a built-in's CommonJS object, as with the flag; `cloudflare:*` cannot be required); in Chromium, the polyfill registry's entries (some a namespace with `default`, as `node:buffer`'s `{ Buffer, default }`, as without it and unlike the new registry, which gives a built-in's `default`; others the default export, as `node:events`'); a Worker Loader's CommonJS module gets an ES module's namespace (bindings/cjs-module.ts).",
   ),
   python_request_headers_preserve_commas: PYTHON,
   queue_expose_error_codes: honoured(

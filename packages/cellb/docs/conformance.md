@@ -63,7 +63,9 @@ copy's. `conformance/record-compat-flags.ts` records which flags `workerd serve`
 set of dates and flags (`conformance/workerd-compat-flags-compiled.json`), and
 `test/p274-compat-flags.test.ts` compiles each the same way. The `compat-*` scenarios run the
 flags CellB honours both ways (a project of the pinned release's date, the same with each flag
-off, an older date, and that date with the flags named) under `workerd serve`'s judgement.
+off, an older date, and that date with the flags named) under `workerd serve`'s judgement, and
+what a Worker sees of its own flags (`compat-cloudflare-flags*`: `Cloudflare.compatibilityFlags`)
+and of its modules (`compat-import-meta*`: `import.meta` either side of `new_module_registry`).
 
 ### Storage formats
 

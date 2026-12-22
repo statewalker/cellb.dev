@@ -89,6 +89,8 @@ export function workersHostRegistry(entries: {
   removeEventListener?: unknown;
   dispatchEvent?: unknown;
   reportError?: unknown;
+  /** The project's `Cloudflare` (its compatibility flags, core/workerd-extensions.ts). */
+  Cloudflare?: unknown;
   /** Worker code's `structuredClone` (its errors in the project's mode); else the realm's. */
   structuredClone?: unknown;
   /** Worker code's `DOMException` (workers-globals-module.ts's); else the realm's. */
