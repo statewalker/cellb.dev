@@ -180,6 +180,7 @@
     "@statewalker/webrun-site-builder": "catalog:",
     "@statewalker/webrun-site-host": "catalog:",
     "@types/node": "catalog:",
+    "@types/path-browserify": "^1.0.3",
     "@types/ws": "catalog:",
     "capnweb": "^0.6.1",
     "esbuild": "^0.28.2",

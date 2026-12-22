@@ -2,7 +2,5 @@
   "extends": "../../tsconfig.platform.json",
   // .ts specifiers: the worker fixtures run under Node's own type stripping, which loads them as written.
   "compilerOptions": { "allowImportingTsExtensions": true },
-  // CellB's sources come in through its package's `src` export; their ambient declarations
-  // (path-browserify's types) come only from its shims file.
-  "include": ["src", "test", "bench", "e2e-browser/*.ts", "../cellb/src/node-compat/shims.d.ts"]
+  "include": ["src", "test", "bench", "e2e-browser/*.ts"]
 }
