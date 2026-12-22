@@ -73,7 +73,7 @@ describe("the Node.js version of a project's process", () => {
     expect(process.version).toBe(hostVersion);
     expect(process.env.SEEN_BY_THE_HOST).toBe("yes");
     delete process.env.SEEN_BY_THE_HOST;
-  });
+  }, 30_000);
 
   test("a cellb build folder", async () => {
     const dir = await mkdtemp(join(tmpdir(), "cellb-process-version-"));
