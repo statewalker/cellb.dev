@@ -1770,9 +1770,10 @@ function farRequest(
  * Worker code's `fetch()` through a Fetcher (`ctx.exports`, a service binding, a Durable Object's
  * stub, the assets binding, a container's port, the Worker Loader's entrypoints): workerd's
  * `fetchImplNoOutputLock` over `send`, which delivers one request to the far side. The request is
- * workerd's Request, its `cf` carried, sent as the far side reads an incoming one (without its
- * credentials and fragment, redirect mode "manual", the headers kj keeps, its body framed:
- * `framedRequest`), and the answer is the caller's (`crossedResponse`). A redirect the far side
+ * workerd's Request of the project's class, with the `cf` and headers its cache mode makes
+ * (`farRequest`), sent as the far side reads an incoming one (without its credentials and
+ * fragment, redirect mode "manual", the headers kj keeps, its body framed: `framedRequest`), and
+ * the answer is the caller's (`crossedResponse`). A redirect the far side
  * answers (301, 302, 303, 307, 308 with a Location) is followed through the same Fetcher, as the
  * request's mode asks (statewalker/cellb.dev#532): "manual" hands it back, "error" refuses it,
  * "follow" drains its body and sends the request again to the Location, resolved against the last
