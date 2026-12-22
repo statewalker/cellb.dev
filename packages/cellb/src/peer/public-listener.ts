@@ -72,6 +72,22 @@ const closesAfter = (res: ServerResponse) => (res as ServerResponse & { _last?: 
 
 const NO_BYTES = Buffer.alloc(0);
 
+/**
+ * `ws` writes a 101's head as one string, which a socket encodes as UTF-8, while its lines hold
+ * header bytes as Latin-1 characters (`byteEntries`), as Node writes its own heads: that one
+ * write goes as Latin-1. Later writes (a text message's string among them) go as before.
+ */
+function writeNextAsLatin1(socket: Socket): void {
+  const own = Object.hasOwn(socket, "write");
+  const write = socket.write;
+  socket.write = ((chunk: unknown, ...rest: unknown[]) => {
+    if (own) socket.write = write;
+    else delete (socket as Partial<Socket>).write;
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk, "latin1") : chunk;
+    return (write as (...args: unknown[]) => boolean).call(socket, bytes, ...rest);
+  }) as Socket["write"];
+}
+
 /** Starts a fleet node's public listener (see PublicListenerOptions). */
 export async function startPublicListener(o: PublicListenerOptions): Promise<PublicListener> {
   const drainMs = o.drainMs ?? 5_000;
@@ -192,12 +208,19 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
     }
   };
 
-  // A 101 carries the Worker's headers, its subprotocol among them: `ws` picks none itself.
-  const handshakes = new WeakMap<IncomingMessage, string[]>();
+  // A 101 carries the Worker's headers, its subprotocol among them: `ws` picks none itself. Its
+  // head is kj-hyper's: the handshake's own headers in its order, then the Worker's, their values
+  // the bytes they hold (statewalker/cellb.dev#576).
+  const handshakes = new WeakMap<IncomingMessage, { socket: Socket; lines: string[] }>();
   const { WebSocketServer } = await import("ws");
   const wss = new WebSocketServer({ noServer: true, handleProtocols: () => false });
   wss.on("headers", (lines: string[], req: IncomingMessage) => {
-    lines.push(...(handshakes.get(req) ?? []));
+    const worker = handshakes.get(req);
+    const accept = lines.filter((l) => l.toLowerCase().startsWith("sec-websocket-accept:"));
+    lines.splice(1, lines.length - 1, "Connection: Upgrade", "Upgrade: websocket", ...accept);
+    if (!worker) return;
+    lines.push(...worker.lines);
+    writeNextAsLatin1(worker.socket);
   });
   server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
     // A Node without `shouldUpgradeCallback` (before 22.21 and 24.9) hands over every upgrade:
@@ -230,7 +253,7 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
             protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
           ),
         );
-        if (answer.status === 101) handshakes.set(req, handshakeLines(answer));
+        if (answer.status === 101) handshakes.set(req, { socket, lines: handshakeLines(answer) });
         return answer;
       },
       (e) => answerOn(req, socket, head, (res) => failed(req, res, e)),

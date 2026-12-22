@@ -312,6 +312,20 @@ async function route(url, req, env) {
       headers.append("set-cookie", "b=2");
       return new Response(null, { status: 101, webSocket: client, headers });
     }
+    case "/ws-latin1": {
+      // A 101 whose headers hold text beyond ASCII, which workerd sends as its UTF-8 bytes
+      // (statewalker/cellb.dev#576).
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      server.addEventListener("message", (e) => server.send(\`echo \${e.data}\`));
+      const headers = {
+        "x-euro": "\\u20ac",
+        "x-mixed": "\\u00e9\\u20ac",
+        "x-name": "caf\\u00e9",
+        "x-two": "\\u00ff\\u0080",
+      };
+      return new Response(null, { status: 101, webSocket: client, headers });
+    }
     case "/ws-403":
       return new Response("forbidden\\n", {
         status: 403,
@@ -1397,6 +1411,68 @@ describe("P546 a Worker's 101, as workerd serve writes it", () => {
             ["connection: Upgrade", accept, "upgrade: websocket"],
           ],
         ]);
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+  // A header value beyond ASCII goes as the UTF-8 bytes of its text, once, as in any other answer
+  // (it went encoded twice), after the handshake's own headers in kj-hyper's order
+  // (statewalker/cellb.dev#576).
+  it.each(targets)(
+    "%s: the head of a 101 whose headers go beyond ASCII",
+    async (_, start) => {
+      const target = await start();
+      try {
+        // The head, then the echo of a text message beyond ASCII: the frames after the head go
+        // as before.
+        const [head, echo] = await new Promise<[string, string]>((resolve) => {
+          const socket = connect(target.port, "127.0.0.1", () =>
+            socket.write(
+              `GET /ws-latin1 HTTP/1.1\r\nHost: wire\r\n${WEBSOCKET.map((h) => `${h}\r\n`).join("")}\r\n`,
+            ),
+          );
+          let got = Buffer.alloc(0);
+          let sent = false;
+          socket.on("data", (b: Buffer) => {
+            got = Buffer.concat([got, b]);
+            const end = got.indexOf("\r\n\r\n");
+            if (end < 0) return;
+            if (!sent) {
+              sent = true;
+              const text = Buffer.from("caf\u00e9 \u20ac", "utf8");
+              const mask = Buffer.from([1, 2, 3, 4]);
+              const masked = text.map((x, i) => x ^ mask[i % 4]);
+              socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | text.length]), mask, masked]));
+            }
+            const frame = got.subarray(end + 4);
+            if (frame.length < 2 || frame.length < 2 + frame[1]) return;
+            socket.destroy();
+            resolve([
+              got.subarray(0, end + 4).toString("latin1"),
+              frame.subarray(0, 2 + frame[1]).toString("latin1"),
+            ]);
+          });
+        });
+        const utf8 = (text: string) => Buffer.from(text, "utf8").toString("latin1");
+        expect(echo).toBe(`\u0081\u000e${utf8("echo caf\u00e9 \u20ac")}`);
+        expect(head).toBe(
+          utf8(
+            [
+              "HTTP/1.1 101 Switching Protocols",
+              "Connection: Upgrade",
+              "Upgrade: websocket",
+              "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+              "x-euro: \u20ac",
+              "x-mixed: \u00e9\u20ac",
+              "x-name: caf\u00e9",
+              "x-two: \u00ff\u0080",
+              "",
+              "",
+            ].join("\r\n"),
+          ),
+        );
       } finally {
         await target.close();
       }
