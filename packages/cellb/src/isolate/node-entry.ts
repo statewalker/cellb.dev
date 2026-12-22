@@ -5,8 +5,6 @@ import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
 import {
-  AbortController as WorkersAbortController,
-  AbortSignal as WorkersAbortSignal,
   CachelessWorkersRequest,
   CellsRequest,
   CellsResponse,
@@ -15,6 +13,8 @@ import {
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
+  AbortController as WorkersAbortController,
+  AbortSignal as WorkersAbortSignal,
   WorkersHeaders,
   WorkersRequest,
   WorkersResponse,

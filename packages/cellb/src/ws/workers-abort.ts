@@ -48,7 +48,10 @@ const timeoutReason = (): DOMException =>
 /** workerd's `AbortController`: `abort()` (or `abort(undefined)`) gives workerd's reason. */
 export class WorkersAbortController extends HostAbortController {
   override abort(reason?: unknown): void {
-    if (reason !== undefined || this.signal.aborted) return super.abort(reason);
+    if (reason !== undefined || this.signal.aborted) {
+      super.abort(reason);
+      return;
+    }
     disconnected.add(this.signal);
     super.abort(defaultReason());
   }
@@ -136,15 +139,15 @@ function builtinTag(o: object): string {
 function detailString(v: unknown): string {
   if (typeof v === "function") return Function.prototype.toString.call(v);
   if (v === null || typeof v !== "object") return String(v);
-  const toString = dataProperty(v, "toString");
-  if (isError(v) || toString === Error.prototype.toString) {
+  const stringify = dataProperty(v, "toString");
+  if (isError(v) || stringify === Error.prototype.toString) {
     const name = dataProperty(v, "name");
     const message = dataProperty(v, "message");
     const n = typeof name === "string" ? name : "";
     const m = typeof message === "string" ? message : "";
     return n === "" ? m : m === "" ? n : `${n}: ${m}`;
   }
-  if (toString === Object.prototype.toString) {
+  if (stringify === Object.prototype.toString) {
     const ctor = dataProperty(v, "constructor");
     const name = typeof ctor === "function" ? dataProperty(ctor, "name") : undefined;
     if (typeof name === "string" && name !== "") return `#<${name}>`;
@@ -201,7 +204,8 @@ function decoded(description: string): unknown {
     const close = rest.indexOf(")");
     if (close >= 0) return new DOMException(trimmed(rest.slice(close + 1)), rest.slice(0, close));
   }
-  for (const [name, make] of ERROR_TYPES) if (rest.startsWith(name)) return make(trimmed(rest.slice(name.length)));
+  for (const [name, make] of ERROR_TYPES)
+    if (rest.startsWith(name)) return make(trimmed(rest.slice(name.length)));
   return new Error("internal error");
 }
 
