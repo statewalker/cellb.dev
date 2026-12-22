@@ -16,6 +16,9 @@ import {
  * server (kj-hyper, workerd 1.20261217.1):
  *
  * - A request goes to `ingress`, and its answer is written as workerd writes it (workerd-http.ts).
+ * - A connection waits 15 s for a request's head (kj-hyper's header timeout), from its start and
+ *   again from the end of its last answer, the bytes of a head that has not ended not counting;
+ *   then it closes, saying nothing (statewalker/cellb.dev#575).
  * - A WebSocket upgrade (`Upgrade: websocket`) goes to `upgrade`. Its 101 is bridged to the
  *   client, with the Worker's headers (its `Sec-WebSocket-Protocol` too, never one `ws` picks);
  *   any other answer is written as any other, and the connection goes on serving
@@ -43,8 +46,6 @@ export interface PublicListenerOptions {
   drainMs?: number;
   /** How long close() keeps the idle connections first (default 0, as workerd). */
   lingerMs?: number;
-  /** How long an idle kept-alive connection stays (Node's `keepAliveTimeout`). */
-  keepAliveTimeout?: number;
 }
 
 export interface PublicListener {
@@ -71,6 +72,12 @@ const isWebSocketUpgrade = (req: IncomingMessage) =>
 const closesAfter = (res: ServerResponse) => (res as ServerResponse & { _last?: boolean })._last;
 
 const NO_BYTES = Buffer.alloc(0);
+
+/**
+ * How long a connection waits for a request's head, whole: kj-hyper's `header_read_timeout` on
+ * workerd serve. Then it closes, saying nothing (no 408).
+ */
+const HEAD_TIMEOUT_MS = 15_000;
 
 /**
  * `ws` writes a 101's head as one string, which a socket encodes as UTF-8, while its lines hold
@@ -150,28 +157,68 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
     await sendAnswer(req, res, answer, leaving || closes);
   };
 
+  /**
+   * Each connection's wait for a request's head (`HEAD_TIMEOUT_MS`, kj-hyper's): from its start,
+   * and again once its last answer is done, unless it carries a WebSocket. A head that came stops
+   * it; the bytes of one that has not ended do not.
+   */
+  const waits = new Map<Socket, { timer?: ReturnType<typeof setTimeout>; answering: number }>();
+  const waitOf = (s: Socket) => {
+    let w = waits.get(s);
+    if (!w) {
+      w = { answering: 0 };
+      waits.set(s, w);
+      s.once("close", () => {
+        clearTimeout(waits.get(s)?.timer);
+        waits.delete(s);
+      });
+    }
+    return w;
+  };
+  const awaitHead = (s: Socket) => {
+    const w = waitOf(s);
+    clearTimeout(w.timer);
+    w.timer = undefined;
+    if (s.destroyed || upgraded.has(s) || w.answering > 0) return;
+    w.timer = setTimeout(() => s.destroy(), HEAD_TIMEOUT_MS);
+    w.timer.unref?.();
+  };
+  const headCame = (s: Socket) => {
+    const w = waitOf(s);
+    clearTimeout(w.timer);
+    w.timer = undefined;
+  };
+
   // Only a WebSocket upgrade is handed over as one: Node reads any other as a plain request.
   const server = createServer(
     { shouldUpgradeCallback: isWebSocketUpgrade },
     async (req: IncomingMessage, res: ServerResponse) => {
       inFlight++;
       const socket = req.socket;
+      headCame(socket);
+      waitOf(socket).answering++;
       // Leaving, a connection ends after its answer, one already under way included.
       res.once("finish", () => {
         if (leaving && !socket.destroyed) socket.destroySoon();
       });
       res.once("close", () => {
         inFlight--;
+        waitOf(socket).answering--;
+        awaitHead(socket);
         done();
       });
       await serve(req, res);
     },
   );
   servesAsWorkerd(server);
-  if (o.keepAliveTimeout !== undefined) server.keepAliveTimeout = o.keepAliveTimeout;
+  // Node's own wait for the next request (`keepAliveTimeout`, 5 s) is not kj-hyper's: `waits`.
+  server.keepAliveTimeout = 0;
   server.on("connection", (s: Socket) => {
-    sockets.add(s);
-    s.once("close", () => sockets.delete(s));
+    if (!sockets.has(s)) {
+      sockets.add(s);
+      s.once("close", () => sockets.delete(s));
+    }
+    awaitHead(s);
   });
 
   /**
@@ -223,6 +270,7 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
     writeNextAsLatin1(worker.socket);
   });
   server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
+    headCame(socket);
     // A Node without `shouldUpgradeCallback` (before 22.21 and 24.9) hands over every upgrade:
     // another than a WebSocket's is a plain request, its body unread (Node did not parse it), on
     // a connection that closes after its answer.

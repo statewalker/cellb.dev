@@ -1481,6 +1481,119 @@ describe("P546 a Worker's 101, as workerd serve writes it", () => {
   );
 });
 
+describe("P575 a connection waits 15 s for a request's head, as workerd serve's", () => {
+  // kj-hyper's `header_read_timeout`: from the moment a connection waits for a head (its start,
+  // or the end of the answer before) the head has 15 s to come whole, the bytes of an unfinished
+  // one not counting; then the connection closes, saying nothing (statewalker/cellb.dev#575).
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  const GET = "GET /text HTTP/1.1\r\nHost: wire\r\n\r\n";
+  /** One connection: what it writes when (ms after connecting), what came back, when it closed. */
+  const watch = (port: number, writes: [number, string][], forMs: number) =>
+    new Promise<{ chunks: [number, string][]; closed?: number }>((resolve) => {
+      const chunks: [number, string][] = [];
+      const socket = connect(port, "127.0.0.1");
+      let start = 0;
+      let mine = false;
+      socket.on("connect", () => {
+        start = Date.now();
+        for (const [at, text] of writes)
+          setTimeout(() => !socket.destroyed && socket.write(text), at);
+      });
+      socket.on("data", (b: Buffer) => chunks.push([Date.now() - start, b.toString("latin1")]));
+      socket.on("error", () => {});
+      socket.on("close", () => resolve(mine ? { chunks } : { chunks, closed: Date.now() - start }));
+      setTimeout(() => {
+        mine = true;
+        socket.destroy();
+      }, forMs);
+    });
+  /** The status lines that came back, and when the connection closed after `from` (if it did). */
+  const outcome = (seen: { chunks: [number, string][]; closed?: number }, from: number) => {
+    const text = seen.chunks.map(([, t]) => t).join("");
+    const after = seen.closed === undefined ? undefined : seen.closed - from;
+    return {
+      answers: text.match(/^HTTP\/1\.1 \d+ [^\r]*/gm) ?? [],
+      closed:
+        after === undefined
+          ? "open"
+          : after >= 14_000 && after <= 16_500
+            ? "after 15 s"
+            : `after ${after} ms`,
+    };
+  };
+  const answeredAt = (seen: { chunks: [number, string][] }) => seen.chunks.at(-1)?.[0] ?? 0;
+  it.concurrent.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        const [again, idle, silent, partial, dripping] = await Promise.all([
+          // The next request 10 s after an answer is answered on the same connection.
+          watch(
+            target.port,
+            [
+              [0, GET],
+              [10_000, GET],
+            ],
+            12_000,
+          ),
+          // An idle connection, after an answer.
+          watch(target.port, [[0, GET]], 20_000),
+          // A connection that sends nothing.
+          watch(target.port, [], 20_000),
+          // A head that never ends.
+          watch(target.port, [[0, "GET /text HTTP/1.1\r\nHost: w"]], 20_000),
+          // A head whose bytes keep coming, but not its end.
+          watch(
+            target.port,
+            [
+              [0, "GET /text HT"],
+              [5_000, "TP/1.1\r\n"],
+              [10_000, "Host: w"],
+            ],
+            20_000,
+          ),
+        ]);
+        expect({
+          again: outcome(again, 0),
+          idle: outcome(idle, answeredAt(idle)),
+          silent: outcome(silent, 0),
+          partial: outcome(partial, 0),
+          dripping: outcome(dripping, 0),
+        }).toEqual({
+          again: { answers: ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"], closed: "open" },
+          idle: { answers: ["HTTP/1.1 200 OK"], closed: "after 15 s" },
+          silent: { answers: [], closed: "after 15 s" },
+          partial: { answers: [], closed: "after 15 s" },
+          dripping: { answers: [], closed: "after 15 s" },
+        });
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
 describe("P545 a node that drains lets its connections finish, as workerd serve on SIGTERM", () => {
   // workerd serve's drain (kj-hyper's Shutdown): no new connection; an idle one closes; a request
   // in flight is answered with `Connection: close`, an answer already streaming finishes, and
