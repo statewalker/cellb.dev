@@ -46,7 +46,11 @@
       "contentType": "application/json",
       "body": {
         "DB": ["[object WrappedBinding]", "D1Database"],
-        "FLOW": ["[object WrappedBinding]", "WorkflowImpl"]
+        "FLOW": ["[object WrappedBinding]", "WorkflowImpl"],
+        "dbOwn": [],
+        "dbFetcher": false,
+        "statementOwn": ["params", "statement"],
+        "sessionOwn": []
       }
     },
     {

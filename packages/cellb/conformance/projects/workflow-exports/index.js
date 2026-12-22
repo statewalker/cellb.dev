@@ -82,7 +82,17 @@ export default {
       // What the wrapped bindings read as: a D1 database and a Workflow are workerd's
       // `WrappedBinding`s (api/wrapped-binding.h), a JSG resource type.
       const of = (b) => [Object.prototype.toString.call(b), b?.constructor?.name];
-      return Response.json({ DB: of(env.DB), FLOW: of(env.FLOW) });
+      // workerd's D1 client keeps its fetcher, session and bookmark in #private fields: a
+      // database and its statements have no such own properties.
+      const statement = env.DB.prepare("SELECT 1");
+      return Response.json({
+        DB: of(env.DB),
+        FLOW: of(env.FLOW),
+        dbOwn: Object.keys(env.DB),
+        dbFetcher: "fetcher" in env.DB,
+        statementOwn: Object.keys(statement).sort(),
+        sessionOwn: Object.keys(env.DB.withSession()),
+      });
     }
     if (url.pathname === "/use") {
       const flow = ex.Flow;
