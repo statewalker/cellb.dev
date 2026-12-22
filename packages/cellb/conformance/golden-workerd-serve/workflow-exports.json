@@ -45,6 +45,7 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
+        "env": ["DB", "FLOW", "KV", "LABEL", "MODE", "OBJ", "QUEUE", "R2"],
         "DB": ["[object WrappedBinding]", "D1Database"],
         "FLOW": ["[object WrappedBinding]", "WorkflowImpl"],
         "dbOwn": [],

@@ -86,6 +86,9 @@ export default {
       // database and its statements have no such own properties.
       const statement = env.DB.prepare("SELECT 1");
       return Response.json({
+        // The Worker's bindings and vars, and nothing of the runtime's own (the services behind
+        // the bindings reach theirs through an env of their own), in workerd serve's order.
+        env: Object.keys(env),
         DB: of(env.DB),
         FLOW: of(env.FLOW),
         dbOwn: Object.keys(env.DB),
