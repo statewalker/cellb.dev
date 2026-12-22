@@ -7,6 +7,11 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
 - On Node, Worker code has `self`, its global scope, as on workerd: `self === globalThis`
   (`self.self` and `globalThis.self` too), in a project loaded from its sources, a `cellb build`
   folder and a Worker a Worker Loader loads. Node's realm itself still has no `self`.
+- `MessageChannel` and `MessagePort` are globals of Worker code only under
+  `expose_global_message_channel` (on from 2025-08-15), and the Performance classes
+  (`PerformanceMark`, `PerformanceObserver`…) only under `enable_global_performance_classes` or
+  `enable_nodejs_perf_hooks_module` (implied by nodejs_compat from 2026-03-17), as on workerd;
+  `EventCounts` never is. Projects dated earlier no longer get a `warnings` line for either flag.
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".

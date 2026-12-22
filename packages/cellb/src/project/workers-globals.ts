@@ -111,18 +111,6 @@ export const WebSocketPair = webSocketPairClass({
 export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /**
- * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):
- * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
- * `enable_navigator_language` flags ("cellb:compat", one per bundle).
- */
-export const __cellbWritableGlobals = {
-  navigator,
-  Navigator,
-  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
-  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
-};
-
-/**
  * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its
  * date and flags ("cellb:compat", one per bundle; core/workerd-extensions.ts).
  */
@@ -177,10 +165,42 @@ const events = workerEventGlobals(() => currentWorkerDispatch() ?? workerDispatc
 export const EventTarget = events.EventTarget;
 export const AbortController = events.AbortController;
 export const AbortSignal = events.AbortSignal;
-export const MessageChannel = events.MessageChannel;
 export const ErrorEvent = events.ErrorEvent;
 export const addEventListener = events.addEventListener;
 export const removeEventListener = events.removeEventListener;
 export const dispatchEvent = events.dispatchEvent;
 export const reportError = events.reportError;
 export const queueMicrotask = events.queueMicrotask;
+
+// The realm's own classes, read through a name the defines below do not rewrite.
+const realm = globalThis as unknown as Record<string, unknown>;
+const realmIf = (on: boolean, name: string) => (on ? realm[name] : undefined);
+
+/**
+ * The Workers globals Worker code may assign, and those its flags may leave out
+ * (workersGlobalDefines' `writableGlobalDefines`): workerd's `navigator` and `Navigator` for the
+ * project's `global_navigator` and `enable_navigator_language` flags ("cellb:compat", one per
+ * bundle), and the classes of worker-globals-flags.ts's `hiddenGlobalsOf`.
+ */
+export const __cellbWritableGlobals = {
+  navigator,
+  Navigator,
+  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
+  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
+  // expose_global_message_channel (on from 2025-08-15), else neither.
+  MessageChannel: globalsFlags.messageChannel ? events.MessageChannel : undefined,
+  MessagePort: realmIf(globalsFlags.messageChannel, "MessagePort"),
+  // enable_global_performance_classes or enable_nodejs_perf_hooks_module, else none.
+  Performance: realmIf(globalsFlags.performanceClasses, "Performance"),
+  PerformanceEntry: realmIf(globalsFlags.performanceClasses, "PerformanceEntry"),
+  PerformanceMark: realmIf(globalsFlags.performanceClasses, "PerformanceMark"),
+  PerformanceMeasure: realmIf(globalsFlags.performanceClasses, "PerformanceMeasure"),
+  PerformanceResourceTiming: realmIf(globalsFlags.performanceClasses, "PerformanceResourceTiming"),
+  PerformanceObserver: realmIf(globalsFlags.performanceClasses, "PerformanceObserver"),
+  PerformanceObserverEntryList: realmIf(
+    globalsFlags.performanceClasses,
+    "PerformanceObserverEntryList",
+  ),
+  // workerd has none.
+  EventCounts: undefined,
+};

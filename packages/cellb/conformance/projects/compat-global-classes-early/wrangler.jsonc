@@ -1,0 +1,7 @@
+{
+  // The day before expose_global_message_channel (2025-08-15), without nodejs_compat: none of
+  // these classes is a global (statewalker/cellb.dev#585).
+  "name": "compat-global-classes-early",
+  "main": "index.js",
+  "compatibility_date": "2025-08-14"
+}

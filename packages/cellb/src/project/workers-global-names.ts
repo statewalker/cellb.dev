@@ -24,7 +24,6 @@ export const WORKERS_GLOBAL_NAMES = [
   "EventTarget",
   "AbortController",
   "AbortSignal",
-  "MessageChannel",
   "ErrorEvent",
   "addEventListener",
   "removeEventListener",
@@ -42,14 +41,41 @@ export const WORKERS_GLOBAL_NAMES = [
 ] as const;
 
 /**
- * The Workers globals Worker code may also assign, as workerd's global object holds them in
- * writable properties (a DOM shim sets `globalThis.navigator`): each is read and written through
- * one object of the bundle's, `__cellbWritableGlobals`, which its injected globals module exports
- * (`navigator` and `Navigator`: workerd's, or undefined without `global_navigator`,
- * workers-navigator.ts; `importScripts`: workerd's unimplemented one without
- * `no_global_importscripts`, else undefined, workers-import-scripts.ts).
+ * workerd's Performance classes (api/performance.h): globals of Worker code only under
+ * `enable_global_performance_classes` or `enable_nodejs_perf_hooks_module` (both implied by
+ * nodejs_compat from 2026-03-17), worker-globals-flags.ts.
  */
-export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator", "importScripts"] as const;
+export const PERFORMANCE_CLASS_NAMES = [
+  "Performance",
+  "PerformanceEntry",
+  "PerformanceMark",
+  "PerformanceMeasure",
+  "PerformanceResourceTiming",
+  "PerformanceObserver",
+  "PerformanceObserverEntryList",
+] as const;
+
+/**
+ * The Workers globals Worker code may also assign, as workerd's global object holds them in
+ * writable properties (a DOM shim sets `globalThis.navigator`), and those a project's flags may
+ * leave out: each is read and written through one object of the bundle's,
+ * `__cellbWritableGlobals`, which its injected globals module exports (`navigator` and
+ * `Navigator`: workerd's, or undefined without `global_navigator`, workers-navigator.ts;
+ * `importScripts`: workerd's unimplemented one without `no_global_importscripts`, else
+ * undefined, workers-import-scripts.ts; `MessageChannel` (core/dispatch-exceptions.ts's) and
+ * `MessagePort` without `expose_global_message_channel`, the Performance classes without
+ * `enable_global_performance_classes`, and `EventCounts`, which workerd never has, undefined:
+ * worker-globals-flags.ts's `hiddenGlobalsOf`).
+ */
+export const WRITABLE_GLOBAL_NAMES = [
+  "navigator",
+  "Navigator",
+  "importScripts",
+  "MessageChannel",
+  "MessagePort",
+  ...PERFORMANCE_CLASS_NAMES,
+  "EventCounts",
+] as const;
 
 /**
  * Each writable global as a JS expression over the realm that runs the code, whose host gives its

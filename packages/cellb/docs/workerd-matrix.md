@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**141 of 145** scenarios `workerd serve` records get the same answers from CellB.
+**145 of 149** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -34,7 +34,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
-| Compatibility flags | 12 | 12 | 12 | 0 | 0 |
+| Compatibility flags | 16 | 16 | 16 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
 | Workers (stateless handlers) | 54 | 51 | 49 | 2 | 3 |
@@ -134,6 +134,10 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | `compat-cloudflare-flags` | alike | workerd serve |
 | Compatibility flags | `compat-cloudflare-flags-early` | alike | workerd serve |
 | Compatibility flags | `compat-redundant-flags` | alike | workerd serve |
+| Compatibility flags | `compat-global-classes` | alike | workerd serve |
+| Compatibility flags | `compat-global-classes-early` | alike | workerd serve |
+| Compatibility flags | `compat-global-classes-mid` | alike | workerd serve |
+| Compatibility flags | `compat-global-classes-flags` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-legacy` | alike | workerd serve |
 | Compatibility flags | `compat-import-meta-early` | alike | workerd serve |
@@ -221,14 +225,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 29 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 31 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 120 | a Worker can tell CellB from workerd |
+| differs | 118 | a Worker can tell CellB from workerd |
 
-Of the 120 that differ, **22** differ for a new project (no flags, the
-release's date 2026-12-17); the other 98 only for an older date or a flag named in
+Of the 118 that differ, **22** differ for a new project (no flags, the
+release's date 2026-12-17); the other 96 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -333,7 +337,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `set_forwardable_email_full_headers` | `set_forwardable_email_single_headers` | 2025-08-01 |  |  | on | not-applicable | Email events are not in CellB. |
 | `enable_nodejs_http_modules` | `disable_nodejs_http_modules` |  | `nodejs_compat` from 2025-08-15 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `pedantic_wpt` | `non_pedantic_wpt` |  |  |  | off | differs (old dates, flags) | Read by flag (`webSocketFlagsOf`) for WebSocket (`send()` while CONNECTING throws InvalidStateError; `close()` codes) and for `Response` status texts; its other changes in workerd (events, Web Crypto, and the flags it implies from their dates: `strip_bom_in_read_all_text`, `text_decoder_replace_surrogates`) CellB gives always, as Node and Chromium do. |
-| `expose_global_message_channel` | `no_expose_global_message_channel` | 2025-08-15 |  |  | on | differs (old dates, flags) | `MessageChannel` (CellB's own) and `MessagePort` are always globals; workerd without the flag has neither. |
+| `expose_global_message_channel` | `no_expose_global_message_channel` | 2025-08-15 |  |  | on | honoured | By date and flag: with it Worker code has `MessageChannel` (CellB's, whose listeners' exceptions are the Worker's and whose idle ports do not keep a Node host alive) and `MessagePort`, without it (before 2025-08-15, or `no_expose_global_message_channel`) neither. As every substituted global, by its bare name and as `globalThis.MessageChannel`/`self.MessageChannel`; a site's modules get the bare names only, and `"MessageChannel" in globalThis` is the realm's. Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350). Code: `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`, `src/project/worker-globals-flags.ts#hiddenGlobalsOf`, `src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES`. |
 | `enable_nodejs_http_server_modules` | `disable_nodejs_http_server_modules` |  | `enable_nodejs_http_modules` from 2025-09-01 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `python_no_global_handlers` | `disable_python_no_global_handlers` | 2025-08-14 |  |  | on | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `enable_nodejs_fs_module` | `disable_nodejs_fs_module` |  | `nodejs_compat` from 2025-09-15 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
@@ -354,7 +358,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `enable_nodejs_console_module` | `disable_nodejs_console_module` |  | `nodejs_compat` from 2025-09-21 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `enable_nodejs_vm_module` | `disable_nodejs_vm_module` |  | `nodejs_compat` from 2025-10-01 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `enable_nodejs_perf_hooks_module` | `disable_nodejs_perf_hooks_module` |  | `nodejs_compat` from 2026-03-17 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
-| `enable_global_performance_classes` | `disable_global_performance_classes` |  | `nodejs_compat` from 2026-03-17 |  | on | differs (old dates, flags) | `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver`… are always globals (the host's); workerd has them only with the flag (implied by nodejs_compat from 2026-03-17) or `enable_nodejs_perf_hooks_module`. |
+| `enable_global_performance_classes` | `disable_global_performance_classes` |  | `nodejs_compat` from 2026-03-17 |  | on | honoured | By date and flag: with it, or `enable_nodejs_perf_hooks_module` (both implied by nodejs_compat from 2026-03-17), Worker code has `Performance`, `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceResourceTiming`, `PerformanceObserver` and `PerformanceObserverEntryList` (the host's), without both none; `EventCounts`, which workerd never has, is never a global. As every substituted global, by its bare name and through the global object; a site's modules get the bare names only, and `"PerformanceMark" in globalThis` is the realm's. The `performance` object stays the host's whatever the flags: workerd's has only `now()` and `timeOrigin` without them (docs/gaps.md). Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350). Code: `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`, `src/project/worker-globals-flags.ts#hiddenGlobalsOf`, `src/project/workers-global-names.ts#PERFORMANCE_CLASS_NAMES`. |
 | `enable_nodejs_domain_module` | `disable_nodejs_domain_module` |  | `nodejs_compat` from 2025-12-04 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `enable_nodejs_v8_module` | `disable_nodejs_v8_module` |  | `nodejs_compat` from 2026-03-17 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |
 | `enable_nodejs_tty_module` | `disable_nodejs_tty_module` |  | `nodejs_compat` from 2026-03-17 |  | on | differs (old dates, flags) | Under nodejs_compat CellB gives the module whatever this flag: on Node, Node's own (a working one where workerd's is a stub); in Chromium, what CellB's browser bundler resolves for it (node-compat/modules.ts, else webrun-modules' polyfills). |

@@ -136,8 +136,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ways the flags listed as `honoured` in the
   [compatibility matrix](workerd-matrix.md#compatibility-flags): `nodejs_compat` (on from
   2026-08-04, so a new project gets `node:*` without naming it) and what it implies, `nodejs_als`,
-  workerd's `navigator` (`global_navigator`, `enable_navigator_language`), WebSockets'
-  `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
+  workerd's `navigator` (`global_navigator`, `enable_navigator_language`), the global
+  `MessageChannel`, `MessagePort` and Performance classes (`expose_global_message_channel`,
+  `enable_global_performance_classes`), WebSockets' `binaryType`, `deleteAll()` and the alarm,
+  and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
   matrix says, for each, what a Worker can tell and whether a new project can. `warnings`
@@ -159,7 +161,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
   The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
-  where workerd has none (`import-scripts` and `import-scripts-early-on`).
+  where workerd has none (`import-scripts` and `import-scripts-early-on`), and for the classes a
+  project's flags leave out: `globalThis.MessageChannel` and `globalThis.PerformanceMark` on a
+  site are the browser's even where workerd has neither (`compat-global-classes-early`,
+  `-mid` and `-flags`).
+- **`performance` is the host's.** Worker code's `performance` is Node's or the browser's, with
+  its own time origin and all of its methods, whatever the project's flags. workerd's counts from
+  the epoch (`timeOrigin` 0, `now()` as `Date.now()`), has only `now()` and `timeOrigin` without
+  `enable_global_performance_classes` and `enable_nodejs_perf_hooks_module` (both implied by
+  nodejs_compat from 2026-03-17; `mark()`, `measure()`, `getEntries()` and its `EventTarget`
+  come with either), and `nodeTiming`, `eventLoopUtilization()`, `markResourceTiming()` and
+  `timerify()` only with the latter. The Performance classes themselves follow the flags.
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).

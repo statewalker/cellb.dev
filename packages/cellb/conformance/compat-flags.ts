@@ -587,9 +587,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "Read by flag (`webSocketFlagsOf`) for WebSocket (`send()` while CONNECTING throws InvalidStateError; `close()` codes) and for `Response` status texts; its other changes in workerd (events, Web Crypto, and the flags it implies from their dates: `strip_bom_in_read_all_text`, `text_decoder_replace_surrogates`) CellB gives always, as Node and Chromium do.",
   ),
-  expose_global_message_channel: differsAs(
-    "enabled",
-    "`MessageChannel` (CellB's own) and `MessagePort` are always globals; workerd without the flag has neither.",
+  expose_global_message_channel: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/worker-globals-flags.ts#hiddenGlobalsOf",
+      "src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES",
+    ],
+    "By date and flag: with it Worker code has `MessageChannel` (CellB's, whose listeners' exceptions are the Worker's and whose idle ports do not keep a Node host alive) and `MessagePort`, without it (before 2025-08-15, or `no_expose_global_message_channel`) neither. As every substituted global, by its bare name and as `globalThis.MessageChannel`/`self.MessageChannel`; a site's modules get the bare names only, and `\"MessageChannel\" in globalThis` is the realm's. Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350).",
   ),
   enable_nodejs_http_server_modules: NODE_MODULE,
   python_no_global_handlers: PYTHON,
@@ -626,9 +630,13 @@ export const STATUS: Record<string, FlagStatus> = {
   enable_nodejs_console_module: NODE_MODULE,
   enable_nodejs_vm_module: NODE_MODULE,
   enable_nodejs_perf_hooks_module: NODE_MODULE,
-  enable_global_performance_classes: differsAs(
-    "enabled",
-    "`PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver`… are always globals (the host's); workerd has them only with the flag (implied by nodejs_compat from 2026-03-17) or `enable_nodejs_perf_hooks_module`.",
+  enable_global_performance_classes: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/worker-globals-flags.ts#hiddenGlobalsOf",
+      "src/project/workers-global-names.ts#PERFORMANCE_CLASS_NAMES",
+    ],
+    "By date and flag: with it, or `enable_nodejs_perf_hooks_module` (both implied by nodejs_compat from 2026-03-17), Worker code has `Performance`, `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceResourceTiming`, `PerformanceObserver` and `PerformanceObserverEntryList` (the host's), without both none; `EventCounts`, which workerd never has, is never a global. As every substituted global, by its bare name and through the global object; a site's modules get the bare names only, and `\"PerformanceMark\" in globalThis` is the realm's. The `performance` object stays the host's whatever the flags: workerd's has only `now()` and `timeOrigin` without them (docs/gaps.md). Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350).",
   ),
   enable_nodejs_domain_module: NODE_MODULE,
   enable_nodejs_v8_module: NODE_MODULE,

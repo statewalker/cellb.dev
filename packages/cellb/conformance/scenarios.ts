@@ -558,6 +558,25 @@ export const scenarios: Record<string, Scenario> = {
     hostLog: true,
     judge: "workerd-serve",
   },
+  // Which flagged classes are globals, by date and flags (statewalker/cellb.dev#585):
+  // MessageChannel and MessagePort with expose_global_message_channel, the Performance classes
+  // with enable_global_performance_classes (or enable_nodejs_perf_hooks_module), EventCounts never.
+  "compat-global-classes": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-global-classes-early": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-global-classes-mid": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-global-classes-flags": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
   "compat-import-meta": {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",

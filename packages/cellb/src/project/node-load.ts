@@ -55,7 +55,7 @@ import {
   nodeModuleLoader,
   writeStderr,
 } from "./node-project.js";
-import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
+import { hiddenGlobalsOf, workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { workerScope } from "./worker-scope.js";
 import { WorkerdMessageChannel } from "./workerd-message-channel.js";
 import * as workersGlobals from "./workers-globals-module.js";
@@ -282,6 +282,9 @@ async function runBuilt(
     importScripts: workerGlobalsFlagsOf(config).importScripts
       ? workersGlobals.unimplementedImportScripts
       : undefined,
+    // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
+    // and EventCounts, which workerd never has: none, not the realm's.
+    ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,

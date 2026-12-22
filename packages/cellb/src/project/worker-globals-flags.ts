@@ -4,6 +4,7 @@ import {
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
+import { PERFORMANCE_CLASS_NAMES } from "./workers-global-names.js";
 
 /**
  * What a project's compatibility flags make of the globals its Worker code sees, besides those
@@ -24,6 +25,17 @@ export interface WorkerGlobalsFlags {
    * unimplemented `importScripts` (workers-import-scripts.ts), else none.
    */
   importScripts: boolean;
+  /**
+   * `expose_global_message_channel` (on from 2025-08-15): the global scope has `MessageChannel`
+   * and `MessagePort`, else neither.
+   */
+  messageChannel: boolean;
+  /**
+   * `enable_global_performance_classes` or `enable_nodejs_perf_hooks_module` (both implied by
+   * nodejs_compat from 2026-03-17): the global scope has the Performance classes
+   * (`PERFORMANCE_CLASS_NAMES`), else none.
+   */
+  performanceClasses: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
@@ -31,6 +43,8 @@ export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   autoReplyToClose: true,
   udpIngress: true,
   importScripts: false,
+  messageChannel: true,
+  performanceClasses: true,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
@@ -39,7 +53,24 @@ export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags
     autoReplyToClose: webSocketFlagsOf(config).autoReplyToClose,
     udpIngress: socketFlagsOf(config).udpIngress,
     importScripts: !compatibilityFlagOn(config, "no_global_importscripts"),
+    messageChannel: compatibilityFlagOn(config, "expose_global_message_channel"),
+    performanceClasses:
+      compatibilityFlagOn(config, "enable_global_performance_classes") ||
+      compatibilityFlagOn(config, "enable_nodejs_perf_hooks_module"),
   };
+}
+
+/**
+ * The globals `flags` leave out of Worker code's global scope, each undefined, as a host gives
+ * them in `__cellsGlobals` (so the realm's own are not read): `MessageChannel` and `MessagePort`
+ * without `messageChannel`, the Performance classes without `performanceClasses`, and
+ * `EventCounts`, which workerd never has (statewalker/cellb.dev#585).
+ */
+export function hiddenGlobalsOf(flags: WorkerGlobalsFlags): Record<string, undefined> {
+  const names: string[] = ["EventCounts"];
+  if (!flags.messageChannel) names.push("MessageChannel", "MessagePort");
+  if (!flags.performanceClasses) names.push(...PERFORMANCE_CLASS_NAMES);
+  return Object.fromEntries(names.map((n) => [n, undefined]));
 }
 
 /** The source of "cellb:globals-flags" for a bundle with `flags`. */

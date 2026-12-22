@@ -54,7 +54,7 @@ import * as workersModule from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
-import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
+import { hiddenGlobalsOf, workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -466,6 +466,9 @@ async function importWorkerCode(
     importScripts: workerGlobalsFlagsOf(config).importScripts
       ? workersGlobals.unimplementedImportScripts
       : undefined,
+    // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
+    // and EventCounts, which workerd never has: none, not the realm's.
+    ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,
