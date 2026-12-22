@@ -963,7 +963,14 @@ export class ObjectHost {
     )?.webSocket?.peer;
     if (!server || server.hibernatable || !server.accepted) return;
     this.#pinned++;
-    server.addEventListener("close", () => this.#pinned--, { once: true });
+    // It returns nothing: a value would be warned about, as Worker code's (#601).
+    server.addEventListener(
+      "close",
+      () => {
+        this.#pinned--;
+      },
+      { once: true },
+    );
   }
 
   /**

@@ -55,6 +55,7 @@ import {
   nodeModuleLoader,
   writeStderr,
 } from "./node-project.js";
+import { warnThroughInspector } from "./node-runtime-warnings.js";
 import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { workerScope } from "./worker-scope.js";
 import { WorkerdMessageChannel } from "./workerd-message-channel.js";
@@ -256,6 +257,8 @@ async function runBuilt(
     redirectsOf(config),
     webSocketFlagsOf(config).pedanticWpt,
   );
+  // workerd's warnings about the Worker's code go to the process's inspector (#601).
+  warnThroughInspector();
   // The project's listeners' exceptions (spec_compliant_dispatch_exceptions): the Worker's whose
   // event runs now, else this project's (its module's top level).
   const dispatch = workerDispatch({

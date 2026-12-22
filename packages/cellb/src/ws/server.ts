@@ -374,8 +374,9 @@ export class CfWebSocket extends ServerWebSocket {
   }
 
   /** The event handler attributes' values, and the listener each one was registered with. */
-  #handlers: Partial<Record<HandlerType, { value: Handler; listener?: (event: Event) => void }>> =
-    {};
+  #handlers: Partial<
+    Record<HandlerType, { value: Handler; listener?: (event: Event) => unknown }>
+  > = {};
 
   #getHandler(type: HandlerType): Handler {
     return this.#handlers[type]?.value ?? null;
@@ -399,10 +400,14 @@ export class CfWebSocket extends ServerWebSocket {
       slot.value = handler;
       return;
     }
-    const entry: { value: Handler; listener?: (event: Event) => void } = { value: handler };
+    const entry: { value: Handler; listener?: (event: Event) => unknown } = { value: handler };
+    // What it returns is a listener's return value: `true` cancels, another value is warned
+    // about (statewalker/cellb.dev#601).
     entry.listener = (event) => {
       const fn = entry.value;
-      if (typeof fn === "function") (fn as (event: Event) => unknown).call(this, event);
+      return typeof fn === "function"
+        ? (fn as (event: Event) => unknown).call(this, event)
+        : undefined;
     };
     this.#handlers[type] = entry;
     this.addEventListener(type, entry.listener);

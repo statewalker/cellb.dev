@@ -4,6 +4,7 @@ import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
+import { warnThroughInspector } from "../project/node-runtime-warnings.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import {
   Cache,
@@ -36,6 +37,10 @@ process.on("uncaughtException", (e) => console.error("Uncaught", e));
 // workerd lets Worker code assign its globals (Kitesurf's DOM shim sets `navigator` and
 // `location`); this realm's getter-only ones become writable (writable-globals.ts).
 makeGlobalsWritable();
+
+// workerd's warnings about the loaded Worker's code go to this thread's inspector
+// (statewalker/cellb.dev#601).
+warnThroughInspector();
 
 // `import()` in code the loaded Worker builds with `Function` (Kitesurf imports page modules so)
 // names its modules as on workerd, but no bundler saw it: this thread's module hooks resolve such

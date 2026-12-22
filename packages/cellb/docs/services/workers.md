@@ -91,6 +91,10 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   their place among the listeners. The `dispatch-handlers` project checks it against
   `workerd serve` ([Gaps](../gaps.md): a browser's own global attributes, Node's order of
   capturing listeners).
+- A listener that returns a value (an `async` one returns a promise) gets workerd's warning, once
+  per event target: `An event handler returned a promise that will be ignored…`. As workerd says
+  it to its inspector alone, CellB says it to Node's: a DevTools attached to `node --inspect`
+  shows it, and nothing is printed ([Gaps](../gaps.md)).
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as

@@ -402,6 +402,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `on<type>` handler too; and where projects share a realm (Node's process, a browser realm that
   holds several), the global's `on<type>` properties are the realm's global object's, which
   every project there calls.
+- **A listener that returns a value is warned about only on Node, in the inspector.** workerd
+  warns once per event target when a listener returns anything but `undefined` or a boolean
+  (`An event handler returned a promise that will be ignored…`), in its inspector's console and
+  under `workerd --verbose` alone. On Node CellB sends the same warning to the process's
+  inspector (or the thread's of a loaded Worker): a DevTools attached to `node --inspect` shows
+  it, nothing is printed. `cellb serve` has no `--verbose` that prints it, and in a browser
+  nothing is said.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own

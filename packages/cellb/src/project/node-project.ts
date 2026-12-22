@@ -54,6 +54,7 @@ import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
+import { warnThroughInspector } from "./node-runtime-warnings.js";
 import { ownModule } from "./own-module.js";
 import {
   countPrepared,
@@ -818,6 +819,9 @@ export async function loadNodeProject(
   const nodeCompat = hasNodeCompat(config);
   const nodeAls = hasNodeAls(config);
   const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
+  // workerd's warnings about the Worker's code (a listener returning a value) go to the
+  // process's inspector, as workerd's go to its own (statewalker/cellb.dev#601).
+  warnThroughInspector();
   // The Worker's listener exceptions, shared by its bundle's globals and its runtime.
   const dispatch = workerDispatch({
     policy: dispatchExceptionPolicyOf(config),

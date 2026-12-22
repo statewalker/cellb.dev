@@ -53,3 +53,9 @@ the `on<type>` property of any event target, not only the standard handler attri
 called after the capturing ones and before the others, with the global as `this`. On Node every
 listener of an event now sees its `currentTarget` and `eventPhase`, which Node's own EventTarget
 cleared after the first listener.
+
+A listener of Worker code that returns a value (an `async` listener's promise) gets workerd's
+warning, once per event target, in the inspector of the Node process or thread it runs in
+(statewalker/cellb.dev#601): `An event handler returned a promise that will be ignored…`, which
+a DevTools attached to `node --inspect` shows. Nothing is printed, as workerd prints it only
+under `--verbose`. A WebSocket's `on<type>` handler's return value counts as a listener's.

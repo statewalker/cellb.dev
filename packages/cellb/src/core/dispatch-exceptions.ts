@@ -28,6 +28,7 @@
  * on Node, the realm's Worker in a browser), else the bundle's own.
  */
 import { WorkersAbortController, WorkersAbortSignal } from "../ws/workers-abort.js";
+import { logRuntimeWarning } from "./runtime-warnings.js";
 import { reportUncaught } from "./worker-rejections.js";
 
 /** What workerd does with a listener's exception: report it and go on, or let it propagate. */
@@ -369,14 +370,39 @@ const BEING_DISPATCHED = Object.getOwnPropertySymbols(new Event("cellb")).find(
   (s) => s.description === "kIsBeingDispatched",
 );
 
-/** Runs one listener of `event` (`call`) in `frame`: what it throws is the frame's. */
-function invokeListener(frame: Frame, event: Event, call: () => unknown): void {
+/** The realm's own Promise, whatever Worker code puts in its place. */
+const NativePromise = Promise;
+
+/** The targets whose listener returned a value: workerd warns once per EventTarget. */
+const warnedReturn = new WeakSet<object>();
+
+/**
+ * workerd's warning when a listener returns a value other than a boolean (`null` too), which it
+ * ignores (api/basics.c++ dispatchEventImpl: once per target, to the inspector's console;
+ * statewalker/cellb.dev#601).
+ */
+function warnOnReturn(target: object, value: unknown): void {
+  if (warnedReturn.has(target)) return;
+  warnedReturn.add(target);
+  logRuntimeWarning(
+    value instanceof NativePromise
+      ? "An event handler returned a promise that will be ignored. Event handlers should not have a return value and should not be async functions."
+      : `An event handler returned a value of type "${typeof value}" that will be ignored. Event handlers should not have a return value.`,
+  );
+}
+
+/**
+ * Runs one listener of `event` (`call`) at `target` in `frame`: what it throws is the frame's.
+ */
+function invokeListener(frame: Frame, event: Event, target: object, call: () => unknown): void {
   // A listener runs only while the host dispatches the event (Node clears the flag after it).
   if (BEING_DISPATCHED) (event as unknown as Record<symbol, unknown>)[BEING_DISPATCHED] = true;
   depth++;
   try {
+    const value = call();
     // workerd: a listener returning true cancels the event, as preventDefault() does.
-    if (call() === true) event.preventDefault();
+    if (value === true) event.preventDefault();
+    else if (value !== undefined && typeof value !== "boolean") warnOnReturn(target, value);
   } catch (e) {
     frame.caught(e);
   } finally {
@@ -389,7 +415,7 @@ function newWrapper(target: EventTarget, key: string, listener: unknown, once: b
     if (once) forget(target, key, listener, wrapper);
     const frame = frameOf(event, target);
     if (frame.stopped) return undefined;
-    invokeListener(frame, event, () => callListener(listener, this, event));
+    invokeListener(frame, event, target, () => callListener(listener, this, event));
     // Never a promise: Node would turn an async listener's rejection into an uncaught exception.
     return undefined;
   };
@@ -464,7 +490,7 @@ function ensureHandlerSlot(base: Base, target: EventTarget, type: string): void 
     const frame = frameOf(event, target);
     if (frame.stopped) return undefined;
     // workerd calls it with the global as `this`, and the event alone.
-    invokeListener(frame, event, () => fn.call(globalThis, event));
+    invokeListener(frame, event, target, () => fn.call(globalThis, event));
     return undefined;
   });
 }
