@@ -3,16 +3,17 @@
 
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { sahpoolOpener } from "../adapters/wasm-sqlite.js";
-import { loadedCompat } from "../bindings/worker-loader.js";
+import { loadedCompat, type WorkerCode } from "../bindings/worker-loader.js";
 import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "../project/browser-modules.js";
 import * as emailModule from "../project/cloudflare-email.js";
 import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
-import { nodeCompatGlobals } from "../project/compat-flags.js";
+import { nodeCompatGlobals, requestPolicyOf } from "../project/compat-flags.js";
 import { workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
+import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import { routeFunctionImports } from "./function-imports.js";
 import { serveIsolate } from "./isolate.js";
 import { isolatePoolName } from "./pool-name.js";
@@ -79,6 +80,44 @@ Object.assign(globalThis, {
   DOMException: workersGlobals.DOMException,
 });
 
+/**
+ * The loaded code's own date and flags decide the globals a site's modules read, as they decide
+ * those of code sent as modules (below, browser-modules.ts): its `process` and `Buffer` under its
+ * own nodejs_compat_v2, else none; its `Request` and `fetch()` by its own `cache` flags
+ * (statewalker/cellb.dev#350). The site maps those names to this realm's registry (site.ts, the
+ * project's nodejs_compat deciding whether `process` is mapped) or reads them as this realm's
+ * globals; this realm and its registry serve this loaded Worker alone.
+ */
+async function ownSiteGlobals(load: {
+  consoleId: string;
+  compatibilityDate?: string;
+  compatibilityFlags?: string[];
+}): Promise<void> {
+  const compat = loadedCompat(load as unknown as WorkerCode);
+  const g = globalThis as Record<string, any>;
+  const registry = g.__webrunHostRegistry as { set(k: string, v: unknown): void };
+  if (nodeCompatGlobals(compat)) {
+    (await import("../node-compat/install.js")).installNodeGlobals();
+    registry.set("process", g.process);
+    registry.set("Buffer", g.Buffer);
+  } else {
+    registry.set("process", undefined);
+    registry.set("Buffer", undefined);
+  }
+  // Without cache_option_enabled its `Request` is workerd's for its flags (requestClassOf), which
+  // refuses a RequestInit's `cache`, and so is its `fetch()` (reading this realm's at each call,
+  // which a globalOutbound replaces); else the realm's, as for code sent as modules.
+  const policy = requestPolicyOf(compat);
+  if (policy.cacheOption === false) {
+    registry.set("Request", requestClassOf(policy));
+    g.__cellsLoadedOutbound ??= {};
+    g.__cellsLoadedOutbound[load.consoleId] = workersFetch(
+      (input, init) => globalThis.fetch(input, init),
+      policy,
+    );
+  }
+}
+
 // The global console is left alone (the dev server's client logs here too): loaded modules
 // get a console of their own that reports to the host.
 serveIsolate(
@@ -96,6 +135,7 @@ serveIsolate(
       const g = globalThis as Record<string, any>;
       g.__cellsLoadedConsoles ??= {};
       g.__cellsLoadedConsoles[load.consoleId] = own;
+      await ownSiteGlobals(load);
       return (await import(/* @vite-ignore */ load.url)) as Record<string, unknown>;
     }
     const code = {

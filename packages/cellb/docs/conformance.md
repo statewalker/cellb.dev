@@ -162,6 +162,24 @@ the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
 `retain_authorization_on_cross_origin_redirect`) by `workerd serve`, `fetcher-redirects-services`
 (service bindings) by Miniflare.
 
+What a `Request` takes and sends by the project's compatibility flags is judged by `workerd serve`
+([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): `request-flags` (a new
+project), `request-flags-off` (the same date with `no_upper_case_all_http_methods`,
+`cache_no_cache_disabled`, `cache_option_overrides_cache_control`, the experimental
+`cache_reload_enabled` and `no_fetch_iterable_type_support`, without nodejs_compat),
+`request-flags-2025-09`, `request-flags-2025` and `request-flags-early`
+(dates either side of 2025-08-07, 2024-11-11 and 2024-10-14), and `request-flags-early-on` (the
+2024 date with each flag named): the methods taken and refused, the `cache` modes, `request.cache`
+and the `cf` a request keeps, and what a Fetcher's far side reads of a request with a cache mode
+(its headers and `cf`). `request-flags-dated` (2026-12-22, after workerd's release) records
+`redirect: "error"` taken by date and refused by a Fetcher; `request-flags-trace` is pinned
+(`TRACE`, which the host's `Request` refuses). `request-bodies` (a new project), `request-bodies-off` (`no_fetch_iterable_type_support`),
+`request-bodies-2025` and `request-bodies-early-on` (a 2024 date with `fetch_iterable_type_support`
+alone) record how a `Response` and a `Request` read a body of each kind (generators, Arrays, Sets,
+iterators, objects with their own `toString`), what a Fetcher's far side receives, and a redirect
+of such a request. What these cannot record, the global `fetch()` to a server, is in
+`test/p274-request-flags.test.ts` and, in a tab, `e2e-browser/request-flags.spec.ts`.
+
 The Cache API is judged by `workerd serve`
 ([cellb.dev#534](https://github.com/statewalker/cellb.dev/issues/534)): `cache-api` (`put`,
 `match` and `delete` on the default and named caches, what is stored or refused and the errors,

@@ -37,6 +37,7 @@ import { CellsRequest } from "./upgrade.js";
 const HostRequest = globalThis.Request;
 const HostResponse = globalThis.Response;
 const HostHeaders = globalThis.Headers;
+const { has: hostHas, set: hostSet } = HostHeaders.prototype;
 const hostStatusText = Object.getOwnPropertyDescriptor(HostResponse.prototype, "statusText")
   ?.get as (this: Response) => string;
 const hostRedirect = Object.getOwnPropertyDescriptor(HostRequest.prototype, "redirect")?.get as (
@@ -206,6 +207,129 @@ export const redirectModeOf = (req: Request): RequestRedirect =>
   redirectModes.get(req) ?? hostRedirect.call(req);
 
 /**
+ * The `cache` mode of each request that has one (workerd's `cacheMode`: "no-store", "no-cache",
+ * "reload"). The host's Request never gets one: what a mode makes workerd send is sent here
+ * (`addCacheHeaders`, `cfBlobOf`), and a host's own mode would add its own headers.
+ */
+const cacheModes = new WeakMap<Request, RequestCache>();
+
+/**
+ * The `cf` of each request made with one, or from a request that had one: workerd's copy of it
+ * (`CfProperty::deepClone`, a JSON copy). A request that arrived holds the one it came with as
+ * its own property (`withCf`, an incoming request's peer).
+ */
+const cfs = new WeakMap<Request, object>();
+
+/**
+ * The `cf` Worker code reads on `req`: its own (an incoming request's), else its copy (a host copy
+ * of a request, `hostRequest`, keeps the copy's).
+ */
+const cfOf = (req: Request): object | undefined => {
+  const cf = (req as { cf?: unknown }).cf ?? cfs.get(req);
+  return cf !== null && typeof cf === "object" ? cf : undefined;
+};
+
+/** A JSON copy of `value` (workerd's `jsonClone`), as a new object Worker code may change. */
+const jsonCopy = (value: object): object => JSON.parse(JSON.stringify(value)) as object;
+
+/** `value` and everything it holds frozen (workerd freezes the `cf` it parses for a request). */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+
+/** The methods kj knows (kj::HttpMethod), the only ones workerd's Request takes. */
+const KJ_METHODS = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "DELETE",
+  "PATCH",
+  "PURGE",
+  "OPTIONS",
+  "TRACE",
+  "COPY",
+  "LOCK",
+  "MKCOL",
+  "MOVE",
+  "PROPFIND",
+  "PROPPATCH",
+  "SEARCH",
+  "UNLOCK",
+  "ACL",
+  "REPORT",
+  "MKACTIVITY",
+  "CHECKOUT",
+  "MERGE",
+  "MSEARCH",
+  "NOTIFY",
+  "SUBSCRIBE",
+  "UNSUBSCRIBE",
+  "QUERY",
+  "BAN",
+]);
+
+/** The methods the Fetch standard upper-cases, the only ones without `upper_case_all_http_methods`. */
+const STANDARD_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"]);
+
+/** `text` with its ASCII letters upper-cased, as workerd's `toUpper` (no other letter changes). */
+const asciiUpper = (text: string): string => text.replace(/[a-z]+/g, (s) => s.toUpperCase());
+
+/**
+ * workerd's Request reading a method: CONNECT refused in any case; a method kj knows as it is
+ * (`PATCH`), or upper-cased: every one kj knows under `upper_case_all_http_methods`
+ * (`upperCaseAll`), else only the six the Fetch standard names (`get`, not `patch`). Anything else
+ * is refused (`M-SEARCH`, `TRACK`, `foo`), as kj parses no other method.
+ */
+function methodValue(value: unknown, upperCaseAll: boolean): string {
+  const text = String(value);
+  const upper = asciiUpper(text);
+  if (upper !== "CONNECT") {
+    if (KJ_METHODS.has(text)) return text;
+    if (KJ_METHODS.has(upper) && (upperCaseAll || STANDARD_METHODS.has(upper))) return upper;
+  }
+  throw new TypeError(`Invalid HTTP method string: ${text}`);
+}
+
+/**
+ * workerd's check of a request's `cache` (`RequestInitializerDict::validate`): refused without
+ * `cache_option_enabled`; else "no-store", "no-cache" under `cache_no_cache_enabled` and "reload"
+ * under `cache_reload_enabled`, as given (no other case).
+ */
+function cacheValue(value: unknown, policy: RedirectPolicy): RequestCache {
+  if (policy.cacheOption === false)
+    throw new Error("The 'cache' field on 'RequestInitializerDict' is not implemented.");
+  const text = String(value);
+  const taken =
+    text === "no-store" ||
+    (text === "no-cache" && policy.cacheNoCache !== false) ||
+    (text === "reload" && policy.cacheReload === true);
+  if (!taken) throw new TypeError(`Unsupported cache mode: ${text}`);
+  return text as RequestCache;
+}
+
+/**
+ * workerd's check of a request's `cf` (`RequestInitializerDict::validate`): `cacheControl` goes
+ * with neither `cacheTtl` nor a `cache` mode (`cacheGiven`).
+ */
+function checkCf(cf: object | undefined, cacheGiven: boolean): void {
+  const { cacheControl, cacheTtl } = (cf ?? {}) as { cacheControl?: unknown; cacheTtl?: unknown };
+  if (cacheControl === undefined) return;
+  if (cacheTtl !== undefined)
+    throw new TypeError(
+      "The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+    );
+  if (cacheGiven)
+    throw new TypeError(
+      "The 'cacheControl' option on cf cannot be used together with the 'cache' request option. The 'cache' option ('no-store'/'no-cache') maps to cache TTL behavior internally, which conflicts with explicit Cache-Control directives.",
+    );
+}
+
+/**
  * The redirect mode the host's own fetch reads on `req`: an incoming request's, and its copies',
  * is the host's default ("follow"), whatever Worker code reads (`redirectModeOf`).
  */
@@ -243,21 +367,160 @@ function redirectValue(value: unknown, acceptsError: boolean): RequestRedirect {
 }
 
 /**
- * `init` as the host's Request takes it: its headers the bytes a host Request holds, in a host
- * Headers (Worker code wrote them as text: a record, pairs, or a Headers of these classes, which
- * gives text), its `redirect` checked and spelled as workerd's (`redirectValue`). An object that
- * is not a plain one gives its members read one by one, as the host reads a dictionary; a Request
- * its host redirect mode (`hostRedirectOf`: Worker code reads the copy's own, `requestTraits`). A
- * host Headers goes as it is, so an init converted once is not converted again.
+ * Whether `value` is a String object (V8's `IsStringObject`), which workerd takes as its text:
+ * `String.prototype.valueOf` reads only those.
+ */
+function isStringObject(value: object): boolean {
+  try {
+    String.prototype.valueOf.call(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the host and workerd take `body` as it is (Body::Initializer's types before its
+ * iterables): a stream, a buffer, a Blob, FormData, URLSearchParams.
+ */
+const hostBody = (body: object): boolean =>
+  body instanceof ReadableStream ||
+  body instanceof ArrayBuffer ||
+  ArrayBuffer.isView(body) ||
+  body instanceof Blob ||
+  body instanceof FormData ||
+  body instanceof URLSearchParams;
+
+const objectToString = Object.prototype.toString;
+const objectToPrimitive = (Object.prototype as { [Symbol.toPrimitive]?: unknown })[
+  Symbol.toPrimitive
+];
+
+type BodyMembers = {
+  [Symbol.iterator]?: unknown;
+  [Symbol.toPrimitive]?: unknown;
+  toString?: unknown;
+};
+
+/**
+ * The iterator workerd reads a body from (`AsyncGeneratorIgnoringStrings`): the one its
+ * `Symbol.asyncIterator` method (`asyncMethod`) gives, else its `Symbol.iterator`'s, unless
+ * `override` (fetch_iterable_type_support_override_adjustment) takes an object that is not an
+ * Array, with a `toString` or `Symbol.toPrimitive` that is not Object.prototype's, as its text.
+ * None when the method gives no object.
+ */
+function bodyIterator(
+  body: object,
+  asyncMethod: unknown,
+  override: boolean,
+): Iterator<unknown> | AsyncIterator<unknown> | undefined {
+  const members = body as BodyMembers;
+  let method = asyncMethod;
+  if (method === undefined || method === null) {
+    if (
+      override &&
+      !Array.isArray(body) &&
+      (members.toString !== objectToString || members[Symbol.toPrimitive] !== objectToPrimitive)
+    )
+      return undefined;
+    method = members[Symbol.iterator];
+  }
+  if (typeof method !== "function") return undefined;
+  const iterator: unknown = method.call(body);
+  return (typeof iterator === "object" && iterator !== null) || typeof iterator === "function"
+    ? (iterator as Iterator<unknown>)
+    : undefined;
+}
+
+/**
+ * The stream workerd reads an iterable body from (`JsReadableStream::from`): one `next()` per
+ * read, none before the first (a high-water mark of 0); a value that is a promise is awaited, then
+ * enqueued as it is (bytes are what a body's reader takes); cancelling the stream calls the
+ * iterator's `return()` with the reason.
+ */
+function iterableStream(iterator: Iterator<unknown> | AsyncIterator<unknown>): ReadableStream {
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        const next = await iterator.next();
+        if (next.done) controller.close();
+        else controller.enqueue(await next.value);
+      },
+      async cancel(reason) {
+        await iterator.return?.(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/**
+ * A body as workerd's Request and Response read it under the project's flags (`policy`), for the
+ * host: under `fetch_iterable_type_support` an iterable or async iterable is a stream of its
+ * values (`bodyIterator`, `iterableStream`); an object the host would read as an async iterable
+ * (Node does) and workerd does not is its text. Anything else is the host's to read as workerd
+ * reads it: a string, a buffer, a stream, a Blob, FormData or URLSearchParams as it is, another
+ * value as its text (Arrays included, without the flag).
+ */
+export function bodyValue(body: unknown, policy: RedirectPolicy = {}): unknown {
+  if (body === null || (typeof body !== "object" && typeof body !== "function")) return body;
+  if (hostBody(body) || isStringObject(body)) return body;
+  const asyncMethod = (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
+  if (policy.iterableBodies !== false) {
+    const iterator = bodyIterator(body, asyncMethod, policy.iterableOverride !== false);
+    if (iterator) return iterableStream(iterator);
+  }
+  return asyncMethod === undefined || asyncMethod === null ? body : String(body);
+}
+
+/** A RequestInit read as workerd's Request reads it. */
+interface CheckedInit {
+  /** The init as the host's Request takes it. */
+  host: RequestInit | undefined;
+  /** Its `cache`, checked (workerd's `cacheMode`), which the host's Request never gets. */
+  cache?: RequestCache;
+  /** Its `cf`, as given. */
+  cf?: object;
+}
+
+/**
+ * `init` as workerd's Request reads it under the project's flags (`policy`), and as the host's
+ * Request takes it. workerd checks the dictionary first (`RequestInitializerDict::validate`): its
+ * `cache` (`cacheValue`), then its `cf` against it (`checkCf`); then its constructor reads the
+ * method (`methodValue`: the host gets workerd's name for it), the headers and the redirect mode.
+ * The host gets the headers as the bytes a host Request holds, in a host Headers (Worker code
+ * wrote them as text: a record, pairs, or a Headers of these classes, which gives text), the
+ * `redirect` spelled as workerd's (`redirectValue`), and no `cache`. An object that is not a plain
+ * one gives its members read one by one, as the host reads a dictionary; a Request given as the
+ * init is copied unchecked, its host redirect mode (`hostRedirectOf`: Worker code reads the copy's
+ * own, `requestTraits`). A host Headers goes as it is, so an init converted once is not converted
+ * again. The body, read first as workerd's dictionary reads it, is the host's as workerd reads it
+ * (`bodyValue`), with `duplex: "half"` when that is a stream: workerd takes a stream without it,
+ * the host's Request and fetch() (Node's) refuse one.
  */
 export function hostRequestInit(
   init?: RequestInit | null,
-  acceptsRedirectError = false,
-): RequestInit | undefined {
-  if (init === undefined || init === null || typeof init !== "object") return init ?? undefined;
+  policy: RedirectPolicy = {},
+): CheckedInit {
+  if (init === undefined || init === null || typeof init !== "object")
+    return { host: init ?? undefined };
   const proto = Object.getPrototypeOf(init);
   const plain = proto === Object.prototype || proto === null;
   const request = !plain && init instanceof HostRequest;
+  const givenBody = request ? undefined : init.body;
+  const body = givenBody === undefined ? undefined : (bodyValue(givenBody, policy) as BodyInit);
+  const duplex =
+    body instanceof ReadableStream && (init as { duplex?: unknown }).duplex === undefined;
+  const givenCache = request ? undefined : init.cache;
+  const cache = givenCache === undefined ? undefined : cacheValue(givenCache, policy);
+  const givenCf = request ? undefined : (init as { cf?: unknown }).cf;
+  const cf = givenCf !== null && typeof givenCf === "object" ? givenCf : undefined;
+  checkCf(cf, givenCache !== undefined);
+  const givenMethod = request ? undefined : init.method;
+  const method =
+    givenMethod === undefined
+      ? undefined
+      : methodValue(givenMethod, policy.upperCaseMethods !== false);
   const headers = init.headers;
   const bytes = headers === undefined ? undefined : hostHeadersOf(headers);
   const given = request ? undefined : init.redirect;
@@ -265,25 +528,43 @@ export function hostRequestInit(
     ? hostRedirect.call(init as Request)
     : given === undefined
       ? undefined
-      : redirectValue(given, acceptsRedirectError);
-  // The host reads a Request's members through its getters: `redirect` gives Worker code's mode.
-  const same = request ? redirect === redirectModeOf(init as Request) : redirect === given;
-  if (bytes === headers && same) return init;
+      : redirectValue(given, policy.redirectError === true);
+  const checked = { ...(cache && { cache }), ...(cf && { cf }) };
+  // The host reads a Request's members through its getters: `redirect` gives Worker code's mode,
+  // `cache` workerd's.
+  const same = request
+    ? redirect === redirectModeOf(init as Request) && !cacheModes.has(init as Request)
+    : redirect === given &&
+      method === givenMethod &&
+      givenCache === undefined &&
+      body === givenBody &&
+      !duplex;
+  if (bytes === headers && same) return { host: init, ...checked };
   if (plain) {
     const out: RequestInit = { ...init };
+    delete out.cache;
+    if (body !== undefined) out.body = body;
+    if (duplex) (out as { duplex?: string }).duplex = "half";
+    if (method !== undefined) out.method = method;
     if (bytes !== undefined) out.headers = bytes;
     if (redirect !== undefined) out.redirect = redirect;
-    return out;
+    return { host: out, ...checked };
   }
   const dict: Record<string, unknown> = {};
   for (const k of REQUEST_INIT) {
-    if (k === "headers" || k === "redirect") continue;
+    // A Request's body is copied as it is (`givenBody` is read from a dictionary alone).
+    if (k === "headers" || k === "redirect" || k === "cache" || (k === "body" && !request))
+      continue;
     const v = (init as Record<string, unknown>)[k];
     if (v !== undefined) dict[k] = v;
   }
+  if (body !== undefined) dict.body = body;
+  if (duplex || (dict.body instanceof ReadableStream && dict.duplex === undefined))
+    dict.duplex = "half";
+  if (method !== undefined) dict.method = method;
   if (bytes !== undefined) dict.headers = bytes;
   if (redirect !== undefined) dict.redirect = redirect;
-  return dict as RequestInit;
+  return { host: dict as RequestInit, ...checked };
 }
 
 /** Whether a request body is a stream, which a redirect cannot send again (workerd's one-time body). */
@@ -299,41 +580,53 @@ const streamed = (body: unknown): boolean =>
  */
 const rewindable = new WeakSet<Request>();
 
+/** What workerd's Request keeps beside the host's: read from its input and init. */
+interface RequestTraits {
+  mode: RequestRedirect;
+  rewinds: boolean;
+  cache?: RequestCache;
+  cf?: object;
+}
+
 /**
- * The redirect mode and rewindable body a request made from `input` and `init` has, read before
- * the host's constructor takes the input's body: workerd's Request constructor.
+ * The redirect mode, rewindable body, cache mode and `cf` a request made from `input` and `init`
+ * (`checked`: `hostRequestInit`'s reading of it) has, read before the host's constructor takes the
+ * input's body: workerd's Request constructor. A member the init gives replaces the input's; a
+ * Request given as the init replaces them all, as workerd copies one.
  */
 function requestTraits(
   input: RequestInfo | URL,
   init: RequestInit | null | undefined,
-  hostInit: RequestInit | undefined,
-): { mode: RequestRedirect; rewinds: boolean } {
+  checked: CheckedInit,
+): RequestTraits {
   const from = input instanceof HostRequest ? input : undefined;
   const fromMode = (): RequestRedirect => (from ? redirectModeOf(from) : "follow");
   const fromRewinds = (): boolean => !from || from.body === null || rewindable.has(from);
+  const fromCache = from && cacheModes.get(from);
+  const fromCf = from && cfOf(from);
   if (init === undefined || init === null || typeof init !== "object")
-    return { mode: fromMode(), rewinds: fromRewinds() };
+    return { mode: fromMode(), rewinds: fromRewinds(), cache: fromCache, cf: fromCf };
   if (init instanceof HostRequest)
     return {
       mode: redirectModeOf(init),
       rewinds: init.body === null || rewindable.has(init),
+      cache: cacheModes.get(init),
+      cf: cfOf(init),
     };
-  const body = hostInit?.body;
+  const body = checked.host?.body;
   return {
-    mode: hostInit?.redirect ?? fromMode(),
+    mode: checked.host?.redirect ?? fromMode(),
     rewinds: body === undefined ? fromRewinds() : !streamed(body),
+    cache: checked.cache ?? fromCache,
+    cf: checked.cf ?? fromCf,
   };
 }
 
 /**
- * The `cf` a Request was made with, as workerd keeps it (cloned through JSON): what the Cache API
- * reads its `cacheKey` from.
+ * The `cf` of `req` as workerd keeps it (`cfOf`): an incoming request's own, else the JSON copy
+ * of the one it was made with or copied from. What the Cache API reads its `cacheKey` from.
  */
-const requestCfs = new WeakMap<Request, unknown>();
-
-/** The `cf` of `req`: the one it was made with, else its own (an incoming request's). */
-export const requestCf = (req: Request): unknown =>
-  requestCfs.has(req) ? requestCfs.get(req) : (req as { cf?: unknown }).cf;
+export const requestCf = (req: Request): unknown => cfOf(req);
 
 /**
  * `init` with `signal` as its signal, a Request as init read into a dictionary first; `undefined`
@@ -358,45 +651,46 @@ function withSignal(
 
 /**
  * The request Worker code sends with a stub's `fetch(input, init)` (a Durable Object's, a
- * service's): workerd's Request, without a signal a subrequest does not take
- * (ws/request-signal.ts), as workerd's `fetch` drops it.
+ * service's) or its global `fetch()`: workerd's Request of the project's class (`Self`), read by
+ * its flags, without a signal a subrequest does not take (ws/request-signal.ts), as workerd's
+ * `fetch` drops it.
  */
 export function subrequestOf(
   input: RequestInfo | URL,
   init?: RequestInit,
   Self: typeof WorkersRequest = WorkersRequest,
 ): WorkersRequest {
-  const hostInit = hostRequestInit(init, Self.acceptsRedirectError);
-  return new Self(input, withSignal(hostInit, signalFor(input, hostInit, true)));
+  const drop = signalFor(input, init, true) === null;
+  const req = new Self(input, init);
+  return drop ? new Self(req, { signal: null }) : req;
 }
 
 /**
  * workerd's `Request`: its headers are the text Worker code set (kept as UTF-8, as the host
- * holds bytes), and any host Request is one (`instanceof Request`). A copy of an incoming
- * request (`new Request(request)`, `request.clone()`) takes its signal as Worker code reads it,
- * one a subrequest does not take included (ws/request-signal.ts), as workerd's copy keeps it.
+ * holds bytes), and any host Request is one (`instanceof Request`). It reads its init by the
+ * compatibility flags of its class (`policy`: the project's, `requestClassOf`): the methods it
+ * takes, its `cache` modes and redirect modes. Beside the host's, it keeps workerd's redirect
+ * mode, cache mode and `cf` (a copy of the one it was given, or its input's). A copy of an
+ * incoming request (`new Request(request)`, `request.clone()`) takes its signal as Worker code
+ * reads it, one a subrequest does not take included (ws/request-signal.ts), as workerd's copy
+ * keeps it.
  */
 export class WorkersRequest extends CellsRequest {
-  /** `fetch_redirect_error`: `redirect: "error"` is taken (else refused, as workerd does). */
-  static readonly acceptsRedirectError: boolean = false;
+  /** The compatibility flags its constructor reads (`requestClassOf`): a new project's. */
+  static readonly policy: RedirectPolicy = {};
 
   constructor(input: RequestInfo | URL, init?: RequestInit) {
-    const accepts = (new.target as typeof WorkersRequest | undefined)?.acceptsRedirectError;
-    const hostInit = hostRequestInit(init, accepts === true);
-    const { mode, rewinds } = requestTraits(input, init, hostInit);
-    super(input, withSignal(hostInit, signalFor(input, hostInit, false)));
-    if (takesIgnoredSignal(input, hostInit)) ignoreForSubrequests(super.signal);
+    const policy = (new.target as typeof WorkersRequest | undefined)?.policy ?? {};
+    const checked = hostRequestInit(init, policy);
+    const { mode, rewinds, cache, cf } = requestTraits(input, init, checked);
+    // Copied before the host takes the input's body: a failed copy leaves the input usable.
+    const cfCopy = cf && jsonCopy(cf);
+    super(input, withSignal(checked.host, signalFor(input, checked.host, false)));
+    if (takesIgnoredSignal(input, checked.host)) ignoreForSubrequests(super.signal);
     if (mode !== hostRedirect.call(this)) redirectModes.set(this, mode);
     if (rewinds && this.body !== null) rewindable.add(this);
-    // The init's `cf`, else the input Request's, as workerd's constructor takes it.
-    const given = (init as { cf?: unknown } | null | undefined)?.cf;
-    const cf = given ?? (input instanceof HostRequest ? requestCf(input) : undefined);
-    if (cf !== undefined && cf !== null)
-      try {
-        requestCfs.set(this, JSON.parse(JSON.stringify(cf)));
-      } catch {
-        // One that is no JSON is not a cache key either.
-      }
+    if (cache !== undefined) cacheModes.set(this, cache);
+    if (cfCopy !== undefined) cfs.set(this, cfCopy);
   }
 
   override get headers(): Headers {
@@ -413,12 +707,31 @@ export class WorkersRequest extends CellsRequest {
     return redirectModeOf(this);
   }
 
+  /**
+   * workerd's: the cache mode the request was made with ("no-store", "no-cache", "reload"), else
+   * none (`undefined`), an incoming request's too.
+   */
+  override get cache(): RequestCache {
+    return cacheModes.get(this) as RequestCache;
+  }
+
+  /** workerd's: the request's `cf`, none unless it was made with one (or from a request that had one). */
+  get cf(): object | undefined {
+    return cfs.get(this);
+  }
+
   override clone(): Request {
-    const copy = presentRequest(super.clone());
-    if (requestCfs.has(this)) requestCfs.set(copy, requestCfs.get(this));
+    const copy = super.clone();
+    // The copy is of the same class (the project's), as workerd's.
+    Object.setPrototypeOf(copy, Object.getPrototypeOf(this));
+    presentRequest(copy);
     const mode = redirectModes.get(this);
     if (mode !== undefined) redirectModes.set(copy, mode);
     if (rewindable.has(this)) rewindable.add(copy);
+    const cache = cacheModes.get(this);
+    if (cache !== undefined) cacheModes.set(copy, cache);
+    const cf = cfOf(this);
+    if (cf !== undefined) cfs.set(copy, jsonCopy(cf));
     // workerd's clone keeps the guard of the headers it copies, and the signal.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     if (Object.getOwnPropertyDescriptor(this, "signal")) {
@@ -431,50 +744,7 @@ export class WorkersRequest extends CellsRequest {
 
 /** workerd's `Request` under `fetch_redirect_error`: `redirect: "error"` is taken. */
 export class RedirectErrorWorkersRequest extends WorkersRequest {
-  static override readonly acceptsRedirectError: boolean = true;
-}
-
-/** workerd's `Request` without `cache_option_enabled` (cachelessRequest). */
-export const CachelessWorkersRequest = cachelessRequest(WorkersRequest);
-/** workerd's `Request` under `fetch_redirect_error` without `cache_option_enabled`. */
-export const CachelessRedirectErrorWorkersRequest = cachelessRequest(RedirectErrorWorkersRequest);
-
-/**
- * `Request` as workerd has it without `cache_option_enabled` (before compatibility date
- * 2024-11-11, or with `cache_option_disabled`): a RequestInit's `cache` is refused, as
- * `RequestInitializerDict::validate` refuses it (http.c++).
- */
-export function cachelessRequest<C extends new (...args: any[]) => Request>(Base: C): C {
-  return class Request extends Base {
-    constructor(...args: any[]) {
-      if (givesCache(args[1])) throw new Error(CACHE_FIELD_REFUSAL);
-      super(...args);
-    }
-  };
-}
-
-/** What workerd's `RequestInitializerDict::validate` says of `cache` without the flag. */
-const CACHE_FIELD_REFUSAL = "The 'cache' field on 'RequestInitializerDict' is not implemented.";
-
-/**
- * Whether an init gives `cache` as a RequestInitializerDict: a Request given as the init is
- * none (workerd copies its cache mode), and an undefined `cache` is no field.
- */
-const givesCache = (init: unknown): boolean =>
-  typeof init === "object" &&
-  init !== null &&
-  !(init instanceof HostRequest) &&
-  (init as RequestInit).cache !== undefined;
-
-/**
- * `fetch()` as workerd has it without `cache_option_enabled`: its RequestInit is the same
- * dictionary as `new Request()`'s, so a `cache` in it rejects the call (cachelessRequest).
- */
-export function cachelessFetch(base: typeof fetch): typeof fetch {
-  return ((input: RequestInfo | URL, init?: RequestInit) =>
-    givesCache(init)
-      ? Promise.reject(new Error(CACHE_FIELD_REFUSAL))
-      : base(input, init)) as typeof fetch;
+  static override readonly policy: RedirectPolicy = { redirectError: true };
 }
 
 type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null; encodeBody?: string };
@@ -538,16 +808,21 @@ function hostResponseInit(
 /**
  * workerd's `Response`: its status text and headers hold any text (a status text no control
  * character but a tab), kept as UTF-8, as the host holds bytes; `{ status: 101, webSocket }` as
- * CellsResponse takes it. Any host Response is one (`instanceof Response`).
+ * CellsResponse takes it; its body read by the compatibility flags of its class (`policy`: the
+ * project's, `responseClassOf`). Any host Response is one (`instanceof Response`).
  */
 export class WorkersResponse extends CellsResponse {
   /** `pedantic_wpt`: a status text is the Fetch standard's reason phrase. */
   static readonly pedanticStatusText: boolean = false;
+  /** The compatibility flags its constructor reads (`responseClassOf`): a new project's. */
+  static readonly policy: RedirectPolicy = {};
 
   constructor(body?: BodyInit | null, init?: WorkersResponseInit | Response) {
-    const pedantic = (new.target as typeof WorkersResponse | undefined)?.pedanticStatusText;
-    const host = hostResponseInit(init, pedantic === true);
-    super(body, host.init);
+    const Self = new.target as typeof WorkersResponse | undefined;
+    // The body first: workerd reads its arguments in order.
+    const taken = bodyValue(body, Self?.policy) as BodyInit | null | undefined;
+    const host = hostResponseInit(init, Self?.pedanticStatusText === true);
+    super(taken, host.init);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
     if (host.manual) manualBodies.add(this);
@@ -643,6 +918,38 @@ export class WorkersResponse extends CellsResponse {
 /** workerd's `Response` under `pedantic_wpt`. */
 export class PedanticWorkersResponse extends WorkersResponse {
   static override readonly pedanticStatusText: boolean = true;
+}
+
+/** The flags of `policy` a body is read by, each as a new project's when not given. */
+const bodyPolicy = (policy: RedirectPolicy = {}) => ({
+  iterableBodies: policy.iterableBodies !== false,
+  iterableOverride: policy.iterableOverride !== false,
+});
+
+/** The Response classes made for each `pedantic_wpt` and set of body flags (`responseClassOf`). */
+const responseClasses = new Map<string, typeof WorkersResponse>([
+  [JSON.stringify([false, bodyPolicy()]), WorkersResponse],
+  [JSON.stringify([true, bodyPolicy()]), PedanticWorkersResponse],
+]);
+
+/**
+ * The project's `Response` (the class of its global): workerd's, reading the project's flags: the
+ * bodies it reads as iterables (`policy`: `fetch_iterable_type_support` and its override
+ * adjustment) and its status texts (`pedantic`: `pedantic_wpt`). One class per set of flags, made
+ * once.
+ */
+export function responseClassOf(policy?: RedirectPolicy, pedantic = false): typeof WorkersResponse {
+  const flags = bodyPolicy(policy);
+  const key = JSON.stringify([pedantic, flags]);
+  let Self = responseClasses.get(key);
+  if (!Self) {
+    const Base = pedantic ? PedanticWorkersResponse : WorkersResponse;
+    Self = class ProjectWorkersResponse extends Base {
+      static override readonly policy: RedirectPolicy = flags;
+    };
+    responseClasses.set(key, Self);
+  }
+  return Self;
 }
 
 // A response the host made (a `fetch()` result) has no WebSocket of its own: null, as on workerd.
@@ -884,7 +1191,7 @@ function crossedInPlace(res: Response, text: string, url?: string, redirected = 
 export function rpcCopy<T extends Request | Response>(v: T): T {
   if (v instanceof HostRequest) {
     if (!isImmutableHeaders(v.headers)) return v;
-    const copy = new WorkersRequest(v);
+    const copy: Request = new WorkersRequest(v);
     const cf = Object.getOwnPropertyDescriptor(v, "cf");
     if (cf) Object.defineProperty(copy, "cf", cf);
     return copy as T;
@@ -899,7 +1206,8 @@ export function rpcCopy<T extends Request | Response>(v: T): T {
 
 /**
  * `req` as the host holds it, for a transport: the request itself unless its headers present
- * text beyond ASCII, else a host Request with their bytes, its body moved to it.
+ * text beyond ASCII, else a host Request with their bytes, its body moved to it, and the cache
+ * mode and `cf` workerd's Request keeps (a Fetcher reads them).
  */
 export function hostRequest(req: Request): Request {
   const headers = req.headers;
@@ -909,6 +1217,10 @@ export function hostRequest(req: Request): Request {
     const d = Object.getOwnPropertyDescriptor(req, k);
     if (d) Object.defineProperty(out, k, d);
   }
+  const cache = cacheModes.get(req);
+  if (cache !== undefined) cacheModes.set(out, cache);
+  const cf = cfs.get(req);
+  if (cf !== undefined) cfs.set(out, cf);
   return out;
 }
 
@@ -924,7 +1236,10 @@ export function crossingFetch(
     fetchThrough(input, init, (req) => base(hostRequest(req)), policy)) as typeof fetch;
 }
 
-/** The compatibility flags workerd's Fetcher reads when it follows a redirect. */
+/**
+ * The compatibility flags workerd's Request and its Fetchers read: how a redirect is followed, and
+ * what a request takes and sends (statewalker/cellb.dev#274). Each defaults to a new project's.
+ */
 export interface RedirectPolicy {
   /** `fetch_redirect_error`: `redirect: "error"` is taken, and refuses every redirect status. */
   readonly redirectError?: boolean;
@@ -933,6 +1248,36 @@ export interface RedirectPolicy {
    * redirect to another origin drops `Authorization`. Default: on.
    */
   readonly stripAuthorization?: boolean;
+  /**
+   * `upper_case_all_http_methods` (on from 2024-10-14): every method kj knows is taken in any
+   * case, upper-cased (`patch`); else only the Fetch standard's six are. Default: on.
+   */
+  readonly upperCaseMethods?: boolean;
+  /** `cache_option_enabled` (on from 2024-11-11): a request takes `cache`. Default: on. */
+  readonly cacheOption?: boolean;
+  /**
+   * `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07): it takes
+   * `cache: "no-cache"`. Default: on.
+   */
+  readonly cacheNoCache?: boolean;
+  /** `cache_reload_enabled` (experimental): it takes `cache: "reload"`. Default: off. */
+  readonly cacheReload?: boolean;
+  /**
+   * `cache_option_preserves_cache_control` (on from 2026-11-17): a cache mode leaves the `cf` a
+   * Fetcher sends without `cacheControl`; else "no-store" and "no-cache" set it. Default: on.
+   */
+  readonly cacheControlPreserved?: boolean;
+  /**
+   * `fetch_iterable_type_support` (on from 2026-02-19): a body may be an iterable or an async
+   * iterable, read as a stream of its values; else such an object is its text. Default: on.
+   */
+  readonly iterableBodies?: boolean;
+  /**
+   * `fetch_iterable_type_support_override_adjustment` (implied by `fetch_iterable_type_support`
+   * from 2026-01-15): an iterable that is not an Array, with its own `toString` or
+   * `Symbol.toPrimitive`, is its text, unless it is async iterable. Default: on.
+   */
+  readonly iterableOverride?: boolean;
 }
 
 /**
@@ -957,12 +1302,61 @@ export function redirectPolicyOf(
   };
 }
 
-/** The project's `Request`: workerd's, taking `redirect: "error"` under `fetch_redirect_error`. */
-export const requestClassOf = (policy?: RedirectPolicy): typeof WorkersRequest =>
-  policy?.redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+/** The flags of `policy` a Request's constructor reads, each as a new project's when not given. */
+const constructorPolicy = (policy: RedirectPolicy = {}) => ({
+  redirectError: policy.redirectError === true,
+  upperCaseMethods: policy.upperCaseMethods !== false,
+  cacheOption: policy.cacheOption !== false,
+  cacheNoCache: policy.cacheNoCache !== false,
+  cacheReload: policy.cacheReload === true,
+  ...bodyPolicy(policy),
+});
+
+/** The Request classes made for each set of the constructor's flags (`requestClassOf`). */
+const requestClasses = new Map<string, typeof WorkersRequest>([
+  [JSON.stringify(constructorPolicy()), WorkersRequest],
+  [JSON.stringify(constructorPolicy({ redirectError: true })), RedirectErrorWorkersRequest],
+]);
+
+/**
+ * `Self` as workerd's Request without `cache_option_enabled`, which declares no `cache`: its
+ * prototype hides the getter (WorkersRequest's and the host's), so `"cache" in request` is false.
+ * The prototype it reads through stands for WorkersRequest's, which stays its prototype.
+ */
+function withoutCache(Self: typeof WorkersRequest): void {
+  const hidden = new Proxy(WorkersRequest.prototype, {
+    has: (target, key) => key !== "cache" && Reflect.has(target, key),
+    get: (target, key, receiver) =>
+      key === "cache" ? undefined : Reflect.get(target, key, receiver),
+    getPrototypeOf: (target) => target,
+  });
+  Object.setPrototypeOf(Self.prototype, hidden);
+}
+
+/**
+ * The project's `Request` (the class of its global, its Fetchers' and its `fetch()`'s requests):
+ * workerd's, reading the project's flags (`policy`): its methods (`upper_case_all_http_methods`),
+ * `cache` modes (`cache_option_enabled`, `cache_no_cache_enabled`, `cache_reload_enabled`) and
+ * `redirect: "error"` (`fetch_redirect_error`). One class per set of flags, made once.
+ */
+export function requestClassOf(policy?: RedirectPolicy): typeof WorkersRequest {
+  const flags = constructorPolicy(policy);
+  const key = JSON.stringify(flags);
+  let Self = requestClasses.get(key);
+  if (!Self) {
+    Self = class ProjectWorkersRequest extends WorkersRequest {
+      static override readonly policy: RedirectPolicy = flags;
+    };
+    if (!flags.cacheOption) withoutCache(Self);
+    requestClasses.set(key, Self);
+  }
+  return Self;
+}
 
 /** The statuses a Fetcher follows (workerd's `isRedirectStatusCode`), and how many times. */
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+/** workerd's refusal of a redirect answered to a request whose redirect mode is "error". */
+const REDIRECT_REFUSED = 'Received a redirect response with redirect mode set to "error".';
 const MAX_REDIRECT_COUNT = 20;
 
 const ONE_TIME_BODY =
@@ -1017,6 +1411,75 @@ function withCf(req: Request, cf: unknown): Request {
 }
 
 /**
+ * Adds the headers workerd sends for a request of cache mode `mode` (`prepareFetchRequest`):
+ * `Cache-Control` and `Pragma` "no-cache", each unless the request has its own. Through the
+ * host's methods: Worker code's guard of the headers does not apply.
+ */
+function addCacheHeaders(headers: Headers, mode: RequestCache | undefined): void {
+  if (mode === undefined) return;
+  for (const name of ["cache-control", "pragma"])
+    if (!hostHas.call(headers, name)) hostSet.call(headers, name, "no-cache");
+}
+
+/**
+ * The `cf` workerd sends with `req` (`Request::serializeCfBlobJson`), as JSON, none for a request
+ * without `cf` or cache mode. A cache mode adds what it means to a copy: "no-store" `cacheTtl` -1
+ * (refusing another one) and `cacheLevel` "bypass", "reload" `cacheLevel` "bypass", "no-cache"
+ * `cacheForceRevalidate`; and, without `cache_option_preserves_cache_control`, `cacheControl`
+ * "no-store" or "no-cache" unless the `cf` has one. Without a cache mode, a `cacheTtl` without
+ * `cacheControl` gives one: "no-store" for -1, `max-age=<ttl>` for an integer.
+ */
+function cfBlobOf(
+  cf: object | undefined,
+  mode: RequestCache | undefined,
+  policy: RedirectPolicy,
+): string | undefined {
+  const given = cf as Record<string, unknown> | undefined;
+  if (mode === undefined && !(given && !("cacheControl" in given) && given.cacheTtl !== undefined))
+    return given && JSON.stringify(given);
+  const out = (given ? jsonCopy(given) : {}) as Record<string, unknown>;
+  if (mode === "no-store") {
+    if (!("cacheTtl" in out)) out.cacheTtl = -1;
+    else if (out.cacheTtl !== -1)
+      throw new TypeError(
+        `CacheTtl: ${String(out.cacheTtl)}, is not compatible with cache: no-store header.`,
+      );
+  }
+  if (mode === "no-store" || mode === "reload") out.cacheLevel = "bypass";
+  if (mode === "no-cache") out.cacheForceRevalidate = true;
+  if (!("cacheControl" in out)) {
+    if (mode !== undefined) {
+      if (policy.cacheControlPreserved === false && mode !== "reload") out.cacheControl = mode;
+    } else if ("cacheTtl" in out) {
+      const ttl = out.cacheTtl;
+      if (ttl === -1) out.cacheControl = "no-store";
+      else if (typeof ttl === "number" && (ttl | 0) === ttl && !Object.is(ttl, -0))
+        out.cacheControl = `max-age=${ttl}`;
+    }
+  }
+  return JSON.stringify(out);
+}
+
+/**
+ * `req` as a Fetcher's far side reads it: an incoming request (`incomingRequest`), with the
+ * headers its cache mode adds (`mode`), and the `cf` it is sent with (`blob`, parsed and frozen,
+ * as workerd parses it), no cache mode or `cf` of its own.
+ */
+function farRequest(
+  req: Request,
+  mode: RequestCache | undefined,
+  blob: string | undefined,
+): Request {
+  addCacheHeaders(req.headers, mode);
+  cacheModes.delete(req);
+  cfs.delete(req);
+  return withCf(
+    incomingRequest(req),
+    blob === undefined ? undefined : deepFreeze(JSON.parse(blob)),
+  );
+}
+
+/**
  * Worker code's `fetch()` through a Fetcher (`ctx.exports`, a service binding, a Durable Object's
  * stub, the assets binding, the Worker Loader's entrypoints): workerd's `fetchImplNoOutputLock`
  * over `send`, which delivers one request to the far side. The request is workerd's Request,
@@ -1035,11 +1498,14 @@ export async function fetchThrough(
   send: (req: Request) => Promise<Response>,
   policy: RedirectPolicy = {},
 ): Promise<Response> {
-  const Self = policy.redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+  const Self = requestClassOf(policy);
   // The first request is a subrequest: a signal a subrequest does not take stays behind
   // (ws/request-signal.ts).
   let req: Request = subrequestOf(input as RequestInfo, init, Self);
-  const cf = (init as { cf?: unknown } | undefined)?.cf ?? (input as { cf?: unknown }).cf;
+  // What its cache mode makes workerd send (`addCacheHeaders`), and the `cf` the far side reads,
+  // each time (`cfBlobOf`, which refuses a `cacheTtl` the mode cannot go with).
+  const cacheMode = cacheModes.get(req);
+  const cf = cfBlobOf(cfOf(req), cacheMode, policy);
   const mode = redirectModeOf(req);
   const urls = [req.url];
   // The far side reads the URL without its fragment.
@@ -1053,13 +1519,13 @@ export async function fetchThrough(
     for (;;) {
       // The caller's signal cancels nothing: an aborted caller still gets the answer, as from a
       // stub's fetch() without a redirect (cells-link.ts).
-      const res = await send(withCf(incomingRequest(req), cf));
+      const res = await send(farRequest(req, cacheMode, cf));
       const status = res.status;
       if (!REDIRECT_STATUSES.has(status) || mode === "manual")
         return crossedResponse(res, urls.at(-1), urls.length > 1, req.method);
       if (mode === "error") {
         res.body?.cancel().catch(() => {});
-        throw new TypeError('Received a redirect response with redirect mode set to "error".');
+        throw new TypeError(REDIRECT_REFUSED);
       }
       // An empty Location is none: workerd's headers drop it.
       const location = hostGet(res.headers, "location");
@@ -1091,7 +1557,6 @@ export async function fetchThrough(
         headers,
         body,
         signal,
-        cache: req.cache,
         redirect: "manual",
       });
     }
@@ -1101,26 +1566,66 @@ export async function fetchThrough(
 }
 
 /**
- * Worker code's `fetch()` over `base` (the host's, or a Fetcher's): headers of any text sent as
- * their UTF-8, `redirect` checked as workerd's Request checks it (the project's `policy`), and
- * the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads one).
- * Wrapping twice changes nothing.
+ * The mark of a fetch to the host's network (core/network.ts's `guardedFetch`, which sets this
+ * registered symbol): it takes the host's RequestInit, so a request's cache mode goes to it as the
+ * host's "no-store", for which Node's fetch and a browser's add workerd's headers themselves
+ * (`Cache-Control` and `Pragma` "no-cache", each unless the request has its own), a browser
+ * without the CORS preflight the same headers set on the request would need cross-origin.
  */
-export function workersFetch(base: typeof fetch, policy?: RedirectPolicy): typeof fetch {
-  const acceptsRedirectError = policy?.redirectError === true;
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const hostInit = hostRequestInit(init, acceptsRedirectError);
-    return presentResponse(
-      receivedLength(
-        await base(
-          input instanceof HostRequest ? hostRequest(input) : input,
-          withSignal(hostInit, signalFor(input, hostInit, true)),
+export const HOST_NETWORK_FETCH: unique symbol = Symbol.for("cellb.hostNetworkFetch") as never;
+
+/** The mark of `workersFetch`'s fetch: it reads a request's cache mode itself. */
+const WORKERS_FETCH = Symbol("cellb.workersFetch");
+
+type MarkedFetch = typeof fetch & { [HOST_NETWORK_FETCH]?: boolean; [WORKERS_FETCH]?: boolean };
+
+/**
+ * Worker code's `fetch()` over `base` (the host's, or a Fetcher's): the request read as workerd's
+ * Request reads it under the project's flags (`policy`: its method, `cache`, `cf` and `redirect`,
+ * refused with workerd's errors before anything is sent), headers of any text sent as their UTF-8,
+ * and the response presented as workerd's (its reason phrase "" unless ASCII, as workerd reads
+ * one). A request with a cache mode goes with the headers workerd adds for it, its `cf` checked
+ * against the mode: to the host's network (`HOST_NETWORK_FETCH`) as the host's "no-store", which
+ * adds them; to another `workersFetch` with the mode, which it reads; to anything else (a
+ * Fetcher, a host's own fetch) on the request, the mode kept for a Fetcher's `cf`. The host's
+ * own "no-cache" would add others (`max-age=0`). A request whose redirect mode is "error" is sent
+ * as "manual", and a redirect answered to it is refused with workerd's error (the host's own
+ * would be its "fetch failed"). Wrapping twice changes nothing.
+ */
+export function workersFetch(base: typeof fetch, policy: RedirectPolicy = {}): typeof fetch {
+  const Self = requestClassOf(policy);
+  const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
+  const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const from = input instanceof HostRequest ? input : undefined;
+    const checked = hostRequestInit(init, policy);
+    const { mode, cache } = requestTraits(input, init, checked);
+    if (cache === undefined && mode !== "error")
+      return presentResponse(
+        receivedLength(
+          await base(
+            from ? hostRequest(from) : input,
+            withSignal(checked.host, signalFor(input, checked.host, true)),
+          ),
         ),
-      ),
-      WorkersResponse,
-      true,
-    );
-  }) as typeof fetch;
+        WorkersResponse,
+        true,
+      );
+    // workerd's Request, as its fetch() sends it: without a signal a subrequest does not take.
+    const req = subrequestOf(input as RequestInfo, init, Self);
+    cfBlobOf(cfOf(req), cache, policy);
+    if (!network && !nested) addCacheHeaders(req.headers, cache);
+    const hostInit: RequestInit = {};
+    if (network && cache !== undefined) hostInit.cache = "no-store";
+    if (mode === "error") hostInit.redirect = "manual";
+    const res = await base(nested ? req : hostRequest(req), hostInit);
+    if (mode === "error" && (REDIRECT_STATUSES.has(res.status) || res.type === "opaqueredirect")) {
+      res.body?.cancel().catch(() => {});
+      throw new TypeError(REDIRECT_REFUSED);
+    }
+    return presentResponse(receivedLength(res), WorkersResponse, true);
+  }) as MarkedFetch;
+  return Object.defineProperty(fetch, WORKERS_FETCH, { value: true });
 }
 
 /**

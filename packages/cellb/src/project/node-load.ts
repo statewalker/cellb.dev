@@ -66,7 +66,6 @@ import {
   createProjectRuntime,
   dispatchExceptionPolicyOf,
   enhancedErrorSerialization,
-  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -75,7 +74,6 @@ import {
   populatesProcessEnv,
   processEnvOf,
   redirectsOf,
-  requestGlobalOf,
   socketFlagsOf,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -248,9 +246,15 @@ async function runBuilt(
   g.__cellsProjectScope = scope;
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = nodeWorkerNetwork(host.network); // connect()
   (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
-  const fetch = fetchGlobalOf(
-    workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
-    config,
+  const fetch = workersFetch(
+    host.workerFetch ?? nodeWorkerFetch(host.network),
+    redirectsOf(config),
+  );
+  // workerd's Response, reading the project's flags: bodies (iterables), status texts
+  // (`pedantic_wpt`).
+  const Response = workersGlobals.responseClassOf(
+    redirectsOf(config),
+    webSocketFlagsOf(config).pedanticWpt,
   );
   // The project's listeners' exceptions (spec_compliant_dispatch_exceptions): the Worker's whose
   // event runs now, else this project's (its module's top level).
@@ -258,18 +262,15 @@ async function runBuilt(
     policy: dispatchExceptionPolicyOf(config),
     name: config.name ?? "worker",
   });
-  const Response = webSocketFlagsOf(config).pedanticWpt
-    ? workersGlobals.PedanticWorkersResponse
-    : workersGlobals.WorkersResponse;
   g.__cellsGlobals = {
     ...workersGlobals,
     ...workerEventGlobals(() => currentWorkerDispatch() ?? dispatch, {
       MessageChannel: WorkerdMessageChannel,
     }),
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`; without
-    // cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
-    Request: requestGlobalOf(workersGlobals, config),
+    // workerd's Request, reading the project's flags: methods, `cache` modes (the field refused
+    // without cache_option_enabled), `redirect: "error"`, bodies (iterables).
+    Request: workersGlobals.requestClassOf(redirectsOf(config)),
     // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
     structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response,

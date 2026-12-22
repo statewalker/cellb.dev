@@ -1,0 +1,9 @@
+{
+  // A new project: no flags, the pinned workerd's date. Every method kj knows taken in any case
+  // (upper_case_all_http_methods), `cache: "no-store"` and `"no-cache"` taken, `"reload"` refused,
+  // the cache option leaving `cf.cacheControl` alone (cache_option_preserves_cache_control): all by
+  // date (statewalker/cellb.dev#274).
+  "name": "request-flags",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

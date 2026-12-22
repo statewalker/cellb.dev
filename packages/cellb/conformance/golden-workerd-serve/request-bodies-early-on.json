@@ -1,0 +1,119 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /bodies",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "asyncGenerator": {
+          "response": "Hello World!",
+          "type": null,
+          "request": "Hello World!",
+          "sent": "POST Hello World!"
+        },
+        "syncGenerator": {
+          "response": "sync promised",
+          "type": null,
+          "request": "sync promised",
+          "sent": "POST sync promised"
+        },
+        "array": {
+          "response": "Hello World!",
+          "type": null,
+          "request": "Hello World!",
+          "sent": "POST Hello World!"
+        },
+        "emptyArray": {
+          "response": "",
+          "type": null,
+          "request": "",
+          "sent": "POST "
+        },
+        "set": {
+          "response": "set",
+          "type": null,
+          "request": "set",
+          "sent": "POST set"
+        },
+        "emptyMap": {
+          "response": "",
+          "type": null,
+          "request": "",
+          "sent": "POST "
+        },
+        "iterator": {
+          "response": "iterator",
+          "type": null,
+          "request": "iterator",
+          "sent": "POST iterator"
+        },
+        "asyncIterator": {
+          "response": "async iterator",
+          "type": null,
+          "request": "async iterator",
+          "sent": "POST async iterator"
+        },
+        "toString": {
+          "response": "ignored",
+          "type": null,
+          "request": "ignored",
+          "sent": "POST ignored"
+        },
+        "classToString": {
+          "response": "ignored",
+          "type": null,
+          "request": "ignored",
+          "sent": "POST ignored"
+        },
+        "inherited": {
+          "response": "ignored",
+          "type": null,
+          "request": "ignored",
+          "sent": "POST ignored"
+        },
+        "toPrimitive": {
+          "response": "ignored",
+          "type": null,
+          "request": "ignored",
+          "sent": "POST ignored"
+        },
+        "asyncWithToString": {
+          "response": "async wins",
+          "type": null,
+          "request": "async wins",
+          "sent": "POST async wins"
+        },
+        "arrayWithToString": {
+          "response": "array wins",
+          "type": null,
+          "request": "array wins",
+          "sent": "POST array wins"
+        },
+        "boxedString": {
+          "response": "boxed",
+          "type": "text/plain;charset=UTF-8",
+          "request": "boxed",
+          "sent": "POST boxed"
+        },
+        "object": {
+          "response": "[object Object]",
+          "type": "text/plain;charset=UTF-8",
+          "request": "[object Object]",
+          "sent": "POST [object Object]"
+        },
+        "string": {
+          "response": "plain",
+          "type": "text/plain;charset=UTF-8",
+          "request": "plain",
+          "sent": "POST plain"
+        },
+        "redirected": {
+          "generator": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
+          "array": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer."
+        },
+        "chunks": ["bytes 5", "bytes 8", "done"]
+      }
+    }
+  ]
+}

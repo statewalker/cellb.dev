@@ -1,0 +1,232 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /methods",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": {
+          "7": "TypeError: Invalid HTTP method string: 7",
+          "get": "GET",
+          "Get": "GET",
+          "POST": "POST",
+          "put": "PUT",
+          "delete": "DELETE",
+          "head": "HEAD",
+          "options": "OPTIONS",
+          "patch": "TypeError: Invalid HTTP method string: patch",
+          "Patch": "TypeError: Invalid HTTP method string: Patch",
+          "PATCH": "PATCH",
+          "purge": "TypeError: Invalid HTTP method string: purge",
+          "propfind": "TypeError: Invalid HTTP method string: propfind",
+          "PROPPATCH": "PROPPATCH",
+          "msearch": "TypeError: Invalid HTTP method string: msearch",
+          "M-SEARCH": "TypeError: Invalid HTTP method string: M-SEARCH",
+          "query": "TypeError: Invalid HTTP method string: query",
+          "ban": "TypeError: Invalid HTTP method string: ban",
+          "acl": "TypeError: Invalid HTTP method string: acl",
+          "notify": "TypeError: Invalid HTTP method string: notify",
+          "unsubscribe": "TypeError: Invalid HTTP method string: unsubscribe",
+          "Search": "TypeError: Invalid HTTP method string: Search",
+          "mkcol": "TypeError: Invalid HTTP method string: mkcol",
+          "track": "TypeError: Invalid HTTP method string: track",
+          "connect": "TypeError: Invalid HTTP method string: connect",
+          "CONNECT": "TypeError: Invalid HTTP method string: CONNECT",
+          "Connect": "TypeError: Invalid HTTP method string: Connect",
+          "foo": "TypeError: Invalid HTTP method string: foo",
+          "FOO": "TypeError: Invalid HTTP method string: FOO",
+          "pätch": "TypeError: Invalid HTTP method string: pätch",
+          "ſearch": "TypeError: Invalid HTTP method string: ſearch",
+          "": "TypeError: Invalid HTTP method string: ",
+          " GET": "TypeError: Invalid HTTP method string:  GET",
+          "null": "TypeError: Invalid HTTP method string: null"
+        },
+        "absent": "GET",
+        "copied": "PATCH",
+        "replaced": "DELETE",
+        "asInit": "PATCH",
+        "fetch": "rejected TypeError: Invalid HTTP method string: foo",
+        "fetchConnect": "rejected TypeError: Invalid HTTP method string: connect",
+        "sent": "TypeError: Invalid HTTP method string: patch",
+        "sentPurge": {
+          "method": "PURGE",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        }
+      }
+    },
+    {
+      "request": "GET /cache",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "prototype": false,
+        "instance": false,
+        "none": "<undefined>",
+        "absent": "<undefined>",
+        "modes": {
+          "no-store": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "no-cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "reload": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "default": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "force-cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "only-if-cached": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "NO-STORE": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "bogus": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "null": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented."
+        },
+        "copied": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "cloned": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "replaced": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "asInit": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "beforeMethod": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "cacheControl": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "cacheControlTtl": "TypeError: The 'cacheControl' and 'cacheTtl' options on cf are mutually exclusive. Use 'cacheControl' for explicit Cache-Control header directives, or 'cacheTtl' for a simplified TTL, but not both.",
+        "fetch": "rejected Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "fetchTtl": "rejected Error: The 'cache' field on 'RequestInitializerDict' is not implemented."
+      }
+    },
+    {
+      "request": "GET /cache-sent",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "no-store": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "no-store with headers": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "no-cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "no-cache with headers": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "reload": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "reload with headers": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "request": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "cacheTtl": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "noStoreTtl": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+        "noCacheTtl": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented."
+      }
+    },
+    {
+      "request": "GET /cf",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "none": "<undefined>",
+        "given": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "same": false,
+        "frozen": false,
+        "cloned": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "clonedSame": false,
+        "copied": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "replaced": {
+          "c": 3
+        },
+        "kept": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "asInit": {
+          "a": 1,
+          "nested": {
+            "b": [2]
+          }
+        },
+        "sent": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "a": 1,
+            "nested": {
+              "b": [2]
+            }
+          },
+          "frozen": true
+        },
+        "sentRequest": {
+          "method": "POST",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "a": 1,
+            "nested": {
+              "b": [2]
+            }
+          },
+          "frozen": true
+        },
+        "sentTtl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": 5,
+            "cacheControl": "max-age=5"
+          },
+          "frozen": true
+        },
+        "sentTtlFraction": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": 2.5
+          },
+          "frozen": true
+        },
+        "sentNoStoreTtl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheTtl": -1,
+            "cacheControl": "no-store"
+          },
+          "frozen": true
+        },
+        "sentCacheControl": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": {
+            "cacheControl": "max-age=9"
+          },
+          "frozen": true
+        },
+        "sentNone": {
+          "method": "GET",
+          "cacheControl": null,
+          "pragma": null,
+          "cache": "<undefined>",
+          "cf": null,
+          "frozen": true
+        }
+      }
+    }
+  ]
+}

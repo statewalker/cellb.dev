@@ -31,18 +31,12 @@ import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import {
-  cachelessFetch,
-  type RedirectPolicy,
-  redirectPolicyOf,
-  sentResponse,
-  workersFetch,
-} from "../ws/workers-fetch.js";
+import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   bindsAsyncLocalStorageSnapshot,
-  cacheOptionEnabled,
   enhancedErrorSerialization,
+  requestPolicyOf,
 } from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
@@ -71,6 +65,7 @@ export {
   NODE_COMPAT_GLOBALS,
   nodeCompatGlobals,
   nodeCompatModules,
+  requestPolicyOf,
 } from "./compat-flags.js";
 
 /** The subset of wrangler.json(c) that celld deploys (and cellb reads). */
@@ -1385,42 +1380,11 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 }
 
 /**
- * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
- * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`).
+ * The compatibility flags a project's `Request`, `Response`, `fetch()` and Fetchers read
+ * (`requestPolicyOf`): redirects (`fetch_redirect_error`,
+ * `strip_authorization_on_cross_origin_redirect`), methods, cache modes and bodies.
  */
-export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
-  redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
-
-/** The four `Request` classes a project's global `Request` is chosen from (workers-globals.ts). */
-export interface WorkersRequestClasses<T> {
-  WorkersRequest: T;
-  RedirectErrorWorkersRequest: T;
-  CachelessWorkersRequest: T;
-  CachelessRedirectErrorWorkersRequest: T;
-}
-
-/**
- * workerd's `Request` for a project: it takes `redirect: "error"` under `fetch_redirect_error`
- * (redirectsOf), and refuses a `RequestInit`'s `cache` without `cache_option_enabled`.
- */
-export function requestGlobalOf<T>(classes: WorkersRequestClasses<T>, config: WranglerConfig): T {
-  const cache = cacheOptionEnabled(config);
-  return redirectsOf(config).redirectError
-    ? cache
-      ? classes.RedirectErrorWorkersRequest
-      : classes.CachelessRedirectErrorWorkersRequest
-    : cache
-      ? classes.WorkersRequest
-      : classes.CachelessWorkersRequest;
-}
-
-/**
- * A project's global `fetch()` as workerd's: without `cache_option_enabled` a RequestInit's
- * `cache` is refused, as its `Request` refuses it (requestGlobalOf).
- */
-export function fetchGlobalOf(fetch: typeof globalThis.fetch, config: WranglerConfig) {
-  return cacheOptionEnabled(config) ? fetch : cachelessFetch(fetch);
-}
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy => requestPolicyOf(config);
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`

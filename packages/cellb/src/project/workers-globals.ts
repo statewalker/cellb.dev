@@ -7,7 +7,6 @@
  */
 import {
   cacheBinding,
-  cacheOption,
   closeReasonByteLimit,
   Cloudflare as compatCloudflare,
   crossRequestPromises,
@@ -16,14 +15,12 @@ import {
   navigator,
   network,
   pedanticWpt,
-  redirectError,
+  requestPolicy,
   standardBinaryType,
   workerDispatch,
 } from "cellb:compat";
 import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
-  CachelessRedirectErrorWorkersRequest,
-  CachelessWorkersRequest,
   currentWorkerDispatch,
   gatedClearInterval,
   gatedClearTimer,
@@ -31,13 +28,11 @@ import {
   gatedSetTimeout,
   gatedWithResolvers,
   PedanticWebSocket,
-  PedanticWorkersResponse,
-  RedirectErrorWorkersRequest,
+  requestClassOf,
+  responseClassOf,
   structuredCloneFor,
   unimplementedImportScripts,
   WorkerdMessageChannel,
-  WorkersRequest,
-  WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
   workerCaches,
@@ -64,23 +59,18 @@ export {
 const NativePromise = globalThis.Promise;
 
 /**
- * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
- * `redirect: "error"` (statewalker/cellb.dev#532); its RequestInit's `cache` only with
- * `cache_option_enabled`.
+ * workerd's `Request`, reading the project's flags ("cellb:compat"'s `requestPolicy`): the
+ * methods it takes, its `cache` modes (statewalker/cellb.dev#274), and `redirect: "error"` under
+ * `fetch_redirect_error` (statewalker/cellb.dev#532).
  */
-export const Request = redirectError
-  ? cacheOption
-    ? RedirectErrorWorkersRequest
-    : CachelessRedirectErrorWorkersRequest
-  : cacheOption
-    ? WorkersRequest
-    : CachelessWorkersRequest;
+export const Request = requestClassOf(requestPolicy);
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
- * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase.
+ * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase; its
+ * bodies read by the project's flags (`requestPolicy`: iterables, statewalker/cellb.dev#274).
  */
-export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
+export const Response = responseClassOf(requestPolicy, pedanticWpt);
 
 /**
  * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, over its scope's cache binding

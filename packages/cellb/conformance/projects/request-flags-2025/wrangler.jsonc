@@ -1,0 +1,8 @@
+{
+  // After cache_option_enabled's date (2024-11-11), before cache_no_cache_enabled's implied one
+  // (2025-08-07): `cache: "no-store"` alone taken (statewalker/cellb.dev#274).
+  "name": "request-flags-2025",
+  "main": "index.js",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["enable_ctx_exports"]
+}
