@@ -170,7 +170,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: .
       - name: Lint
-        run: pnpm exec biome check src/outbound src/volumes.ts test/outbound-*.ts test/capabilities.test.ts test/volumes.test.ts test/fixtures/capability-guests.ts test/fixtures/capabilities-project e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts e2e-browser/capabilities.spec.ts e2e-browser/pages/capabilities.ts e2e-browser/pages/capabilities-cellb-worker.ts
+        run: pnpm exec biome check src/outbound src/volumes.ts test/outbound-*.ts test/capabilities.test.ts test/volumes.test.ts test/fixtures/capability-guests.ts test/fixtures/capabilities-project e2e-browser/outbound.spec.ts e2e-browser/pages/outbound.ts e2e-browser/capabilities.spec.ts e2e-browser/pages/capabilities.ts e2e-browser/pages/capabilities-cellb-worker.ts test/e2e-dependencies.test.ts
       - name: Typecheck
         run: pnpm run typecheck
       - name: Outbound intercept tests (Node; workerd in Docker)
@@ -178,6 +178,10 @@ jobs:
       - run: bash ${{ github.workspace }}/.github/scripts/install-chromium.sh pnpm exec playwright
       - name: Capabilities tests (Node)
         run: pnpm run test:capabilities
+      # The e2e server knows every dependency the pages and their workers import before they run:
+      # one found later re-bundles them under a running worker, which then hangs (#593).
+      - name: The e2e server's pre-bundled dependencies (Node)
+        run: pnpm exec vitest run test/e2e-dependencies.test.ts
       - name: Outbound intercept and capabilities tests (Chromium)
         run: pnpm exec playwright test e2e-browser/outbound.spec.ts e2e-browser/capabilities.spec.ts --trace off
 

@@ -7,6 +7,8 @@
 import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
+// Every Blob's stream knows its length, as workerd's (statewalker/cellb.dev#604).
+import "./blob-stream-lengths.js";
 import { URLPattern as URLPatternPolyfill } from "urlpattern-polyfill/urlpattern";
 import {
   gatedClearInterval,

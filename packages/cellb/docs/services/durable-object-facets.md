@@ -96,7 +96,11 @@ its parent's. Either way, the facet's storage is still found by the facet's name
 
 - **`ctx.facets.abort(name, reason)`** restarts the facet. Calls on stubs taken before the abort
   reject with `reason` (by default `Facet "<name>" was aborted`). The database stays: the next
-  `ctx.facets.get(name, …)` returns a stub to a fresh instance over the same storage.
+  `ctx.facets.get(name, …)` returns a stub to a fresh instance over the same storage, which may be
+  of another class. A class of loaded code runs in its isolate, one of the host's (handed to loaded
+  code, say as `ctx.exports.X` in its env) in the host: where the facet ran before lets its
+  database go before the next class opens it, so one realm holds it at a time
+  (`test/p07k-facet-new-class.test.ts`).
 - **`await ctx.facets.delete(name)`** deletes the facet's storage. In workerd's storage format on
   a local store (a data directory or an OPFS pool, no bucket) it does what workerd serve does: the
   facet ends (its database and its own facets' closed), then their files go

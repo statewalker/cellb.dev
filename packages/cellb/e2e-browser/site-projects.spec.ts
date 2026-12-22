@@ -59,6 +59,32 @@ for (const name of Object.keys(scenarios)) {
   });
 }
 
+// Code a Worker Loader loads into the site's own realm (no isolate) reads its own date and flags
+// too (statewalker/cellb.dev#554): its `Request`, `Response` and `fetch()`, its `process`,
+// `Buffer` and `global`. (wd-worker-loader's `abortIsolate()` needs an isolate.)
+for (const name of [
+  "loader-own-classes",
+  "loader-fetcher-flags",
+  "fetcher-encoded-loader",
+  "wd-worker-loader-gc",
+])
+  test(`${name}, its code loaded into the site's realm`, async ({ page }) => {
+    const s = scenarios[name];
+    test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
+    test.fail(!!(s.browserGap ?? s.siteGap), `browser gap: ${s.browserGap ?? s.siteGap}`);
+    await page.goto("/site-projects/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = await page.evaluate((job) => (window as any).__runOnSite(job), {
+      ...projectForSite(name),
+      scenario: name,
+      noIsolate: true,
+    });
+    expect(r.ok, r.error).toBe(true);
+    const expected = golden(name);
+    const aligned = alignDocumentedDifferences(r.transcript, expected.transcript);
+    expect(alignBrowserDifferences(aligned, expected.transcript)).toEqual(expected.transcript);
+  });
+
 // A project on a site gets its own `env` and `exports` from `cloudflare:workers` (at load too)
 // and `cloudflare:email`. A Worker it loads into an isolate gets its own; one loaded into the
 // project's realm shares the realm's module registry, and gets empty ones.

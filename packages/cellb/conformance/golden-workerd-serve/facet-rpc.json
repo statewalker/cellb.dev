@@ -1,0 +1,325 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /errors",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "first": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "sync throw",
+            "own": ["message", "code", "durableObjectId", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "sync": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "sync throw",
+            "own": ["message", "code", "durableObjectId", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "async": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "async reject",
+            "own": ["message", "code", "durableObjectId", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "string": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "a string",
+            "own": ["message", "remote", "durableObjectId"],
+            "props": {
+              "remote": true,
+              "durableObjectId": "the parent's"
+            }
+          }
+        },
+        "named": {
+          "error": {
+            "type": "Error",
+            "name": "MyError",
+            "message": "named",
+            "own": ["message", "name", "durableObjectId", "remote"],
+            "props": {
+              "name": "MyError",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "dom": {
+          "error": {
+            "type": "DOMException",
+            "name": "DataCloneError",
+            "message": "dom one",
+            "own": ["remote", "durableObjectId"],
+            "props": {
+              "remote": true,
+              "durableObjectId": "the parent's"
+            }
+          }
+        },
+        "missing": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "The RPC receiver does not implement the method \"nope\".",
+            "own": ["message", "remote", "durableObjectId"],
+            "props": {
+              "remote": true,
+              "durableObjectId": "the parent's"
+            }
+          }
+        },
+        "fetchThrow": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "fetch throw",
+            "own": ["message", "code", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "remote": true
+            }
+          }
+        },
+        "target": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "from a target",
+            "own": ["message", "code", "durableObjectId", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "concurrent": [
+          {
+            "error": {
+              "type": "TypeError",
+              "name": "TypeError",
+              "message": "sync throw",
+              "own": ["message", "code", "durableObjectId", "remote"],
+              "props": {
+                "code": "E_CODED",
+                "durableObjectId": "the parent's",
+                "remote": true
+              }
+            }
+          },
+          {
+            "error": {
+              "type": "TypeError",
+              "name": "TypeError",
+              "message": "async reject",
+              "own": ["message", "code", "durableObjectId", "remote"],
+              "props": {
+                "code": "E_CODED",
+                "durableObjectId": "the parent's",
+                "remote": true
+              }
+            }
+          }
+        ],
+        "newStub": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "async reject",
+            "own": ["message", "code", "durableObjectId", "remote"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectId": "the parent's",
+              "remote": true
+            }
+          }
+        },
+        "missingFirst": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "The RPC receiver does not implement the method \"nope\".",
+            "own": ["message", "remote"],
+            "props": {
+              "remote": true
+            }
+          }
+        },
+        "noFetch": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "Handler does not export a fetch() function.",
+            "own": ["message", "remote"],
+            "props": {
+              "remote": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /results",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "result": {
+          "result": {
+            "e": {
+              "type": "RangeError",
+              "name": "RangeError",
+              "message": "in a result",
+              "own": ["message", "code"],
+              "props": {
+                "code": "E_RESULT"
+              }
+            },
+            "date": {
+              "date": "1970-01-01T00:00:00.000Z"
+            },
+            "map": {
+              "map": [[1, 2]]
+            },
+            "nested": [
+              {
+                "type": "TypeError",
+                "name": "TypeError",
+                "message": "t",
+                "own": ["message"],
+                "props": {}
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /reset",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "abort": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "facet abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "again": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "facet abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "unused": "fresh",
+        "newStub": "fresh",
+        "later": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "facet abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "starts": 2,
+        "blocks": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "facet block failed",
+            "own": ["message", "code", "durableObjectReset"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectReset": true
+            }
+          }
+        },
+        "blocksAgain": {
+          "error": {
+            "type": "TypeError",
+            "name": "TypeError",
+            "message": "facet block failed",
+            "own": ["message", "code", "durableObjectReset"],
+            "props": {
+              "code": "E_CODED",
+              "durableObjectReset": true
+            }
+          }
+        },
+        "blocksNext": "fresh",
+        "fetchAbort": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "fetch abort",
+            "own": ["message", "remote", "durableObjectReset"],
+            "props": {
+              "remote": true,
+              "durableObjectReset": true
+            }
+          }
+        },
+        "fetchAgain": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "fetch abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        },
+        "callAgain": {
+          "error": {
+            "type": "Error",
+            "name": "Error",
+            "message": "fetch abort",
+            "own": ["message", "durableObjectReset"],
+            "props": {
+              "durableObjectReset": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

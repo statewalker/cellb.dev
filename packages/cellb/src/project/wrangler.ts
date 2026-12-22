@@ -29,7 +29,6 @@ import {
 import { chooseStorageFormat } from "../core/storage-format.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
-import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
@@ -267,9 +266,9 @@ export interface ProjectHost
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
   loadModules?: ModuleLoader;
   /**
-   * The project's own files (the blobs Miniflare's simulators keep behind `MINIFLARE_BLOBS`, and
-   * the large KV values an older CellB kept in `kv-blobs/` until they move into workerd's KV
-   * service): OPFS in a browser, a directory or S3 on a server.
+   * The project's own files (the large KV values an older CellB kept in `kv-blobs/` until they
+   * move into workerd's KV service, the Cache API's entries in celld's layout): OPFS in a browser,
+   * a directory or S3 on a server.
    */
   files: FilesApi;
   /**
@@ -825,7 +824,6 @@ export function createProjectRuntime(
     durableObjects,
     vars: {
       ...config.vars,
-      MINIFLARE_BLOBS: filesApiBlobService(host.files),
       ...(config.version_metadata && {
         [config.version_metadata.binding]: versionMetadata(),
       }),
@@ -1091,6 +1089,7 @@ export function createProjectRuntime(
         runtime.exports,
         redirects,
         enhancedErrorSerialization(config),
+        requestSignalFlagsOf(config),
       );
   }
   // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a
@@ -1137,7 +1136,9 @@ export function createProjectRuntime(
       "d1",
       "d1_databases",
     );
+    // The D1 service reaches its objects as DATABASE; the Worker does not.
     d1Env.DATABASE = env[D1_OBJECTS];
+    delete env[D1_OBJECTS];
     // Only the databases kept before are asked for: asking opens (so creates) an object, and a
     // data directory holds no object workerd serve's does not. On a bucket (or an LTX store) the
     // store's own listing tells, which the D1 object asks before it opens one (`D1_HELD`); the
@@ -1188,7 +1189,31 @@ export function createProjectRuntime(
       now: () => (host.clock ?? systemClock).now(),
     }),
   );
+  inBindingOrder(env);
   return { runtime, unsupported, warnings };
+}
+
+/**
+ * Puts `env`'s keys in the order workerd serve gives a Worker its bindings: by name, vars and
+ * bindings of every kind together (cli/project.rs keeps them in one `BTreeMap`, so in the byte
+ * order of their UTF-8 names). The object stays the one the Worker's handlers and objects hold.
+ */
+function inBindingOrder(env: Record<string, unknown>): void {
+  const names = Object.keys(env).sort(byUtf8);
+  const entries = names.map((k) => [k, Object.getOwnPropertyDescriptor(env, k)] as const);
+  for (const k of names) delete env[k];
+  for (const [k, d] of entries) Object.defineProperty(env, k, d as PropertyDescriptor);
+}
+
+/** UTF-8 byte order of two strings: their code points' order (UTF-16 units differ past U+FFFF). */
+function byUtf8(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = (x[i].codePointAt(0) as number) - (y[i].codePointAt(0) as number);
+    if (d) return d;
+  }
+  return x.length - y.length;
 }
 
 /**
