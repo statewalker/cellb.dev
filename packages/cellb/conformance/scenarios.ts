@@ -651,6 +651,29 @@ export const scenarios: Record<string, Scenario> = {
     knownGap:
       "new Promise(executor)'s resolvers called from another request settle at once: Worker code's Promise stays the realm's (statewalker/cellb.dev#339, docs/gaps.md)",
   },
+  // An object that resets (its blockConcurrencyWhile() callback or its constructor throws, its
+  // code calls ctx.abort()): what its callers get (`durableObjectReset`) and which stubs stay
+  // broken (statewalker/cellb.dev#552), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `do-reset${variant}`,
+      {
+        steps: ["/kinds", "/stubs", "/abort", "/constructor", "/fetch"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A facet's stub over JS RPC: what it throws and returns, a method it lacks, and a facet that
+  // resets (statewalker/cellb.dev#551), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `facet-rpc${variant}`,
+      {
+        steps: ["/errors", "/results", "/reset"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],

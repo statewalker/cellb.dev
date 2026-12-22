@@ -463,7 +463,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   set_tostring_tag: differsAs(
     "enabled",
-    "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
+    "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), and so do the bindings (`[object KvNamespace]`, `[object DurableObject]`; src/core/resource-type.ts), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
   ),
   upper_case_all_http_methods: honoured(
     ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#methodValue"],

@@ -1,0 +1,8 @@
+{
+  // From 2026-04-21: enhanced_error_serialization.
+  "name": "facet-rpc",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "SUP", "class_name": "Sup" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sup"] }]
+}

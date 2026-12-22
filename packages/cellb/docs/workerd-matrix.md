@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**147 of 151** scenarios `workerd serve` records get the same answers from CellB.
+**151 of 155** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -29,14 +29,14 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
 | WebSockets, hibernation | 19 | 19 | 19 | 0 | 0 |
-| Durable Object facets | 2 | 0 | 0 | 0 | 2 |
+| Durable Object facets | 4 | 2 | 2 | 0 | 2 |
 | Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
-| Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
+| Durable Objects / cells | 17 | 16 | 15 | 1 | 1 |
 | Workers (stateless handlers) | 61 | 58 | 56 | 2 | 3 |
 
 ## By scenario
@@ -102,6 +102,8 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | WebSockets, hibernation | `wd-websocket-send-blob` | alike | workerd serve |
 | Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Durable Object facets | `facet-rpc` | alike | workerd serve |
+| Durable Object facets | `facet-rpc-legacy` | alike | workerd serve |
 | Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api-pipeline` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
@@ -143,6 +145,8 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Objects / cells | `do-ids` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises-executor` | differs: new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md) | workerd serve |
+| Durable Objects / cells | `do-reset` | alike | workerd serve |
+| Durable Objects / cells | `do-reset-legacy` | alike | workerd serve |
 | Durable Objects / cells | `storage-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
@@ -301,7 +305,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `replica_routing` |  |  |  | yes | off | not-applicable | Durable Object replicas are not in CellB. |
 | `enable_d1_with_sessions_api` |  |  |  | yes | off | not-applicable | Obsolete: workerd gives D1's `withSession()` to every Worker. (CellB's D1 binding has no `withSession()`, whatever the flag.) |
 | `handle_cross_request_promise_resolution` | `no_handle_cross_request_promise_resolution` | 2024-10-14 |  |  | on | honoured | By date and flags: a Durable Object's promise settled from another request runs its continuations once the object's open `blockConcurrencyWhile()` sections end. Code: `src/project/wrangler.ts#handlesCrossRequestPromises`. |
-| `set_tostring_tag` | `do_not_set_tostring_tag` | 2024-09-26 |  |  | on | differs (old dates, flags) | CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`. |
+| `set_tostring_tag` | `do_not_set_tostring_tag` | 2024-09-26 |  |  | on | differs (old dates, flags) | CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), and so do the bindings (`[object KvNamespace]`, `[object DurableObject]`; src/core/resource-type.ts), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`. |
 | `upper_case_all_http_methods` | `no_upper_case_all_http_methods` | 2024-10-14 |  |  | on | honoured | By date and flags, as workerd's `Request` reads a method: from 2024-10-14 (or with the flag) every method kj knows is taken in any case and upper-cased (`patch` is `PATCH`); before, only `get`, `post`, `put`, `delete`, `head` and `options` are, and a lower-case `patch` is refused. Either way a method kj does not know, `CONNECT` in any case, is refused (`TypeError: Invalid HTTP method string: <method>`). Whatever the flag, `TRACE`, which kj knows, is refused by the host's `Request` CellB's is built on (Node: `'TRACE' HTTP method is unsupported.`; scenario `request-flags-trace`, docs/gaps.md). Code: `src/project/compat-flags.ts#requestPolicyOf`, `src/ws/workers-fetch.ts#methodValue`. |
 | `python_external_packages` |  |  |  |  | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `disable_top_level_await_in_require` | `enable_top_level_await_in_require` | 2024-12-02 |  |  | on | differs (old dates, flags) | CellB's bundler (esbuild) refuses top-level await in a module that is `require()`d; workerd without the flag runs it. |

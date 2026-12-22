@@ -8,6 +8,7 @@
  * (workerd-headers.ts), so it may hold any text.
  */
 
+import { resourceType } from "../core/resource-type.js";
 import { utf8Bytes, utf8Text } from "./workerd-headers.js";
 
 /** A service the binding sends its requests to (workerd's subrequest channel). */
@@ -258,6 +259,8 @@ export class WorkerdKvNamespace {
     return result;
   }
 }
+// Worker code reads it as workerd's `KvNamespace` (api/kv.h): `[object KvNamespace]`.
+resourceType(WorkerdKvNamespace, "KvNamespace");
 
 /** A canonical array index, which the binding's bulk Map skips (`IndexFilter::SKIP_INDICES`). */
 const isIndex = (k: string) => /^(0|[1-9]\d*)$/.test(k) && Number(k) < 4294967295;

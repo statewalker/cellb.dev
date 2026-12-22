@@ -1,0 +1,8 @@
+{
+  "name": "facet-rpc-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["legacy_error_serialization"],
+  "durable_objects": { "bindings": [{ "name": "SUP", "class_name": "Sup" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sup"] }]
+}

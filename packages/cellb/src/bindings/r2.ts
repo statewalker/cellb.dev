@@ -1,6 +1,7 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { FilesApi } from "@statewalker/webrun-files";
+import { ILLEGAL_INVOCATION, resourceType } from "../core/resource-type.js";
 import { noteBodyLength, noteProxiedBody } from "../ws/body-length.js";
 
 /**
@@ -469,6 +470,54 @@ const hexOf = (v: string | ArrayBuffer | ArrayBufferView) =>
           : new Uint8Array(v.buffer, v.byteOffset, v.byteLength),
       );
 
+/** The methods of an R2 binding, as workerd's `R2Bucket` declares them (api/r2-bucket.h). */
+const R2_METHODS = [
+  "head",
+  "get",
+  "put",
+  "createMultipartUpload",
+  "resumeMultipartUpload",
+  "delete",
+  "list",
+] as const;
+type R2BucketMethods = Record<(typeof R2_METHODS)[number], (...args: never[]) => unknown>;
+
+const bucketMethods = new WeakMap<object, R2BucketMethods>();
+
+/**
+ * workerd's `R2Bucket` (api/r2-bucket.h): not constructible (`Illegal constructor`), its methods
+ * on its prototype, each refusing a `this` that is no bucket as jsg does.
+ */
+export const R2Bucket = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  R2Bucket: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { prototype: object };
+for (const name of R2_METHODS)
+  Object.defineProperty(R2Bucket.prototype, name, {
+    value: {
+      [name](this: unknown, ...args: never[]): unknown {
+        const methods = bucketMethods.get(this as object);
+        if (!methods) throw new TypeError(ILLEGAL_INVOCATION);
+        return methods[name](...args);
+      },
+    }[name],
+    writable: true,
+    configurable: true,
+  });
+resourceType(R2Bucket, "R2Bucket");
+
+/**
+ * An R2 binding over `methods`: an `R2Bucket` with no own properties, as Worker code reads
+ * workerd's (`[object R2Bucket]`), whose methods are `methods`'.
+ */
+export function asR2Bucket<T extends R2BucketMethods>(methods: T): T {
+  const bucket = Object.create(R2Bucket.prototype) as T;
+  bucketMethods.set(bucket, methods);
+  return bucket;
+}
+
 export function r2BucketOn(backend: R2Backend, _binding = "BUCKET") {
   const readMeta = (key: string) => backend.meta(key);
   // workerd's r2.js `key()`: at most 1024 UTF-8 bytes (an empty key is a key), and no `.` or
@@ -482,7 +531,7 @@ export function r2BucketOn(backend: R2Backend, _binding = "BUCKET") {
       throw r2Error(op, "InvalidObjectName");
   };
 
-  return {
+  const methods = {
     async head(key: string): Promise<R2Object | null> {
       checkKey(key, "head");
       const m = await readMeta(key);
@@ -718,4 +767,5 @@ export function r2BucketOn(backend: R2Backend, _binding = "BUCKET") {
       };
     },
   };
+  return asR2Bucket(methods);
 }
