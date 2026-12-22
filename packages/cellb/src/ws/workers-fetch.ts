@@ -242,6 +242,24 @@ const cfOf = (req: Request): object | undefined => {
 /** A JSON copy of `value` (workerd's `jsonClone`), as a new object Worker code may change. */
 const jsonCopy = (value: object): object => JSON.parse(JSON.stringify(value)) as object;
 
+/**
+ * A dictionary's `cf` as workerd reads it (`jsg::V8Ref<v8::Object>`): any object, an Array or a
+ * function too (whose JSON copy then fails), else a TypeError naming the dictionary (`dict`).
+ */
+function cfMember(value: unknown, dict: string): object | undefined {
+  if (value === undefined) return undefined;
+  if ((typeof value === "object" && value !== null) || typeof value === "function") return value;
+  throw new TypeError(
+    `Incorrect type for the 'cf' field on '${dict}': the provided value is not of type 'Object'.`,
+  );
+}
+
+/**
+ * The `cf` of responses Worker code made with one (workerd's `Response::getCf`): a JSON copy of
+ * their init's, or of the response they were made from. A Fetcher's answer has none.
+ */
+const responseCfs = new WeakMap<Response, object>();
+
 /** `value` and everything it holds frozen (workerd freezes the `cf` it parses for a request). */
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -521,10 +539,13 @@ export function hostRequestInit(
   const body = givenBody === undefined ? undefined : (bodyValue(givenBody, policy) as BodyInit);
   const duplex =
     body instanceof ReadableStream && (init as { duplex?: unknown }).duplex === undefined;
+  // Its type checked as the dictionary is read, before `validate()` checks its `cache`.
+  const cf = cfMember(
+    request ? undefined : (init as { cf?: unknown }).cf,
+    "RequestInitializerDict",
+  );
   const givenCache = request ? undefined : init.cache;
   const cache = givenCache === undefined ? undefined : cacheValue(givenCache, policy);
-  const givenCf = request ? undefined : (init as { cf?: unknown }).cf;
-  const cf = givenCf !== null && typeof givenCf === "object" ? givenCf : undefined;
   checkCf(cf, givenCache !== undefined);
   const givenMethod = request ? undefined : init.method;
   const method =
@@ -868,11 +889,13 @@ export const encodesBodyManually = (res: Response): boolean => manualBodies.has(
 function hostResponseInit(
   init: WorkersResponseInit | Response | null | undefined,
   pedantic: boolean,
-): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean } {
+): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean; cf?: object } {
   if (init === undefined || init === null) return { init: {} };
   if (init instanceof HostResponse) {
     const text = statusTexts.get(init);
+    const from = responseCfs.get(init);
     return {
+      cf: from && jsonCopy(from),
       init: {
         status: init.status,
         statusText: statusBytesOf(init),
@@ -884,6 +907,9 @@ function hostResponseInit(
       manual: manualBodies.has(init),
     };
   }
+  // Its `cf` read with the dictionary, and copied before the status and its text are checked.
+  const givenCf = cfMember((init as { cf?: unknown }).cf, "InitializerDict");
+  const cf = givenCf && jsonCopy(givenCf);
   const given = init.statusText;
   const bytes = given === undefined ? undefined : utf8Bytes(checkStatusText(`${given}`, pedantic));
   const statusText = bytes === undefined ? undefined : hostReasonBytes(bytes);
@@ -904,6 +930,7 @@ function hostResponseInit(
     text: statusText === bytes ? undefined : utf8Text(bytes as string),
     empty: bytes === "",
     manual,
+    cf,
   };
 }
 
@@ -928,6 +955,7 @@ export class WorkersResponse extends CellsResponse {
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
     if (host.manual) manualBodies.add(this);
+    if (host.cf !== undefined) responseCfs.set(this, host.cf);
     // A browser's response keeps its headers as its own (CellsResponse): they present text too.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
     if (own?.value) presentHeaders(own.value as Headers);
@@ -939,6 +967,11 @@ export class WorkersResponse extends CellsResponse {
 
   override get statusText(): string {
     return statusTextOf(this);
+  }
+
+  /** workerd's: the `cf` the response was made with (a copy), none unless it was made with one. */
+  get cf(): object | undefined {
+    return responseCfs.get(this);
   }
 
   override clone(): Response {
@@ -954,6 +987,8 @@ export class WorkersResponse extends CellsResponse {
     if (text !== undefined) statusTexts.set(copy, text);
     if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
     if (manualBodies.has(this)) manualBodies.add(copy);
+    const cf = responseCfs.get(this);
+    if (cf !== undefined) responseCfs.set(copy, jsonCopy(cf));
     for (const k of ["headers", "cf", "url", "redirected"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
@@ -985,6 +1020,7 @@ export class WorkersResponse extends CellsResponse {
           ...(hasStatusText(from) ? { statusText: statusTextOf(from) } : {}),
           webSocket: (from as { webSocket?: CfWebSocket | null }).webSocket ?? null,
           encodeBody: manualBodies.has(from) ? "manual" : "automatic",
+          cf: responseCfs.get(from),
         }
       : init;
     return new Self(json ?? "undefined", { ...dict, headers });
@@ -1513,6 +1549,7 @@ function crossedInPlace(res: Response, text: string, url?: string, redirected = 
       configurable: true,
     });
   if (Object.getOwnPropertyDescriptor(res, "cf")?.configurable) delete (res as { cf?: unknown }).cf;
+  responseCfs.delete(res);
   Object.defineProperty(res, "headers", {
     value: immutableHeaders(presentHeaders(copyHostHeaders(res.headers))),
     enumerable: true,

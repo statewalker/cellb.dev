@@ -253,6 +253,60 @@ export default {
           sentNone: await sent(ctx, "http://x/echo"),
         });
       }
+      case "/cf-kinds": {
+        // A Request's and a Response's `cf` (statewalker/cellb.dev#567): what the dictionary takes,
+        // the copy kept (the same object at each read, which Worker code may change), its copies.
+        const kinds = {
+          undefined: undefined,
+          null: null,
+          number: 5,
+          string: "s",
+          boolean: true,
+          symbol: Symbol("s"),
+          array: [1, 2],
+          function: () => 1,
+          bigint: { b: 1n },
+          toJSON: { toJSON: () => ({ t: 1 }) },
+          toJSONUndefined: { toJSON: () => undefined },
+          nested: { a: { toJSON: () => 5 }, u: undefined },
+          map: new Map([[1, 2]]),
+        };
+        const each = (make) =>
+          Object.fromEntries(Object.entries(kinds).map(([k, cf]) => [k, outcome(() => make(cf))]));
+        const given = { r: 1, n: { m: [1] } };
+        const req = new Request(URL_, { cf: given });
+        const res = new Response("x", { cf: given });
+        given.r = 2;
+        req.cf.added = true;
+        res.cf.added = true;
+        return Response.json({
+          request: each((cf) => new Request(URL_, { cf }).cf),
+          response: each((cf) => new Response("x", { cf }).cf),
+          requestCf: [req.cf, req.cf === req.cf, Object.isFrozen(req.cf), "cf" in Request.prototype],
+          responseCf: [res.cf, res.cf === res.cf, Object.isFrozen(res.cf), "cf" in Response.prototype],
+          responseNone: outcome(() => new Response("x").cf),
+          responseCopied: outcome(() => [new Response("y", res).cf, new Response("y", res).cf === res.cf]),
+          responseCloned: outcome(() => [res.clone().cf, res.clone().cf === res.cf]),
+          responseJson: outcome(() => [Response.json(1, { cf: { j: 1 } }).cf, Response.json(1, res).cf]),
+          responseOfRequest: outcome(() => new Response("z", req).cf),
+          responseRedirect: outcome(() => Response.redirect("http://y/").cf),
+          responseError: outcome(() => Response.error().cf),
+          // Checked as the dictionary is read: before its `cache`, and before a Response's status.
+          beforeCache: outcome(() => new Request(URL_, { cf: 5, cache: "bogus" }).cf),
+          beforeStatus: outcome(() => new Response("x", { cf: 5, status: 1 }).cf),
+          copiedBeforeStatus: outcome(() => new Response("x", { cf: { b: 1n }, status: 1 }).cf),
+          answer: await (async () => {
+            try {
+              const a = await ctx.exports.default.fetch("http://x/cf-answer");
+              return a.cf ?? null;
+            } catch (e) {
+              return `${e.name}: ${e.message}`;
+            }
+          })(),
+        });
+      }
+      case "/cf-answer":
+        return new Response("answer", { cf: { far: 1 } });
       case "/signal": {
         // The very signal given, which copies and clones keep (statewalker/cellb.dev#610); one a
         // request made without one holds is its own, which they do not keep.

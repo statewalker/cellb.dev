@@ -1032,6 +1032,13 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // A Request's and a Response's `cf`: the dictionary's type checks, the copy kept and the copies
+  // made of it; a Fetcher's answer has none (statewalker/cellb.dev#567).
+  "request-cf": {
+    project: "request-flags",
+    steps: [{ path: "/cf-kinds" }],
+    judge: "workerd-serve",
+  },
   // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
   // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
   // it (statewalker/cellb.dev#610).
