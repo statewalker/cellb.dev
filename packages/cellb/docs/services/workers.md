@@ -84,6 +84,13 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   exception used to end the host process. `reportError(e)` reports as workerd's does, and a
   listener returning `true` cancels the event. The `dispatch-exceptions` and
   `dispatch-exceptions-early` projects check both sides against `workerd serve`.
+- An event target's `on<type>` property is a handler, as workerd's: `target.onfoo = fn` (any
+  `EventTarget`, the global's `globalThis.onfoo`) runs when `foo` is dispatched there, read
+  before the listeners run, called after the capturing ones and before the others with the
+  global as `this`; a WebSocket's, an AbortSignal's and a MessagePort's standard attributes keep
+  their place among the listeners. The `dispatch-handlers` project checks it against
+  `workerd serve` ([Gaps](../gaps.md): a browser's own global attributes, Node's order of
+  capturing listeners).
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as

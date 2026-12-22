@@ -235,6 +235,9 @@ export function serveIsolate(
         policy: (m.dispatchExceptions as DispatchExceptionPolicy | undefined) ?? "report",
         ...(opts.global ? { global: opts.global } : {}),
         name: "loaded Worker",
+        // This realm's global object is the loaded Worker's: its `on<type>` properties are its
+        // global scope's handlers (statewalker/cellb.dev#598).
+        handlers: globalThis,
       });
       setRealmWorkerDispatch(dispatch);
       // Logs go to the host (Tail Workers, and the host prints them): through the global

@@ -261,6 +261,9 @@ async function runBuilt(
   const dispatch = workerDispatch({
     policy: dispatchExceptionPolicyOf(config),
     name: config.name ?? "worker",
+    // Its code's `globalThis`, whose `on<type>` properties its global scope's dispatches call
+    // (statewalker/cellb.dev#598).
+    handlers: globalThis,
   });
   g.__cellsGlobals = {
     ...workersGlobals,

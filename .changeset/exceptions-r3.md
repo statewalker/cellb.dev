@@ -45,3 +45,11 @@ of `dispatchEvent()`; each call into it is a request of its own, so under its ow
 followed its loader's flags in the project's realm, and in an isolate reported every exception
 and bound nothing. A loaded Worker's thread on Node has workerd's `addEventListener`,
 `EventTarget`, `reportError` and the other event globals, which it lacked.
+
+Worker code's event targets call the `on<type>` handler workerd calls (statewalker/cellb.dev#598):
+the `on<type>` property of any event target, not only the standard handler attributes
+(`target.onfoo = fn` before `dispatchEvent(new Event("foo"))`, and the global's
+`globalThis.onfoo`, on Node its `globalThis.onerror` too), read before the listeners run and
+called after the capturing ones and before the others, with the global as `this`. On Node every
+listener of an event now sees its `currentTarget` and `eventPhase`, which Node's own EventTarget
+cleared after the first listener.

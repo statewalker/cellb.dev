@@ -1,0 +1,66 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /order",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "order": [
+          "capture",
+          "on this=globalThis args=1 current=true",
+          "A",
+          "D current=true phase=2",
+          "capture",
+          "on again",
+          "A",
+          "D current=true phase=2",
+          "capture",
+          "A",
+          "D current=true phase=2",
+          "on first",
+          "B"
+        ]
+      }
+    },
+    {
+      "request": "GET /values",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "objectHandler": [],
+        "getter": "called",
+        "getterReads": 1,
+        "dispatchResult": false,
+        "later": ["function now"],
+        "during": ["capture", "capture", "set in a capturing listener"],
+        "stopped": ["capture"]
+      }
+    },
+    {
+      "request": "GET /errors",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "seen": ["Uncaught Error: from onqux", "next listener ran"]
+      }
+    },
+    {
+      "request": "GET /global",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "seen": ["onglob glob this=globalThis", "listener", "listener"]
+      }
+    },
+    {
+      "request": "GET /attributes",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "webSocket": ["L1", "onmessage", "L2"],
+        "abort": ["L1", "onabort", "L2"]
+      }
+    }
+  ]
+}

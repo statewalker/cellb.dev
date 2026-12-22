@@ -822,6 +822,9 @@ export async function loadNodeProject(
   const dispatch = workerDispatch({
     policy: dispatchExceptionPolicyOf(config),
     name: config.name ?? "worker",
+    // Its code's `globalThis`, whose `on<type>` properties its global scope's dispatches call
+    // (statewalker/cellb.dev#598): the realm's, which the projects of a process share.
+    handlers: globalThis,
   });
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).

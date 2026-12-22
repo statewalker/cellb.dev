@@ -456,7 +456,8 @@ export class CfWebSocket extends ServerWebSocket {
   }
 }
 
-guardPrototype(CfWebSocket.prototype);
+// Its `on<type>` attributes are its own, in their place among the listeners, as workerd's.
+guardPrototype(CfWebSocket.prototype, { attributes: ["open", "message", "error", "close"] });
 
 /** The host's own WebSocket (Node's, or the browser's): the client sockets Worker code opens. */
 interface HostSocket {
@@ -565,7 +566,9 @@ class RefusedClientSocket extends EventTarget {
     this.#setHandler("close", v);
   }
 }
-guardPrototype(RefusedClientSocket.prototype);
+guardPrototype(RefusedClientSocket.prototype, {
+  attributes: ["open", "message", "error", "close"],
+});
 
 /**
  * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only

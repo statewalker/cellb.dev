@@ -529,6 +529,19 @@ export const scenarios: Record<string, Scenario> = {
     steps: DISPATCH_EXCEPTION_ROUTES.map((path) => ({ path })),
     judge: "workerd-serve",
   },
+  // The `on<type>` property any event target has, as workerd calls it, and the standard
+  // attributes in their place among the listeners (statewalker/cellb.dev#598).
+  "dispatch-handlers": {
+    steps: ["/order", "/values", "/errors", "/global", "/attributes"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "dispatch-handlers-onerror": {
+    project: "dispatch-handlers",
+    steps: [{ path: "/onerror" }],
+    judge: "workerd-serve",
+    browserGap:
+      "In a browser, the global's `onerror` is the browser's own event handler attribute, which HTML calls with five arguments (message, filename, line, column, error) for an `error` event at a global, where workerd passes the event alone (docs/gaps.md)",
+  },
   // bind_asynclocalstorage_snapshot_to_request either side of its date (statewalker/cellb.dev#274):
   // a function AsyncLocalStorage binds in one request throws in another, or runs anywhere.
   "als-snapshot": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },

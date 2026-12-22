@@ -379,9 +379,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **A listener's exception is reported with less detail than workerd gives.** CellB reports and
   propagates listener exceptions as workerd does by `spec_compliant_dispatch_exceptions`
   ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
-  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0 (workerd's name where the
-  exception was thrown); workerd also calls an `on<type>` property that any event target has
-  (`target.onfoo = fn` on a `new EventTarget()`), CellB only the standard handler attributes; a
+  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0, where workerd's are the
+  place in the one module `workerd serve` bundles (`file:///bundle/index.js`, its lines after the
+  `require` banner it has esbuild add), which CellB's own bundles do not reproduce; a
   `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
   reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
   when its listener throws, and `cellb serve` closes the client's connection with 1000 where
@@ -389,6 +389,19 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   where it runs in an isolate and, on Node, in the project's realm; in a browser realm that runs
   it without an isolate (no `isolateScript`) its listeners' exceptions are its loader's, at the
   realm's global, and so are those of a Durable Object class it exports, on every host.
+- **An event target's `on<type>` property is workerd's, but for a browser's own attributes and
+  Node's order.** As on workerd, the `on<type>` property of any event target (`target.onfoo = fn`
+  before `dispatchEvent(new Event("foo"))`, the global's `globalThis.onfoo`) is called: read
+  before the listeners run, after the capturing ones and before the others, with the global as
+  `this`; the standard attributes (a WebSocket's, an AbortSignal's, a MessagePort's) keep their
+  place among the listeners. Except: in a browser realm the global's own attributes (`onerror`,
+  `onunhandledrejection`, `onmessage`, …) are the browser's, in their place, and `onerror` is
+  called with five arguments for an `error` event (scenario `dispatch-handlers-onerror`); on Node
+  capturing listeners run in the order they were added, among the others, where workerd and a
+  browser run them first, so one added after a listener that does not capture runs after the
+  `on<type>` handler too; and where projects share a realm (Node's process, a browser realm that
+  holds several), the global's `on<type>` properties are the realm's global object's, which
+  every project there calls.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own
