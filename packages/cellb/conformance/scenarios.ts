@@ -59,6 +59,13 @@ export interface Scenario {
    */
   siteGap?: string;
   /**
+   * A difference only where a Worker Loader's code is loaded from Blob URLs, as for a bundled
+   * project in a browser (e2e-browser/celld-projects.spec.ts, the site's example pages): expected
+   * to fail there. A site serves loaded code through its module server, which gives it workerd's
+   * globals, so site-projects.spec.ts judges it as usual.
+   */
+  bundleGap?: string;
+  /**
    * Whose recording cellb must match: the real `workerd serve`'s (`golden-workerd-serve/`,
    * record-workerd-serve.ts), or, for a project `workerd serve` cannot run (Worker Loaders,
    * service bindings), workerd's through Miniflare (`golden-workerd/`, record-workerd.ts). Without
@@ -644,6 +651,29 @@ export const scenarios: Record<string, Scenario> = {
     knownGap:
       "new Promise(executor)'s resolvers called from another request settle at once: Worker code's Promise stays the realm's (statewalker/cellb.dev#339, docs/gaps.md)",
   },
+  // An object that resets (its blockConcurrencyWhile() callback or its constructor throws, its
+  // code calls ctx.abort()): what its callers get (`durableObjectReset`) and which stubs stay
+  // broken (statewalker/cellb.dev#552), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `do-reset${variant}`,
+      {
+        steps: ["/kinds", "/stubs", "/abort", "/constructor", "/fetch"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A facet's stub over JS RPC: what it throws and returns, a method it lacks, and a facet that
+  // resets (statewalker/cellb.dev#551), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `facet-rpc${variant}`,
+      {
+        steps: ["/errors", "/results", "/reset"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
@@ -851,6 +881,21 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["x-text", "x-latin1", "x-tokyo", "x-in"],
     judge: "workerd-serve",
   },
+  // Header names above U+007F, and the empty one, which workerd takes (statewalker/cellb.dev#531).
+  "headers-text-names": {
+    project: "headers-text",
+    steps: [{ path: "/wide-names" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`): CellB's Headers are built over the host's, which holds no such name (docs/gaps.md)",
+  },
+  // Each level of the console, a Durable Object's too: workerd serve writes console.warn and
+  // error on stderr, where its own messages go too (statewalker/cellb.dev#537).
+  "console-levels": {
+    steps: [{ path: "/levels" }, { path: "/lines" }, { path: "/object" }],
+    logs: true,
+    judge: "workerd-serve",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {
@@ -910,6 +955,19 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/encoding" }, { path: "/limits" }],
     judge: "workerd-serve",
   },
+  // A body's stream put as workerd's pump reads it: a string as its UTF-8, a value neither bytes
+  // nor text failing the put (statewalker/cellb.dev#589).
+  "cache-api-chunks": {
+    project: "cache-api",
+    steps: [{ path: "/chunks" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate is stored as its WTF-8 (statewalker/cellb.dev#568).
+  "cache-api-text-bytes": {
+    project: "cache-api",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
   // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
   "cache-api-gzip-empty": {
     project: "cache-api",
@@ -960,8 +1018,32 @@ export const scenarios: Record<string, Scenario> = {
     project: "fetcher-redirects-services",
     steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
     judge: "workerd",
-    browserGap:
-      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
+  },
+  // The Headers, Request and Response of code a Worker Loader loads: workerd's, by the code's own
+  // date and flags, before cache_option_enabled, with it alone and with cache_no_cache_enabled
+  // (statewalker/cellb.dev#590); a module of it that declares those names (and `fetch`) at its top
+  // level has its own. Its `process`, `Buffer` and `global` are its own nodejs_compat_v2's
+  // (statewalker/cellb.dev#554).
+  "loader-own-classes": {
+    project: "fetcher-redirects-services",
+    steps: [
+      ...["2024-01-01", "2025-01-01", "2026-01-01"].map((date) => `date=${date}`),
+      "date=2026-01-01&flag=nodejs_compat",
+    ].map((query) => ({ path: `/loader-classes?${query}` })),
+    judge: "workerd",
+  },
+  // The Fetchers a loaded Worker is given, and its own `ctx.exports`, called under its own date
+  // and flags, which differ from its loader's (2026-01-01): workerd's caller isolate builds the
+  // request and follows its redirects (statewalker/cellb.dev#609). An error its loader's
+  // entrypoint throws keeps its class.
+  "loader-fetcher-flags": {
+    project: "fetcher-redirects-services",
+    steps: [
+      "date=2026-01-01&rpc&own",
+      "date=2026-01-01&flag=fetch_redirect_error&flag=retain_authorization_on_cross_origin_redirect&rpc&own",
+      "date=2024-01-01&flag=enable_ctx_exports&own",
+    ].map((query) => ({ path: `/loader-fetchers?${query}` })),
+    judge: "workerd",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
@@ -994,18 +1076,28 @@ export const scenarios: Record<string, Scenario> = {
   "fetcher-encoded": {
     project: "fetcher-crossing",
     steps: ["hop", "default", "object"].flatMap((via) =>
-      [`/case/encoded?via=${via}`, `/case/encoded-pass?via=${via}`].map((path) => ({ path })),
+      [
+        `/case/encoded?via=${via}`,
+        `/case/encoded-pass?via=${via}`,
+        // Asked for as it is sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608);
+        // such an answer sent on is P544's (test/p535-fleet-node-wire.test.ts).
+        `/case/as-sent?via=${via}`,
+      ].map((path) => ({ path })),
     ),
     headers: ["content-encoding"],
     judge: "workerd-serve",
   },
-  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`
+  // (statewalker/cellb.dev#604): a Blob's, a File's, a slice's, one a body read, an empty one's.
   "fetcher-crossing-lengths": {
     project: "fetcher-crossing",
-    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
+    steps: [
+      ...["blobStream", "fileStream", "sliceStream", "readBlobStream", "emptyBlobStream"].map(
+        (body) => ({ path: `/case/lengths?via=hop&body=${body}` }),
+      ),
+      { path: "/case/lengths?via=object&body=blobStream" },
+    ],
     judge: "workerd-serve",
-    knownGap:
-      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
   // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
@@ -1028,6 +1120,53 @@ export const scenarios: Record<string, Scenario> = {
       {
         project: `request-flags${variant}`,
         steps: [{ path: "/bodies" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A Request's and a Response's `cf`: the dictionary's type checks, the copy kept and the copies
+  // made of it; a Fetcher's answer has none (statewalker/cellb.dev#567).
+  "request-cf": {
+    project: "request-flags",
+    steps: [{ path: "/cf-kinds" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate, which workerd's Body holds as WTF-8 (the surrogate as its
+  // own three bytes), with a text's content type; copies, clones and a Fetcher keep the bytes
+  // (statewalker/cellb.dev#568).
+  "request-text-bytes": {
+    project: "request-flags",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
+  // The values of a body's stream as workerd takes them: read by the Body methods as bytes if they
+  // are buffers, refused otherwise; sent through a Fetcher and on the wire, a string as its UTF-8,
+  // a value neither bytes nor text failing the body (statewalker/cellb.dev#589).
+  "request-chunks": {
+    project: "request-flags",
+    steps: [
+      { path: "/chunks" },
+      ...["strings", "buffers"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
+    ],
+    judge: "workerd-serve",
+  },
+  // A view of a SharedArrayBuffer as a body's value, read and sent as its bytes.
+  "request-chunks-shared": {
+    project: "request-flags",
+    steps: [{ path: "/chunks?kinds=shared" }, { path: "/chunks-answer?k=shared" }],
+    judge: "workerd-serve",
+    browserGap:
+      "the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer",
+  },
+  // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
+  // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
+  // it (statewalker/cellb.dev#610).
+  ...Object.fromEntries(
+    ["", "-2025"].map((variant) => [
+      `request-signals${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/signal" }],
         judge: "workerd-serve",
       } satisfies Scenario,
     ]),

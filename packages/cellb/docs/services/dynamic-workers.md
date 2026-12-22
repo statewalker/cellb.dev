@@ -105,17 +105,30 @@ does not protect.
   (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
 - Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
   `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
-  `clearImmediate`), the flags its `Request` and `fetch()` read (`cache_option_enabled`: a
-  `RequestInit`'s `cache` is refused without it; the methods, `cache` modes, `redirect: "error"`
-  and bodies of [Workers](workers.md); in a browser realm only without `cache_option_enabled`, its
-  `fetch()` then or with a `globalOutbound`; not on a site, [Gaps](../gaps.md))
-  and `enhanced_error_serialization` (how the errors it returns and throws cross to its caller).
+  `clearImmediate`; a browser has no `setImmediate` or `clearImmediate` for it), the flags its
+  `Request` and `fetch()` read (`cache_option_enabled`: a `RequestInit`'s `cache` is refused
+  without it; the methods, `cache` modes, `redirect: "error"` and bodies of
+  [Workers](workers.md)) and `enhanced_error_serialization` (how the errors it returns and throws
+  cross to its caller), on a site too
+  ([cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)). A Fetcher it calls (a
+  service binding or a Durable Object stub its loader gives it, one a call returns, its own
+  `ctx.exports`) builds the request and follows its redirects under them too, as workerd's
+  Fetcher does in the calling isolate (`fetch_redirect_error`,
+  `strip_authorization_on_cross_origin_redirect`, methods, `cache`;
+  [cellb.dev#609](https://github.com/statewalker/cellb.dev/issues/609)); what its loader's
+  Fetchers and entrypoints throw reaches it of its class (a `TypeError`, a `DOMException`), with
+  none of the host's frames in its stack.
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.
 - `Request`, `Response`, `Headers` and `ReadableStream` values cross in arguments and results, as
   on workerd. A body streams across when the receiver reads it, over a port of its own; one the
-  receiver cancels, or drops and is collected, is cancelled on the side that sent it.
+  receiver cancels, or drops and is collected, is cancelled on the side that sent it. An answer
+  keeps the length of its body where it is known, so a server sends it with its
+  `Content-Length`, and one made with `encodeBody: "manual"` its encoded bytes, as on workerd:
+  its caller reads a `fetch()` answer decoded and a Response an RPC method returns as those
+  bytes, and a server sends either on as they are
+  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574)).
 - `abortIsolate(reason)` of `cloudflare:workers` ends its isolate, as on workerd: the call rejects
   with `internal error; reference = …`, so do the calls in flight, and the next `get()` of the
   same id loads the code again. In a loaded Worker that runs in the project's realm (a browser
@@ -154,10 +167,10 @@ projects, and workerd's own Worker Loader tests (`wd-worker-loader`), on Node an
   code 1001 before the isolate ends. [Benchmarks](../../bench/README.md) has the numbers.
 - **`inheritGlobalOutbound` is missing** ([Gaps](../gaps.md)). `WorkerCode.limits` (CPU time,
   subrequests) is ignored: limits per object are out of scope.
-- **A site's loader (`siteModuleLoader`) runs loaded code with the project's compatibility
-  settings**, not its `WorkerCode.compatibilityFlags`; so do its `structuredClone()` and
-  `WebSocketPair` attachments in every loader, which serialize errors legacy
-  ([Gaps](../gaps.md#other-gaps)).
+- **On a site, the `node:*` modules loaded code imports are the project's**: those its
+  `nodejs_compat` serves (`createProjectSite`'s `nodeCompat`), whatever the code's own
+  `compatibilityFlags`, which decide its globals. Its `structuredClone()` and `WebSocketPair`
+  attachments, in every loader, serialize errors legacy ([Gaps](../gaps.md#other-gaps)).
 - **Stubs do not cross to another node.** Arguments to an object owned by another tab, worker or
   peer are V8-serialized, and a function, `RpcTarget` or stub among them is refused with
   `DataCloneError: Functions, RpcTargets and stubs cannot be sent to another node: …`.

@@ -165,11 +165,17 @@ the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
 crosses a Fetcher is judged by `workerd serve` too: `fetcher-crossing` (the request's
 `AbortSignal` before and during the call, the reasons a waiting call rejects with, empty header
 values, a body's framing, credentials in a URL, `AbortSignal`'s own reasons),
-`fetcher-crossing-lengths` (`blob.stream()`'s length, pinned:
-[Gaps](gaps.md)) and `fetcher-encoded` (an answer made with `encodeBody: "manual"`, read decoded
+`fetcher-crossing-lengths` (the length of a Blob's stream:
+[cellb.dev#604](https://github.com/statewalker/cellb.dev/issues/604)) and `fetcher-encoded` (an answer made with `encodeBody: "manual"`, read decoded
 and sent on as it came: [cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574));
-by Miniflare, `fetcher-encoded-services` (the same through service bindings) and
-`fetcher-encoded-loader` (from a loaded Worker's isolate, pinned in Chromium: [Gaps](gaps.md)).
+by Miniflare, `fetcher-encoded-services` (the same through service bindings),
+`fetcher-encoded-loader` (from a loaded Worker's isolate), `loader-own-classes` (the `Headers`,
+`Request` and `Response` loaded code gets, and its `process`, `Buffer` and `global`, by its own
+date and flags: [cellb.dev#590](https://github.com/statewalker/cellb.dev/issues/590),
+[cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)) and `loader-fetcher-flags`
+(the Fetchers a loaded Worker calls, read under its own date and flags, and the errors its
+loader's throw: [cellb.dev#609](https://github.com/statewalker/cellb.dev/issues/609)); a site
+runs the three loader scenarios with their code loaded into the site's realm as well.
 
 What a `Request` takes and sends by the project's compatibility flags is judged by `workerd serve`
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): `request-flags` (a new
@@ -229,10 +235,11 @@ runtime and load the project again on the same cells (files in Node, the OPFS po
    values such as timestamps.
 2. The judge's recorder runs the project and writes the transcript, and for a scenario with
    `logs` what user code logged, to the judge's directory: `record-workerd-serve.ts` and
-   `record-workerd.ts` keep the lines workerd prints on stdout (`console.log`, `info` and `debug`),
-   `record-celld.ts` celld's `cell_console:` lines. Each recorder's usage line is at the top of
-   its file; `record-celld.ts` needs `CELLD_BIN` and `ESBUILD_DIR`, both of which
-   `scripts/interop-env.sh` prints.
+   `record-workerd.ts` keep the lines workerd prints for the Worker's console, every level of it
+   (`console.warn` and `error` go to stderr, where workerd's own messages are left out:
+   `conformance/workerd-logs.ts`), `record-celld.ts` celld's `cell_console:` lines. Each
+   recorder's usage line is at the top of its file; `record-celld.ts` needs `CELLD_BIN` and
+   `ESBUILD_DIR`, both of which `scripts/interop-env.sh` prints.
 3. The Node conformance suite loads each project with `loadNodeProject` and requires the same
    transcript and logs. Chromium runs the same scenarios twice: from a Node-built bundle in a
    Dedicated Worker, and from sources compiled by the in-browser HTTP server. CellB's console lines
@@ -260,8 +267,9 @@ differently. The workerd test configuration (`.wd-test`) is translated by hand i
   the marker must be removed. Chromium skips the scenario. The current list is in [Gaps](gaps.md).
 - **`conformance/workerd-serve-differs.ts`** pins what P73 finds different from `workerd serve`,
   the same way (`it.fails`).
-- **`browserGap` and `siteGap`** mark a difference in browsers only, or on in-browser sites only:
-  Chromium expects the scenario to fail there.
+- **`browserGap`, `siteGap` and `bundleGap`** mark a difference in browsers only, on in-browser
+  sites only, or only for bundled projects in a browser (whose Worker Loader code is loaded from
+  Blob URLs): Chromium expects the scenario to fail there.
 
 ## WebSockets are compared with the host's own
 

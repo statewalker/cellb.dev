@@ -1,15 +1,16 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
-import { D1DatabaseObject } from "../src/bindings/d1.js";
+import { D1_LEGACY, D1DatabaseObject, LegacyD1Object } from "../src/bindings/d1.js";
 import { workerdUniqueKey } from "../src/bucket/workerd-format.js";
 import { idFromName } from "../src/core/id.js";
+import { withShadowTablesWritable } from "../src/core/sql-storage.js";
 import { createCellRuntime, runInDurableObject } from "../src/index.js";
 import { loadProject, nodeSqliteOpener } from "../src/node.js";
 
@@ -73,12 +74,18 @@ afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
 
-function projectDir(): string {
+function projectDir(worker = WORKER): string {
   const dir = temp("p08g-project-");
   writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(CONFIG, null, 2));
-  writeFileSync(join(dir, "index.js"), WORKER);
+  writeFileSync(join(dir, "index.js"), worker);
   return dir;
 }
+
+/** WORKER, answering what a query threw as `{ error }`. */
+const CATCHING_WORKER = WORKER.replace(
+  "async fetch(request, env) {",
+  "async fetch(request, env) {\n    try { return await this.run(request, env); } catch (e) { return Response.json({ error: String(e?.message ?? e) }); }\n  },\n  async run(request, env) {",
+);
 
 const freePort = () =>
   new Promise<number>((res) => {
@@ -218,24 +225,97 @@ async function storeTheOldWay(data: string, statements: string[]) {
   const stub = (rt.env.D1 as any).getByName(DATABASE_ID);
   // biome-ignore lint/suspicious/noExplicitAny: the object's ctx
   const rows = await runInDurableObject(stub, async (_o, ctx: any) => {
-    for (const s of statements) ctx.storage.sql.exec(s);
+    // As an older CellB on Node 22, whose SQLite had no defensive mode: a fixture may damage a
+    // virtual table's shadow tables (Node 24's node:sqlite refuses that by default).
+    withShadowTablesWritable(ctx.storage.sql, () => {
+      for (const s of statements) ctx.storage.sql.exec(s);
+    });
     return ctx.storage.sql.exec("SELECT * FROM entries ORDER BY id").toArray();
   });
   await rt.close();
   return rows;
 }
 
+/** Runs `fn` in the object an older CellB kept the database in (see storeTheOldWay). */
+async function inTheOldObject<T>(
+  data: string,
+  // biome-ignore lint/suspicious/noExplicitAny: the object's ctx
+  fn: (ctx: any) => T,
+): Promise<Awaited<T>> {
+  const rt = createCellRuntime({
+    worker: { __D1Database: D1DatabaseObject, default: {} },
+    durableObjects: { D1: { className: "__D1Database" } },
+    namespaceKeys: { __D1Database: "cells:v1:d1:__D1Database" },
+    openSql: nodeSqliteOpener(data),
+    format: "workerd",
+  });
+  try {
+    // biome-ignore lint/suspicious/noExplicitAny: a namespace of the runtime
+    const stub = (rt.env.D1 as any).getByName(DATABASE_ID);
+    // biome-ignore lint/suspicious/noExplicitAny: the object's ctx
+    return await runInDurableObject(stub, async (_o, ctx: any) => fn(ctx));
+  } finally {
+    await rt.close();
+  }
+}
+
+/** The application's tables in the database of workerd's D1 object (none before a move). */
+function applicationTables(data: string): string[] {
+  const id = idFromName("D1Database", DATABASE_ID).toString();
+  const file = sqliteFiles(data).find((f) => f.includes(id));
+  if (!file) return [];
+  const db = new DatabaseSync(join(data, file), { readOnly: true });
+  try {
+    return db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+      )
+      .all()
+      .map((r) => String(r.name));
+  } finally {
+    db.close();
+  }
+}
+
+/** Every row of every table the old object keeps, and whether it is marked moved. */
+const oldContents = (data: string) =>
+  inTheOldObject(data, (ctx) => {
+    const sql = ctx.storage.sql;
+    const tables = sql
+      .exec(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name",
+      )
+      .toArray()
+      .map((r: { name: string }) => r.name);
+    const rows = Object.fromEntries(
+      tables.map((t: string) => [
+        t,
+        sql
+          .exec(`SELECT * FROM "${t.replace(/"/g, '""')}"`)
+          .raw()
+          .toArray(),
+      ]),
+    );
+    return {
+      rows,
+      moved: ctx.storage.kv.get("cellb:d1-moved-to-workerd-D1Database") !== undefined,
+    };
+  });
+
+/** A database as an older CellB kept it: rows, an index, a trigger and a view. */
+const OLD_DATABASE = [
+  "CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, n REAL, b BLOB)",
+  "CREATE INDEX entries_name ON entries (name)",
+  "CREATE TABLE log (what TEXT)",
+  "CREATE TRIGGER entries_log AFTER INSERT ON entries BEGIN INSERT INTO log VALUES (new.name); END",
+  "INSERT INTO entries (name, n, b) VALUES ('ada', 1.5, x'010203'), ('bob', 2, NULL)",
+  "CREATE VIEW names AS SELECT name FROM entries",
+];
+
 describe("P08g a D1 database CellB stored before moves to workerd's object", () => {
-  const OLD = [
-    "CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, n REAL, b BLOB)",
-    "CREATE INDEX entries_name ON entries (name)",
-    "CREATE TABLE log (what TEXT)",
-    "CREATE TRIGGER entries_log AFTER INSERT ON entries BEGIN INSERT INTO log VALUES (new.name); END",
-    "INSERT INTO entries (name, n, b) VALUES ('ada', 1.5, x'010203'), ('bob', 2, NULL)",
-    "CREATE VIEW names AS SELECT name FROM entries",
-  ];
-  const ask = async (data: string, body: unknown) => {
-    const project = await loadProject(projectDir(), { data, format: "workerd" });
+  const OLD = OLD_DATABASE;
+  const ask = async (data: string, body: unknown, worker?: string) => {
+    const project = await loadProject(projectDir(worker), { data, format: "workerd" });
     try {
       const res = await project.fetch(
         new Request("http://x/", { method: "POST", body: JSON.stringify(body) }),
@@ -341,6 +421,233 @@ describe("P08g a D1 database CellB stored before moves to workerd's object", () 
     expect((await ask(data, red)).results).toHaveLength(3);
   });
 
+  // statewalker/cellb.dev#529: a contentless index stores no text, so rebuilding it from its
+  // columns (NULL) left it empty; its shadow tables are copied as they are, as `sqlite3 .dump`
+  // keeps them.
+  it("with a contentless FTS5 index, which still finds its rows", async () => {
+    const data = temp("p08g-fts5-contentless-");
+    await storeTheOldWay(data, [
+      "CREATE VIRTUAL TABLE terms USING fts5(body, content='')",
+      "INSERT INTO terms (rowid, body) VALUES (4, 'red apple'), (8, 'green pear'), (15, 'red cherry')",
+      "CREATE VIRTUAL TABLE tags USING fts5(tag, content='', contentless_delete=1)",
+      "INSERT INTO tags (rowid, tag) VALUES (1, 'alpha beta'), (2, 'beta'), (3, 'gamma')",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(
+      await ask(data, {
+        sql: "SELECT rowid AS r FROM terms WHERE terms MATCH 'red' ORDER BY rowid",
+      }),
+    ).toMatchObject({ results: [{ r: 4 }, { r: 15 }] });
+    expect(
+      await ask(data, {
+        sql: "SELECT rowid AS r FROM tags WHERE tags MATCH 'beta' ORDER BY rowid",
+      }),
+    ).toMatchObject({ results: [{ r: 1 }, { r: 2 }] });
+    // The moved indexes are whole: they take writes and deletes as before.
+    await ask(data, { sql: "DELETE FROM tags WHERE rowid = 1" });
+    await ask(data, { sql: "INSERT INTO terms (rowid, body) VALUES (16, 'red plum')" });
+    expect(
+      await ask(data, {
+        sql: "SELECT rowid AS r FROM tags WHERE tags MATCH 'beta' ORDER BY rowid",
+      }),
+    ).toMatchObject({ results: [{ r: 2 }] });
+    expect(
+      (await ask(data, { sql: "SELECT rowid FROM terms WHERE terms MATCH 'red'" })).results,
+    ).toHaveLength(3);
+    expect(
+      await ask(data, { sql: "INSERT INTO terms (terms) VALUES ('integrity-check')" }),
+    ).toMatchObject({ results: [] });
+  });
+
+  // A table is a virtual table's own only as SQLite tells (`PRAGMA table_list`), never by its
+  // name alone: `docs_archive` beside the full-text table `docs` is the application's.
+  it("with a table named as a virtual table's own would be", async () => {
+    const data = temp("p08g-fts5-named-");
+    await storeTheOldWay(data, [
+      "CREATE VIRTUAL TABLE docs USING fts5(body)",
+      "INSERT INTO docs (rowid, body) VALUES (1, 'hello world')",
+      "CREATE TABLE docs_archive (id INTEGER PRIMARY KEY, body TEXT)",
+      "INSERT INTO docs_archive VALUES (5, 'old news')",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(await ask(data, { sql: "SELECT id, body FROM docs_archive" })).toMatchObject({
+      results: [{ id: 5, body: "old news" }],
+    });
+    expect(
+      await ask(data, { sql: "SELECT rowid AS r FROM docs WHERE docs MATCH 'hello'" }),
+    ).toMatchObject({ results: [{ r: 1 }] });
+  });
+
+  it("with an R*Tree index, its ids and boxes kept", async () => {
+    const data = temp("p08g-rtree-");
+    await storeTheOldWay(data, [
+      "CREATE VIRTUAL TABLE boxes USING rtree(id, minX, maxX, minY, maxY, +label)",
+      "INSERT INTO boxes VALUES (7, 0, 1, 0, 1, 'a'), (21, 5, 6, 5, 6, 'b'), (40, 0.5, 5.5, 0.5, 5.5, 'c')",
+      "CREATE TABLE entries (id INTEGER)",
+    ]);
+    expect(
+      await ask(data, {
+        sql: "SELECT id, label FROM boxes WHERE maxX >= 5 AND minX <= 6 ORDER BY id",
+      }),
+    ).toMatchObject({
+      results: [
+        { id: 21, label: "b" },
+        { id: 40, label: "c" },
+      ],
+    });
+    expect(await ask(data, { sql: "SELECT rtreecheck('boxes') AS c" })).toMatchObject({
+      results: [{ c: "ok" }],
+    });
+  });
+
+  // The move proves the copy before it keeps it: an index that does not check out leaves the
+  // database where it was (whole, not marked moved), and the open says why.
+  it("refuses a copy that does not prove whole, and keeps the old database", async () => {
+    const data = temp("p08g-refused-");
+    await storeTheOldWay(data, [
+      "CREATE VIRTUAL TABLE docs USING fts5(body)",
+      "INSERT INTO docs (rowid, body) VALUES (1, 'hello world'), (2, 'other')",
+      "CREATE TABLE entries (id INTEGER)",
+      // a damaged index: its averages record no longer matches the rows
+      "UPDATE docs_data SET block = x'00' WHERE id = 10",
+    ]);
+    const before = await oldContents(data);
+    const answer = await ask(data, { sql: "SELECT count(*) AS n FROM docs" }, CATCHING_WORKER);
+    expect(answer.error).toMatch(/could not move .*docs.*it stays where CellB kept it/);
+    expect(await oldContents(data)).toEqual(before);
+    expect(before.moved).toBe(false);
+    // and the new object holds none of it: its transaction rolled back
+    expect(applicationTables(data)).toEqual([]);
+  });
+
+  // A table the old database holds but this SQLite cannot read (a module it lacks): the move
+  // stops at its first step, writing nothing.
+  it("refuses a table it cannot read, and keeps the old database", async () => {
+    const data = temp("p08g-module-");
+    await storeTheOldWay(data, OLD);
+    const [file] = sqliteFiles(data);
+    const raw = new DatabaseSync(join(data, file));
+    // writable_schema is refused in defensive mode, on by default in Node 24's node:sqlite.
+    (raw as { enableDefensive?: (on: boolean) => void }).enableDefensive?.(false);
+    try {
+      raw.exec("PRAGMA writable_schema = ON");
+      raw.exec(
+        "INSERT INTO sqlite_schema (type, name, tbl_name, rootpage, sql) VALUES ('table', 'vecs', 'vecs', 0, 'CREATE VIRTUAL TABLE vecs USING vec0(embedding float[2])')",
+      );
+    } finally {
+      raw.close();
+    }
+    const answer = await ask(data, { sql: "SELECT count(*) AS n FROM entries" }, CATCHING_WORKER);
+    expect(answer.error).toMatch(/could not move .*vec0.*it stays where CellB kept it/);
+    expect(applicationTables(data)).toEqual([]);
+    const old = await inTheOldObject(data, (ctx) => ({
+      rows: ctx.storage.sql.exec("SELECT id, name FROM entries ORDER BY id").toArray(),
+      moved: ctx.storage.kv.get("cellb:d1-moved-to-workerd-D1Database") !== undefined,
+    }));
+    expect(old).toEqual({
+      rows: [
+        { id: 1, name: "ada" },
+        { id: 2, name: "bob" },
+      ],
+      moved: false,
+    });
+  });
+
+  // A move that stopped after its copy committed, before the old object was marked moved (the
+  // node died between them): the next open copies nothing again, and marks the old object, so a
+  // database dropped empty later is not filled again from it.
+  it("is finished by the next open when it stopped before the old database was marked", async () => {
+    const data = temp("p08g-unmarked-");
+    await storeTheOldWay(data, OLD);
+    const first = await ask(data, { sql: "SELECT id, name FROM entries ORDER BY id" });
+    await inTheOldObject(data, (ctx) =>
+      ctx.storage.kv.delete("cellb:d1-moved-to-workerd-D1Database"),
+    );
+    expect((await oldContents(data)).moved).toBe(false);
+    expect(await ask(data, { sql: "SELECT id, name FROM entries ORDER BY id" })).toMatchObject({
+      results: first.results,
+    });
+    expect(await ask(data, { sql: "SELECT count(*) AS n FROM log" })).toMatchObject({
+      results: [{ n: 2 }],
+    });
+    expect((await oldContents(data)).moved).toBe(true);
+    await ask(data, { exec: "DROP VIEW names;\nDROP TABLE entries;\nDROP TABLE log;" });
+    expect(
+      await ask(data, {
+        sql: "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'entries'",
+      }),
+    ).toMatchObject({ results: [] });
+  });
+
+  // On a fleet node a commit is durable once its log is in the bucket, cell by cell: the old
+  // object is marked moved only after the copy is, or a node that took the database over after a
+  // crash could find the old one marked and the copy not there.
+  it("marks the old database moved only once the copy is durable", async () => {
+    const data = temp("p08g-durable-");
+    await storeTheOldWay(data, OLD);
+    // Whether workerd's D1 object holds the copy (read through a connection of its own).
+    const holdsCopy = () => {
+      const id = idFromName("D1Database", DATABASE_ID).toString();
+      const file = sqliteFiles(data).find((f) => f.includes(id));
+      if (!file) return false;
+      const db = new DatabaseSync(join(data, file), { readOnly: true });
+      try {
+        return db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'entries'").all().length > 0;
+      } finally {
+        db.close();
+      }
+    };
+    let copyDurable = false;
+    /** For each commit of the old object, whether the copy was durable by then. */
+    const oldCommits: boolean[] = [];
+    const d1Env: Record<string, unknown> = {};
+    const rt = createCellRuntime({
+      worker: { __D1Database: D1DatabaseObject, __D1Legacy: LegacyD1Object, default: {} },
+      durableObjects: {
+        OBJECTS: {
+          className: "__D1Database",
+          env: d1Env,
+          workerdState: { dir: "d1/D1Database", uniqueKey: "D1Database" },
+        },
+        LEGACY: { className: "__D1Legacy", storageName: "__D1Database" },
+      },
+      namespaceKeys: { __D1Database: "cells:v1:d1:__D1Database" },
+      openSql: nodeSqliteOpener(data),
+      format: "workerd",
+      storage: {
+        durability: {
+          // A commit of workerd's D1 object takes a while to be durable (an upload); the old
+          // object's does not.
+          committed: async (cellKey) => {
+            if (cellKey.startsWith("__D1Database/")) {
+              oldCommits.push(copyDurable);
+              return;
+            }
+            const copied = holdsCopy();
+            await new Promise((r) => setTimeout(r, 50));
+            if (copied) copyDurable = true;
+          },
+        },
+      },
+    });
+    try {
+      d1Env.DATABASE = rt.env.OBJECTS;
+      d1Env[D1_LEGACY] = rt.env.LEGACY;
+      // biome-ignore lint/suspicious/noExplicitAny: a namespace of the runtime
+      const stub = (rt.env.OBJECTS as any).getByName(DATABASE_ID);
+      // biome-ignore lint/suspicious/noExplicitAny: the object's ctx
+      const rows = await runInDurableObject(stub, (_o, ctx: any) =>
+        ctx.storage.sql.exec("SELECT name FROM entries ORDER BY id").toArray(),
+      );
+      expect(rows).toEqual([{ name: "ada" }, { name: "bob" }]);
+    } finally {
+      await rt.close();
+    }
+    // The old object's last commit is its mark.
+    expect(oldCommits.at(-1)).toBe(true);
+    expect((await oldContents(data)).moved).toBe(true);
+  });
+
   it("keeps the rowids of a table without an INTEGER PRIMARY KEY", async () => {
     const data = temp("p08g-rowid-");
     await storeTheOldWay(data, [
@@ -376,6 +683,134 @@ describe("P08g a D1 database CellB stored before moves to workerd's object", () 
     });
     expect(again).toMatchObject({ results: [] });
   });
+});
+
+/**
+ * Calls `fn` right before each SQL statement that writes to a database file whose path `file`
+ * matches (SQLite's own, through node:sqlite), until the returned function is called. What the
+ * files hold then is what a crash at that point (the process killed) leaves on disk.
+ */
+function beforeEachWrite(file: RegExp, fn: () => void): () => void {
+  const ofIt = (db: DatabaseSync) => file.test(db.location() ?? "");
+  // A statement that only reads leaves the files as they were: a crash before it is one before
+  // the next write.
+  const writes = (sql: string) => !/^\s*(SELECT|EXPLAIN|PRAGMA\s+\w+\s*;?\s*$)/i.test(sql);
+  const counted = new WeakSet<object>();
+  const db = DatabaseSync.prototype;
+  const st = StatementSync.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+  const { prepare, exec } = db;
+  const runs = Object.fromEntries(["run", "all", "get", "iterate"].map((m) => [m, st[m]]));
+  db.prepare = function (this: DatabaseSync, sql: string, ...rest: unknown[]) {
+    const s = (prepare as (...a: unknown[]) => object).call(this, sql, ...rest);
+    if (ofIt(this) && writes(sql)) counted.add(s);
+    return s;
+  } as typeof prepare;
+  db.exec = function (this: DatabaseSync, sql: string) {
+    if (ofIt(this) && writes(sql)) fn();
+    return exec.call(this, sql);
+  };
+  for (const [m, f] of Object.entries(runs))
+    st[m] = function (this: object, ...args: unknown[]) {
+      if (counted.has(this)) fn();
+      return f.apply(this, args);
+    };
+  return () => {
+    db.prepare = prepare;
+    db.exec = exec;
+    Object.assign(st, runs);
+  };
+}
+
+// statewalker/cellb.dev#529: the move must never lose or corrupt what is there. Killed before any
+// of the statements that write to either database's file (each step of the move: the copy's
+// tables, rows, proof, indexes, its commit, the old object's mark), the next open finds the
+// database whole, copied once, and the old object's rows as they were.
+describe("P08g a D1 database's move, killed at each of its writes", () => {
+  it("leaves the database whole for the next open, and the old one as it was", async () => {
+    const template = temp("p08g-crash-template-");
+    await storeTheOldWay(template, [
+      ...OLD_DATABASE,
+      "CREATE VIRTUAL TABLE terms USING fts5(body, content='')",
+      "INSERT INTO terms (rowid, body) VALUES (4, 'red apple'), (15, 'red cherry')",
+    ]);
+    const before = (await oldContents(template)).rows;
+    // A Worker answering each of `queries`' rows, in one request.
+    const dir = projectDir(`export default {
+  async fetch(request, env) {
+    const { queries } = await request.json();
+    const out = [];
+    for (const sql of queries) out.push((await env.DB.prepare(sql).all()).results);
+    return Response.json(out);
+  },
+};
+`);
+    const ask = async (data: string) => {
+      const project = await loadProject(dir, { data, format: "workerd" });
+      try {
+        const res = await project.fetch(
+          new Request("http://x/", {
+            method: "POST",
+            body: JSON.stringify({
+              queries: [
+                "SELECT id, name, n FROM entries ORDER BY id",
+                "SELECT rowid AS r FROM terms WHERE terms MATCH 'red' ORDER BY rowid",
+                "SELECT what FROM log ORDER BY rowid",
+              ],
+            }),
+          }),
+        );
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch {
+          throw new Error(text);
+        }
+      } finally {
+        await project.close();
+      }
+    };
+    // Whole, its full-text index too, copied once (the trigger, made after the rows, never fired
+    // on them).
+    const whole = [
+      [
+        { id: 1, name: "ada", n: 1.5 },
+        { id: 2, name: "bob", n: 2 },
+      ],
+      [{ r: 4 }, { r: 15 }],
+      [{ what: "ada" }, { what: "bob" }],
+    ];
+    // One open that moves the database; before each of its writes to either object's file, the
+    // data directory as a crash then would leave it.
+    const data = temp("p08g-crash-run-");
+    cpSync(template, data, { recursive: true });
+    const crashes: string[] = [];
+    const stop = beforeEachWrite(/D1Database/, () => {
+      const at = temp(`p08g-crash-${crashes.length + 1}-`);
+      cpSync(data, at, { recursive: true });
+      crashes.push(at);
+    });
+    try {
+      expect(await ask(data)).toEqual(whole);
+    } finally {
+      stop();
+    }
+    expect(crashes.length).toBeGreaterThan(5);
+    // On each, the next open moves the database, or finds it moved.
+    for (let i = 0; i < crashes.length; i += 4) {
+      const after = await Promise.all(
+        crashes.slice(i, i + 4).map(async (at, j) => ({
+          write: i + j + 1,
+          answer: await ask(at),
+          old: await oldContents(at),
+        })),
+      );
+      for (const { write, answer, old } of after) {
+        expect(answer, `crashed before write ${write}`).toEqual(whole);
+        expect(old.rows, `crashed before write ${write}`).toEqual(before);
+        expect(old.moved, `crashed before write ${write}`).toBe(true);
+      }
+    }
+  }, 120_000);
 });
 
 describe("P08g workerd's D1 objects in a bucket", () => {

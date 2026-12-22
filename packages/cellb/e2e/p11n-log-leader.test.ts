@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { s3ObjectStore } from "../src/index.js";
 import { freePorts } from "../test/free-port.js";
+import { untilReady } from "../test/process-ready.js";
 import { slowS3Proxy } from "../test/slow-s3-proxy.js";
 
 // cellb as a LEADER in celld's log tier (statewalker/cellb.dev#209): a `cellb serve` node's
@@ -34,10 +35,14 @@ async function spawnNode(name: string, cmd: string, args: string[], ready: RegEx
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 300 && !ready.test(log) && p.exitCode === null; i++) await sleep(100);
-  if (!ready.test(log)) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => ready.test(log),
+  );
+  if (why) {
     p.kill("SIGKILL");
-    throw new Error(`${name} did not start:\n${log.slice(-2000)}`);
+    throw new Error(`${name} did not start (${why}):\n${log.slice(-2000)}`);
   }
   return { p, base, name, log: () => log } as Proc;
 }

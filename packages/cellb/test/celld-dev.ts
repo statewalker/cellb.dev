@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { freePort } from "./free-port.js";
+import { untilReady } from "./process-ready.js";
 
 export type CelldDev = { p: ChildProcess; port: number; base: string; log: () => string };
 
@@ -15,6 +16,8 @@ export type CelldDev = { p: ChildProcess; port: number; base: string; log: () =>
  * celld, running in parallel), incrementing that one's counters. `freePort` only knows the
  * port was free a moment ago (another worker, or a celld's own ephemeral internal listener,
  * can take it before this celld binds), so a bind failure is retried on a new port.
+ *
+ * It waits for as long as celld is alive and still writing its log (`untilReady`).
  */
 export async function startCelldDev(
   dir: string,
@@ -22,6 +25,7 @@ export async function startCelldDev(
 ): Promise<CelldDev> {
   const env = { ...process.env, PATH: `${process.env.ESBUILD_DIR ?? ""}:${process.env.PATH}` };
   let last = "";
+  let why: string | undefined;
   for (let attempt = 0; attempt < 5; attempt++) {
     const port = await freePort();
     const marker =
@@ -38,13 +42,16 @@ export async function startCelldDev(
     p.stderr!.on("data", (d) => (log += d));
     const closed = new Promise((r) => p.once("close", r)); // its output fully read
     const exited = () => p.exitCode !== null || p.signalCode !== null;
-    for (let i = 0; i < 150 && !marker.test(log) && !exited(); i++)
-      await new Promise((r) => setTimeout(r, 200));
-    if (marker.test(log)) return { p, port, base: `http://127.0.0.1:${port}`, log: () => log };
+    why = await untilReady(
+      p,
+      () => log,
+      () => marker.test(log),
+    );
+    if (!why) return { p, port, base: `http://127.0.0.1:${port}`, log: () => log };
     if (!exited()) p.kill("SIGKILL");
     await Promise.race([closed, new Promise((r) => setTimeout(r, 2000))]);
     last = log;
     if (!/address already in use/i.test(log)) break; // not a lost port race: report it
   }
-  throw new Error(`celld dev did not start:\n${last.slice(-2500)}`);
+  throw new Error(`celld dev did not start (${why}):\n${last.slice(-2500)}`);
 }

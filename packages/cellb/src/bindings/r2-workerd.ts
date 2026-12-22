@@ -6,6 +6,7 @@ import "../core/workerd-extensions.js";
 import { r2Engine } from "../../vendor/workerd-r2/r2.js";
 import { presentHeaders, utf8Bytes } from "../ws/fetch-text.js";
 import {
+  asR2Bucket,
   type Condition,
   conditionOf,
   httpMetadataOf,
@@ -563,5 +564,5 @@ export function r2BucketOverEngine(engine: Pick<WorkerdR2<BucketStore>, "call">,
       };
     },
   };
-  return binding;
+  return asR2Bucket(binding);
 }

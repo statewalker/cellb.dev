@@ -29,7 +29,7 @@ class Api extends RpcTarget {
 export default {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
-    if (path === "/env") return Response.json(Object.keys(env).filter((k) => !k.startsWith("MINIFLARE")));
+    if (path === "/env") return Response.json(Object.keys(env));
     if (path === "/shared") {
       await env.BOUND.getByName("x").put("via binding");
       return Response.json(await moduleExports.Notes.getByName("x").get());

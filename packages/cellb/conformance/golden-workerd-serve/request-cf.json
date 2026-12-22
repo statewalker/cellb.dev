@@ -1,0 +1,120 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /cf-kinds",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": {
+          "undefined": "<undefined>",
+          "null": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+          "number": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+          "string": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+          "boolean": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+          "symbol": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+          "array": [1, 2],
+          "function": "SyntaxError: \"undefined\" is not valid JSON",
+          "bigint": "TypeError: Do not know how to serialize a BigInt",
+          "toJSON": {
+            "t": 1
+          },
+          "toJSONUndefined": "SyntaxError: \"undefined\" is not valid JSON",
+          "nested": {
+            "a": 5
+          },
+          "map": {}
+        },
+        "response": {
+          "undefined": "<undefined>",
+          "null": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+          "number": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+          "string": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+          "boolean": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+          "symbol": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+          "array": [1, 2],
+          "function": "SyntaxError: \"undefined\" is not valid JSON",
+          "bigint": "TypeError: Do not know how to serialize a BigInt",
+          "toJSON": {
+            "t": 1
+          },
+          "toJSONUndefined": "SyntaxError: \"undefined\" is not valid JSON",
+          "nested": {
+            "a": 5
+          },
+          "map": {}
+        },
+        "requestCf": [
+          {
+            "r": 1,
+            "n": {
+              "m": [1]
+            },
+            "added": true
+          },
+          true,
+          false,
+          true
+        ],
+        "responseCf": [
+          {
+            "r": 1,
+            "n": {
+              "m": [1]
+            },
+            "added": true
+          },
+          true,
+          false,
+          true
+        ],
+        "responseNone": "<undefined>",
+        "responseCopied": [
+          {
+            "r": 1,
+            "n": {
+              "m": [1]
+            },
+            "added": true
+          },
+          false
+        ],
+        "responseCloned": [
+          {
+            "r": 1,
+            "n": {
+              "m": [1]
+            },
+            "added": true
+          },
+          false
+        ],
+        "responseJson": [
+          {
+            "j": 1
+          },
+          {
+            "r": 1,
+            "n": {
+              "m": [1]
+            },
+            "added": true
+          }
+        ],
+        "responseOfRequest": {
+          "r": 1,
+          "n": {
+            "m": [1]
+          },
+          "added": true
+        },
+        "responseRedirect": "<undefined>",
+        "responseError": "<undefined>",
+        "beforeCache": "TypeError: Incorrect type for the 'cf' field on 'RequestInitializerDict': the provided value is not of type 'Object'.",
+        "beforeStatus": "TypeError: Incorrect type for the 'cf' field on 'InitializerDict': the provided value is not of type 'Object'.",
+        "copiedBeforeStatus": "TypeError: Do not know how to serialize a BigInt",
+        "answer": null
+      }
+    }
+  ]
+}

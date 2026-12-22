@@ -84,6 +84,10 @@ export function serveIsolate(
       const { hosted, key } = hostedOf(parentKey);
       return hosted.delete(key, name);
     },
+    close(parentKey, name) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.close(key, name);
+    },
   };
   // The format of the root the facets were first attached under: their tables and the segments
   // of their own facets follow it.
@@ -229,7 +233,8 @@ export function serveIsolate(
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
       scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
-      exports = ctxExports(module, env, {}, undefined, enhancedErrors);
+      // Its own Fetchers follow its own date and flags (statewalker/cellb.dev#609).
+      exports = ctxExports(module, env, {}, m.requests, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));
     }
