@@ -58,6 +58,40 @@ export const PERFORMANCE_CLASS_NAMES = [
 ] as const;
 
 /**
+ * A module source exporting `name`, an object standing for the global object's properties
+ * `names`, as esbuild `define`s of `globalThis.<n>` and `self.<n>` read, assign and delete them:
+ * each reads the module's binding of its name when read (a module evaluated before the one that
+ * defines the binding finds it there once defined) until it is assigned, as a global object's
+ * property is, and then holds its own value; `delete` takes it away.
+ */
+export function globalObjectSource(name: string, names: readonly string[]): string {
+  const props = names.map(
+    (n) =>
+      `get ${n}() { return ${n}; }, set ${n}(v) { Object.defineProperty(this, "${n}", { value: v, writable: true, enumerable: true, configurable: true }); }`,
+  );
+  return `export const ${name} = { ${props.join(", ")} };`;
+}
+
+/**
+ * esbuild `define`s reading, assigning and deleting each of `names` through the global object
+ * (`globalThis.<n>`, `self.<n>`) as a property of the bundle's object `name`
+ * (globalObjectSource's), not as the bare name: code that binds the name itself reads the global
+ * through the global object (`const process = globalThis.process`), which a bare name would make
+ * its own binding.
+ */
+export function globalObjectDefines(
+  name: string,
+  names: readonly string[],
+): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const n of names) {
+    defines[`globalThis.${n}`] = `${name}.${n}`;
+    defines[`self.${n}`] = `${name}.${n}`;
+  }
+  return defines;
+}
+
+/**
  * The Workers globals Worker code may also assign, as workerd's global object holds them in
  * writable properties (a DOM shim sets `globalThis.navigator`), and those a project's flags may
  * leave out: each is read and written through one object of the bundle's,

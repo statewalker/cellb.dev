@@ -257,6 +257,50 @@ function exportsOf(ast: any): ModuleExports {
   return { names: [...names], stars };
 }
 
+/**
+ * The names of `names` that ES module `source` reads as globals: those it mentions and does not
+ * declare at its top level, where a binding put in front of its text would clash with its own (a
+ * SyntaxError). It is parsed only when it mentions one; one that does not parse reads none (the
+ * loader then reports its syntax error).
+ */
+export function globalReadsOf(source: string, names: readonly string[]): string[] {
+  const mentioned = names.filter((n) => new RegExp(`\\b${n}\\b`).test(source));
+  if (!mentioned.length) return [];
+  let ast: any;
+  try {
+    ast = parse(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
+  } catch {
+    return [];
+  }
+  const declared = topLevelNames(ast);
+  return mentioned.filter((n) => !declared.has(n));
+}
+
+/** The names a module declares at its top level: its imports, variables, functions and classes. */
+function topLevelNames(ast: any): Set<string> {
+  const names = new Set<string>();
+  const bound = (p: any) => {
+    if (!p) return;
+    if (p.type === "Identifier") names.add(p.name);
+    else if (p.type === "ObjectPattern")
+      for (const q of p.properties) bound(q.type === "RestElement" ? q.argument : q.value);
+    else if (p.type === "ArrayPattern") for (const q of p.elements) bound(q);
+    else if (p.type === "RestElement") bound(p.argument);
+    else if (p.type === "AssignmentPattern") bound(p.left);
+  };
+  const declaration = (d: any) => {
+    if (d?.type === "VariableDeclaration") for (const v of d.declarations) bound(v.id);
+    else if (d?.id?.type === "Identifier") names.add(d.id.name);
+  };
+  for (const node of ast.body) {
+    if (node.type === "ImportDeclaration") for (const s of node.specifiers) names.add(s.local.name);
+    else if (node.type === "ExportNamedDeclaration" || node.type === "ExportDefaultDeclaration")
+      declaration(node.declaration);
+    else declaration(node);
+  }
+  return names;
+}
+
 /** `prelude` put in front of `source` on its first line (after a hashbang), so lines keep their numbers. */
 export function prefixModule(source: string, prelude: string): string {
   if (!source.startsWith("#!")) return prelude + source;

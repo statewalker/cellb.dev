@@ -1,0 +1,19 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /node-timers",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "timeouts": ["timeout", "args 1 2", "required timeout"],
+        "immediates": ["immediate"],
+        "ticks": 2,
+        "notFunction": {
+          "thrown": "TypeError [ERR_INVALID_ARG_TYPE]: The \"callback\" argument must be of type function. Received type number (1)"
+        },
+        "reported": []
+      }
+    }
+  ]
+}

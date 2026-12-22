@@ -85,6 +85,17 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   exception used to end the host process. `reportError(e)` reports as workerd's does, and a
   listener returning `true` cancels the event. The `dispatch-exceptions` and
   `dispatch-exceptions-early` projects check both sides against `workerd serve`.
+- An event target's `on<type>` property is a handler, as workerd's: `target.onfoo = fn` (any
+  `EventTarget`, the global's `globalThis.onfoo`) runs when `foo` is dispatched there, read
+  before the listeners run, called after the capturing ones and before the others with the
+  global as `this`; a WebSocket's, an AbortSignal's and a MessagePort's standard attributes keep
+  their place among the listeners. The `dispatch-handlers` project checks it against
+  `workerd serve` ([Gaps](../gaps.md): a browser's own global attributes, Node's order of
+  capturing listeners).
+- A listener that returns a value (an `async` one returns a promise) gets workerd's warning, once
+  per event target: `An event handler returned a promise that will be ignored…`. As workerd says
+  it to its inspector alone, CellB says it to Node's: a DevTools attached to `node --inspect`
+  shows it, and nothing is printed ([Gaps](../gaps.md)).
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
 - The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as
@@ -237,10 +248,12 @@ from a date), and gives these flags both ways:
   `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request runs in that
   request alone, and in another one throws `Error: Cannot call this AsyncLocalStorage bound
   function outside of the request in which it was created.`; so does an `AsyncResource` made in a
-  request inside a store, or in a Durable Object's event. A stateless event is a request of its
-  own, and all the events of one Durable Object instance (its constructor's too) share one, as a
-  workerd actor's. What a module's top level binds runs anywhere, as everything does without the
-  flag. The `als-snapshot` projects check this against workerd.
+  request inside an `AsyncLocalStorage` run (of any store, `undefined` too), or in a Durable
+  Object's event. A stateless event is a request of its own, and so is each call into a Worker's
+  entrypoints (`ctx.exports`, a service binding), which binds by the callee's flag; all the
+  events of one Durable Object instance (its constructor's too) share one, as a workerd actor's.
+  What a module's top level binds runs anywhere, as everything does without the flag. The
+  `als-snapshot` projects check this against workerd.
 - `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
   `AbortError: The client has disconnected` when its client goes away before the handler is done
   (on `cellb serve`, a reset connection; in a browser, a page that gives up on an answer its

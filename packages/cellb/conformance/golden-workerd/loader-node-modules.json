@@ -1,0 +1,29 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /als",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "store": 42,
+        "process": "undefined",
+        "buffer": "undefined",
+        "enterWith": ["Error: asyncLocalStorage.enterWith() is not implemented", 1],
+        "disable": ["Error: asyncLocalStorage.disable() is not implemented", 3],
+        "exit": "ok undefined"
+      }
+    },
+    {
+      "request": "GET /node-compat",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hex": "6869",
+        "path": "a/b",
+        "als": "function",
+        "process": "object"
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ import * as emailModule from "../project/cloudflare-email.js";
 import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
-import { nodeCompatGlobals } from "../project/compat-flags.js";
+import { nodeCompatGlobals, nodeModulesOf } from "../project/compat-flags.js";
 import {
   installLoadedSiteGlobals,
   ownSiteGlobals,
@@ -66,6 +66,20 @@ makeGlobalsWritable();
 // (function-imports.ts; the loader binds the resolution once the code is loaded).
 routeFunctionImports();
 
+// Its EventTarget, AbortController, AbortSignal, MessageChannel and global scope's
+// addEventListener, dispatchEvent, reportError and queueMicrotask, as workerd's: listeners'
+// exceptions under the loaded code's own spec_compliant_dispatch_exceptions, reported at this
+// realm's global (serveIsolate sets its Worker at the load; statewalker/cellb.dev#600). The
+// loaded code reads them, not this realm's (whose own code keeps the browser's).
+const events = workersGlobals.workerEventGlobals(
+  () => workersGlobals.currentWorkerDispatch() ?? unloaded(),
+);
+function unloaded(): never {
+  throw new Error("the loaded Worker is not loaded yet");
+}
+// A site's modules read them from the registry, code sent as modules as bindings of its own.
+for (const [name, value] of Object.entries(events)) registry().set(name, value);
+
 // This worker is the loaded Worker's realm: its globals are the Workers ones (as on Node,
 // src/isolate/node-entry.ts). Loaded code reads them as free names (partyserver builds its
 // `new WebSocketPair()` and its 101 `Response` that way).
@@ -121,6 +135,23 @@ async function siteGlobalsOf(load: {
   const g = globalThis as Record<string, any>;
   g.Cloudflare = g.__cellsLoadedCloudflares[load.consoleId];
   await ownSiteGlobals(load.consoleId, load, (input, init) => globalThis.fetch(input, init));
+  // Its `node:*` modules (the site serves them under the project's nodejs_compat): every one
+  // under its own nodejs_compat, node:async_hooks alone under nodejs_als (statewalker/cellb.dev#595).
+  // The site lowers their awaits, which carry AsyncLocalStorage stores once this realm's
+  // continuations do (the realm is this loaded Worker's alone).
+  const nodeModules = nodeModulesOf(loadedCompat(load as unknown as WorkerCode));
+  if (nodeModules !== "none") {
+    const all = (await import("../node-compat/browser-registry.js")).nodeRegistryEntries;
+    for (const [name, entry] of Object.entries(all))
+      if (name.startsWith("node:") && (nodeModules === "all" || name === "node:async_hooks"))
+        registry().set(name, entry);
+    (await import("../node-compat/async_hooks.js")).installAsyncContext();
+  }
+}
+
+/** The registry a site's modules read (workersHostRegistry). */
+function registry(): { set(k: string, v: unknown): void } {
+  return (globalThis as Record<string, any>).__webrunHostRegistry;
 }
 
 // The global console is left alone (the dev server's client logs here too): loaded modules
@@ -153,10 +184,13 @@ serveIsolate(
     return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, {
       functionImports: true,
       ownRealm: true,
+      globals: events,
     })("isolate", code, (level, args) => logs(level, args));
   },
   {
     patchConsole: false,
+    // Its listeners' exceptions are reported at this realm's global scope, as a browser's own.
+    global: globalThis,
     // Facets of the loaded code: SQLite on OPFS, one sahpool per loaded Worker.
     openSql: async (load: any) => {
       // sqlite3InitModule() starts fetching its wasm before it returns (Emscripten's
@@ -185,6 +219,8 @@ serveIsolate(
 // lives on, as in workerd and on Node (node-entry.ts). Left unhandled here, a browser would
 // report it again in the realm that started this worker, as that realm's own uncaught error.
 self.addEventListener("error", (e) => {
+  // One the loaded Worker reports (its listener's exception) is logged as it is reported.
+  if (!e.isTrusted) return;
   e.preventDefault();
   console.error("Uncaught", e.error ?? e.message);
 });

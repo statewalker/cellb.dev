@@ -53,6 +53,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
     (n) =>
       n.startsWith("wd-worker-loader") ||
       n.startsWith("isolation-api") ||
+      n.startsWith("loader-") ||
       n === "dynamic-worker-tails",
   ],
   [

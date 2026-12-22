@@ -1,0 +1,37 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /next-tick",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["tick", "args 1 2", "promise", "microtask", "tick 2"],
+        "notFunction": {
+          "result": "undefined"
+        },
+        "none": {
+          "result": "undefined"
+        },
+        "same": true,
+        "reported": [
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught Error: tick boom",
+            "cancelable": false
+          },
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught TypeError: cb is not a function",
+            "cancelable": false
+          },
+          {
+            "event": "ErrorEvent",
+            "message": "Uncaught TypeError: cb is not a function",
+            "cancelable": false
+          }
+        ]
+      }
+    }
+  ]
+}

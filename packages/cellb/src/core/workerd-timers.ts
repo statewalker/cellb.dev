@@ -87,8 +87,9 @@ export function numberTimers(host: TimerFunctions): NumberTimers {
         : host.setTimeout(() => arm(id, left - HOST_MAX_DELAY, run, args), HOST_MAX_DELAY),
     );
   };
-  const start = (name: "setTimeout" | "setInterval", repeat: boolean) =>
-    function (handler: unknown, ms?: unknown, ...args: unknown[]): number {
+  const start =
+    (name: "setTimeout" | "setInterval", repeat: boolean) =>
+    (handler: unknown, ms?: unknown, ...args: unknown[]): number => {
       if (typeof handler !== "function")
         throw new TypeError(
           `Failed to execute '${name}' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.`,
@@ -126,8 +127,9 @@ export function numberTimers(host: TimerFunctions): NumberTimers {
       }
       return id;
     };
-  const clear = (repeat: boolean) =>
-    function (timer?: unknown): void {
+  const clear =
+    (repeat: boolean) =>
+    (timer?: unknown): void => {
       // A handle of the host's own (Node's node:timers gives them) is the host's to clear.
       if (typeof timer === "object" && timer !== null && !timeouts.has(timer)) {
         if (repeat) host.clearInterval(timer);

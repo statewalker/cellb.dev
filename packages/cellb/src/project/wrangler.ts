@@ -8,7 +8,7 @@ import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
-import { type DispatchExceptionPolicy, workerDispatch } from "../core/dispatch-exceptions.js";
+import { workerDispatch } from "../core/dispatch-exceptions.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import { idFromName } from "../core/id.js";
@@ -34,6 +34,7 @@ import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-f
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
   bindsAsyncLocalStorageSnapshot,
+  dispatchExceptionPolicyOf,
   enhancedErrorSerialization,
   requestPolicyOf,
 } from "./compat-flags.js";
@@ -64,10 +65,12 @@ import type { SharedServices } from "./shared-services.js";
 export {
   bindsAsyncLocalStorageSnapshot,
   cacheOptionEnabled,
+  dispatchExceptionPolicyOf,
   enhancedErrorSerialization,
   NODE_COMPAT_GLOBALS,
   nodeCompatGlobals,
   nodeCompatModules,
+  nodeModulesOf,
   processVersionOf,
   requestPolicyOf,
 } from "./compat-flags.js";
@@ -1115,6 +1118,8 @@ export function createProjectRuntime(
         redirects,
         enhancedErrorSerialization(config),
         requestSignalFlagsOf(config),
+        // A request of its own, as workerd runs each call (#597).
+        (fn) => runtime.runEvent(fn),
       );
   }
   // R2: on a workerd cluster's bucket, workerd's engine over the bucket's `v1/services/r2/`, as a
@@ -1441,16 +1446,6 @@ export function navigatorFlagsOf(config: WranglerConfig): { global: boolean; lan
     global: compatibilityFlagOn(config, "global_navigator"),
     language: compatibilityFlagOn(config, "enable_navigator_language"),
   };
-}
-
-/**
- * workerd's `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15, off with
- * `no_spec_compliant_dispatch_exceptions`): an event listener's exception is reported and the
- * other listeners still run (`report`), else it ends the dispatch and propagates (`propagate`;
- * core/dispatch-exceptions.ts).
- */
-export function dispatchExceptionPolicyOf(config: WranglerConfig): DispatchExceptionPolicy {
-  return compatibilityFlagOn(config, "spec_compliant_dispatch_exceptions") ? "report" : "propagate";
 }
 
 /** The configuration files of a project folder, in the order celld reads them. */

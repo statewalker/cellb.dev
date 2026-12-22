@@ -18,6 +18,8 @@ import {
   type WorkerNetwork,
   workerNetwork,
 } from "../core/network.js";
+import type { Attributes } from "../telemetry/otlp.js";
+import type { InvocationEnd } from "../telemetry/tracer.js";
 import { noteBodyLength, noteInitLength, WHOLE } from "./body-length.js";
 import {
   byteSize,
@@ -27,8 +29,8 @@ import {
   type Frame,
 } from "./frames.js";
 
-/** workerd's close event of a WebSocket whose peer went away without a close frame. */
-const DISCONNECTED = "WebSocket disconnected without sending Close frame.";
+/** workerd's reason when a socket's peer went away without a close frame (close 1006). */
+export const DISCONNECTED = "WebSocket disconnected without sending Close frame.";
 
 /**
  * The largest message workerd's read loop takes from the network (`WEBSOCKET_MAX_MESSAGE_SIZE`,
@@ -92,6 +94,94 @@ type Handler = ((event: Event) => unknown) | object | null;
  */
 const serverEnds = new Set<CfWebSocket>();
 
+/** How the session of an end accepted with `accept()` ended (`EndSession`). */
+type SessionEnding = "closed" | "disconnected" | "failed";
+
+/**
+ * The session of an end accepted with `accept()` (not hibernatable), which the request whose
+ * 101 answer carries its peer lasts for, as workerd's `couple()` (api/web-socket.c++) waits
+ * for both directions: it ends when the end is CLOSED, `failed` when a `message` listener
+ * failed it (workerd's `dispatchFailed`), `disconnected` when it closed without a close
+ * handshake (its peer, or the client behind it, went away).
+ */
+interface EndSession {
+  /** The I/O context of the request that accepted the end. */
+  readonly io: IoContext | undefined;
+  failed: boolean;
+  disconnected: boolean;
+  ended?: SessionEnding;
+  readonly waiters: ((how: SessionEnding) => void)[];
+}
+
+const endSessions = new WeakMap<CfWebSocket, EndSession>();
+
+/** How a request answered with a WebSocket ends, as workerd's trace reports it. */
+export type AnsweredSessionOutcome = "ok" | "exception" | "responseStreamDisconnected";
+
+/**
+ * How the WebSocket session a 101 answer starts ends, for the request that answered (workerd's
+ * `couple()` in api/web-socket.c++, whose failure reaches the request handler): `ok` once the
+ * end the answer's WebSocket is the peer of (accepted with `accept()`) closed, `exception` once a
+ * `message` listener of that end failed it, when the request that answered (`io`) accepted it,
+ * and `responseStreamDisconnected` when the session ended without a close: the client went
+ * away, or the end another request accepted (an object's, answered through a stub) failed.
+ * Undefined when the answer carries no such end (a hibernatable one, one never accepted, one
+ * that crossed from another realm): that request ends when it answers.
+ */
+export function answeredSession(
+  res: Response,
+  io: IoContext | undefined,
+): Promise<AnsweredSessionOutcome> | undefined {
+  const client = (res as { webSocket?: unknown }).webSocket;
+  if (res.status !== 101 || !(client instanceof CfWebSocket)) return undefined;
+  const server = client.peer;
+  const session = server && endSessions.get(server);
+  if (!session) return undefined;
+  // Where the request that accepted it is not known (no async context carried it there), it is
+  // taken for the one that answered, which accepts its own end most of the time.
+  const own = session.io === undefined || session.io === io;
+  const outcome = (how: SessionEnding): AnsweredSessionOutcome =>
+    how === "closed" ? "ok" : how === "failed" && own ? "exception" : "responseStreamDisconnected";
+  if (session.ended) return Promise.resolve(outcome(session.ended));
+  return new Promise((resolve) => session.waiters.push((how) => resolve(outcome(how))));
+}
+
+/** The exception of a request whose own WebSocket end a listener failed (a DISCONNECTED pipe). */
+const CONNECTION_LOST = { name: "Error", message: "Network connection lost." };
+
+/**
+ * What the trace of a request that answered `res` reports, as workerd's (worker-entrypoint.c++):
+ * its status; for a WebSocket answer none (workerd records the status of `send()` alone, never
+ * of `acceptWebSocket()`), and the promise of how the request ends with the session it started
+ * (`answeredSession`): `exception` reports the pipe's "Network connection lost." as the
+ * request's uncaught exception. `io`: the I/O context of the request that answered.
+ */
+export function answerOutcome(
+  res: Response,
+  root: Attributes,
+  io: IoContext | undefined,
+): Promise<InvocationEnd> | undefined {
+  if (res.status !== 101 || !(res as { webSocket?: unknown }).webSocket) {
+    root.push("http.response.status_code", res.status);
+    return undefined;
+  }
+  return answeredSession(res, io)?.then((outcome) =>
+    outcome === "exception" ? { outcome, error: CONNECTION_LOST } : { outcome },
+  );
+}
+
+/**
+ * Calls `fn` once the session of `end` (accepted with `accept()`) is over, and says so; false,
+ * calling nothing, for an end this copy of the module does not track (a hibernatable one, one
+ * of a bundle's own copy).
+ */
+export function whenSessionEnds(end: object, fn: () => void): boolean {
+  const session = endSessions.get(end as CfWebSocket);
+  if (!session) return false;
+  if (session.ended) fn();
+  else session.waiters.push(() => fn());
+  return true;
+}
 /**
  * Drops an end's connection if it is the Worker of `dispatch`'s: the one whose code accepted it,
  * or made it and handed its peer over without accepting it (`CfWebSocket.#drop`, which reads its
@@ -197,6 +287,14 @@ export class CfWebSocket extends ServerWebSocket {
     this.#io = { context: currentIoContext() };
     this.#acceptedBy = currentWorkerDispatch();
     serverEnds.add(this);
+    // A hibernatable end (`ctx.acceptWebSocket()`, which marks it first) outlives its request.
+    if (!this.hibernatable)
+      endSessions.set(this, {
+        io: this.#io.context,
+        failed: false,
+        disconnected: false,
+        waiters: [],
+      });
   }
 
   /** The Worker whose code accepted this end (none: the host's code did). */
@@ -347,6 +445,9 @@ export class CfWebSocket extends ServerWebSocket {
 
   /** The `error` and `close` events of a finished end are dispatched report-only. */
   protected override _finish(code: number, reason: string, wasClean: boolean, error = false): void {
+    // Closed without a close handshake: its peer went away (1006), or its heartbeat stopped.
+    const session = endSessions.get(this);
+    if (session && !wasClean) session.disconnected = true;
     this.#dispatchReportOnly(() => super._finish(code, reason, wasClean, error));
   }
 
@@ -369,6 +470,9 @@ export class CfWebSocket extends ServerWebSocket {
     if (this.#error) return;
     this.#error = { value: error };
     this.#released = true;
+    // workerd's `dispatchFailed`: a session still open ends as failed, not closed.
+    const session = endSessions.get(this);
+    if (session) session.failed = true;
     if (this._state !== 3) {
       const own = this as unknown as { _toAck: number };
       const read = own._toAck + (delivered === undefined ? 0 : byteSize(delivered));
@@ -412,14 +516,20 @@ export class CfWebSocket extends ServerWebSocket {
   /** `close()` checked the code and reason already, with the project's rules. */
   protected override checkClose(_code: number | undefined, _reason: string | undefined): void {}
 
+  /** The end is CLOSED, however it came to be: its session is over. */
   protected override _onClosed(): void {
     serverEnds.delete(this);
     super._onClosed();
+    const session = endSessions.get(this);
+    if (!session || session.ended) return;
+    session.ended = session.failed ? "failed" : session.disconnected ? "disconnected" : "closed";
+    for (const waiter of session.waiters.splice(0)) waiter(session.ended);
   }
 
   /** The event handler attributes' values, and the listener each one was registered with. */
-  #handlers: Partial<Record<HandlerType, { value: Handler; listener?: (event: Event) => void }>> =
-    {};
+  #handlers: Partial<
+    Record<HandlerType, { value: Handler; listener?: (event: Event) => unknown }>
+  > = {};
 
   #getHandler(type: HandlerType): Handler {
     return this.#handlers[type]?.value ?? null;
@@ -443,10 +553,14 @@ export class CfWebSocket extends ServerWebSocket {
       slot.value = handler;
       return;
     }
-    const entry: { value: Handler; listener?: (event: Event) => void } = { value: handler };
+    const entry: { value: Handler; listener?: (event: Event) => unknown } = { value: handler };
+    // What it returns is a listener's return value: `true` cancels, another value is warned
+    // about (statewalker/cellb.dev#601).
     entry.listener = (event) => {
       const fn = entry.value;
-      if (typeof fn === "function") (fn as (event: Event) => unknown).call(this, event);
+      return typeof fn === "function"
+        ? (fn as (event: Event) => unknown).call(this, event)
+        : undefined;
     };
     this.#handlers[type] = entry;
     this.addEventListener(type, entry.listener);
@@ -514,6 +628,9 @@ export class CfWebSocket extends ServerWebSocket {
   #drop(): void {
     serverEnds.delete(this);
     this.#released = true;
+    // Its session ends without a close: the request that answered with it sees it disconnected.
+    const session = endSessions.get(this);
+    if (session) session.disconnected = true;
     if (this._state !== 3) {
       this._post({ t: "c", code: 1006, reason: DISCONNECTED });
       this._state = 3;
@@ -540,7 +657,8 @@ export function dropWebSocketsOf(dispatch: WorkerDispatch): void {
   for (const end of [...serverEnds]) dropEnd(end, dispatch);
 }
 
-guardPrototype(CfWebSocket.prototype);
+// Its `on<type>` attributes are its own, in their place among the listeners, as workerd's.
+guardPrototype(CfWebSocket.prototype, { attributes: ["open", "message", "error", "close"] });
 
 /** The host's own WebSocket (Node's, or the browser's): the client sockets Worker code opens. */
 interface HostSocket {
@@ -548,6 +666,7 @@ interface HostSocket {
   get binaryType(): string;
   set binaryType(value: string);
   send(data: unknown): void;
+  close(code?: number, reason?: string): void;
 }
 type HostSocketClass = new (
   url: string,
@@ -649,7 +768,9 @@ class RefusedClientSocket extends EventTarget {
     this.#setHandler("close", v);
   }
 }
-guardPrototype(RefusedClientSocket.prototype);
+guardPrototype(RefusedClientSocket.prototype, {
+  attributes: ["open", "message", "error", "close"],
+});
 
 /**
  * The host's client socket answering as workerd's `new WebSocket(url)`: `binaryType` takes only
@@ -672,18 +793,116 @@ function workerdClientClass(pedantic: boolean, standard: boolean) {
     override set binaryType(value: string) {
       if (value === "blob" || value === "arraybuffer") super.binaryType = value;
     }
+    /** CLOSED once a listener failed it (failClient), whatever its connection does next. */
+    override get readyState(): number {
+      return failedClients.has(this) ? 3 : super.readyState;
+    }
     override send(data: unknown): void {
+      // A failed socket drops what it is given, as workerd's errored-out one does.
+      if (failedClients.has(this)) return;
       if (!pedantic && this.readyState === 0) throw new TypeError(NOT_ACCEPTED);
       super.send(data);
     }
+    override close(code?: number, reason?: string): void {
+      if (failedClients.has(this)) return;
+      super.close(code, reason);
+    }
   };
   // Its listeners (and handler attributes, which the host's own accessors would add unguarded)
-  // are the Worker's; the host's own listeners and dispatches stay its own.
+  // are the Worker's; the host's own listeners and dispatches stay its own. A message listener's
+  // exception fails the socket (failClient), whose later events the host dispatches go nowhere.
   guardPrototype(Client.prototype, {
     hostInternals: true,
     handlers: ["open", "message", "error", "close"],
+    afterRuntimeDispatch(target, event, frame) {
+      if (event.type === "message" && frame.error) failClient(target, Host, frame.error.value);
+      else if (frame.policy === "propagate" && frame.error)
+        frame.dispatch.logUncaught(frame.error.value);
+    },
+    dropsPlatformDispatches: (target) => failedClients.has(target),
   });
   return Client;
+}
+
+/** The client sockets (`new WebSocket(url)`) whose listener failed them. */
+const failedClients = new WeakSet<object>();
+
+/** A client socket's connection, once its handshake handed it over (capturingDispatcher). */
+interface ClientConnection {
+  socket?: { destroy(): void };
+}
+const clientConnections = new WeakMap<object, ClientConnection>();
+
+/**
+ * A message listener's exception errors the client socket out, as workerd's read loop does
+ * (web-socket.c++, as for a WebSocketPair end: `#fail`): the socket is CLOSED (no `close`
+ * event), its connection is dropped without a close frame (the server sees 1006), later sends
+ * are dropped, and an `error` event carries the exception (statewalker/cellb.dev#599). Where the
+ * connection cannot be reached (a browser's socket), it is closed with a close frame instead.
+ */
+function failClient(socket: EventTarget, Host: HostSocketClass, error: unknown): void {
+  if (failedClients.has(socket)) return;
+  failedClients.add(socket);
+  const connection = clientConnections.get(socket)?.socket;
+  if (connection) connection.destroy();
+  else
+    try {
+      (Host.prototype as unknown as { close(this: unknown): void }).close.call(socket);
+    } catch {
+      // Already closing: nothing to send.
+    }
+  const event = new ErrorEventClass("error", { message: uncaughtMessage(error), error });
+  const r = dispatchInternally(socket, () => socket.dispatchEvent(event));
+  if (r.error && r.policy === "propagate") workerDispatchOf(socket).logUncaught(r.error.value);
+}
+
+/** The host's undici dispatcher of its fetch and WebSocket client (Node), if it has one. */
+const hostDispatcher = (): object | undefined => {
+  void globalThis.WebSocket; // loads Node's undici, which installs its global dispatcher
+  return (globalThis as Record<symbol, unknown>)[Symbol.for("undici.globalDispatcher.1")] as
+    | object
+    | undefined;
+};
+
+/**
+ * `dispatcher` (an undici one), with each request's handler wrapped so that the connection an
+ * upgrade hands over is kept in `connection`: the client socket's, which failClient drops. The
+ * legacy handler's `onUpgrade` and the newer `onRequestUpgrade` are both caught.
+ */
+function capturingDispatcher(dispatcher: object, connection: ClientConnection): object {
+  const handlerOf = (handler: object) =>
+    new Proxy(handler, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (typeof value !== "function") return value;
+        if (key === "onUpgrade")
+          return (status: unknown, headers: unknown, socket: ClientConnection["socket"]) => {
+            connection.socket = socket;
+            return value.call(target, status, headers, socket);
+          };
+        if (key === "onRequestUpgrade")
+          return (
+            c: unknown,
+            status: unknown,
+            headers: unknown,
+            socket: ClientConnection["socket"],
+          ) => {
+            connection.socket = socket;
+            return value.call(target, c, status, headers, socket);
+          };
+        return value.bind(target);
+      },
+    });
+  return new Proxy(dispatcher, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if (typeof value !== "function") return value;
+      if (key === "dispatch")
+        return (options: unknown, handler: object) =>
+          value.call(target, options, handlerOf(handler));
+      return value.bind(target);
+    },
+  });
 }
 
 /** The absolute URL of `new WebSocket(url)`, or undefined (the host's class then throws its SyntaxError). */
@@ -718,10 +937,21 @@ function workersWebSocketClass(pedantic: boolean, network: WorkerNetwork, standa
       if (!standard) refused.binaryType = "arraybuffer";
       return refused;
     }
-    if (!network.webSocketInit) return new Client(url, protocols);
+    // Through the network's dispatcher (else the host's), whose connection is kept: a listener
+    // that fails the socket drops it (failClient).
+    const dispatcher =
+      (network.webSocketInit?.dispatcher as object | undefined) ?? hostDispatcher();
+    if (!dispatcher) return new Client(url, protocols);
     const list =
       protocols === undefined ? [] : typeof protocols === "string" ? [protocols] : protocols;
-    return new Client(url, { ...network.webSocketInit, protocols: list });
+    const connection: ClientConnection = {};
+    const socket = new Client(url, {
+      ...network.webSocketInit,
+      dispatcher: capturingDispatcher(dispatcher, connection),
+      protocols: list,
+    });
+    clientConnections.set(socket, connection);
+    return socket;
   }
   WebSocket.prototype = CfWebSocket.prototype;
   const states = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 } as const;

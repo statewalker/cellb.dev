@@ -14,6 +14,9 @@ export const differs: Record<string, string> = {
   "headers-text-names":
     "workerd's Headers take a name above U+007F, or an empty one (one of code points up to U+00FF held as one byte each, which iterating reads back as UTF-8: `\u00e9` as U+FFFD); CellB's are built over the host's, which refuse any name that is not a token (`TypeError: Invalid header name.`), and so do Node's HTTP server and fetch() (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  // statewalker/cellb.dev#594: nodejs_compat's `setImmediate` on a Node host is Node's own.
+  "node-timers-order":
+    "On Node, `setImmediate` (the global) is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (docs/gaps.md)",
   // statewalker/cellb.dev#584: a global Node.js lacks, which CellB does not add.
   "global-temporal":
     "Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md)",

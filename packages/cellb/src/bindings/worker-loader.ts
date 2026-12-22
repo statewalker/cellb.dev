@@ -6,6 +6,7 @@ import {
   entrypointStub,
   ISOLATED,
   type IsolatedClass,
+  loadedEventScope,
   ON_ABORT,
   pipeTo,
   REFUSE,
@@ -517,9 +518,11 @@ export function workerLoader(
                       prop === "fetch"
                         ? new LoaderRequest(args[0] as RequestInfo, args[1] as RequestInit)
                         : undefined;
+                    // An event of the loaded Worker, not of its caller (setLoadedEventScope).
+                    const scope = loadedEventScope(l.module);
                     return {
                       r: traced(l, request ? { request } : { rpcMethod: String(prop) }, () =>
-                        stub[prop as string](...(request ? [request] : args)),
+                        scope(() => stub[prop as string](...(request ? [request] : args))),
                       ),
                     };
                   });

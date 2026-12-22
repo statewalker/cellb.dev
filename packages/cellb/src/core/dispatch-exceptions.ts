@@ -28,6 +28,7 @@
  * on Node, the realm's Worker in a browser), else the bundle's own.
  */
 import { WorkersAbortController, WorkersAbortSignal } from "../ws/workers-abort.js";
+import { logRuntimeWarning } from "./runtime-warnings.js";
 import { reportUncaught } from "./worker-rejections.js";
 
 /** What workerd does with a listener's exception: report it and go on, or let it propagate. */
@@ -79,6 +80,12 @@ interface GuardOptions {
    * `propagate`, the exception is logged.
    */
   afterRuntimeDispatch?(target: EventTarget, event: Event, frame: Frame): void;
+  /**
+   * Whether the platform's dispatches on the target (its trusted events; on Node with
+   * `hostInternals`, those Node's own code makes) are dropped now: a client socket its listener
+   * failed, which workerd dispatches nothing more to.
+   */
+  dropsPlatformDispatches?(target: EventTarget): boolean;
 }
 
 const HostEventTarget = globalThis.EventTarget;
@@ -364,24 +371,152 @@ function forget(target: object, key: string, listener: unknown, wrapper: Wrapper
   if (byListener?.get(listener) === wrapper) byListener.delete(listener);
 }
 
+/**
+ * Node 22's EventTarget takes an event as no longer being dispatched once its first listener
+ * returns: the next ones read a null `currentTarget`, `eventPhase` 0 and an empty
+ * `composedPath()`. workerd's (and a browser's) keep them for every listener. Node's flag, where
+ * the host's events have it.
+ */
+const BEING_DISPATCHED = Object.getOwnPropertySymbols(new Event("cellb")).find(
+  (s) => s.description === "kIsBeingDispatched",
+);
+
+/** The realm's own Promise, whatever Worker code puts in its place. */
+const NativePromise = Promise;
+
+/** The targets whose listener returned a value: workerd warns once per EventTarget. */
+const warnedReturn = new WeakSet<object>();
+
+/**
+ * workerd's warning when a listener returns a value other than a boolean (`null` too), which it
+ * ignores (api/basics.c++ dispatchEventImpl: once per target, to the inspector's console;
+ * statewalker/cellb.dev#601).
+ */
+function warnOnReturn(target: object, value: unknown): void {
+  if (warnedReturn.has(target)) return;
+  warnedReturn.add(target);
+  logRuntimeWarning(
+    value instanceof NativePromise
+      ? "An event handler returned a promise that will be ignored. Event handlers should not have a return value and should not be async functions."
+      : `An event handler returned a value of type "${typeof value}" that will be ignored. Event handlers should not have a return value.`,
+  );
+}
+
+/**
+ * Runs one listener of `event` (`call`) at `target` in `frame`: what it throws is the frame's.
+ */
+function invokeListener(frame: Frame, event: Event, target: object, call: () => unknown): void {
+  // A listener runs only while the host dispatches the event (Node clears the flag after it).
+  if (BEING_DISPATCHED) (event as unknown as Record<symbol, unknown>)[BEING_DISPATCHED] = true;
+  depth++;
+  try {
+    const value = call();
+    // workerd: a listener returning true cancels the event, as preventDefault() does.
+    if (value === true) event.preventDefault();
+    else if (value !== undefined && typeof value !== "boolean") warnOnReturn(target, value);
+  } catch (e) {
+    frame.caught(e);
+  } finally {
+    depth--;
+  }
+}
+
 function newWrapper(target: EventTarget, key: string, listener: unknown, once: boolean): Wrapper {
   const wrapper: Wrapper = function (this: unknown, event: Event) {
     if (once) forget(target, key, listener, wrapper);
     const frame = frameOf(event, target);
     if (frame.stopped) return undefined;
-    depth++;
-    try {
-      // workerd: a listener returning true cancels the event, as preventDefault() does.
-      if (callListener(listener, this, event) === true) event.preventDefault();
-    } catch (e) {
-      frame.caught(e);
-    } finally {
-      depth--;
-    }
+    invokeListener(frame, event, target, () => callListener(listener, this, event));
     // Never a promise: Node would turn an async listener's rejection into an uncaught exception.
     return undefined;
   };
   return wrapper;
+}
+
+/**
+ * The types whose `on<type>` is an event handler attribute of an object (a target's, or its
+ * prototype's for its instances): HTML's, in its place among the listeners, which workerd keeps
+ * for a WebSocket's, an AbortSignal's and a MessagePort's.
+ */
+const attributeTypes = new WeakMap<object, Set<string>>();
+
+/** Records `types` as event handler attributes of `on` (`attributeTypes`). */
+function addAttributeTypes(on: object, types: readonly string[]): void {
+  if (!types.length) return;
+  const known = attributeTypes.get(on) ?? new Set<string>();
+  for (const type of types) known.add(type);
+  attributeTypes.set(on, known);
+}
+
+const nativeCode = /\{\s*\[native code\]\s*\}\s*$/;
+
+/**
+ * Whether `on<type>` of `from` is an event handler attribute, which its own listener calls: one
+ * of CellB's (`attributeTypes`), or the host's own accessor (a browser global's `onerror`).
+ */
+function hasHandlerAttribute(from: object, type: string): boolean {
+  const name = `on${type}`;
+  for (let o: object | null = from; o; o = Object.getPrototypeOf(o)) {
+    if (attributeTypes.get(o)?.has(type)) return true;
+    const d = Object.getOwnPropertyDescriptor(o, name);
+    if (d)
+      return (
+        typeof d.get === "function" && nativeCode.test(Function.prototype.toString.call(d.get))
+      );
+  }
+  return false;
+}
+
+/** The Worker's global object, whose `on<type>` properties its global scope's dispatches call. */
+const handlerObjects = new WeakMap<EventTarget, object>();
+/** The guarded targets' `on<type>` slot listeners, by type (`ensureHandlerSlot`). */
+const handlerSlots = new WeakMap<object, Set<string>>();
+/** The `on<type>` value a dispatch read before its listeners ran (null: not a function). */
+const readHandlers = new WeakMap<Event, unknown>();
+
+/**
+ * workerd's `on<type>` handler of any event target (api/basics.c++, dispatchEventImpl): the
+ * target's `on<type>` property, unless an event handler attribute, called after the capturing
+ * listeners and before the others. Its slot is a listener of the target's registered before any
+ * listener that does not capture (a host runs those in order, after the capturing ones).
+ */
+function ensureHandlerSlot(base: Base, target: EventTarget, type: string): void {
+  let types = handlerSlots.get(target);
+  if (types?.has(type)) return;
+  if (hasHandlerAttribute(handlerObjects.get(target) ?? target, type)) return;
+  if (!types) {
+    types = new Set();
+    handlerSlots.set(target, types);
+  }
+  types.add(type);
+  base.add(target, type, (event: Event) => {
+    const from = handlerObjects.get(target) ?? target;
+    // Read before the listeners ran (readHandler), else now (the platform's dispatch).
+    const fn = readHandlers.has(event)
+      ? readHandlers.get(event)
+      : hasHandlerAttribute(from, type)
+        ? undefined
+        : (from as Record<string, unknown>)[`on${type}`];
+    if (typeof fn !== "function") return undefined;
+    const frame = frameOf(event, target);
+    if (frame.stopped) return undefined;
+    // workerd calls it with the global as `this`, and the event alone.
+    invokeListener(frame, event, target, () => fn.call(globalThis, event));
+    return undefined;
+  });
+}
+
+/**
+ * Before `target` dispatches `event`: its `on<type>` handler, read as workerd reads it, once and
+ * before any listener runs (a value set by one waits for the next dispatch). The dispatch forgets
+ * it when it ends (`readHandlers.delete`).
+ */
+function readHandler(base: Base, target: EventTarget, event: Event): void {
+  const from = handlerObjects.get(target) ?? target;
+  if (hasHandlerAttribute(from, event.type)) return;
+  ensureHandlerSlot(base, target, event.type);
+  const v = (from as Record<string, unknown>)[`on${event.type}`];
+  readHandlers.set(event, typeof v === "function" ? v : null);
 }
 
 /** The guarded `addEventListener`/`removeEventListener`/`dispatchEvent` over `base`. */
@@ -414,6 +549,8 @@ function guardedMethods(base: Base): {
         byListener = new Map();
         byKey.set(key, byListener);
       }
+      // workerd's `on<type>` handler runs before the listeners that do not capture.
+      if (!capture) ensureHandlerSlot(base, this, type);
       let wrapper = byListener.get(listener);
       if (!wrapper) {
         const o = typeof options === "object" && options !== null ? options : {};
@@ -441,6 +578,12 @@ function guardedMethods(base: Base): {
     dispatchEvent(event) {
       // Not an event, or one being dispatched: the host's own TypeError or InvalidStateError.
       if (!(event instanceof Event) || dispatching.has(event)) return base.dispatch(this, event);
+      const options = targetOptions.get(this);
+      if (
+        options?.dropsPlatformDispatches?.(this) &&
+        (event.isTrusted || (!!options.hostInternals && calledFromNodeInternals()))
+      )
+        return !event.defaultPrevented;
       const a = ambientFor(this, event);
       const d = a?.dispatch ?? dispatchOf(this);
       const frame = a?.frame ?? new Frame(d, a?.policy ?? d.policy);
@@ -453,9 +596,11 @@ function guardedMethods(base: Base): {
       dispatching.add(event);
       let result: boolean;
       try {
+        readHandler(base, this, event);
         result = base.dispatch(this, event);
       } finally {
         dispatching.delete(event);
+        readHandlers.delete(event);
         if (frames.get(event) === frame) frames.delete(event);
       }
       if (frame.error) {
@@ -478,7 +623,11 @@ const hostGuarded = guardedMethods(HOST);
  */
 export function guardPrototype(
   proto: object,
-  options: GuardOptions & { handlers?: readonly string[] } = {},
+  options: GuardOptions & {
+    handlers?: readonly string[];
+    /** Event handler attributes the class defines itself (`on<type>` in its place). */
+    attributes?: readonly string[];
+  } = {},
 ): void {
   const parent = Object.getPrototypeOf(proto) as EventTarget;
   const base: Base = {
@@ -489,7 +638,8 @@ export function guardPrototype(
   const m = guardedMethods(base);
   for (const [name, value] of Object.entries(m))
     Object.defineProperty(proto, name, { value, writable: true, configurable: true });
-  const { handlers = [], ...rest } = options;
+  const { handlers = [], attributes = [], ...rest } = options;
+  addAttributeTypes(proto, attributes);
   defineHandlers(proto, handlers, m);
   if (Object.keys(rest).length) prototypeOptions.set(proto, rest);
 }
@@ -552,6 +702,7 @@ function defineHandlers(
   methods: { addEventListener: AddMethod; removeEventListener: RemoveMethod },
   started?: (type: string) => void,
 ): void {
+  addAttributeTypes(on, types);
   for (const type of types) {
     const slots = new WeakMap<
       object,
@@ -641,10 +792,16 @@ export function workerDispatch(
     name?: string;
     /** Where an exception reported and not handled goes (default: one line on stderr). */
     log?: (error: unknown) => void;
+    /**
+     * The Worker's global object as its code sees it, whose `on<type>` properties its global
+     * scope's dispatches call, as workerd's (default: `global`).
+     */
+    handlers?: object;
   } = {},
 ): WorkerDispatch {
   const policy = opts.policy ?? "report";
   const global = opts.global ?? new HostEventTarget();
+  if (opts.handlers && opts.handlers !== global) handlerObjects.set(global, opts.handlers);
   const log = opts.log ?? ((e: unknown) => reportUncaught(opts.name ?? "worker", e));
   // HTML's "in error reporting mode": an exception reported while the `error` event is being
   // dispatched (an `error` listener that throws) is logged, never dispatched again.
@@ -670,8 +827,10 @@ export function workerDispatch(
         });
         frames.set(event, frame);
         try {
+          readHandler(HOST, global, event);
           result = HOST.dispatch(global, event);
         } finally {
+          readHandlers.delete(event);
           frames.delete(event);
         }
       } finally {
@@ -687,8 +846,10 @@ export function workerDispatch(
       frames.set(event, frame);
       let result: boolean;
       try {
+        readHandler(HOST, global, event);
         result = HOST.dispatch(global, event);
       } finally {
+        readHandlers.delete(event);
         frames.delete(event);
       }
       if (frame.error && p === "propagate") log(frame.error.value);
@@ -886,29 +1047,54 @@ export function workerEventGlobals(
         );
       worker().reportError(args[0]);
     },
-    // workerd's ServiceWorkerGlobalScope::queueMicrotask: a callback's exception is reported at
-    // the Worker's global (its `error` event, whatever spec_compliant_dispatch_exceptions says),
-    // and one an `error` listener throws while it is reported is logged; the next task runs. The
-    // host's would make it an uncaught exception of the Node host (statewalker/cellb.dev#594). The
-    // realm's own is looked up when called: a browser's async-context polyfill wraps it.
     queueMicrotask(...args: unknown[]) {
       const callback = args[0];
       if (typeof callback !== "function")
         throw new TypeError(
           "Failed to execute 'queueMicrotask' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
         );
-      const d = worker();
-      globalThis.queueMicrotask(() => {
-        try {
-          callback();
-        } catch (error) {
-          try {
-            d.reportError(error);
-          } catch (thrown) {
-            d.logUncaught(thrown);
-          }
-        }
-      });
+      queueWorkerMicrotask(worker(), callback as () => void);
     },
+  };
+}
+
+/**
+ * workerd's ServiceWorkerGlobalScope::queueMicrotask, once its argument is a function: a
+ * callback's exception is reported at the Worker's global (its `error` event, whatever
+ * spec_compliant_dispatch_exceptions says), and one an `error` listener throws while it is
+ * reported is logged; the next task runs. The host's would make it an uncaught exception of the
+ * Node host (statewalker/cellb.dev#594). The realm's own is looked up when called: a browser's
+ * async-context polyfill wraps it.
+ */
+export function queueWorkerMicrotask(worker: WorkerDispatch, callback: () => void): void {
+  globalThis.queueMicrotask(() => {
+    try {
+      callback();
+    } catch (error) {
+      try {
+        worker.reportError(error);
+      } catch (thrown) {
+        worker.logUncaught(thrown);
+      }
+    }
+  });
+}
+
+/**
+ * workerd's `process.nextTick` (src/node/internal/internal_process.ts) for the Worker `worker()`
+ * gives: `queueMicrotask(() => { cb(...args); })`, so a tick runs in the microtasks' order (not
+ * before promise reactions, as Node's), takes any callback, and what it throws (a callback that
+ * is no function: `cb is not a function`) is reported at the Worker's global
+ * (statewalker/cellb.dev#594).
+ */
+export function workerNextTick(
+  worker: () => WorkerDispatch,
+): (callback: unknown, ...args: unknown[]) => void {
+  return function nextTick(cb: unknown, ...args: unknown[]) {
+    queueWorkerMicrotask(worker(), () => {
+      // workerd's message for a callback that is no function, whatever this code is minified to.
+      if (typeof cb !== "function") throw new TypeError("cb is not a function");
+      cb(...args);
+    });
   };
 }

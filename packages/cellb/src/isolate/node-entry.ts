@@ -6,6 +6,7 @@ import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { compatibilityFlagsObject } from "../project/compatibility-flags.js";
+import { warnThroughInspector } from "../project/node-runtime-warnings.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import {
   Cache,
@@ -13,17 +14,18 @@ import {
   CellsRequest,
   CellsResponse,
   CloseEvent,
+  currentWorkerDispatch,
   requestClassOf,
   responseClassOf,
   URLPattern,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
-  AbortController as WorkersAbortController,
-  AbortSignal as WorkersAbortSignal,
+  WorkerdMessageChannel,
   WorkersHeaders,
   WorkersResponse,
   workerCaches,
+  workerEventGlobals,
   workersFetch,
 } from "../project/workers-globals-module.js";
 import type { RedirectPolicy } from "../ws/workers-fetch.js";
@@ -38,6 +40,10 @@ process.on("uncaughtException", (e) => console.error("Uncaught", e));
 // workerd lets Worker code assign its globals (Kitesurf's DOM shim sets `navigator` and
 // `location`); this realm's getter-only ones become writable (writable-globals.ts).
 makeGlobalsWritable();
+
+// workerd's warnings about the loaded Worker's code go to this thread's inspector
+// (statewalker/cellb.dev#601).
+warnThroughInspector();
 
 // `import()` in code the loaded Worker builds with `Function` (Kitesurf imports page modules so)
 // names its modules as on workerd, but no bundler saw it: this thread's module hooks resolve such
@@ -98,6 +104,16 @@ if (typeof (globalThis as { URLPattern?: unknown }).URLPattern !== "function")
 // webrun-http-streams builds this thread's requests and responses with them.
 // The realm's fetch() as serveIsolate sets it for the load (a Fetcher, blocked, or the host's).
 const realmFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+// Its EventTarget, AbortController, AbortSignal, MessageChannel and global scope's
+// addEventListener, dispatchEvent, reportError and queueMicrotask, as workerd's: listeners'
+// exceptions under the loaded code's own spec_compliant_dispatch_exceptions, reported at its
+// global scope (serveIsolate sets this realm's Worker at the load; statewalker/cellb.dev#600).
+const events = workerEventGlobals(() => currentWorkerDispatch() ?? unloaded(), {
+  MessageChannel: WorkerdMessageChannel,
+});
+function unloaded(): never {
+  throw new Error("the loaded Worker is not loaded yet");
+}
 (globalThis as Record<string, unknown>).__cellsIsolateGlobals = {
   Headers: WorkersHeaders,
   // Each read by the loaded code's own date and flags (nodeIsolatedLoader's policy): methods,
@@ -105,8 +121,9 @@ const realmFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
   requestClassOf,
   responseClassOf,
   fetchOf: (policy: RedirectPolicy) => workersFetch(realmFetch, policy),
-  AbortController: WorkersAbortController,
-  AbortSignal: WorkersAbortSignal,
+  // Its event targets, AbortController and AbortSignal included: workerd's, whose listeners'
+  // exceptions follow the loaded code's own flags (over ws/workers-abort.ts's abort reasons).
+  ...events,
   // The loaded Worker's own `Cloudflare` for its compiled flags, as workerd gives each Worker
   // (statewalker/cellb.dev#559): its bundle's, and this realm's global, the realm being its own.
   cloudflareOf: (flags: string[]) => {

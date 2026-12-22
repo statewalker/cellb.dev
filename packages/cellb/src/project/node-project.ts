@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
 import { type BuildOptions, build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
+import { loadedWorkerEvents } from "../bindings/loaded-worker-events.js";
 import {
   analyzeModule,
   exportNamesByModule,
@@ -32,8 +33,13 @@ import {
   type WorkerCode,
   wasmModulesOf,
 } from "../bindings/worker-loader.js";
-import { type WorkerDispatch, workerDispatch } from "../core/dispatch-exceptions.js";
-import { ctxExports } from "../core/handles.js";
+import {
+  currentWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+  workerNextTick,
+} from "../core/dispatch-exceptions.js";
+import { ctxExports, setLoadedEventScope } from "../core/handles.js";
 import { inIoContext } from "../core/io-context.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
@@ -41,6 +47,7 @@ import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import { type ProcessVersion, workerdProcessVersion } from "../node-compat/process-version.js";
+import { workerAsyncHooks } from "../node-compat/request-bound-async-hooks.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
@@ -53,6 +60,7 @@ import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
+import { warnThroughInspector } from "./node-runtime-warnings.js";
 import { unbundledWorkerCode } from "./node-unbundled.js";
 import { ownModule } from "./own-module.js";
 import {
@@ -69,6 +77,8 @@ import {
 } from "./worker-globals-flags.js";
 import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import {
+  globalObjectDefines,
+  globalObjectSource,
   ownGlobalDefines,
   ownGlobalsSource,
   PROCESS_GLOBAL_DEFINES,
@@ -94,6 +104,7 @@ import {
   navigatorFlagsOf,
   nodeCompatGlobals,
   nodeCompatModules,
+  nodeModulesOf,
   type ProjectHost,
   type ProjectRuntime,
   populatesProcessEnv,
@@ -147,6 +158,28 @@ export * from "node:fs/promises";
 const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
+
+/**
+ * Worker code's `node:timers` under nodejs_compat on Node: Node's own, but a callback's exception is
+ * logged as the Worker's uncaught one, as workerd's timers (node-compat/worker-timers.ts,
+ * statewalker/cellb.dev#594).
+ */
+const TIMERS_OVERLAY = `import * as real from "node:timers";
+import { workerNodeTimers } from "cellb:worker-timers";
+export * from "node:timers";
+const o = workerNodeTimers(real);
+export const { setTimeout, setInterval, setImmediate } = o;
+export default { ...real.default, ...o };`;
+/**
+ * nodejs_compat_v2's global `setImmediate` of Worker code on Node, the same way (injected), and
+ * `__cellbNodeGlobals`, which Worker code reads `setImmediate` through the global object as
+ * (`globalObjectDefines`).
+ */
+const NODE_GLOBAL_OBJECT_NAMES = ["setImmediate"];
+const NODE_GLOBALS_MODULE = `import { workerSetImmediate } from "cellb:worker-timers";
+const realm = globalThis;
+export const setImmediate = workerSetImmediate(() => realm.setImmediate);
+${globalObjectSource("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES)}`;
 
 /**
  * Worker code's `node:module` (an ES module's import) under nodejs_compat on Node: Node's own, but
@@ -475,17 +508,25 @@ export async function bundleWorker(
     cloudflare?: object;
   } = {},
 ): Promise<WorkerModule> {
+  // The Worker's listener exceptions: the bundle's global scope (registered below).
+  const dispatch = opts.dispatch ?? workerDispatch();
   // A process of the bundle's own: the real one, but for its version (workerd's for the code's
-  // flags) and, given one, its `env`.
+  // flags), `nextTick`, which is workerd's (its exceptions the Worker's,
+  // statewalker/cellb.dev#594), and, given one, its `env`.
   const processKey = opts.nodeCompat ? `p${Math.random().toString(36).slice(2)}` : "";
   if (processKey) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsProcesses ??= {};
-    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess(
-      opts.processEnv && { ...opts.processEnv },
-      opts.processVersion === undefined ? workerdProcessVersion(true, true) : opts.processVersion,
-    );
+    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess({
+      env: opts.processEnv && { ...opts.processEnv },
+      version:
+        opts.processVersion === undefined ? workerdProcessVersion(true, true) : opts.processVersion,
+      nextTick: workerNextTick(() => currentWorkerDispatch() ?? dispatch),
+      bindAsyncLocalStorage: !!opts.bindAsyncLocalStorageSnapshot,
+    });
   }
+  // nodejs_compat_v2's global `setImmediate`, when the bundle has the Node globals.
+  const nodeGlobals = !!opts.nodeCompat && !opts.hideNodeGlobals;
   // `env` and `exports` of `cloudflare:workers` belong to one Worker: the bundle reads them
   // from its own scope (empty objects for code that has none).
   const scopeKey = opts.scope ? `s${Math.random().toString(36).slice(2)}` : "";
@@ -511,8 +552,7 @@ export async function bundleWorker(
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
     // …its global scope and listener exceptions…
     g.__cellsDispatches ??= {};
-    (g.__cellsDispatches as Record<string, unknown>)[outboundKey] =
-      opts.dispatch ?? workerDispatch();
+    (g.__cellsDispatches as Record<string, unknown>)[outboundKey] = dispatch;
     // …its `navigator`, whose beacons go through that `fetch`.
     g.__cellsNavigators ??= {};
     (g.__cellsNavigators as Record<string, unknown>)[outboundKey] = navigatorGlobals(
@@ -615,10 +655,14 @@ export async function bundleWorker(
       // The bundle's own process, through the global object too, as on workerd.
       ...(processKey && !opts.hideNodeGlobals ? PROCESS_GLOBAL_DEFINES : {}),
       ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
+      // nodejs_compat_v2's `setImmediate` through the global object is the bundle's, as on
+      // workerd: its callbacks' exceptions are the Worker's (statewalker/cellb.dev#594).
+      ...(nodeGlobals ? globalObjectDefines("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES) : {}),
     },
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
-      ...(processKey ? ["cellb:process-global"] : []),
+      ...(processKey && !opts.hideNodeGlobals ? ["cellb:process-global"] : []),
+      ...(nodeGlobals ? ["cellb:node-globals"] : []),
       ...(logs ? ["cellb:console"] : []),
       "cellb:fetch",
       ...("code" in entry && entry.code ? ["cellb:import-meta"] : []),
@@ -632,7 +676,8 @@ export async function bundleWorker(
             namespace: "cells-console",
           }));
           // nodejs_compat on a Node host: `node:*` are the real Node.js modules, except that
-          // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts).
+          // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts), and the
+          // callbacks of `node:timers` and of the process's `nextTick` are the Worker's.
           if (opts.nodeCompat) {
             if (processKey) {
               // The bundle's own process: the global (a writable property of the global object:
@@ -672,6 +717,29 @@ export async function bundleWorker(
               contents: a.path === "fs" ? FS_OVERLAY : FS_PROMISES_OVERLAY,
               loader: "js",
             }));
+            // `node:timers` (or "timers"), imported or require()d; its overlay's own import, and
+            // node:timers/promises (whose promises take no callback), are Node's.
+            b.onResolve({ filter: /^(node:)?timers$/ }, (a) =>
+              a.namespace === "cells-timers"
+                ? { path: "node:timers", external: true }
+                : { path: "timers", namespace: "cells-timers" },
+            );
+            b.onResolve({ filter: /^cellb:worker-timers$/ }, () => ({
+              path: ownModule(join(import.meta.dirname, "../node-compat"), "worker-timers"),
+              external: true,
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-timers" }, () => ({
+              contents: TIMERS_OVERLAY,
+              loader: "js",
+            }));
+            b.onResolve({ filter: /^cellb:node-globals$/ }, () => ({
+              path: "node-globals",
+              namespace: "cells-node-globals",
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-node-globals" }, () => ({
+              contents: NODE_GLOBALS_MODULE,
+              loader: "js",
+            }));
             // `node:module` as an ES module imports it (a CommonJS `require()` gets Node's own).
             b.onResolve({ filter: /^(node:)?module$/ }, (a) =>
               a.namespace === "cells-module" || a.kind === "require-call"
@@ -708,8 +776,7 @@ export async function bundleWorker(
                 : MODULE_OVERLAY,
               loader: "js",
             }));
-            if (opts.bindAsyncLocalStorageSnapshot)
-              requestBoundAsyncHooks(b, /^(node:)?async_hooks$/);
+            asyncHooksOverlay(b, /^(node:)?async_hooks$/, !!opts.bindAsyncLocalStorageSnapshot);
             b.onResolve({ filter: /^node:/ }, (a) => ({ path: a.path, external: true }));
             // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
             b.onResolve({ filter: nodeBuiltinName }, (a) => ({
@@ -718,11 +785,7 @@ export async function bundleWorker(
             }));
           } else if (opts.nodeAls) {
             // nodejs_als: workerd's node:async_hooks alone (not its bare name), here Node's.
-            if (opts.bindAsyncLocalStorageSnapshot) requestBoundAsyncHooks(b, /^node:async_hooks$/);
-            b.onResolve({ filter: /^node:async_hooks$/ }, (a) => ({
-              path: a.path,
-              external: true,
-            }));
+            asyncHooksOverlay(b, /^node:async_hooks$/, !!opts.bindAsyncLocalStorageSnapshot);
           }
           b.onResolve({ filter: /^cellb:compat$/ }, () => ({
             path: "compat",
@@ -908,31 +971,40 @@ async function routeBundleImports(
 }
 
 /**
- * Takes `filter`'s `node:async_hooks` to Node's own module with workerd's request binding
- * (`bind_asynclocalstorage_snapshot_to_request`): its `AsyncLocalStorage` and `AsyncResource`
- * from requestBoundAsyncHooks, the rest as it is; imported or require()d alike.
+ * Takes `filter`'s `node:async_hooks` to Node's own module as workerd's (workerAsyncHooks): its
+ * `AsyncLocalStorage` with workerd's methods and, with `bindToRequest`
+ * (`bind_asynclocalstorage_snapshot_to_request`), workerd's request binding, `AsyncResource` too;
+ * the rest as it is; imported or require()d alike.
  */
-function requestBoundAsyncHooks(b: PluginBuild, filter: RegExp): void {
-  b.onResolve({ filter }, (a) =>
-    a.namespace === "cells-als"
-      ? { path: "node:async_hooks", external: true }
-      : { path: "async_hooks", namespace: "cells-als" },
-  );
-  b.onResolve({ filter: /^cellb:async-hooks$/ }, () => ({
-    path: ownModule(join(import.meta.dirname, "../node-compat"), "request-bound-async-hooks"),
+function asyncHooksOverlay(b: PluginBuild, filter: RegExp, bindToRequest: boolean): void {
+  asyncHooksModule(b, bindToRequest, true);
+  b.onResolve({ filter }, () => ({ path: "async_hooks", namespace: "cells-als" }));
+}
+
+/**
+ * The module `asyncHooksOverlay` takes `node:async_hooks` to (`{ path: "async_hooks", namespace:
+ * "cells-als" }`), registered before any other resolution of the build. `external`: whether it
+ * imports CellB's own module (a bundle on the host) or bundles it in (a loaded Worker's thread).
+ */
+function asyncHooksModule(b: PluginBuild, bindToRequest: boolean, external: boolean): void {
+  b.onResolve({ filter: /^node:async_hooks$/, namespace: "cells-als" }, () => ({
+    path: "node:async_hooks",
     external: true,
   }));
+  const own = ownModule(join(import.meta.dirname, "../node-compat"), "request-bound-async-hooks");
+  b.onResolve({ filter: /^cellb:async-hooks$/ }, () => ({ path: own, external }));
   b.onLoad({ filter: /.*/, namespace: "cells-als" }, () => ({
     contents: [
       'import * as hooks from "node:async_hooks";',
-      'import { requestBoundAsyncHooks } from "cellb:async-hooks";',
+      'import { workerAsyncHooks } from "cellb:async-hooks";',
       'export * from "node:async_hooks";',
-      "const own = requestBoundAsyncHooks(hooks);",
+      `const own = workerAsyncHooks(hooks, ${bindToRequest});`,
       "export const AsyncLocalStorage = own.AsyncLocalStorage;",
       "export const AsyncResource = own.AsyncResource;",
-      "export default { ...hooks.default, AsyncLocalStorage, AsyncResource };",
+      "export default own.module;",
     ].join("\n"),
     loader: "js",
+    resolveDir: import.meta.dirname,
   }));
 }
 
@@ -940,7 +1012,7 @@ function requestBoundAsyncHooks(b: PluginBuild, filter: RegExp): void {
 const HIDDEN_NODE_GLOBALS = Object.fromEntries(NODE_COMPAT_GLOBALS.map((n) => [n, "undefined"]));
 
 /** Worker Loader on Node: compiles `WorkerCode.modules` with esbuild (as celld compiles loaded code). */
-export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
+export const nodeModuleLoader: ModuleLoader = async (id, loaded, logs) => {
   const code = await compileWasmModules(loaded);
   const outbound = outboundFetch(code);
   const { modules, registry } = loadedModuleTexts(code);
@@ -956,22 +1028,31 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   const ws = webSocketFlagsOf(own);
   const flags = compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags);
   const entry = { modules, main: code.mainModule, registry, code };
-  const module = (await bundleWorker(entry, logs, outbound, {
-    scope,
-    network,
-    // Its own `Cloudflare`, not the realm's (statewalker/cellb.dev#559).
-    cloudflare: cloudflareGlobalOf(flags),
-    nodeCompat: nodeCompatModules(own),
-    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
-    hideNodeGlobals: !nodeCompatGlobals(own),
-    standardBinaryType: ws.standardBinaryType,
-    pedanticWpt: ws.pedanticWpt,
-    closeReasonByteLimit: ws.reasonByteLimit,
-    crossRequestPromises: handlesCrossRequestPromises(own),
-    enhancedErrors: ws.enhancedErrors,
-    requestPolicy: requestPolicyOf(own),
-    processVersion: processVersionOf(own),
-  })) as Record<string, unknown>;
+  // Its listeners' exceptions, its rejections and its I/O contexts are its own, by its own flags,
+  // from its module's evaluation on, though it runs in this realm (statewalker/cellb.dev#600).
+  const events = loadedWorkerEvents(own, id);
+  const module = (await events.evaluate(() =>
+    bundleWorker(entry, logs, outbound, {
+      dispatch: events.dispatch,
+      scope,
+      network,
+      // Its own `Cloudflare`, not the realm's (statewalker/cellb.dev#559).
+      cloudflare: cloudflareGlobalOf(flags),
+      nodeCompat: nodeCompatModules(own),
+      // nodejs_als alone: its node:async_hooks (statewalker/cellb.dev#595).
+      nodeAls: hasNodeAls(own),
+      bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
+      hideNodeGlobals: !nodeCompatGlobals(own),
+      standardBinaryType: ws.standardBinaryType,
+      pedanticWpt: ws.pedanticWpt,
+      closeReasonByteLimit: ws.reasonByteLimit,
+      crossRequestPromises: handlesCrossRequestPromises(own),
+      enhancedErrors: ws.enhancedErrors,
+      requestPolicy: requestPolicyOf(own),
+      processVersion: processVersionOf(own),
+    }),
+  )) as Record<string, unknown>;
+  setLoadedEventScope(module, events.event);
   scope.bind({ env, exports: ctxExports(module, env, {}, undefined, ws.enhancedErrors) });
   return module;
 };
@@ -996,10 +1077,16 @@ export async function loadNodeProject(
   const nodeCompat = hasNodeCompat(config);
   const nodeAls = hasNodeAls(config);
   const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
+  // workerd's warnings about the Worker's code (a listener returning a value) go to the
+  // process's inspector, as workerd's go to its own (statewalker/cellb.dev#601).
+  warnThroughInspector();
   // The Worker's listener exceptions, shared by its bundle's globals and its runtime.
   const dispatch = workerDispatch({
     policy: dispatchExceptionPolicyOf(config),
     name: config.name ?? "worker",
+    // Its code's `globalThis`, whose `on<type>` properties its global scope's dispatches call
+    // (statewalker/cellb.dev#598): the realm's, which the projects of a process share.
+    handlers: globalThis,
   });
   // The module reads `env` from `cloudflare:workers` while it is evaluated, before the
   // runtime exists: until then the scope holds the configuration's vars (and `ai`).
@@ -1133,22 +1220,29 @@ let isolateEntry: Promise<string> | undefined;
  * workerd's Headers, Request, Response and fetch() (statewalker/cellb.dev#530), substituted for
  * the thread's own, which keep the host's bytes, and its AbortController and AbortSignal.
  */
-const ISOLATE_GLOBALS = [
-  "Headers",
-  "Request",
-  "Response",
-  "fetch",
+/** workerd's event targets and global scope functions (core/dispatch-exceptions.ts). */
+const ISOLATE_EVENT_GLOBALS = [
+  "EventTarget",
   "AbortController",
   "AbortSignal",
+  "MessageChannel",
+  "ErrorEvent",
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "reportError",
+  "queueMicrotask",
 ] as const;
+const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch", ...ISOLATE_EVENT_GLOBALS];
 /**
  * The module of those globals for code whose Request and fetch flags are `policy`
  * (`requestPolicyOf`, its own date and flags): its `Request`, `Response` and `fetch()` read
  * methods, cache modes (a RequestInit's `cache` refused without `cache_option_enabled`),
- * `redirect: "error"` and bodies by them, as workerd's.
+ * `redirect: "error"` and bodies by them, as workerd's; its event globals are the isolate's
+ * (node-entry.ts), whose listeners' exceptions follow its own flags.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy, flags: readonly string[]) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)}); ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), ${ISOLATE_EVENT_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")}, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)}); ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
 const ISOLATE_GLOBAL_DEFINES = {
   ...Object.fromEntries(
     ISOLATE_GLOBALS.flatMap((n) => [
@@ -1184,8 +1278,12 @@ export function nodeIsolatedLoader(
       // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and how its
       // Request, Response and fetch() read their inits. They are part of what is prepared.
       const own = loadedCompat(code);
+      const bindsAls = bindsAsyncLocalStorageSnapshot(own);
       const compat = {
         nodeGlobals: nodeCompatGlobals(own),
+        // Its Node.js modules, the thread's own: every one under nodejs_compat, node:async_hooks
+        // alone under nodejs_als, else none, as on workerd (statewalker/cellb.dev#595).
+        nodeModules: nodeModulesOf(own),
         requestPolicy: requestPolicyOf(own),
         // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559).
         flags: [...compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags)],
@@ -1275,6 +1373,24 @@ export function nodeIsolatedLoader(
                 // It imports dynamic-import.ts by its path.
                 resolveDir: import.meta.dirname,
               }));
+              // node:* are the isolate thread's Node.js modules, by the loaded code's own flags; a
+              // module of the code's own of that name comes first, as on workerd.
+              // Its node:async_hooks as workerd's (workerAsyncHooks: its methods, and by its own
+              // bind_asynclocalstorage_snapshot_to_request its binding), bundled in.
+              if (compat.nodeModules !== "none") asyncHooksModule(b, bindsAls, false);
+              const external = (a: { path: string; namespace: string }) => {
+                if (a.namespace !== "memory" || a.path in modules) return undefined;
+                const name = a.path.startsWith("node:") ? a.path : `node:${a.path}`;
+                return name === "node:async_hooks"
+                  ? { path: "async_hooks", namespace: "cells-als" }
+                  : { path: name, external: true };
+              };
+              if (compat.nodeModules === "all") {
+                b.onResolve({ filter: /^node:/ }, external);
+                // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
+                b.onResolve({ filter: nodeBuiltinName }, external);
+              } else if (compat.nodeModules === "async_hooks")
+                b.onResolve({ filter: /^node:async_hooks$/ }, external);
               // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
               // modules, or else a module that throws when it is evaluated (missingModule).
               b.onResolve({ filter: /.*/ }, (a) => {
@@ -1333,19 +1449,34 @@ function installHostModuleGlobals(scope: WorkerScope): void {
 const requireBuiltin = createRequire(import.meta.url);
 
 /**
- * A view of Node's process whose `version` and `versions` are `version`'s (none for `null`) and,
- * given one, whose `env` is `env`: everything else reads and writes the real one, so `nextTick`,
- * `cwd()` and the event emitter behave as they do. The Worker may assign its own.
+ * A view of Node's process whose `version` and `versions` are `version`'s (none for `null`),
+ * whose `nextTick` is `nextTick` (workerd's, statewalker/cellb.dev#594), whose
+ * `getBuiltinModule("node:async_hooks")` is the bundle's module (statewalker/cellb.dev#596) and,
+ * given one, whose `env` is `env`: everything else reads and writes the real one, so `cwd()` and
+ * the event emitter behave as they do. The Worker may assign its own.
  */
-function ownProcess(
-  env: Record<string, string> | undefined,
-  version: ProcessVersion,
-): NodeJS.Process {
+function ownProcess(opts: {
+  env?: Record<string, string>;
+  version: ProcessVersion;
+  nextTick: (callback: unknown, ...args: unknown[]) => void;
+  /** The bundle's bind_asynclocalstorage_snapshot_to_request (its `node:async_hooks`). */
+  bindAsyncLocalStorage: boolean;
+}): NodeJS.Process {
+  const { env, version } = opts;
+  // `getBuiltinModule("node:async_hooks")` gives the module the bundle imports, as on workerd
+  // (its default export): workerd's AsyncLocalStorage, not Node's (statewalker/cellb.dev#596).
+  const getBuiltinModule = (id: string) =>
+    id === "node:async_hooks" || id === "async_hooks"
+      ? workerAsyncHooks(process.getBuiltinModule("node:async_hooks"), opts.bindAsyncLocalStorage)
+          .module
+      : process.getBuiltinModule(id);
   // The bundle's own properties; a key mapped to `absent` reads as none.
   const absent = Symbol("absent");
   const own = new Map<string | symbol, unknown>([
     ["version", version ? version.version : absent],
     ["versions", version ? version.versions : absent],
+    ["nextTick", opts.nextTick],
+    ["getBuiltinModule", getBuiltinModule],
   ]);
   if (env) own.set("env", env);
   const present = (key: string | symbol) => own.has(key) && own.get(key) !== absent;

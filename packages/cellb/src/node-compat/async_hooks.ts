@@ -4,7 +4,8 @@
  * In a realm with TC39 AsyncContext (Stage 2; no browser ships it yet), each AsyncLocalStorage
  * is an `AsyncContext.Variable`: the engine carries it through every `await`, as workerd, celld
  * and Node do, and `installAsyncContext()` patches nothing. Code needs no lowering there (lowered
- * code works too). `enterWith()` has no AsyncContext counterpart and throws.
+ * code works too). As workerd's, `enterWith()` and `disable()` throw, and `exit()` is a `run()`
+ * with no store, whichever backend.
  *
  * Elsewhere this module simulates it:
  *
@@ -32,10 +33,10 @@
 import { type NativeAsyncContext, nativeAsyncContext } from "../core/async-context.js";
 import { bindingRequest, checkIoContext, type IoContext } from "../core/io-context.js";
 import {
+  notImplemented,
   requestBound,
   resourceOrigin,
   SNAPSHOT_ARGUMENT,
-  TrackedStores,
 } from "./request-bound-async-hooks.js";
 
 type Frame = ReadonlyMap<AsyncLocalStorage<unknown>, unknown>;
@@ -43,8 +44,6 @@ type Frame = ReadonlyMap<AsyncLocalStorage<unknown>, unknown>;
 const native = nativeAsyncContext();
 type NativeVariable = InstanceType<NativeAsyncContext["Variable"]>;
 const variables = new WeakMap<AsyncLocalStorage<unknown>, NativeVariable>();
-/** Stores whose `disable()` holds until their next `run()` (native backend). */
-const disabled = new WeakSet<AsyncLocalStorage<unknown>>();
 const variableOf = (als: AsyncLocalStorage<unknown>, ac: NativeAsyncContext) => {
   let v = variables.get(als);
   if (!v) {
@@ -90,22 +89,32 @@ function bindToCurrent<F extends (...args: any[]) => unknown>(fn: F): F {
   } as F;
 }
 
-/** This module's stores: whether code runs inside one tells an AsyncResource's frame. */
-const stores = new TrackedStores();
+/**
+ * With AsyncContext: set inside every run, workerd's async frame (a run of `undefined` makes one
+ * too), which an AsyncResource made in a request binds to it by.
+ */
+const frameVariable = native ? new native.Variable<true>({ name: "cellb.als-frame" }) : undefined;
+
+/**
+ * Whether code runs in an async frame: inside a run of one of this module's stores, of any value
+ * (in the polyfill's frames, a run's store is there even when `undefined`).
+ */
+function inFrame(): boolean {
+  if (frameVariable) return frameVariable.get() === true;
+  for (const key of state.current.keys()) if (key instanceof AsyncLocalStorage) return true;
+  return false;
+}
 
 export class AsyncLocalStorage<T> {
-  constructor() {
-    stores.add(this);
-  }
   getStore(): T | undefined {
     const self = this as AsyncLocalStorage<unknown>;
-    if (native) return disabled.has(self) ? undefined : (variableOf(self, native).get() as T);
+    if (native) return variableOf(self, native).get() as T;
     return state.current.get(self) as T | undefined;
   }
   run<R>(store: T, fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-    if (native) {
-      disabled.delete(this as AsyncLocalStorage<unknown>);
-      return variableOf(this as AsyncLocalStorage<unknown>, native).run(store, fn, ...args);
+    if (native && frameVariable) {
+      const variable = variableOf(this as AsyncLocalStorage<unknown>, native);
+      return frameVariable.run(true, () => variable.run(store, fn, ...args));
     }
     const frame = new Map(state.current).set(this as AsyncLocalStorage<unknown>, store);
     if (state.propagate) return runIn(frame, fn, undefined, args);
@@ -128,30 +137,17 @@ export class AsyncLocalStorage<T> {
     state.current = prev;
     return r;
   }
-  /** The store for the rest of the current synchronous part and what it schedules. */
-  enterWith(store: T): void {
-    if (native)
-      throw new Error(
-        "AsyncLocalStorage.enterWith() is not available with AsyncContext: use run() instead",
-      );
-    state.current = new Map(state.current).set(this as AsyncLocalStorage<unknown>, store);
+  /** workerd's: not implemented (async-hooks.h), whatever the store. */
+  enterWith(_store: T): never {
+    throw notImplemented("enterWith");
   }
+  /** workerd's: `fn` run with no store (async-hooks.c++), and what it schedules. */
   exit<R>(fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-    if (native)
-      return variableOf(this as AsyncLocalStorage<unknown>, native).run(undefined, fn, ...args);
-    const frame = new Map(state.current);
-    frame.delete(this as AsyncLocalStorage<unknown>);
-    return runIn(frame, fn, undefined, args);
+    return this.run(undefined as T, fn, ...args);
   }
-  disable(): void {
-    if (native) {
-      disabled.add(this as AsyncLocalStorage<unknown>);
-      return;
-    }
-    if (!state.current.has(this as AsyncLocalStorage<unknown>)) return;
-    const frame = new Map(state.current);
-    frame.delete(this as AsyncLocalStorage<unknown>);
-    state.current = frame;
+  /** workerd's: not implemented (async-hooks.h). */
+  disable(): never {
+    throw notImplemented("disable");
   }
   /** `fn` bound to the current stores (and, in a request, to that request). */
   // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments
@@ -199,7 +195,7 @@ export class AsyncResource {
       const frame = state.current;
       this.#restore = (fn, thisArg, args) => runIn(frame, fn, thisArg, args);
     }
-    this.#origin = resourceOrigin(stores);
+    this.#origin = resourceOrigin(inFrame);
   }
   /**
    * Static `AsyncResource.bind(fn, type, thisArg)`: `fn` bound to a new resource made now.

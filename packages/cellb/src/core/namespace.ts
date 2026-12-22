@@ -5,6 +5,7 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
+import { answerOutcome } from "../ws/server.js";
 import {
   FETCH_UNDER,
   type FetchUnder,
@@ -14,6 +15,7 @@ import {
 } from "../ws/workers-fetch.js";
 import { cross, crossedError, Fetcher, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
+import { currentIoContext, type IoContext } from "./io-context.js";
 import { BrokenObjectError, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
 import { resourceType } from "./resource-type.js";
@@ -95,11 +97,17 @@ function endpointOf(reached: Reached): ObjectEndpoint {
             throw failedIn(h, new Error("Handler does not export a fetch() function."));
           let res: Response;
           try {
+            // The object's I/O context, which its events run in: a WebSocket end its fetch
+            // accepts is the request's own, and the request lasts as long as its session.
+            let io: IoContext | undefined;
             const r = await h.traced(
               { type: "fetch", request: req },
               parent,
-              async () => responseOf(obj.fetch(h.received(req))),
-              (r, root) => root.push("http.response.status_code", r.status),
+              async () => {
+                io = currentIoContext();
+                return responseOf(obj.fetch(h.received(req)));
+              },
+              (r, root) => answerOutcome(r, root, io),
             );
             res = r;
           } catch (e) {
@@ -205,7 +213,10 @@ function tracedFetch(id: DurableObjectId, req: Request, send: () => Promise<Resp
   return withSpan(
     "durable_object_subrequest",
     new Attributes().push("objectId", id.toString()),
-    () => withSpan("fetch", fetchSpanAttributes(req), send, fetchResponseAttributes),
+    () =>
+      withSpan("fetch", fetchSpanAttributes(req), send, (res, a) =>
+        fetchResponseAttributes(res, a, req),
+      ),
   );
 }
 

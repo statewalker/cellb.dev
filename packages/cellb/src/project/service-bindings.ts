@@ -91,7 +91,17 @@ function entrypointOf(
         ? `the project exports no entrypoint "${entrypoint}"`
         : "the project has no default export",
     );
-  return entrypointStub(target, project.env, props, runtime.exports);
+  // Each call a request of the target's own (its flags, its I/O context), as on workerd (#597).
+  return entrypointStub(
+    target,
+    project.env,
+    props,
+    runtime.exports,
+    undefined,
+    undefined,
+    undefined,
+    (fn) => runtime.runEvent(fn),
+  );
 }
 
 /** `services[B] → "s"` and the method: how errors name a call. */

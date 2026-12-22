@@ -15,12 +15,12 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `headers-text-names` | `workerd serve` | workerd's `Headers` take a name above U+007F, or an empty one; CellB's are built over the host's, which refuse any name that is not a token (also pinned in `conformance/workerd-serve-differs.ts`; see the header entry below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
+| `node-timers-order` | `workerd serve` | On a Node host `setImmediate` is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (statewalker/cellb.dev#594; also pinned in `conformance/workerd-serve-differs.ts`; see the `node:timers` entry below). |
 | `blob-mime-type-legacy` | `workerd serve` | Without `blob_standard_mime_type` (before 2024-06-03, or with `blob_legacy_mime_type`) a body's Blob has its `Content-Type` as it is on workerd; CellB parses it whatever the project's flags (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
 | `blob-string-parts` | `workerd serve` | workerd keeps a lone surrogate in a Blob's string part as WTF-8 (`ED A0 80`) until `blob_string_parts_usvstring`; CellB's Blob is the host's, which makes it U+FFFD (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
 | `global-temporal` | `workerd serve` | workerd has `Temporal` from 2026-12-01; Node.js (22 and 24) has none, and CellB adds none: a polyfill is a large dependency (also pinned in `conformance/workerd-serve-differs.ts`; see the `Temporal` entry below). |
 | `modules-global-scope-random` | `workerd serve` | At global scope (while the module is evaluated, and in the microtasks queued then), workerd refuses random values: `crypto.getRandomValues()` and `crypto.randomUUID()` throw `Disallowed operation called within global scope. …`, `crypto.subtle.generateKey()` rejects with it. CellB gives them: Worker code has the realm's `crypto`, which does not know its Worker's global scope (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). CellB refuses `fetch()`, `connect()` and the Cache API's I/O there, as workerd does. |
 | `modules-global-scope-bindings` | `workerd serve` | At global scope, workerd's `env` (of `cloudflare:workers`) holds the bindings, whose calls throw `Disallowed operation called within global scope. …` (`env.KV.get()`). CellB's `env` holds only the project's `vars` (and `ai`) until its runtime exists, after the module ran, so `env.KV` is undefined there (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). |
-| `wd-loader-import-node` | workerd (Miniflare) | A Worker Loader's code imports a `node:*` module, statically or by a computed specifier, and gets workerd's module. Loaded code in a Node isolate or a browser has no `node:*` modules, so the import fails there (statewalker/cellb.dev#635). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -159,6 +159,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`workerd serve` refuses one). Code loaded by a Worker Loader follows its own
   `compatibilityDate` and `compatibilityFlags` for `nodejs_compat` (on a site, the `node:*`
   modules it imports are those the project's `nodejs_compat` serves), `nodejs_compat_v2`,
+  `nodejs_als` (its `node:*` modules: statewalker/cellb.dev#595),
   `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
   `redirect: "error"`, bodies: `requestPolicyOf`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
@@ -207,6 +208,33 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   nodejs_compat from 2026-03-17; `mark()`, `measure()`, `getEntries()` and its `EventTarget`
   come with either), and `nodeTiming`, `eventLoopUtilization()`, `markResourceTiming()` and
   `timerify()` only with the latter. The Performance classes themselves follow the flags.
+- **On Node, `setImmediate` and `node:timers` are Node's own timers.** What their callbacks throw
+  is the Worker's, logged as workerd logs its timers' (statewalker/cellb.dev#594), but they run on
+  Node's event loop: `setImmediate` in its check phase, before the 0 ms timers set before it
+  (`node-timers-order` above), and none of them waits for a Durable Object's input lock, as
+  workerd's do (they are its global timers, which CellB's global `setTimeout` and `setInterval`
+  are too: statewalker/cellb.dev#518). In a Durable Object, use the global `setTimeout`.
+- **In a browser, nodejs_compat code has no `setImmediate`, and its `node:timers` is not
+  workerd's.** workerd gives code under `nodejs_compat_v2` (every project's from 2026-08-04)
+  `setImmediate` and `clearImmediate` globals, and `node:timers` runs on the Worker's timers: a
+  callback's exception is logged as the Worker's. In a browser bundle (`bundleWorkerForBrowser`)
+  and on a site neither global exists (`ReferenceError: setImmediate is not defined`); a bundle's
+  `node:timers` throws when used (`node:timers.setTimeout is not available in browsers
+  (nodejs_compat)`), and a site's is a browser polyfill over the browser's own timers. Use
+  `setTimeout(fn, 0)`, which is workerd's `setImmediate`. On Node both are there, Node's own, their
+  callbacks' exceptions the Worker's (statewalker/cellb.dev#594).
+- **Code a Worker Loader loads gets Node's own modules on Node, and polyfills in a browser.** Its
+  own flags decide which: every `node:*` module (and its bare name, `"path"`) under
+  `nodejs_compat`, `node:async_hooks` alone under `nodejs_als`, as on workerd. On Node they are the
+  thread's own Node.js modules (its `node:fs` has no `/bundle`, its `node:async_hooks` binds nothing
+  to a request); in a browser CellB's polyfills, where a module without one (`node:child_process`)
+  fails when it runs (`No such module "node:child_process"`) instead of loading as a stub. On an
+  in-browser site, loaded code gets them only when the project has `nodejs_compat`, and a module
+  its own flags leave out fails as it is evaluated (`Cannot read properties of undefined`).
+- **In a browser, nodejs_compat's `process` has no `getBuiltinModule()`.** On workerd and on
+  Node, `process.getBuiltinModule("node:async_hooks")` gives the module code imports (its default
+  export, with workerd's `AsyncLocalStorage`: `als-builtin-module`); a browser's `process`
+  polyfill has no such method. Import the module instead.
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
@@ -397,12 +425,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   host's `import()` answers): the CommonJS modules of a site, a bundle for a browser realm that
   `bundleWorkerForBrowser` did not build, and in a Node isolate an `import()` in code built with
   `Function` of anything but the loaded modules.
-- **Code a Worker Loader loads into an isolate, or into a browser realm, has no Node.js modules.**
-  Its `import "node:path"` does not load (on workerd it does under the loaded code's
-  `nodejs_compat`): a Node isolate's bundle links the loaded modules and the `cloudflare:`
-  modules only, and a browser resolves no `node:*` import of its modules (in its isolate, or in
-  its loader's realm). Code a Node host loads into its own realm has them (`wd-loader-import-node`
-  is a `knownGap` scenario).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.
@@ -427,23 +449,25 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   and `queueMicrotask`, and with nodejs_compat `await` is lowered to generators
   (`bundleWorkerForBrowser` with esbuild, `createProjectSite` with `lowerAwait`), so most code
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
-  polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
-  throws.
+  polyfill uses `AsyncContext.Variable` and `Snapshot`, and nothing is lowered. On every host,
+  as on workerd, `enterWith()` and `disable()` throw and `exit()` runs with no store.
 - **A function `AsyncLocalStorage` binds to a request runs where CellB cannot tell the request.**
   With `bind_asynclocalstorage_snapshot_to_request`, workerd throws when such a function runs
   outside the request that made it; CellB lets it run where it does not know the request, and in a
-  few places runs code in another request than workerd does. A call into the Worker's own
-  entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
-  workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
-  `process.getBuiltinModule("node:async_hooks")` on Node gives Node's module, which binds nothing;
-  a Worker Loader's code binds by its own flag to the request of the Worker that calls it, where
-  workerd gives each call a request of its own, and in an isolate binds nothing; an
-  `AsyncResource` made inside `als.run(undefined, …)` alone is taken as made outside every store.
+  few places runs code in another request than workerd does.
+  Code a Worker Loader loads into a browser realm without an isolate binds by its own flag to
+  the request of the Worker that calls it, where workerd gives each call a request of its own (in
+  an isolate, and on Node, each call is one); in a browser, code a Worker Loader is sent as
+  modules (not lowered) binds only what it binds before its first `await`, and what it calls
+  after one runs anywhere.
   The other way, a `MessagePort`'s listeners run in the request that made the port, where workerd
   runs them in the request that posted the message: a function the poster bound throws there, and
-  one the port's maker bound runs. Details: the functions check CellB's I/O context
-  (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
-  AsyncContext, else the `node:async_hooks` polyfill's frames).
+  one the port's maker bound runs. A call into a Worker's entrypoints (`ctx.exports`, a service
+  binding to itself or to another project) is a request of the callee's own, as on workerd, but
+  it still sees its caller's `AsyncLocalStorage` stores, where workerd's callee starts with none.
+  Details: the functions check CellB's I/O context (`core/io-context.ts`), which follows async
+  context (Node's `AsyncLocalStorage`, a browser's AsyncContext, else the `node:async_hooks`
+  polyfill's frames).
 - **In a browser bundle, a nodejs_compat project's async generator functions are plain
   functions.** To carry AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser`
   (and `bundleCompiler`) has esbuild lower them. Their objects are AsyncGenerators, as on workerd
@@ -488,14 +512,42 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 - **A listener's exception is reported with less detail than workerd gives.** CellB reports and
   propagates listener exceptions as workerd does by `spec_compliant_dispatch_exceptions`
   ([Workers](services/workers.md#a-worker-gets-the-answers-workerd-serve-gives)), except: the
-  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0 (workerd's name where the
-  exception was thrown); workerd also calls an `on<type>` property that any event target has
-  (`target.onfoo = fn` on a `new EventTarget()`), CellB only the standard handler attributes; a
-  `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
-  reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
-  when its listener throws, and `cellb serve` closes the client's connection with 1000 where
-  workerd drops it; and code a Worker Loader loads gets the policy of the Worker whose event runs
-  it (in an isolate, reported whatever its date).
+  `error` ErrorEvent's `filename`, `lineno` and `colno` are `""` and 0, where workerd's are the
+  place in the one module `workerd serve` bundles (`file:///bundle/index.js`, its lines after the
+  `require` banner it has esbuild add), which CellB's own bundles do not reproduce. A WebSocket
+  its listener fails is errored out as on workerd (an `error` event, CLOSED, no `close` event,
+  its connection dropped), except a browser's `new WebSocket(url)` client socket, whose
+  connection the browser cannot drop: CellB closes it with a close frame, which its server sees
+  as 1005, not 1006. `cellb serve` passes each close of a Worker's WebSocket as `workerd serve`
+  does, but for a code RFC 6455 reserves (1016–2999), which workerd sends and a client then
+  fails on, and which `ws` cannot send: the connection is dropped instead; and the Worker's end
+  gets its close's reply from CellB at once, not from the client. `fetch()` with
+  `Upgrade: websocket` to the internet fails on Node (`TypeError: fetch failed`), where workerd
+  answers with the server's `101` and its socket. Code a Worker Loader loads follows its own date
+  and flags, as on workerd, where it runs in an isolate and, on Node, in the project's realm; in
+  a browser realm that runs it without an isolate (no `isolateScript`) its listeners' exceptions
+  are its loader's, at the realm's global, and so are those of a Durable Object class it
+  exports, on every host.
+- **An event target's `on<type>` property is workerd's, but for a browser's own attributes and
+  Node's order.** As on workerd, the `on<type>` property of any event target (`target.onfoo = fn`
+  before `dispatchEvent(new Event("foo"))`, the global's `globalThis.onfoo`) is called: read
+  before the listeners run, after the capturing ones and before the others, with the global as
+  `this`; the standard attributes (a WebSocket's, an AbortSignal's, a MessagePort's) keep their
+  place among the listeners. Except: in a browser realm the global's own attributes (`onerror`,
+  `onunhandledrejection`, `onmessage`, …) are the browser's, in their place, and `onerror` is
+  called with five arguments for an `error` event (scenario `dispatch-handlers-onerror`); on Node
+  capturing listeners run in the order they were added, among the others, where workerd and a
+  browser run them first, so one added after a listener that does not capture runs after the
+  `on<type>` handler too; and where projects share a realm (Node's process, a browser realm that
+  holds several), the global's `on<type>` properties are the realm's global object's, which
+  every project there calls.
+- **A listener that returns a value is warned about only on Node, in the inspector.** workerd
+  warns once per event target when a listener returns anything but `undefined` or a boolean
+  (`An event handler returned a promise that will be ignored…`), in its inspector's console and
+  under `workerd --verbose` alone. On Node CellB sends the same warning to the process's
+  inspector (or the thread's of a loaded Worker): a DevTools attached to `node --inspect` shows
+  it, nothing is printed. `cellb serve` has no `--verbose` that prints it, and in a browser
+  nothing is said.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own
@@ -754,3 +806,7 @@ browser storage) is in [Storage formats](workerd-format.md#what-differs-from-wor
   are exported as workerd exports them ([telemetry.md](telemetry.md), P93). Not yet: storage and
   binding spans ([cellb.dev#397](https://github.com/statewalker/cellb.dev/issues/397)), a trace continued on another node ([cellb.dev#398](https://github.com/statewalker/cellb.dev/issues/398)), hibernatable WebSocket events,
   dynamic Worker consoles, `cpu_time_ms` and any export from a browser ([cellb.dev#399](https://github.com/statewalker/cellb.dev/issues/399)).
+  A request answered with a WebSocket lasts as long as its session and ends `exception` or
+  `responseStreamDisconnected` as workerd's does, but for a hibernatable WebSocket, or one that
+  came from another realm or node (a loaded Worker's isolate, an object on another node): that
+  request ends when it answers, with `ok`.

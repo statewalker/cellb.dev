@@ -299,9 +299,10 @@ const realClearInterval = (h?: Handle) => globalThis.clearInterval(h);
  * (statewalker/cellb.dev#594). workerd runs the callback in IoContext::run, which logs a
  * JavaScript exception and goes on, an interval rescheduled; the host's timer would make it an
  * uncaught exception of the host process, which ends a Node host that handles none. A handler
- * that is no function (a string) is the host's to refuse.
+ * that is no function (a string) is the host's to refuse. nodejs_compat's `setImmediate` and
+ * `node:timers` wrap theirs too on a Node host (node-compat/worker-timers.ts).
  */
-function caught(handler: unknown): TimerHandler {
+export function loggedTimerCallback(handler: unknown): (...args: unknown[]) => void {
   if (typeof handler !== "function") return handler as TimerHandler;
   return (...args: unknown[]) => {
     try {
@@ -344,24 +345,38 @@ function eventTimer(
   args: unknown[],
   once: boolean,
 ): Handle {
+  return eventScheduled((run) => set(run as TimerHandler, ms, ...args), clear, handler, once);
+}
+
+/**
+ * A callback of Worker code scheduled by `schedule` (a host timer, an immediate), its exception
+ * logged as the Worker's (`loggedTimerCallback`), and in a stateless event cleared with `clear`
+ * when the event is torn down (core/event-work.ts), as workerd's timers go with the event's
+ * IoContext; once it is torn down, never run. nodejs_compat's `setImmediate` and `node:timers`
+ * on a Node host go through it too (node-compat/worker-timers.ts).
+ */
+export function eventScheduled<H>(
+  schedule: (run: (...a: unknown[]) => void) => H,
+  clear: (h: H) => void,
+  handler: unknown,
+  once: boolean,
+): H {
   const event = typeof handler === "function" ? currentEvent() : undefined;
-  if (!event) return set(caught(handler), ms, ...args);
+  if (!event) return schedule(loggedTimerCallback(handler));
   if (event.down) {
     // Never fires: a handle the code may clear.
-    const inert = set(() => {}, 0);
+    const inert = schedule(() => {});
     clear(inert);
     return inert;
   }
-  const run = caught(handler);
-  const handle: Handle = set(
+  const run = loggedTimerCallback(handler);
+  const handle: H = schedule(
     once
       ? (...a: unknown[]) => {
           forgetEventTimer(handle);
           run(...a);
         }
       : run,
-    ms,
-    ...args,
   );
   eventTimers.set(
     handle,
@@ -391,7 +406,7 @@ export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[
   if (!sections || !from)
     return eventTimer(realSetTimeout, realClearTimeout, handler, ms, args, true);
   const state = { cleared: false };
-  const run = caught(handler);
+  const run = loggedTimerCallback(handler);
   const handle = realSetTimeout(() => {
     cleared.delete(handle);
     sections.deliver(from, () => {
@@ -420,7 +435,7 @@ export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown
   if (!sections || !from)
     return eventTimer(realSetInterval, realClearInterval, handler, ms, args, false);
   const state = { cleared: false };
-  const run = caught(handler);
+  const run = loggedTimerCallback(handler);
   let pending = false;
   const handle = realSetInterval(() => {
     if (pending) return;

@@ -12,7 +12,7 @@
  * The bundle should lower `await` (AsyncLocalStorage follows promise continuations).
  */
 import { nodeRegistryEntries } from "../node-compat/browser-registry.js";
-import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import { nodeModuleShim, PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
 import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
 import {
   SELF_GLOBAL_SOURCE,
@@ -20,18 +20,13 @@ import {
   WRITABLE_GLOBALS_SOURCE,
 } from "./workers-global-names.js";
 
-export const NODE_MODULES_GLOBAL = "__cellsNodeModules";
+export { NODE_MODULES_GLOBAL } from "./browser-modules.js";
 export const CELLS_GLOBALS_MODULE = "cells:globals";
-
-const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 function nodeModuleSource(spec: string): string | undefined {
   const name = spec.startsWith("node:") ? spec : `node:${spec}`;
   if (!Object.hasOwn(nodeRegistryEntries, name)) return undefined;
-  const entry = nodeRegistryEntries[name] as Record<string, unknown>;
-  const names = Object.keys(entry).filter((k) => k !== "default" && IDENT.test(k));
-  const m = `globalThis.${NODE_MODULES_GLOBAL}[${JSON.stringify(name)}]`;
-  return `const m = ${m}; export default m.default ?? m;${names.length ? ` export const { ${names.join(", ")} } = m;` : ""}`;
+  return nodeModuleShim(name, nodeRegistryEntries[name] as object);
 }
 
 /** The source of a module the runtime provides, or `undefined`. */

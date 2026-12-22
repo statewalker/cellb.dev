@@ -6,9 +6,10 @@
  *
  * It follows async context: Node's AsyncLocalStorage, a browser's AsyncContext, else the
  * node:async_hooks polyfill's frames (node-compat/async_hooks.ts), which carry it through the
- * awaits of lowered code. Where none of those reaches (a browser realm without the polyfill, code
- * that is not lowered, after a native `await`) the context is unknown, and `currentIoContext()`
- * is undefined as at a top level.
+ * awaits of lowered code. Where none of those reaches (a browser realm without the polyfill
+ * installed, code that is not lowered) it is known while code runs synchronously in it, and
+ * unknown after a native `await` or in a callback scheduled from there: `currentIoContext()` is
+ * then undefined as at a top level.
  *
  * One per realm: the copy of this module a Worker bundle carries (with the polyfill) reads the
  * contexts that the host's copy enters.
@@ -45,14 +46,30 @@ function contexts(): Contexts {
     const s = (globalThis as Record<symbol, PolyfillState | undefined>)[POLYFILL_STATE];
     return s?.propagate ? s : undefined;
   };
+  // Where nothing carries it across awaits (no polyfill installed: code that is not lowered, as a
+  // browser isolate's code sent as modules), the context is still known while `run`'s function
+  // runs synchronously, and unknown after (a continuation runs once that function returned):
+  // kept apart from the polyfill's frames, whose stores such a realm keeps until a run settles.
+  let synchronous: IoContext | undefined;
   const made: Contexts = slot
     ? { current: () => slot.get() as IoContext | undefined, run: (v, fn) => slot.run(v, fn) }
     : {
         // The polyfill may be installed after this loads (installAsyncContext): asked each time.
-        current: () => polyfill()?.current.get(REALM_KEY) as IoContext | undefined,
+        current: () => {
+          const s = polyfill();
+          return s ? (s.current.get(REALM_KEY) as IoContext | undefined) : synchronous;
+        },
         run(v, fn) {
           const s = polyfill();
-          if (!s) return fn();
+          if (!s) {
+            const prev = synchronous;
+            synchronous = v;
+            try {
+              return fn();
+            } finally {
+              synchronous = prev;
+            }
+          }
           const prev = s.current;
           s.current = new Map(prev).set(REALM_KEY, v);
           try {

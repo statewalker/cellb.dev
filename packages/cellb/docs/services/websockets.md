@@ -85,8 +85,17 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
   with workerd's TypeError.
 - `new WebSocket(url)` is the host's client socket answering as workerd's: `binaryType` takes
   only `"blob"` and `"arraybuffer"`, and `send()` while CONNECTING throws a TypeError, or the
-  standard's InvalidStateError with `pedantic_wpt`. The `CloseEvent` global is workerd's: its
-  `reason` replaces lone surrogates with U+FFFD, and Node, which has none, gets it.
+  standard's InvalidStateError with `pedantic_wpt`. A `message` listener that throws fails it as
+  a WebSocketPair end fails: an `error` event, CLOSED without a `close` event, later `send()`s
+  and `close()`s doing nothing, and its connection dropped, which its server sees as 1006 (in a
+  browser, which cannot drop it, closed with a close frame: 1005; [Gaps](../gaps.md)). The
+  `CloseEvent` global is workerd's: its `reason` replaces lone surrogates with U+FFFD, and Node,
+  which has none, gets it.
+- `cellb serve` passes a Worker's WebSocket's closes as `workerd serve` does, both ways: the
+  code and reason as they were sent (1001 and 1011 too), a close frame without a code as one
+  without (1005), and a dropped connection as one (1006: an end its listener failed drops the
+  client's connection; a client that goes away is a disconnect to the Worker's end). So does a
+  socket to a Durable Object on another celld node.
 - `WebSocketPair` ends start with `binaryType` `"blob"` when the project sets
   `websocket_standard_binary_type`, `"arraybuffer"` otherwise. `webSocketMessage()` of a
   hibernatable socket always receives an `ArrayBuffer`.

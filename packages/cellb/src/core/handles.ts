@@ -50,6 +50,31 @@ export const ISOLATED = Symbol.for("cellb.isolated-classes");
  */
 export const ON_ABORT = Symbol.for("cellb.on-abort");
 
+/** Runs one call into a loaded Worker as an event of its own (`setLoadedEventScope`). */
+export type LoadedEventScope = <R>(fn: () => R) => R;
+
+/**
+ * How a call into a Worker's entrypoint runs: as a request of the callee's own (its I/O context,
+ * its rejections), as workerd starts one for each call through `ctx.exports` or a service
+ * binding (statewalker/cellb.dev#597).
+ */
+export type EntrypointScope = <R>(fn: () => R) => R;
+
+const eventScopes = new WeakMap<object, LoadedEventScope>();
+
+/**
+ * For a loaded Worker's module that runs in its caller's realm: how a call into it runs, as an
+ * event of the loaded Worker (its own I/O context and listener exceptions), not of its caller.
+ */
+export function setLoadedEventScope(module: object, scope: LoadedEventScope): void {
+  eventScopes.set(module, scope);
+}
+
+/** How a call into `module` runs (`setLoadedEventScope`), else as it is. */
+export function loadedEventScope(module: object): LoadedEventScope {
+  return eventScopes.get(module) ?? ((fn) => fn());
+}
+
 /** What the host tells an isolate about the facets of one root it attaches. */
 export interface IsolatedFacetOptions {
   /** The root's storage format: the facets' tables and segments follow it. */
@@ -560,6 +585,7 @@ export function entrypointStub(
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
   requestSignal?: RequestSignalFlags,
+  scope: EntrypointScope = (fn) => fn(),
 ): Record<string, any> {
   const { results: thrownMode } = errorModes(modes);
   const ctxOf = () =>
@@ -581,44 +607,47 @@ export function entrypointStub(
   const crossing = (e: unknown): never => {
     throw crossedError(e, thrownMode);
   };
+  // Each call and fetch runs in `scope`: a request of the callee's own, not its caller's.
   return asyncStub(
-    (method, args) => {
-      // An RpcPromise the method returns stays one: calls on it are still pipelined.
-      let r: unknown;
-      try {
-        const instance = make();
-        if (forwards) r = instance[method](...args, env, ctxOf());
-        else {
-          const plain = typeof target !== "function";
-          const fn = rpcMethod(instance, method, plain);
-          r = Reflect.apply(
-            fn,
-            instance,
-            plain ? handlerArgs(fn, method, args, env, ctxOf()) : args,
-          );
+    (method, args) =>
+      scope(() => {
+        // An RpcPromise the method returns stays one: calls on it are still pipelined.
+        let r: unknown;
+        try {
+          const instance = make();
+          if (forwards) r = instance[method](...args, env, ctxOf());
+          else {
+            const plain = typeof target !== "function";
+            const fn = rpcMethod(instance, method, plain);
+            r = Reflect.apply(
+              fn,
+              instance,
+              plain ? handlerArgs(fn, method, args, env, ctxOf()) : args,
+            );
+          }
+        } catch (e) {
+          crossing(e);
         }
-      } catch (e) {
-        crossing(e);
-      }
-      if ((r as Record<symbol, unknown> | null)?.[RPC_PROMISE])
-        return rpcPromise(Promise.resolve(r).catch(crossing), (path, a) => pipeTo(r, path, a));
-      return r instanceof Promise ? r.catch(crossing) : r;
-    },
-    async (req) => {
-      try {
-        const instance = make();
-        if (typeof instance?.fetch !== "function")
-          throw new Error("Handler does not export a fetch() function.");
-        // A facade of another realm's entrypoint gives the request there (isolate/host.ts).
-        if (forwards) return await instance.fetch(req, env, ctxOf());
-        const received = receivedRequest(calledRequest(req, requestSignal));
-        return await (typeof target === "function"
-          ? instance.fetch(received)
-          : instance.fetch(received, env, ctxOf()));
-      } catch (e) {
-        return crossing(e);
-      }
-    },
+        if ((r as Record<symbol, unknown> | null)?.[RPC_PROMISE])
+          return rpcPromise(Promise.resolve(r).catch(crossing), (path, a) => pipeTo(r, path, a));
+        return r instanceof Promise ? r.catch(crossing) : r;
+      }),
+    (req) =>
+      scope(async () => {
+        try {
+          const instance = make();
+          if (typeof instance?.fetch !== "function")
+            throw new Error("Handler does not export a fetch() function.");
+          // A facade of another realm's entrypoint gives the request there (isolate/host.ts).
+          if (forwards) return await instance.fetch(req, env, ctxOf());
+          const received = receivedRequest(calledRequest(req, requestSignal));
+          return await (typeof target === "function"
+            ? instance.fetch(received)
+            : instance.fetch(received, env, ctxOf()));
+        } catch (e) {
+          return crossing(e);
+        }
+      }),
     true,
     redirects,
     modes,
@@ -664,7 +693,8 @@ const LOOPBACK =
  * WorkerEntrypoint classes, the Workflows, then the other classes, each group in the module
  * namespace's order (names sorted). An entrypoint's `fetch` follows redirects under the Worker's
  * compatibility flags (`redirects`), the request it receives has the signal the Worker's flags
- * make (`requestSignal`), and its errors cross in the Worker's mode (`modes`).
+ * make (`requestSignal`), and its errors cross in the Worker's mode (`modes`). Each call through
+ * an entrypoint runs in `scope`, a request of its own (workerd's).
  */
 export function ctxExports(
   worker: Record<string, unknown>,
@@ -673,11 +703,21 @@ export function ctxExports(
   redirects?: RedirectPolicy,
   modes?: boolean | ErrorModes,
   requestSignal?: RequestSignalFlags,
+  scope?: EntrypointScope,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
-      const stub = entrypointStub(value, env, o.props, exports, redirects, modes, requestSignal);
+      const stub = entrypointStub(
+        value,
+        env,
+        o.props,
+        exports,
+        redirects,
+        modes,
+        requestSignal,
+        scope,
+      );
       return new Proxy(stub, {
         get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
       });

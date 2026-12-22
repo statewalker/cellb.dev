@@ -1,0 +1,8 @@
+{
+  // Code a Worker Loader loads follows its own compatibility date and flags, not the loading
+  // Worker's (statewalker/cellb.dev#595, #600).
+  "name": "loader-flags",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "worker_loaders": [{ "binding": "LOADER" }]
+}

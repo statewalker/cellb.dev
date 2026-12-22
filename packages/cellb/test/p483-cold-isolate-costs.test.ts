@@ -15,7 +15,7 @@ vi.mock("acorn", async (actual) => {
   };
 });
 
-const { routeDynamicImports } = await import("../src/bindings/module-registry.js");
+const { globalReadsOf, routeDynamicImports } = await import("../src/bindings/module-registry.js");
 const { createAssets } = await import("../src/bindings/assets.js");
 
 describe("a loaded module's dynamic imports (#483)", () => {
@@ -51,6 +51,44 @@ describe("a loaded module's dynamic imports (#483)", () => {
   it("leaves a relative literal import() to the bundler, after a parse", () => {
     expect(routeDynamicImports('export const x = () => import("./x.js");', "a.js")).toBeUndefined();
     expect(parsed.count).toBe(1);
+  });
+});
+
+describe("the event globals a module of a browser isolate reads (#600)", () => {
+  afterEach(() => {
+    parsed.count = 0;
+  });
+  const names = ["EventTarget", "addEventListener", "reportError"];
+
+  it("are looked for by a parse only in a module that mentions one", () => {
+    expect(globalReadsOf('export default { fetch: () => new Response("x") };', names)).toEqual([]);
+    expect(parsed.count).toBe(0);
+  });
+
+  it("are those it mentions and does not declare at its top level", () => {
+    const source = [
+      'import { EventTarget } from "./shim.js";',
+      "const t = new EventTarget();",
+      "addEventListener('error', () => {});",
+      "function f() { const reportError = 1; return reportError; }",
+    ].join("\n");
+    expect(globalReadsOf(source, names)).toEqual(["addEventListener", "reportError"]);
+    expect(parsed.count).toBe(1);
+    for (const own of [
+      "const { addEventListener } = self;",
+      "let [addEventListener] = [self.addEventListener];",
+      "var addEventListener = self.addEventListener;",
+      "function addEventListener() {}",
+      "export class addEventListener {}",
+      "export const { a, ...addEventListener } = {};",
+      'import * as addEventListener from "./x.js";',
+      'import addEventListener from "./x.js";',
+    ])
+      expect(globalReadsOf(`${own} addEventListener;`, names), own).toEqual([]);
+  });
+
+  it("are none in a module that does not parse (the loader reports its syntax error)", () => {
+    expect(globalReadsOf("addEventListener(", names)).toEqual([]);
   });
 });
 

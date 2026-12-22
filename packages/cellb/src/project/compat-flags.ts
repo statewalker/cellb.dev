@@ -51,6 +51,26 @@ export function nodeCompatModules(config: CompatConfig): boolean {
 }
 
 /**
+ * The Node.js modules code gets for its date and flags: every `node:*` one with Node.js
+ * compatibility (`all`: nodeCompatModules), `node:async_hooks` alone with `nodejs_als`
+ * (`async_hooks`), else none, as on workerd.
+ */
+export function nodeModulesOf(config: CompatConfig): "all" | "async_hooks" | "none" {
+  if (nodeCompatModules(config)) return "all";
+  return compatFlagOn(config, "nodejs_als") ? "async_hooks" : "none";
+}
+
+/**
+ * workerd's `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15, off with
+ * `no_spec_compliant_dispatch_exceptions`): an event listener's exception is reported and the
+ * other listeners still run (`report`), else it ends the dispatch and propagates (`propagate`;
+ * core/dispatch-exceptions.ts).
+ */
+export function dispatchExceptionPolicyOf(config: CompatConfig): "report" | "propagate" {
+  return compatFlagOn(config, "spec_compliant_dispatch_exceptions") ? "report" : "propagate";
+}
+
+/**
  * The Node.js version workerd's `process` reports for `config` (node-compat/process-version.ts):
  * none before `enable_nodejs_process_v2` (implied by nodejs_compat from 2025-09-15), else 22.23.4,
  * or 24.22.2 with `nodejs_process_version_24` (on from 2026-11-24).

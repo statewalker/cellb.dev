@@ -105,11 +105,15 @@ does not protect.
   (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
 - Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
   `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
-  `clearImmediate`; a browser has no `setImmediate` or `clearImmediate` for it), the flags its
-  `Request` and `fetch()` read (`cache_option_enabled`: a `RequestInit`'s `cache` is refused
-  without it; the methods, `cache` modes, `redirect: "error"` and bodies of
-  [Workers](workers.md)) and `enhanced_error_serialization` (how the errors it returns and throws
-  cross to its caller), on a site too
+  `clearImmediate`, and its `node:*` modules; a browser has no `setImmediate` or `clearImmediate`
+  for it), `nodejs_als` (`node:async_hooks` alone; on Node the thread's own modules, in a browser
+  CellB's polyfills: [Gaps](../gaps.md)), the flags its `Request` and `fetch()` read
+  (`cache_option_enabled`: a `RequestInit`'s `cache` is refused without it; the methods, `cache`
+  modes, `redirect: "error"` and bodies of [Workers](workers.md)), `enhanced_error_serialization`
+  (how the errors it returns and throws cross to its caller), `spec_compliant_dispatch_exceptions`
+  (its listeners' exceptions reported at its own global scope, or propagated) and
+  `bind_asynclocalstorage_snapshot_to_request` (each call into it is a request of its own; in a
+  browser realm without an isolate, its loader's, [Gaps](../gaps.md)), on a site too
   ([cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)). A Fetcher it calls (a
   service binding or a Durable Object stub its loader gives it, one a call returns, its own
   `ctx.exports`) builds the request and follows its redirects under them too, as workerd's

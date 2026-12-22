@@ -1,0 +1,56 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /dispatch-report",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "thrown": "none",
+        "seen": ["second"],
+        "errors": ["Uncaught Error: listener boom"]
+      }
+    },
+    {
+      "request": "GET /dispatch-early",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "thrown": "listener boom",
+        "seen": [],
+        "errors": []
+      }
+    },
+    {
+      "request": "GET /dispatch-flag",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "thrown": "listener boom",
+        "seen": [],
+        "errors": []
+      }
+    },
+    {
+      "request": "GET /caller-errors",
+      "status": 200,
+      "contentType": "application/json",
+      "body": []
+    },
+    {
+      "request": "GET /bind-on",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "made",
+        "Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created."
+      ]
+    },
+    {
+      "request": "GET /bind-off",
+      "status": 200,
+      "contentType": "application/json",
+      "body": ["made", "ran"]
+    }
+  ]
+}

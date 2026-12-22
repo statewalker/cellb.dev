@@ -151,8 +151,10 @@ const NO_BUNDLE_IN_BROWSERS =
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
-const LOADED_NODE_MODULES =
-  'code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md)';
+const BROWSER_NO_GET_BUILTIN_MODULE =
+  "In a browser, nodejs_compat's `process` has no `getBuiltinModule()` (docs/gaps.md)";
+const BROWSER_NO_NODE_TIMERS =
+  "In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md)";
 
 // The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
 const DISPATCH_EXCEPTION_ROUTES = [
@@ -545,10 +547,113 @@ export const scenarios: Record<string, Scenario> = {
     steps: DISPATCH_EXCEPTION_ROUTES.map((path) => ({ path })),
     judge: "workerd-serve",
   },
+  // The `on<type>` property any event target has, as workerd calls it, and the standard
+  // attributes in their place among the listeners (statewalker/cellb.dev#598).
+  "dispatch-handlers": {
+    steps: ["/order", "/values", "/errors", "/global", "/attributes"].map((path) => ({ path })),
+    judge: "workerd-serve",
+  },
+  "dispatch-handlers-onerror": {
+    project: "dispatch-handlers",
+    steps: [{ path: "/onerror" }],
+    judge: "workerd-serve",
+    browserGap:
+      "In a browser, the global's `onerror` is the browser's own event handler attribute, which HTML calls with five arguments (message, filename, line, column, error) for an `error` event at a global, where workerd passes the event alone (docs/gaps.md)",
+  },
   // bind_asynclocalstorage_snapshot_to_request either side of its date (statewalker/cellb.dev#274):
   // a function AsyncLocalStorage binds in one request throws in another, or runs anywhere.
   "als-snapshot": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
   "als-snapshot-early": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
+  // An AsyncLocalStorage's `enterWith()` and `disable()` throw, its `exit()` is `run(undefined)`:
+  // workerd's, under nodejs_compat and under `nodejs_als` alone (statewalker/cellb.dev#596).
+  "als-methods": { project: "als-snapshot", steps: [{ path: "/methods" }], judge: "workerd-serve" },
+  // …and `process.getBuiltinModule("node:async_hooks")` is the module imported, its classes too.
+  "als-builtin-module": {
+    project: "als-snapshot",
+    steps: [{ path: "/builtin" }],
+    judge: "workerd-serve",
+    browserGap: BROWSER_NO_GET_BUILTIN_MODULE,
+  },
+  "als-methods-early": {
+    project: "als-snapshot-early",
+    steps: [{ path: "/methods" }],
+    judge: "workerd-serve",
+  },
+  // An AsyncResource made in a request inside any run(), `run(undefined)` and exit() too, is bound
+  // to it; one made outside every run is not (workerd's async frame, statewalker/cellb.dev#597).
+  "als-resources": {
+    project: "als-snapshot",
+    steps: [{ path: "/resources/make" }, { path: "/resources/use" }],
+    judge: "workerd-serve",
+  },
+  "als-resources-early": {
+    project: "als-snapshot-early",
+    steps: [{ path: "/resources/make" }, { path: "/resources/use" }],
+    judge: "workerd-serve",
+  },
+  // Code a Worker Loader loads gets the Node.js modules of its own flags: node:async_hooks under
+  // `nodejs_als` alone, every one under `nodejs_compat` (statewalker/cellb.dev#595).
+  "loader-node-modules": {
+    project: "loader-flags",
+    steps: [{ path: "/als" }, { path: "/node-compat" }],
+    judge: "workerd",
+  },
+  // …and its own spec_compliant_dispatch_exceptions and bind_asynclocalstorage_snapshot_to_request:
+  // its listeners' exceptions at its own global, by its date and flags, each call a request of
+  // its own (statewalker/cellb.dev#600).
+  "loader-own-flags": {
+    project: "loader-flags",
+    steps: [
+      { path: "/dispatch-report" },
+      { path: "/dispatch-early" },
+      { path: "/dispatch-flag" },
+      { path: "/caller-errors" },
+      { path: "/bind-on" },
+      { path: "/bind-off" },
+    ],
+    judge: "workerd",
+  },
+  // nodejs_compat's timers whose callback throws (statewalker/cellb.dev#594): `process.nextTick`'s
+  // exception reported at the global, in the microtasks' order.
+  "node-timers-exceptions": { steps: [{ path: "/next-tick" }], judge: "workerd-serve" },
+  // The global timers through the global object: the global ones, their exceptions logged, and
+  // properties of it (assigned, read back).
+  "node-timers-exceptions-global": {
+    project: "node-timers-exceptions",
+    steps: [{ path: "/global-this-timer" }, { path: "/global-assign" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  // nodejs_compat_v2's `process` through the global object: the global one, its ticks' exceptions
+  // reported.
+  "node-timers-exceptions-process": {
+    project: "node-timers-exceptions",
+    steps: [{ path: "/global-this-process" }],
+    judge: "workerd-serve",
+  },
+  // nodejs_compat_v2's `setImmediate`: logged, as workerd's timers.
+  "node-timers-exceptions-immediate": {
+    project: "node-timers-exceptions",
+    steps: [{ path: "/immediate" }],
+    judge: "workerd-serve",
+    browserGap: BROWSER_NO_NODE_TIMERS,
+  },
+  // workerd's `setImmediate` is a 0 ms timer, run among the others in the order they were set
+  // (pinned in workerd-serve-differs.ts).
+  "node-timers-order": {
+    project: "node-timers-exceptions",
+    steps: [{ path: "/order" }],
+    judge: "workerd-serve",
+    knownGap:
+      "On Node, `setImmediate` is Node's, run in its event loop's check phase: before the 0 ms timers set before it (docs/gaps.md)",
+    browserGap: BROWSER_NO_NODE_TIMERS,
+  },
+  // node:timers' timers (imported, required): logged, an interval going on.
+  "node-timers-module": {
+    steps: [{ path: "/node-timers" }],
+    judge: "workerd-serve",
+    browserGap: BROWSER_NO_NODE_TIMERS,
+  },
   // The navigator through the global object (`globalThis.navigator`), with the flag and without.
   "compat-dated-global": {
     project: "compat-dated",
@@ -825,7 +930,6 @@ export const scenarios: Record<string, Scenario> = {
     project: "wd-loader-modules",
     steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
     judge: "workerd",
-    knownGap: LOADED_NODE_MODULES,
   },
   // What a loaded Worker's own global scope refuses, while its loader runs a request
   // (statewalker/cellb.dev#569).

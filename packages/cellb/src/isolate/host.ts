@@ -8,7 +8,11 @@ import {
 } from "../bindings/worker-loader.js";
 import { FORWARDS_CALLS, ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
 import type { CellStorage } from "../ports.js";
-import { requestPolicyOf } from "../project/compat-flags.js";
+import {
+  bindsAsyncLocalStorageSnapshot,
+  dispatchExceptionPolicyOf,
+  requestPolicyOf,
+} from "../project/compat-flags.js";
 import { hostPort, type PortLike } from "./protocol.js";
 
 /**
@@ -178,6 +182,10 @@ export function isolatedModuleLoader(opts: {
       outbound,
       // How errors cross the loaded code's own JS RPC (its compatibility date and flags).
       enhancedErrors: loadedEnhancedErrors(code),
+      // …and its listeners' exceptions and the requests its AsyncLocalStorage functions are
+      // bound to (statewalker/cellb.dev#600).
+      dispatchExceptions: dispatchExceptionPolicyOf(loadedCompat(code)),
+      bindsAsyncLocalStorage: bindsAsyncLocalStorageSnapshot(loadedCompat(code)),
       requests,
     });
     const facade = (name: string) =>

@@ -1,0 +1,28 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /global-this-timer",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["timeout"],
+        "ticks": 2,
+        "same": [true, true, true, true],
+        "shadowed": "function",
+        "reported": []
+      }
+    },
+    {
+      "request": "GET /global-assign",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["wrapped"],
+        "replaced": true,
+        "restored": true,
+        "reported": []
+      }
+    }
+  ]
+}

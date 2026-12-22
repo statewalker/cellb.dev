@@ -1,4 +1,5 @@
 import {
+  globalReadsOf,
   IMPORT_FROM,
   prefixModule,
   routeDynamicImports,
@@ -21,7 +22,7 @@ import { FUNCTION_IMPORT } from "../isolate/function-imports.js";
 import { WorkersHeaders } from "../ws/fetch-text.js";
 import { requestClassOf, responseClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
-import { requestPolicyOf } from "./compat-flags.js";
+import { nodeModulesOf, requestPolicyOf } from "./compat-flags.js";
 import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
 import { workerdDynamicImport } from "./dynamic-import.js";
 import { loadedImportMetaShaper } from "./import-meta.js";
@@ -52,6 +53,25 @@ const WORKERS_CLASSES = `const m = globalThis.__cellsWorkersModule; export const
 export const PROJECT_WORKERS_MODULE_SHIM = `${WORKERS_CLASSES} export const env = globalThis.__cellsProjectScope?.env ?? {}, exports = globalThis.__cellsProjectScope?.exports ?? {}, waitUntil = ((s) => (p) => s?.waitUntil(p))(globalThis.__cellsProjectScope);`;
 
 /**
+ * The global the `node:*` polyfills of a browser realm are read from (node-compat/browser-registry.ts
+ * `nodeRegistryEntries`): set by `browserProjectRuntime` for a project, and by a Worker Loader
+ * for code it loads.
+ */
+export const NODE_MODULES_GLOBAL = "__cellsNodeModules";
+
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+
+/**
+ * The source of the `node:*` polyfill `name`, read from `globalThis.__cellsNodeModules`: every key
+ * of its registry entry a named export, the entry's `default` (else the entry) the default one.
+ */
+export function nodeModuleShim(name: string, entry: object): string {
+  const names = Object.keys(entry).filter((k) => k !== "default" && IDENT.test(k));
+  const m = `globalThis.${NODE_MODULES_GLOBAL}[${JSON.stringify(name)}]`;
+  return `const m = ${m}; export default m.default ?? m;${names.length ? ` export const { ${names.join(", ")} } = m;` : ""}`;
+}
+
+/**
  * Worker Loader in a browser realm: each module of a WorkerCode becomes a Blob-URL ES
  * module. `cloudflare:workers` resolves to a shim reading the runtime's own classes from
  * `globalThis.__cellsWorkersModule` and the loaded code's own `env` and `exports` (or to
@@ -73,10 +93,30 @@ export function browserModuleLoader(
      * binding of its module scope.
      */
     ownRealm?: boolean;
+    /**
+     * Globals of the loaded code that are not this realm's (an isolate's workerd event targets,
+     * core/dispatch-exceptions.ts): each module that reads one gets it as a binding of its own.
+     */
+    globals?: object;
   } = {},
 ): ModuleLoader {
   const blob = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
   const fixedShimUrl = workersModuleShim && blob(workersModuleShim);
+  const globalNames = Object.keys(opts.globals ?? {});
+  const globalsKey = `g${Math.random().toString(36).slice(2)}`;
+  if (globalNames.length) {
+    const g = globalThis as Record<string, unknown>;
+    g.__cellsGlobals ??= {};
+    (g.__cellsGlobals as Record<string, unknown>)[globalsKey] = opts.globals;
+  }
+  // The globals module `text` reads (globalReadsOf), as bindings in front of it, on its first
+  // line so that its lines keep their numbers.
+  const globalsPrelude = (text: string) => {
+    const reads = globalNames.length ? globalReadsOf(text, globalNames) : [];
+    return reads.length
+      ? `const { ${reads.join(", ")} } = globalThis.__cellsGlobals[${JSON.stringify(globalsKey)}]; `
+      : "";
+  };
   return async (_id: string, loaded: WorkerCode, logs?: LogSink) => {
     const code = await compileWasmModules(loaded);
     const env = code.env ?? {};
@@ -123,6 +163,33 @@ export function browserModuleLoader(
       fetch: workersFetch(outbound ?? ((input, init) => globalThis.fetch(input, init)), policy),
     });
     const ownKey = `g${Math.random().toString(36).slice(2)}`;
+    // Its Node.js modules, by its own date and flags as on workerd (statewalker/cellb.dev#595):
+    // cellb's polyfills, every one under nodejs_compat (by its bare name too: "path"),
+    // node:async_hooks alone under nodejs_als. Any other `node:*` fails when it runs.
+    const nodeModules = nodeModulesOf(loadedCompat(code));
+    let nodeEntries: Record<string, unknown> = {};
+    if (nodeModules !== "none") {
+      const all = (await import("../node-compat/browser-registry.js")).nodeRegistryEntries;
+      const g = globalThis as Record<string, unknown>;
+      g[NODE_MODULES_GLOBAL] ??= all;
+      nodeEntries = Object.fromEntries(
+        Object.entries(all).filter(
+          ([n]) => n.startsWith("node:") && (nodeModules === "all" || n === "node:async_hooks"),
+        ),
+      );
+    }
+    const nodeUrls = new Map<string, string>();
+    const nodeUrl = (spec: string, importer: string): string | undefined => {
+      const name = spec.startsWith("node:") ? spec : `node:${spec}`;
+      const entry = Object.hasOwn(nodeEntries, name) ? nodeEntries[name] : undefined;
+      if (entry === undefined || entry === null)
+        return spec.startsWith("node:") ? missingUrl(spec, importer) : undefined;
+      const known = nodeUrls.get(name);
+      if (known) return known;
+      const url = blob(nodeModuleShim(name, entry as object));
+      nodeUrls.set(name, url);
+      return url;
+    };
     const g = globalThis as Record<string, unknown>;
     g.__cellsLoadedGlobals ??= {};
     (g.__cellsLoadedGlobals as Record<string, unknown>)[ownKey] = own;
@@ -148,7 +215,12 @@ export function browserModuleLoader(
       modules: names,
       load: (name) => import(/* @vite-ignore */ urlOf(name)),
       builtin: (spec) =>
-        import(/* @vite-ignore */ spec === "cloudflare:workers" && shimUrl ? shimUrl : spec),
+        import(
+          /* @vite-ignore */ spec === "cloudflare:workers" && shimUrl
+            ? shimUrl
+            : // a `node:*` one of its own flags: the polyfill a static import links (#595)
+              (spec.startsWith("node:") && nodeUrl(spec, code.mainModule)) || spec
+        ),
     });
     imports[importsKey] = importFrom;
     // Code built with `Function` has no module of its own: it resolves from the main module.
@@ -225,11 +297,13 @@ export function browserModuleLoader(
         if (!/^[a-z][a-z0-9+.-]*:/i.test(spec) && !spec.startsWith("/")) {
           const target = new URL(spec, `file:///${base}`).pathname.slice(1);
           if (names.has(target)) return urlOf(target);
+          return nodeModules === "all" ? nodeUrl(spec, name) : undefined;
         }
+        if (spec.startsWith("node:")) return nodeUrl(spec, name);
         return undefined;
       });
       const url = URL.createObjectURL(
-        new Blob([preludeOf(text) + text], { type: "text/javascript" }),
+        new Blob([preludeOf(text) + globalsPrelude(text) + text], { type: "text/javascript" }),
       );
       urls.set(name, url);
       making.pop();

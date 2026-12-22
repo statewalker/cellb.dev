@@ -79,6 +79,13 @@ Within an invocation:
   status of its own; the outcome `exception` does). The bucket rows' `error` is then empty, as the
   telemetry Worker's. Its `exception.type`, `exception.message` and `exception.stacktrace` are
   left out when empty; a thrown object without a message is described as V8 does (`#<Object>`).
+- A request answered with a WebSocket lasts as long as the session it starts, as workerd's: its
+  root span has no `http.response.status_code` (nor has the `fetch` span of a subrequest asking
+  for a WebSocket), and it ends when the session does, with outcome `ok` once the socket closed,
+  `exception` when a `message` listener of the Worker's own end failed it (the exception is
+  workerd's `Error: Network connection lost.`, with no stack), and `responseStreamDisconnected`
+  when the client went away, or when the end of another request it answered with (an object's,
+  through a stub) failed. A Durable Object's request answered so does the same.
 - A URL's parts (`url.scheme`, `server.address`, `server.port` unless the scheme's default,
   `url.path`, `url.query` when there is one) follow `url.full` where the runtime sets it: the fetch
   root (then `network.protocol.name`) and `fetch` subrequests. They are no longer derived from
@@ -92,7 +99,9 @@ The resource carries `service.name` (the wrangler `name`), `service.instance.id`
 These are tracked in statewalker/cellb.dev issues:
 
 - Storage and binding spans (`durable_object_storage_*`, KV, R2, D1, `queue_send`).
-- Hibernatable WebSocket events.
+- Hibernatable WebSocket events. A request answered with a hibernatable WebSocket, or with one
+  that came from another realm or node (a loaded Worker's isolate, a stub's to an object another
+  node owns), ends when it answers, with outcome `ok`.
 - Across CellB's own peer links (celld-format fleets), a call to an object another node owns
   starts a new trace there; over workerd's cluster port it continues the caller's.
 - Consoles of dynamic Worker isolates.

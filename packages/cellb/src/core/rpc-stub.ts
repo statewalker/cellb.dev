@@ -30,6 +30,7 @@ import {
   setStubPrototype,
   setTargetStub,
 } from "./handles.js";
+import { currentIoContext, type IoContext } from "./io-context.js";
 import { currentStorage, type DurableObjectStorage, objectIdOf, runAsObject } from "./storage.js";
 
 const disposedError = () => new Error("RPC stub used after being disposed.");
@@ -53,6 +54,11 @@ interface Holder {
    */
   home?: DurableObjectStorage;
   /**
+   * Made outside every object: the I/O context of the request that made it (a stateless one),
+   * which a call on it re-enters as workerd's (statewalker/cellb.dev#597).
+   */
+  request?: IoContext;
+  /**
    * The `enhanced_error_serialization` of the stub's two ends (handles.ts ErrorModes): `args`
    * the holder's, which calls it, `results` the target's Worker's, which answers.
    */
@@ -75,7 +81,11 @@ function localStub(holder: Holder): any {
   // A result crosses from the target's object: what it passes by reference belongs there.
   const { args: argsMode, results: resultsMode } = holder.modes ?? NO_MODES;
   const crossHome = (v: unknown) =>
-    runAsObject(holder.home, () => cross(v, undefined, undefined, resultsMode, argsMode));
+    runAsObject(
+      holder.home,
+      () => cross(v, undefined, undefined, resultsMode, argsMode),
+      holder.request,
+    );
   // What the target throws reaches the caller as workerd tunnels it (worker-rpc.c++): in the
   // target's Worker's mode, marked `remote`, with the id of the Durable Object that sent the
   // target in either mode. A stub made without modes (`new RpcStub(target)`: cellb does not know
@@ -92,10 +102,10 @@ function localStub(holder: Holder): any {
     : undefined;
   /** Runs a call in the target's object; what it throws, tunneled. */
   const answered = (fn: () => unknown): unknown => {
-    if (!tunnel) return runAsObject(holder.home, fn);
+    if (!tunnel) return runAsObject(holder.home, fn, holder.request);
     let r: unknown;
     try {
-      r = runAsObject(holder.home, fn);
+      r = runAsObject(holder.home, fn, holder.request);
     } catch (e) {
       tunnel(e);
     }
@@ -185,6 +195,12 @@ function localStub(holder: Holder): any {
 
 /** workerd's `RpcStub`: `new RpcStub(target)`, and `instanceof` for any of cellb's stubs. */
 // A function or an RpcTarget crossing a call in one realm becomes a stub over it, as on workerd.
+/** Where a stub made now lives: the object whose event makes it, else the request's I/O context. */
+function madeIn(): Pick<Holder, "home" | "request"> {
+  const home = currentStorage();
+  return home ? { home } : { request: currentIoContext() };
+}
+
 setTargetStub((target, modes) => {
   const of =
     typeof target === "function" && !(target instanceof RpcTarget) ? "a function" : "an RpcTarget";
@@ -192,7 +208,7 @@ setTargetStub((target, modes) => {
     target,
     refs: 1,
     of,
-    home: currentStorage(),
+    ...madeIn(),
     modes,
     ...(isForeignStub(target) && { foreign: true, owns: false }),
   });
@@ -208,7 +224,7 @@ export function stubWithModes(target: object, modes: ErrorModes, objectId?: stri
     target,
     refs: 1,
     of: "an RpcTarget",
-    home: currentStorage(),
+    ...madeIn(),
     modes,
     ...(objectId !== undefined && { objectId }),
   });
@@ -237,7 +253,7 @@ export class RpcStub {
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
     if (t[LOCAL] === true) return (target as { dup(): RpcStub }).dup();
     // biome-ignore lint/correctness/noConstructorReturn: `new RpcStub(x)` is the stub proxy, as on workerd
-    return localStub({ target, refs: 1, home: currentStorage() });
+    return localStub({ target, refs: 1, ...madeIn() });
   }
   static [Symbol.hasInstance](v: unknown): boolean {
     return (
