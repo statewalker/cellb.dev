@@ -350,10 +350,7 @@ describe("P274 workerd's Request by the project's compatibility flags", () => {
     expect(flags(config("2026-02-18"))).toEqual([false, false]);
     expect(flags(config("2026-02-19"))).toEqual([true, true]);
     expect(flags(config("2024-01-01", ["fetch_iterable_type_support"]))).toEqual([true, false]);
-    expect(flags(config("2026-12-17", ["no_fetch_iterable_type_support"]))).toEqual([
-      false,
-      false,
-    ]);
+    expect(flags(config("2026-12-17", ["no_fetch_iterable_type_support"]))).toEqual([false, false]);
     expect(
       flags(config("2026-12-17", ["no_fetch_iterable_type_support_override_adjustment"])),
     ).toEqual([true, false]);

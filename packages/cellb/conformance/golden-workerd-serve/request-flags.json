@@ -193,9 +193,7 @@
         "given": {
           "a": 1,
           "nested": {
-            "b": [
-              2
-            ]
+            "b": [2]
           }
         },
         "same": false,
@@ -203,18 +201,14 @@
         "cloned": {
           "a": 1,
           "nested": {
-            "b": [
-              2
-            ]
+            "b": [2]
           }
         },
         "clonedSame": false,
         "copied": {
           "a": 1,
           "nested": {
-            "b": [
-              2
-            ]
+            "b": [2]
           }
         },
         "replaced": {
@@ -223,17 +217,13 @@
         "kept": {
           "a": 1,
           "nested": {
-            "b": [
-              2
-            ]
+            "b": [2]
           }
         },
         "asInit": {
           "a": 1,
           "nested": {
-            "b": [
-              2
-            ]
+            "b": [2]
           }
         },
         "sent": {
@@ -244,9 +234,7 @@
           "cf": {
             "a": 1,
             "nested": {
-              "b": [
-                2
-              ]
+              "b": [2]
             }
           },
           "frozen": true
@@ -259,9 +247,7 @@
           "cf": {
             "a": 1,
             "nested": {
-              "b": [
-                2
-              ]
+              "b": [2]
             }
           },
           "frozen": true

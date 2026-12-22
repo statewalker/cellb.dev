@@ -112,11 +112,7 @@
           "generator": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer.",
           "array": "TypeError: A request with a one-time-use body (it was initialized from a stream, not a buffer) encountered a redirect requiring the body to be retransmitted. To avoid this error in the future, construct this request from a buffer-like body initializer."
         },
-        "chunks": [
-          "bytes 5",
-          "bytes 8",
-          "done"
-        ]
+        "chunks": ["bytes 5", "bytes 8", "done"]
       }
     }
   ]
