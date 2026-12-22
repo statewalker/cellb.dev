@@ -73,7 +73,7 @@ export function siteCompiler(options: SiteCompilerOptions = {}): ProjectCompiler
   const host = options.host ?? serviceWorkerHost(options.serviceWorkerUrl);
   return {
     kind: "site",
-    async compile({ files, nodeCompat }) {
+    async compile({ files, config, nodeCompat }) {
       let nodeModules: Record<string, unknown> | undefined;
       if (nodeCompat) {
         // The served `node:*` proxies take their export names from the registry entries, which
@@ -87,6 +87,7 @@ export function siteCompiler(options: SiteCompilerOptions = {}): ProjectCompiler
         nodeCompat,
         nodeModules,
         lowerAwait: options.lowerAwait,
+        main: config.main,
       });
       const site = await host(handler);
       const baseUrl = site.baseUrl.endsWith("/") ? site.baseUrl : `${site.baseUrl}/`;

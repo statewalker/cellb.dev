@@ -215,7 +215,13 @@ for (const [name, s] of Object.entries(scenarios)) {
     // Judged by a workerd recording: through Miniflare (golden-workerd) or `workerd serve`.
     judge: s.judge ? "workerd" : "celld",
     // The example pages run in a tab: a browser-only gap is a known difference there.
-    knownGap: prose(s.knownGap ?? (s.browserGap ? `in a browser, ${s.browserGap}` : undefined)),
+    // So is one under the site's Content Security Policy, which allows no 'unsafe-eval'.
+    knownGap: prose(
+      s.knownGap ??
+        ((s.browserGap ?? s.bundleGap ?? s.cspGap)
+          ? `in a browser, ${s.browserGap ?? s.bundleGap ?? s.cspGap}`
+          : undefined),
+    ),
     // Why celld judges it: workerd cannot run the project.
     celldOnly: prose(s.celldOnly),
     // Recorded on the real `workerd serve` too (P73): whether CellB answers as it did there.

@@ -1,0 +1,69 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /meta",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "index": {
+          "keys": []
+        },
+        "other": {
+          "keys": []
+        },
+        "util": {
+          "keys": []
+        },
+        "sameObject": true
+      }
+    },
+    {
+      "request": "GET /modules",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "greeting": "Hello from a text module.\n",
+        "counter": [1, 2, "function"],
+        "sameInstance": true,
+        "computedSame": true,
+        "computedText": {
+          "keys": ["default"],
+          "default": "Hello from a text module.\n"
+        },
+        "computedUnused": {
+          "keys": ["default"],
+          "default": "never imported"
+        },
+        "fromOther": {
+          "keys": ["meta"],
+          "default": "undefined"
+        },
+        "fromOtherParent": {
+          "keys": ["default"],
+          "default": "never imported"
+        },
+        "json": "Error: No such module \"lib/data.json\".",
+        "missing": "Error: No such module \"lib/missing.js\".",
+        "byUrl": "Error: No such module \"file:/bundle/lib/util.mjs\"."
+      }
+    },
+    {
+      "request": "GET /require",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "path": "function",
+        "other": "Error: No such module \"bundle/lib/other.js\".",
+        "otherSame": "Error: No such module \"bundle/lib/other.js\".",
+        "byUrl": "Error: No such module \"bundle/file:/bundle/lib/other.js\".",
+        "counter": "Error: No such module \"bundle/lib/counter.cjs\".",
+        "text": "Error: No such module \"bundle/lib/greeting.txt\".",
+        "self": "Error: No such module \"bundle/index.js\".",
+        "fromOther": "Error: No such module \"bundle/lib/util.mjs\".",
+        "missing": "Error: No such module \"bundle/lib/missing.js\".",
+        "json": "Error: No such module \"bundle/lib/data.json\"."
+      }
+    }
+  ]
+}

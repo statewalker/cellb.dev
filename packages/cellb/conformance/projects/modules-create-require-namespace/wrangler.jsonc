@@ -1,0 +1,9 @@
+{
+  // The legacy module registry without require_returns_default_export, and without
+  // nodejs_compat_v2 (bare built-in names): what the `require()` of `node:module`'s
+  // `createRequire()` gives (statewalker/cellb.dev#558).
+  "name": "modules-create-require-namespace",
+  "main": "index.js",
+  "compatibility_date": "2026-11-16",
+  "compatibility_flags": ["require_returns_namespace", "no_nodejs_compat_v2"]
+}

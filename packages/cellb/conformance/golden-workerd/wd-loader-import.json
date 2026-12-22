@@ -1,0 +1,131 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /import/new",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "./lib/other.js": {
+          "keys": ["fromLib"]
+        },
+        "lib/other.js": {
+          "keys": ["fromLib"]
+        },
+        "/lib/other.js": {
+          "error": "Error: Module not found: file:///lib/other.js"
+        },
+        "./missing.js": {
+          "error": "Error: Module not found: file:///bundle/missing.js"
+        },
+        "../up.js": {
+          "error": "Error: Module not found: file:///up.js"
+        },
+        "nope": {
+          "error": "Error: Module not found: file:///bundle/nope"
+        },
+        "node:nope": {
+          "error": "Error: Module not found: node:nope"
+        },
+        "cloudflare:nope": {
+          "error": "Error: Module not found: cloudflare:nope"
+        },
+        "https://example.com/x.js": {
+          "error": "Error: Module not found: https://example.com/x.js"
+        },
+        "file:///bundle/main.js": {
+          "keys": ["default"]
+        },
+        "": {
+          "keys": ["default"]
+        },
+        "./main.js?x": {
+          "keys": ["default"]
+        },
+        "data:text/javascript,export default 1": {
+          "error": "Error: Module not found: data:text/javascript,export default 1"
+        },
+        "http://[": {
+          "error": "TypeError: Invalid module specifier: http://["
+        },
+        "symbol": {
+          "error": "TypeError: Cannot convert a Symbol value to a string"
+        },
+        "fromLib": {
+          "./x.js": {
+            "error": "Error: Module not found: file:///bundle/lib/x.js"
+          },
+          "./other.js": {
+            "keys": ["fromLib"]
+          }
+        },
+        "cloudflare:workers": {
+          "DurableObject": "function"
+        }
+      }
+    },
+    {
+      "request": "GET /import/legacy",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "./lib/other.js": {
+          "keys": ["fromLib"]
+        },
+        "lib/other.js": {
+          "keys": ["fromLib"]
+        },
+        "/lib/other.js": {
+          "keys": ["fromLib"]
+        },
+        "./missing.js": {
+          "error": "Error: No such module \"missing.js\"."
+        },
+        "../up.js": {
+          "error": "Error: No such module \"../up.js\""
+        },
+        "nope": {
+          "error": "Error: No such module \"nope\"."
+        },
+        "node:nope": {
+          "error": "Error: No such module \"node:nope\"."
+        },
+        "cloudflare:nope": {
+          "error": "Error: No such module \"cloudflare:nope\"."
+        },
+        "https://example.com/x.js": {
+          "error": "Error: No such module \"https:/example.com/x.js\"."
+        },
+        "file:///bundle/main.js": {
+          "error": "Error: No such module \"file:/bundle/main.js\"."
+        },
+        "": {
+          "error": "Error: No such module \".\"."
+        },
+        "./main.js?x": {
+          "error": "Error: No such module \"main.js?x\"."
+        },
+        "data:text/javascript,export default 1": {
+          "error": "Error: No such module \"data:text/javascript,export default 1\"."
+        },
+        "http://[": {
+          "error": "Error: No such module \"http:/[\"."
+        },
+        "symbol": {
+          "error": "TypeError: Cannot convert a Symbol value to a string"
+        },
+        "fromLib": {
+          "./x.js": {
+            "error": "Error: No such module \"lib/x.js\"."
+          },
+          "./other.js": {
+            "keys": ["fromLib"]
+          }
+        },
+        "cloudflare:workers": {
+          "DurableObject": "function"
+        }
+      }
+    }
+  ]
+}

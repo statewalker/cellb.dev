@@ -1,0 +1,445 @@
+{
+  "workerd": "1.20261217.1 (miniflare 4.20260730.0)",
+  "transcript": [
+    {
+      "request": "GET /loader-fetchers?date=2026-01-01&rpc&own",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hop": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "hop",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "self": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "self",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "self",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "self",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "own": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "own",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {}
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "own",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "own",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "rpc": ["RangeError", "RangeError", "refused", true]
+      }
+    },
+    {
+      "request": "GET /loader-fetchers?date=2026-01-01&flag=fetch_redirect_error&flag=retain_authorization_on_cross_origin_redirect&rpc&own",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hop": {
+          "error": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "hop",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "self": {
+          "error": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "self",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "self",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "self",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "own": {
+          "error": "TypeError: Received a redirect response with redirect mode set to \"error\".",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "own",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "own",
+              "method": "GET",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "cache-control": "no-cache",
+                "pragma": "no-cache"
+              }
+            }
+          },
+          "patch": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://x/echo",
+            "redirected": false,
+            "location": null,
+            "method": "PATCH",
+            "body": {
+              "who": "own",
+              "method": "PATCH",
+              "url": "http://x/echo",
+              "redirect": "manual",
+              "body": "x",
+              "headers": {
+                "content-length": "1",
+                "content-type": "text/plain;charset=UTF-8"
+              }
+            }
+          }
+        },
+        "rpc": ["RangeError", "RangeError", "refused", true]
+      }
+    },
+    {
+      "request": "GET /loader-fetchers?date=2024-01-01&flag=enable_ctx_exports&own",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "hop": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "hop",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "patch": "TypeError: Invalid HTTP method string: patch"
+        },
+        "self": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "self",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "patch": "TypeError: Invalid HTTP method string: patch"
+        },
+        "own": {
+          "error": "TypeError: Invalid redirect value. Use \"follow\" or \"manual\". To use \"error\", enable the fetch_redirect_error compatibility flag.",
+          "crossOrigin": {
+            "status": 200,
+            "statusText": "OK",
+            "url": "http://other.example/echo",
+            "redirected": true,
+            "location": null,
+            "method": "GET",
+            "body": {
+              "who": "own",
+              "method": "GET",
+              "url": "http://other.example/echo",
+              "redirect": "manual",
+              "body": null,
+              "headers": {
+                "authorization": "Bearer t"
+              }
+            }
+          },
+          "cache": "Error: The 'cache' field on 'RequestInitializerDict' is not implemented.",
+          "patch": "TypeError: Invalid HTTP method string: patch"
+        }
+      }
+    }
+  ]
+}

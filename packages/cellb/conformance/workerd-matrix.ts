@@ -47,7 +47,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
     "WebSockets, hibernation",
     (n) => n.startsWith("ws") || n.startsWith("wd-websocket") || n === "wsecho",
   ],
-  ["Durable Object facets", (n) => n.startsWith("facets")],
+  ["Durable Object facets", (n) => n.startsWith("facets") || n.startsWith("facet-rpc")],
   [
     "Dynamic Workers (Worker Loader)",
     (n) =>
@@ -74,6 +74,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
     (n) =>
       ["counter", "async", "do-ids", "storage-details", "runtime-api"].includes(n) ||
       n.startsWith("do-cross-request-promises") ||
+      n.startsWith("do-reset") ||
       n.startsWith("wd-actor") ||
       n.startsWith("wd-durable-object") ||
       n.startsWith("miniflare2"),
@@ -236,7 +237,13 @@ export function renderMatrix(): string {
         : differs[name]
           ? `differs: ${cell(differs[name])}`
           : "alike";
-      const gap = s.browserGap ? `; Chromium: ${cell(s.browserGap)}` : "";
+      const gap = s.browserGap
+        ? `; Chromium: ${cell(s.browserGap)}`
+        : s.bundleGap
+          ? `; Chromium, bundled projects: ${cell(s.bundleGap)}`
+          : s.cspGap
+            ? `; Chromium without 'unsafe-eval': ${cell(s.cspGap)}`
+            : "";
       lines.push(`| ${feature} | \`${name}\` | ${vs} | ${judgeOf(s)}${gap} |`);
     }
   }

@@ -406,7 +406,21 @@ const SURE_WRITES = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i;
 const WRITE_TARGET =
   /^\s*(?:INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO\s+["`[]?([\w$]+)|^\s*UPDATE(?:\s+OR\s+\w+)?\s+["`[]?([\w$]+)|^\s*DELETE\s+FROM\s+["`[]?([\w$]+)/i;
 
+/**
+ * Runs `fn` with `sql`'s shadow tables writable (SQLite's defensive mode off), for CellB's own
+ * copies of a database (D1's move into workerd's object). Worker code keeps defensive mode, as on
+ * workerd: it is no method of `ctx.storage.sql`.
+ */
+export function withShadowTablesWritable<T>(sql: SqlStorage, fn: () => T): T {
+  const driver = driverOf(sql);
+  return driver.unguarded ? driver.unguarded(fn) : fn();
+}
+let driverOf: (sql: SqlStorage) => SyncSqlDriver;
+
 export class SqlStorage {
+  static {
+    driverOf = (sql) => sql.#driver;
+  }
   #driver: SyncSqlDriver;
   #onCommit: (changes?: CommitChanges) => void;
   #inTxn = false;

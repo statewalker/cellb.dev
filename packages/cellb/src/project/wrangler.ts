@@ -29,7 +29,6 @@ import {
 import { chooseStorageFormat } from "../core/storage-format.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
-import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
 import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
@@ -113,6 +112,11 @@ export interface WranglerConfig {
   images?: { binding: string };
   /** Module rules: how imports of non-JS files load (`CompiledWasm`, `Data`, `Text`). */
   rules?: ModuleRule[];
+  /**
+   * Load `main` and the modules of its folder one by one instead of bundling them, as `workerd
+   * serve` does (node-unbundled.ts): each module then has its own `import.meta`.
+   */
+  no_bundle?: boolean;
   /**
    * Containers: celld runs them with Docker or Podman; cellb with the host's container engine
    * (`ProjectHost.containers`) and the image of `cellb.containers[class_name]`.
@@ -266,9 +270,9 @@ export interface ProjectHost
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
   loadModules?: ModuleLoader;
   /**
-   * The project's own files (the blobs Miniflare's simulators keep behind `MINIFLARE_BLOBS`, and
-   * the large KV values an older CellB kept in `kv-blobs/` until they move into workerd's KV
-   * service): OPFS in a browser, a directory or S3 on a server.
+   * The project's own files (the large KV values an older CellB kept in `kv-blobs/` until they
+   * move into workerd's KV service, the Cache API's entries in celld's layout): OPFS in a browser,
+   * a directory or S3 on a server.
    */
   files: FilesApi;
   /**
@@ -807,7 +811,6 @@ export function createProjectRuntime(
     durableObjects,
     vars: {
       ...config.vars,
-      MINIFLARE_BLOBS: filesApiBlobService(host.files),
       ...(config.version_metadata && {
         [config.version_metadata.binding]: versionMetadata(),
       }),
@@ -1073,6 +1076,7 @@ export function createProjectRuntime(
         runtime.exports,
         redirects,
         enhancedErrorSerialization(config),
+        requestSignalFlagsOf(config),
         // A request of its own, as workerd runs each call (#597).
         (fn) => runtime.runEvent(fn),
       );
@@ -1121,7 +1125,9 @@ export function createProjectRuntime(
       "d1",
       "d1_databases",
     );
+    // The D1 service reaches its objects as DATABASE; the Worker does not.
     d1Env.DATABASE = env[D1_OBJECTS];
+    delete env[D1_OBJECTS];
     // Only the databases kept before are asked for: asking opens (so creates) an object, and a
     // data directory holds no object workerd serve's does not. On a bucket (or an LTX store) the
     // store's own listing tells, which the D1 object asks before it opens one (`D1_HELD`); the
@@ -1172,7 +1178,31 @@ export function createProjectRuntime(
       now: () => (host.clock ?? systemClock).now(),
     }),
   );
+  inBindingOrder(env);
   return { runtime, unsupported, warnings };
+}
+
+/**
+ * Puts `env`'s keys in the order workerd serve gives a Worker its bindings: by name, vars and
+ * bindings of every kind together (cli/project.rs keeps them in one `BTreeMap`, so in the byte
+ * order of their UTF-8 names). The object stays the one the Worker's handlers and objects hold.
+ */
+function inBindingOrder(env: Record<string, unknown>): void {
+  const names = Object.keys(env).sort(byUtf8);
+  const entries = names.map((k) => [k, Object.getOwnPropertyDescriptor(env, k)] as const);
+  for (const k of names) delete env[k];
+  for (const [k, d] of entries) Object.defineProperty(env, k, d as PropertyDescriptor);
+}
+
+/** UTF-8 byte order of two strings: their code points' order (UTF-16 units differ past U+FFFF). */
+function byUtf8(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = (x[i].codePointAt(0) as number) - (y[i].codePointAt(0) as number);
+    if (d) return d;
+  }
+  return x.length - y.length;
 }
 
 /**
@@ -1399,7 +1429,7 @@ export const redirectsOf = (config: WranglerConfig): RedirectPolicy => requestPo
  * `pedantic_wpt` (`non_pedantic_wpt` turns it off), `websocket_close_reason_byte_limit` (on
  * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off) and
  * `web_socket_auto_reply_to_close` (on from 2026-04-07, `web_socket_manual_reply_to_close` turns
- * it off).
+ * it off) and `increase_websocket_message_size` (experimental: by flag only).
  */
 export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
@@ -1407,6 +1437,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
   reasonByteLimit: boolean;
   autoReplyToClose: boolean;
   enhancedErrors: boolean;
+  largeMessages: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
@@ -1414,6 +1445,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
     autoReplyToClose: compatibilityFlagOn(config, "web_socket_auto_reply_to_close"),
     enhancedErrors: enhancedErrorSerialization(config),
+    largeMessages: compatibilityFlagOn(config, "increase_websocket_message_size"),
   };
 }
 

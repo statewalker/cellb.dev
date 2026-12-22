@@ -1,5 +1,6 @@
 import { asyncSlot, syncSlot } from "./async-context.js";
 import { logWorkerUncaught } from "./dispatch-exceptions.js";
+import { currentEvent, stopWith } from "./event-work.js";
 import { currentStorage, type DurableObjectStorage } from "./storage.js";
 
 /** The innermost blockConcurrencyWhile() section the running code belongs to (Node, AsyncContext). */
@@ -313,13 +314,97 @@ export function loggedTimerCallback(handler: unknown): (...args: unknown[]) => v
 }
 
 /**
+ * The timers of stateless events not done yet → what forgets them in their event (event-work.ts):
+ * a host's handle object (Node's) weakly, a number (a browser's) until its timer is done.
+ */
+const eventTimerObjects = new WeakMap<object, () => void>();
+const eventTimerNumbers = new Map<unknown, () => void>();
+const eventTimers = {
+  get: (h: unknown) =>
+    typeof h === "object" && h !== null ? eventTimerObjects.get(h) : eventTimerNumbers.get(h),
+  set(h: unknown, forget: () => void): void {
+    if (typeof h === "object" && h !== null) eventTimerObjects.set(h, forget);
+    else eventTimerNumbers.set(h, forget);
+  },
+  delete(h: unknown): void {
+    if (typeof h === "object" && h !== null) eventTimerObjects.delete(h);
+    else eventTimerNumbers.delete(h);
+  },
+};
+
+/**
+ * The host's timer for a callback of Worker code that no Durable Object's sections hold: in a
+ * stateless event, one its teardown clears (core/event-work.ts, statewalker/cellb.dev#547), and
+ * none once it is torn down, as workerd's timers go with the event's IoContext.
+ */
+function eventTimer(
+  set: (h: TimerHandler, ms?: number, ...a: unknown[]) => Handle,
+  clear: (h?: Handle) => void,
+  handler: unknown,
+  ms: number | undefined,
+  args: unknown[],
+  once: boolean,
+): Handle {
+  return eventScheduled((run) => set(run as TimerHandler, ms, ...args), clear, handler, once);
+}
+
+/**
+ * A callback of Worker code scheduled by `schedule` (a host timer, an immediate), its exception
+ * logged as the Worker's (`loggedTimerCallback`), and in a stateless event cleared with `clear`
+ * when the event is torn down (core/event-work.ts), as workerd's timers go with the event's
+ * IoContext; once it is torn down, never run. nodejs_compat's `setImmediate` and `node:timers`
+ * on a Node host go through it too (node-compat/worker-timers.ts).
+ */
+export function eventScheduled<H>(
+  schedule: (run: (...a: unknown[]) => void) => H,
+  clear: (h: H) => void,
+  handler: unknown,
+  once: boolean,
+): H {
+  const event = typeof handler === "function" ? currentEvent() : undefined;
+  if (!event) return schedule(loggedTimerCallback(handler));
+  if (event.down) {
+    // Never fires: a handle the code may clear.
+    const inert = schedule(() => {});
+    clear(inert);
+    return inert;
+  }
+  const run = loggedTimerCallback(handler);
+  const handle: H = schedule(
+    once
+      ? (...a: unknown[]) => {
+          forgetEventTimer(handle);
+          run(...a);
+        }
+      : run,
+  );
+  eventTimers.set(
+    handle,
+    stopWith(event, () => {
+      eventTimers.delete(handle);
+      clear(handle);
+    }),
+  );
+  return handle;
+}
+
+function forgetEventTimer(handle: unknown): void {
+  const forget = eventTimers.get(handle);
+  if (!forget) return;
+  eventTimers.delete(handle);
+  forget();
+}
+
+/**
  * workerd's `setTimeout`: in a Durable Object, a callback set outside its open
- * blockConcurrencyWhile() sections fires once they have ended (statewalker/cellb.dev#518).
+ * blockConcurrencyWhile() sections fires once they have ended (statewalker/cellb.dev#518). In a
+ * stateless event it is cleared when the event is torn down (event-work.ts).
  */
 export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetTimeout(loggedTimerCallback(handler), ms, ...args);
+  if (!sections || !from)
+    return eventTimer(realSetTimeout, realClearTimeout, handler, ms, args, true);
   const state = { cleared: false };
   const run = loggedTimerCallback(handler);
   const handle = realSetTimeout(() => {
@@ -347,7 +432,8 @@ if ((globalThis.setTimeout as unknown as Record<symbol, unknown>)[PROMISIFY])
 export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetInterval(loggedTimerCallback(handler), ms, ...args);
+  if (!sections || !from)
+    return eventTimer(realSetInterval, realClearInterval, handler, ms, args, false);
   const state = { cleared: false };
   const run = loggedTimerCallback(handler);
   let pending = false;
@@ -363,8 +449,12 @@ export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown
   return handle;
 }
 
-/** clearTimeout()/clearInterval() of a gated timer: also drops its held callback. */
+/**
+ * clearTimeout()/clearInterval() of a gated timer: also drops its held callback, and forgets a
+ * stateless event's timer.
+ */
 export function gatedClearTimer(handle?: Handle): void {
+  forgetEventTimer(handle);
   const state = cleared.get(handle);
   if (state) {
     state.cleared = true;

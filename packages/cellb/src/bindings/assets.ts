@@ -216,7 +216,10 @@ export function encodePath(pathname: string): string {
 // base_path.rs
 
 class BasePath {
-  constructor(readonly value = "/") {}
+  readonly value: string;
+  constructor(value = "/") {
+    this.value = value;
+  }
 
   static normalize(value: string): BasePath {
     const colon = value.indexOf(":");

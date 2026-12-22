@@ -283,6 +283,11 @@ function dispatchOf(target: object): WorkerDispatch {
 /** The Worker a guarded target's listeners' exceptions go to. */
 export const workerDispatchOf: (target: object) => WorkerDispatch = dispatchOf;
 
+/** The Worker whose code made `target` (`adoptTarget`), if one did. */
+export function workerDispatchThatMade(target: object): WorkerDispatch | undefined {
+  return owners.get(target);
+}
+
 /** Marks `target` as created by the Worker of `dispatch` (its exceptions are that Worker's). */
 export function adoptTarget(target: object, dispatch = currentWorkerDispatch()): void {
   if (dispatch && !owners.has(target)) owners.set(target, dispatch);

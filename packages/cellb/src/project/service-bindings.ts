@@ -92,8 +92,15 @@ function entrypointOf(
         : "the project has no default export",
     );
   // Each call a request of the target's own (its flags, its I/O context), as on workerd (#597).
-  return entrypointStub(target, project.env, props, runtime.exports, undefined, undefined, (fn) =>
-    runtime.runEvent(fn),
+  return entrypointStub(
+    target,
+    project.env,
+    props,
+    runtime.exports,
+    undefined,
+    undefined,
+    undefined,
+    (fn) => runtime.runEvent(fn),
   );
 }
 

@@ -24,11 +24,29 @@ const golden = (name: string) =>
     ),
   );
 
-/** Runs a scenario in the page and compares it, its logs too, with its recording. */
-async function check(page: Page, name: string, format?: "celld" | "workerd") {
+/**
+ * Runs a scenario in the page and compares it, its logs too, with its recording; with `noIsolate`
+ * the Workers it loads run in the project's realm instead of isolates.
+ */
+async function check(
+  page: Page,
+  name: string,
+  format?: "celld" | "workerd",
+  noIsolate?: boolean,
+  csp?: string,
+) {
   const s = scenarios[name];
   const ref = s.wsServer ? await startReferenceServer() : undefined;
   try {
+    // The project's Dedicated Worker under a Content Security Policy of its own: its script's.
+    if (csp)
+      await page.route("**/project-worker.ts*", async (route) => {
+        const res = await route.fetch();
+        await route.fulfill({
+          response: res,
+          headers: { ...res.headers(), "content-security-policy": csp },
+        });
+      });
     const project = await bundleProjectForBrowser(name);
     await page.goto("/projects/");
     await page.waitForFunction(() => document.body.dataset.ready === "true");
@@ -37,6 +55,7 @@ async function check(page: Page, name: string, format?: "celld" | "workerd") {
       scenario: name,
       wsServer: ref ? `ws://127.0.0.1:${ref.port}` : undefined,
       format,
+      noIsolate,
     });
     expect(r.ok, r.error).toBe(true);
     const expected = golden(name);
@@ -62,7 +81,7 @@ for (const name of Object.keys(scenarios)) {
     (s.settleMs ?? 1500) + s.steps.reduce((n, st) => n + ("waitMs" in st ? st.waitMs : 0), 0);
   test(name, async ({ page }) => {
     test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
-    test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
+    test.fail(!!(s.browserGap ?? s.bundleGap), `browser gap: ${s.browserGap ?? s.bundleGap}`);
     test.setTimeout(wait + 60_000);
     await check(page, name);
   });
@@ -71,8 +90,29 @@ for (const name of Object.keys(scenarios)) {
   // does (statewalker/cellb.dev#274; P09 does the same on Node).
   if (s.judge === "workerd-serve" && !s.knownGap && !s.workerdFormatOnly && usesKvOrQueues(name))
     test(`${name} — KV and queues in celld's storage format`, async ({ page }) => {
-      test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
+      test.fail(!!(s.browserGap ?? s.bundleGap), `browser gap: ${s.browserGap ?? s.bundleGap}`);
       test.setTimeout(wait + 60_000);
       await check(page, name, "celld");
     });
 }
+
+// A loaded Worker in its loader's realm (a browser host without `isolateScript`) still has its
+// own `Cloudflare`, its modules' own `import.meta` and workerd's `require()`
+// (statewalker/cellb.dev#559, #562).
+for (const name of ["wd-loader-require", "wd-loader-meta"])
+  test(`${name} — loaded into the project's realm`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await check(page, name, undefined, true);
+  });
+
+// cellb.dev's example pages run a project in a Dedicated Worker whose Content Security Policy
+// (the site kit's) allows no 'unsafe-eval', loading its Workers into that realm: a loaded
+// CommonJS module then runs in strict mode (docs/gaps.md), which is `cspGap`.
+const SITE_CSP = "script-src 'self' 'wasm-unsafe-eval' blob:";
+for (const name of ["wd-loader-require", "wd-loader-meta"])
+  test(`${name} — loaded into the project's realm, without 'unsafe-eval'`, async ({ page }) => {
+    const s = scenarios[name];
+    test.fail(!!s.cspGap, `CSP gap: ${s.cspGap}`);
+    test.setTimeout(60_000);
+    await check(page, name, undefined, true, SITE_CSP);
+  });

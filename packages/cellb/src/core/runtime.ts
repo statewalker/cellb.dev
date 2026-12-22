@@ -18,7 +18,14 @@ import {
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { closingAnswer } from "../ws/body-length.js";
-import { answerOutcome, CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { type RequestSignalFlags, whenClientGone } from "../ws/request-signal.js";
+import {
+  answerOutcome,
+  CellsResponse,
+  type CfWebSocket,
+  dropWebSocketsOf,
+  takeClientPort,
+} from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -29,6 +36,7 @@ import { LOCAL_CLIENT_IP } from "./client-address.js";
 import { inStatelessEvent } from "./critical-sections.js";
 import { type WorkerDispatch, workerDispatch } from "./dispatch-exceptions.js";
 import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
+import { endEvent, eventWaitUntil } from "./event-work.js";
 import {
   ctxExports,
   type DurableObjectClass,
@@ -36,7 +44,7 @@ import {
   type HostedFacets,
 } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
-import { currentIoContext, type IoContext, inIoContext, newIoContext } from "./io-context.js";
+import { inIoContext, newIoContext } from "./io-context.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
   CellOwnedElsewhereError,
@@ -257,9 +265,10 @@ export interface CellRuntimeOptions {
    * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
    * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
    * default false) lets subrequests made with the request take it. Either way it also aborts
-   * when the runtime closes.
+   * when the runtime closes. The same flags make the signal of a request its Durable Objects and
+   * its entrypoints receive through a Fetcher (core/closing-signal.ts's `calledWith`).
    */
-  requestSignal?: { enabled?: boolean; passthrough?: boolean };
+  requestSignal?: RequestSignalFlags;
   /**
    * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
    * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
@@ -430,9 +439,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const background = new Set<Promise<unknown>>();
   // Events start in the context the runtime was made in, not their caller's (Cloudflare).
   // …and in a scope that keeps the Worker's unhandled rejections its own (Node).
+  const dispatch = opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" });
   const rejections = rejectionScope(
     opts.onUnhandledRejection ?? reportToStderr(opts.scriptName ?? "worker"),
-    opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" }),
+    dispatch,
   );
   const root = asyncRoot();
   const eventsRoot: AsyncRoot = (fn) => root(() => rejections(fn));
@@ -443,6 +453,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const waitUntil = (p: Promise<unknown>) => {
     const t = p.catch(() => {}).finally(() => background.delete(t));
     background.add(t);
+    // …and the stateless event it is called in waits for it before its work is torn down
+    // (core/event-work.ts), as workerd's waitUntil() adds to the current IoContext.
+    eventWaitUntil(p);
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
@@ -456,6 +469,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     opts.workflowExports,
     opts.redirects,
     enhancedErrors,
+    opts.requestSignal,
     runEvent,
   );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
@@ -678,6 +692,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
           redirects: opts.redirects,
+          requestSignal: opts.requestSignal,
         });
         hosts.set(cellKey, h);
       }
@@ -1019,6 +1034,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           break;
       }
       cellsClosed = true;
+      // The WebSockets the Worker's code made end, whatever state their close handshake is in
+      // (a half-open one whose object never replies, say): their clients see the connection
+      // drop, as workerd closes its connections when it shuts down, and nothing holds on to
+      // their ports (statewalker/cellb.dev#579).
+      dropWebSocketsOf(dispatch);
       // A node stop destroys its containers (celld does the same): after the grace period, as
       // work in flight may still use them; none starts once closing began.
       const containersDestroyed = Promise.allSettled(
@@ -1056,6 +1076,22 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // A closed runtime serves nothing: its cells are closed, or another runtime's now.
       if (closed)
         return sentResponse(new CellsResponse("cellb: the runtime is closed", { status: 503 }));
+      // The event's own I/O context. When its client goes away before its answer is complete,
+      // whatever `enable_request_signal` says, the request is no longer waited for (what its
+      // handler does after that is nobody's), and its work is torn down once its waitUntil()
+      // work is done (core/event-work.ts), as workerd drops the request and drains its
+      // IoContext (io/worker-entrypoint.c++; statewalker/cellb.dev#547).
+      const io = newIoContext({ actor: false, bindsAsyncLocalStorage });
+      let gone = false;
+      let leave: ((left: typeof LEFT) => void) | undefined;
+      whenClientGone(req, (abort) => {
+        gone = true;
+        // The signal's listeners run in the event, as workerd aborts it with a task of the
+        // IoContext: the waitUntil() work they add is waited for, their timers are the event's.
+        inIoContext(io, abort);
+        endEvent(io);
+        leave?.(LEFT);
+      });
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
       // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
       // when the client goes away). Without `request_signal_passthrough`, subrequests made with
@@ -1086,15 +1122,19 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           enumerable: true,
         });
       try {
-        // The request's own I/O context: a WebSocket end it accepts is its own (`answerOutcome`).
-        let io: IoContext | undefined;
         const call = async () => {
           // A browser marks the event so that a promise of an object it settles waits for the
           // object's input lock, as from any request (statewalker/cellb.dev#339).
-          const r = await inOwnIoContext(() => {
-            io = currentIoContext();
-            return rejections(() => inStatelessEvent(() => handler(req, env, ctx)));
+          const answer = inIoContext(io, () =>
+            rejections(() => inStatelessEvent(() => handler(req, env, ctx))),
+          );
+          const r = await new Promise<unknown>((resolve, reject) => {
+            leave = resolve;
+            if (gone) resolve(LEFT);
+            Promise.resolve(answer).then(resolve, reject);
           });
+          // Nobody waits for the answer of a client gone: none is sent, nor its failure told.
+          if (r === LEFT) return leftAnswer();
           // A non-Response fails the request, as on workerd (its log says why), and so does
           // `Response.error()` (global-scope.c++).
           if (!(r instanceof Response))
@@ -1114,10 +1154,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
               { service: opts.scriptName ?? "worker", event: { type: "fetch", request: req } },
               call,
               // A WebSocket answer: the request lasts as long as the session it started.
-              (r, root) => answerOutcome(r, root, io),
+              (r, root) => (leftAnswers.has(r) ? undefined : answerOutcome(r, root, io)),
             )
           : await call();
       } catch (e) {
+        if (gone) return leftAnswer();
         // workerd serve: the error is logged and the client gets a bare 500 (no content type),
         // its connection closed after it; after passThroughOnException(), with no origin to pass
         // the request to, an empty one.
@@ -1147,6 +1188,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   return runtime;
 }
+
+/** What a request's handler gives once its client went away: nobody's answer (`leftAnswer`). */
+const LEFT: unique symbol = Symbol("the client went away");
+
+/** The answers no client is left to take (a bare 500, never sent: its connection is gone). */
+const leftAnswers = new WeakSet<Response>();
+const leftAnswer = (): Response => {
+  const res = new CellsResponse(null, { status: 500 });
+  leftAnswers.add(res);
+  return res;
+};
 
 /** The error (or its cause chain) says another node owns the cell. */
 export function isOwnedElsewhere(e: unknown): boolean {

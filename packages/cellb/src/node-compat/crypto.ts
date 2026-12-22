@@ -19,7 +19,10 @@ const bytes = (data: string | Uint8Array, enc?: BufferEncoding) =>
 
 class Hash {
   #parts: Uint8Array[] = [];
-  constructor(private readonly fn: (m: Uint8Array) => Uint8Array) {}
+  private readonly fn: (m: Uint8Array) => Uint8Array;
+  constructor(fn: (m: Uint8Array) => Uint8Array) {
+    this.fn = fn;
+  }
   update(data: string | Uint8Array, enc?: BufferEncoding): this {
     this.#parts.push(bytes(data, enc));
     return this;

@@ -1,0 +1,8 @@
+{
+  // Before the new module registry (2026-11-17), with require_returns_default_export
+  // (2026-01-22): what `node:module`'s `createRequire()` takes and what the `require()` it makes
+  // gives (statewalker/cellb.dev#558).
+  "name": "modules-create-require-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-11-16"
+}

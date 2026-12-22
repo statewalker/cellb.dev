@@ -1,0 +1,10 @@
+{
+  // modules-no-bundle with the original module registry (the day before new_module_registry's
+  // date): empty `import.meta`, and modules found by kj path (statewalker/cellb.dev#560).
+  "name": "modules-no-bundle-legacy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-16",
+  // For node:module's createRequire().
+  "compatibility_flags": ["nodejs_compat"],
+  "no_bundle": true
+}

@@ -95,7 +95,15 @@ describe("P50 cellb serve: a fleet node", () => {
       await a.close();
       // a released its cell: b takes it at once
       expect((await json(await fetch(`${b.url}/increment?name=x`))).n).toBe(4);
-      expect(await store.get("nodes/a.json")).toBeUndefined();
+      // Its node record goes, unless it led a log tier session (b joined as its follower in
+      // time, which a loaded machine's timing decides): celld keeps such a record, expired and
+      // sealed, for followers and recoverers to read.
+      const left = await store.get("nodes/a.json");
+      if (left) {
+        const kept = JSON.parse(dec.decode(left.body));
+        expect(kept.expires_ms).toBeLessThanOrEqual(Date.now());
+        expect(kept.log?.state).toBe("sealed");
+      }
     } finally {
       await a.close();
       await b.close();

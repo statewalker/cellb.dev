@@ -1,0 +1,107 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /shape",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "function": {
+          "tag": "[object AsyncGenerator]",
+          "string": "[object AsyncGenerator]",
+          "toStringTag": "AsyncGenerator",
+          "own": [],
+          "protoTag": "[object AsyncGenerator]",
+          "protoOwn": [],
+          "baseTag": "AsyncGenerator",
+          "baseOwn": ["Symbol(Symbol.toStringTag)", "constructor", "next", "return", "throw"],
+          "asyncIterator": true,
+          "methods": [
+            ["function", "next", 1, true],
+            ["function", "return", 1, true],
+            ["function", "throw", 1, true]
+          ]
+        },
+        "method": {
+          "tag": "[object AsyncGenerator]",
+          "string": "[object AsyncGenerator]",
+          "toStringTag": "AsyncGenerator",
+          "own": [],
+          "protoTag": "[object AsyncGenerator]",
+          "protoOwn": [],
+          "baseTag": "AsyncGenerator",
+          "baseOwn": ["Symbol(Symbol.toStringTag)", "constructor", "next", "return", "throw"],
+          "asyncIterator": true,
+          "methods": [
+            ["function", "next", 1, true],
+            ["function", "return", 1, true],
+            ["function", "throw", 1, true]
+          ]
+        },
+        "symbol": {
+          "tag": "[object AsyncGenerator]",
+          "string": "[object AsyncGenerator]",
+          "toStringTag": "AsyncGenerator",
+          "own": [],
+          "protoTag": "[object AsyncGenerator]",
+          "protoOwn": [],
+          "baseTag": "AsyncGenerator",
+          "baseOwn": ["Symbol(Symbol.toStringTag)", "constructor", "next", "return", "throw"],
+          "asyncIterator": true,
+          "methods": [
+            ["function", "next", 1, true],
+            ["function", "return", 1, true],
+            ["function", "throw", 1, true]
+          ]
+        }
+      }
+    },
+    {
+      "request": "GET /values",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "drained": [
+          {
+            "value": 1,
+            "done": false
+          },
+          {
+            "value": 2,
+            "done": false
+          },
+          {
+            "value": 3,
+            "done": false
+          },
+          {
+            "value": 4,
+            "done": false
+          },
+          {
+            "value": "done",
+            "done": true
+          }
+        ],
+        "early": [
+          {
+            "value": 1,
+            "done": false
+          },
+          {
+            "value": "early",
+            "done": true
+          },
+          {
+            "done": true
+          }
+        ],
+        "thrown": "boom",
+        "afterThrow": {
+          "done": true
+        },
+        "each": [1, 2, 3, 4, "source", "x"]
+      }
+    }
+  ]
+}

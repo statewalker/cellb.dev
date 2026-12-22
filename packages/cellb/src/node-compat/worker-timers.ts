@@ -7,7 +7,7 @@
  * stays Node's: the Timeout and Immediate objects, `clear*`, `util.promisify`. The bundle imports
  * this module as an external one (node-project.ts) and hands it Node's.
  */
-import { loggedTimerCallback } from "../core/critical-sections.js";
+import { eventScheduled } from "../core/critical-sections.js";
 
 type Timer = (callback: unknown, ...args: unknown[]) => unknown;
 
@@ -17,6 +17,18 @@ export interface NodeTimers {
   setInterval: Timer;
   setImmediate: Timer;
 }
+
+type Clear = (handle: unknown) => void;
+const nodeClear =
+  (name: "clearTimeout" | "clearInterval" | "clearImmediate"): Clear =>
+  (h) =>
+    (globalThis as unknown as Record<string, Clear>)[name]?.(h);
+
+/** `real(callback, ...args)` as the Worker's: logged, and cleared with its stateless event. */
+const scheduled =
+  (real: Timer, clear: Clear, once: boolean): Timer =>
+  (callback, ...args) =>
+    eventScheduled((run) => real(run, ...args), clear, callback, once);
 
 // `util.promisify(setTimeout)` reads it: Node's own (node:timers/promises'), kept.
 const PROMISIFY = Symbol.for("nodejs.util.promisify.custom");
@@ -38,17 +50,17 @@ export function workerNodeTimers(real: NodeTimers): NodeTimers {
   return {
     setTimeout: keeping(
       "setTimeout",
-      (callback, ...args) => real.setTimeout(loggedTimerCallback(callback), ...args),
+      scheduled(real.setTimeout, nodeClear("clearTimeout"), true),
       real.setTimeout,
     ),
     setInterval: keeping(
       "setInterval",
-      (callback, ...args) => real.setInterval(loggedTimerCallback(callback), ...args),
+      scheduled(real.setInterval, nodeClear("clearInterval"), false),
       real.setInterval,
     ),
     setImmediate: keeping(
       "setImmediate",
-      (callback, ...args) => real.setImmediate(loggedTimerCallback(callback), ...args),
+      scheduled(real.setImmediate, nodeClear("clearImmediate"), true),
       real.setImmediate,
     ),
   };
@@ -68,7 +80,7 @@ export function workerSetImmediate(real: () => Timer): Timer {
         throw new TypeError(
           "Failed to execute 'setImmediate' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
         );
-      return real()(loggedTimerCallback(callback), ...args);
+      return scheduled(real(), nodeClear("clearImmediate"), true)(callback, ...args);
     },
     real(),
   );

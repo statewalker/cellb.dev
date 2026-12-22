@@ -18,13 +18,13 @@ import {
   cross,
   crossedError,
   type ErrorModes,
+  Fetcher,
   getStubPrototype,
   pipeTo,
   RPC_PROMISE,
   RPC_PROPERTY,
   rpcCall,
   rpcPromise,
-  SERVICE_STUB,
   STUB,
   STUB_OF,
   setStubPrototype,
@@ -284,9 +284,8 @@ export class RpcProperty {
   }
 }
 
-/** workerd's `ServiceStub`: a service binding. */
-export class ServiceStub {
-  static [Symbol.hasInstance](v: unknown): boolean {
-    return v != null && (v as Record<symbol, unknown>)[SERVICE_STUB] === true;
-  }
-}
+/**
+ * workerd's `ServiceStub`, which is its `Fetcher` (core/handles.ts): a service binding, and a
+ * Durable Object's stub.
+ */
+export const ServiceStub = Fetcher;

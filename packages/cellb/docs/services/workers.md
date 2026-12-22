@@ -48,8 +48,9 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
   unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
   `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)). A Fetcher's
-  answer made so on the far side, which the Worker returns unread, goes with its bytes as they
-  came and their `Content-Length`, as workerd's pump passes them through
+  answer made so on the far side (a Worker Loader's code's too, from its isolate, and a Response
+  such code returns from an RPC method), which the Worker returns unread, goes with its bytes as
+  they came and their `Content-Length`, as workerd's pump passes them through
   ([#574](https://github.com/statewalker/cellb.dev/issues/574)).
   A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
   chose, or none) among them, where CellB used to pick the first the client offered.
@@ -236,11 +237,22 @@ from a date), and gives these flags both ways:
   `als-snapshot` projects check this against workerd.
 - `enable_request_signal` (from 2026-11-17): an incoming request's `signal` aborts with
   `AbortError: The client has disconnected` when its client goes away before the handler is done
-  (on `cellb serve`, a reset connection; in a browser, a page request its ServiceWorker gives up
-  on). The handler is done once it threw or answered with no body, bytes or another server's body;
-  a body it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
+  (on `cellb serve`, a reset connection; in a browser, a page that gives up on an answer its
+  Worker streams, but not on one that has not started: [Gaps](../gaps.md#other-gaps)). The
+  handler is done once it threw or answered with no body, bytes or another server's body; a body
+  it streams itself keeps it running. `request_signal_passthrough`: a subrequest made with
   the request (`fetch(new Request(url, request))`, `{ signal: request.signal }`) takes the signal.
-  Either way the signal also aborts when the runtime closes.
+  Either way the signal also aborts when the runtime closes. A Durable Object's request `signal`
+  follows its caller's by the object's Worker's flag.
+- A request whose client goes away before its answer is complete is not waited for any more,
+  whatever `enable_request_signal` says: what its handler returns or throws then goes nowhere and
+  is not logged. Once the `waitUntil()` work of its event is done (what the signal's listeners
+  add included), its pending subrequests are cancelled, the far side seeing its client go away (a
+  Durable Object's or a service's `request.signal` aborts, by its own flag), and its timers are
+  cleared; a subrequest or a timer it starts after that never runs, and a promise waiting for one
+  never settles, as workerd tears the request's IoContext down
+  ([#547](https://github.com/statewalker/cellb.dev/issues/547); what it does not do yet:
+  [gaps](../gaps.md)).
 - `enhanced_error_serialization` (from 2026-04-21, `legacy_error_serialization` turns it off):
   errors cross `structuredClone()`, storage, queues, attachments and RPC in workerd's own encoding
   (custom names and own properties kept), else V8's

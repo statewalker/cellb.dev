@@ -44,7 +44,8 @@ describe("P274 CommonJS modules where the realm cannot compile functions", () =>
     expect(exported.greet("Alice")).toBe("Hello from CommonJS, Alice");
     expect(exported.self).toEqual({ first: 1, second: 2 });
     expect(Object.keys(exported)).toEqual(["greet", "self"]);
-    expect(ns.__cellbCommonJs).toBe(true);
+    // workerd's CommonJS module has one export, its default (statewalker/cellb.dev#562).
+    expect(Object.keys(ns)).toEqual(["default"]);
   });
 
   it("keeps exports and a return at the top level", async () => {

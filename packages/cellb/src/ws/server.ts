@@ -1,11 +1,14 @@
 import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
 import {
   adoptInstance,
+  currentWorkerDispatch,
   dispatchInternally,
   ErrorEventClass,
   guardPrototype,
   uncaughtMessage,
+  type WorkerDispatch,
   workerDispatchOf,
+  workerDispatchThatMade,
 } from "../core/dispatch-exceptions.js";
 import { cloneValue } from "../core/error-serialization.js";
 import { currentIoContext, type IoContext, inIoContext } from "../core/io-context.js";
@@ -28,6 +31,24 @@ import {
 
 /** workerd's reason when a socket's peer went away without a close frame (close 1006). */
 export const DISCONNECTED = "WebSocket disconnected without sending Close frame.";
+
+/**
+ * The largest message workerd's read loop takes from the network (`WEBSOCKET_MAX_MESSAGE_SIZE`,
+ * web-socket.c++), and with `increase_websocket_message_size`.
+ */
+export const WEBSOCKET_MAX_MESSAGE_SIZE = 32 * 1024 * 1024;
+export const LARGE_WEBSOCKET_MAX_MESSAGE_SIZE = 128 * 1024 * 1024;
+
+/** How workerd's error of a socket that refused a frame from the network begins. */
+const PROTOCOL_ERROR = "WebSocket protocol error; ";
+
+/**
+ * The message of workerd's error for a frame a socket fed from the network refused (kj-http's
+ * `sendCloseDueToError`: the close frame's code and reason).
+ */
+export function webSocketProtocolError(code: number, description: string): string {
+  return `${PROTOCOL_ERROR}protocolError.statusCode = ${code}; protocolError.description = ${description}`;
+}
 
 /** workerd's TypeError for `send()` (and, on a `new WebSocket()`, while CONNECTING). */
 const NOT_ACCEPTED =
@@ -161,6 +182,12 @@ export function whenSessionEnds(end: object, fn: () => void): boolean {
   else session.waiters.push(() => fn());
   return true;
 }
+/**
+ * Drops an end's connection if it is the Worker of `dispatch`'s: the one whose code accepted it,
+ * or made it and handed its peer over without accepting it (`CfWebSocket.#drop`, which reads its
+ * private state).
+ */
+let dropEnd: (end: CfWebSocket, dispatch: WorkerDispatch) => void;
 
 /** What `ServerWebSocket` keeps of the frames that reached an end before `accept()`. */
 type QueueOf = { _queue: Frame[] };
@@ -209,6 +236,12 @@ export class CfWebSocket extends ServerWebSocket {
   autoReplyToClose = true;
   /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
   enhancedErrors = false;
+  /**
+   * The largest message this end takes from the network, with the project's
+   * `increase_websocket_message_size` (`webSocketPairClass`): a host that bridges the end to a
+   * network socket refuses a bigger one there, and fails the end (`webSocketProtocolError`).
+   */
+  maxMessageSize = WEBSOCKET_MAX_MESSAGE_SIZE;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -252,6 +285,7 @@ export class CfWebSocket extends ServerWebSocket {
     // Its events run in the request that accepted it, as workerd binds an accepted WebSocket to
     // the current IoContext (core/io-context.ts), not where its frames come from.
     this.#io = { context: currentIoContext() };
+    this.#acceptedBy = currentWorkerDispatch();
     serverEnds.add(this);
     // A hibernatable end (`ctx.acceptWebSocket()`, which marks it first) outlives its request.
     if (!this.hibernatable)
@@ -262,6 +296,9 @@ export class CfWebSocket extends ServerWebSocket {
         waiters: [],
       });
   }
+
+  /** The Worker whose code accepted this end (none: the host's code did). */
+  #acceptedBy?: WorkerDispatch;
 
   /** The I/O context of the request that accepted this end with `accept()`. */
   #io?: { context: IoContext | undefined };
@@ -364,8 +401,14 @@ export class CfWebSocket extends ServerWebSocket {
 
   protected override _onCloseFrame(code: number, reason: string): void {
     // The peer's end went away without a close frame (its listener failed it, `#fail`): closed
-    // with 1006 and no reply, as workerd reports a disconnect.
+    // with 1006 and no reply, as workerd reports a disconnect. A host that bridges this end to a
+    // network socket says so with workerd's error when the socket refused a frame: the end
+    // fails with it, as workerd's read loop does.
     if (code === 1006) {
+      if (reason.startsWith(PROTOCOL_ERROR)) {
+        this.#fail(new Error(reason));
+        return;
+      }
       this.#released = true;
       this._finish(1006, reason, false);
       return;
@@ -569,6 +612,49 @@ export class CfWebSocket extends ServerWebSocket {
       ws._startClose(1001, reason);
     }
   }
+
+  static {
+    dropEnd = (end, dispatch) => {
+      if ((end.accepted ? end.#acceptedBy : workerDispatchThatMade(end)) === dispatch) end.#drop();
+    };
+  }
+
+  /**
+   * The Worker that made this end is gone (its runtime closed): its peer sees the connection
+   * drop, closed with 1006 and not clean, whatever state the close handshake was in (half-open
+   * after the peer's close, or waiting for the echo of its own), and this end is CLOSED without
+   * an event, its port released.
+   */
+  #drop(): void {
+    serverEnds.delete(this);
+    this.#released = true;
+    // Its session ends without a close: the request that answered with it sees it disconnected.
+    const session = endSessions.get(this);
+    if (session) session.disconnected = true;
+    if (this._state !== 3) {
+      this._post({ t: "c", code: 1006, reason: DISCONNECTED });
+      this._state = 3;
+      this._onClosed();
+    }
+    const port = this._port;
+    if (port) {
+      port.onmessage = null;
+      try {
+        port.close();
+      } catch {}
+    }
+    this._wakeDrainWaiters();
+  }
+}
+
+/**
+ * Drops the connection of every server end of this realm that the Worker of `dispatch` made and
+ * a client may be waiting on (`CfWebSocket.#drop`): the runtime that runs it is closing, as
+ * workerd closes its connections when it shuts down (statewalker/cellb.dev#579). Their clients
+ * get close 1006 (`WebSocket disconnected without sending Close frame.`, not clean).
+ */
+export function dropWebSocketsOf(dispatch: WorkerDispatch): void {
+  for (const end of [...serverEnds]) dropEnd(end, dispatch);
 }
 
 // Its `on<type>` attributes are its own, in their place among the listeners, as workerd's.
@@ -956,6 +1042,8 @@ export interface WebSocketPairFlags extends CloseRules {
   autoReplyToClose?: boolean;
   /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
   enhancedErrors?: boolean;
+  /** `increase_websocket_message_size` (`CfWebSocket.maxMessageSize`). */
+  largeMessages?: boolean;
 }
 
 const pairClasses = new Map<string, typeof WebSocketPair>();
@@ -972,7 +1060,10 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
   };
   const autoReply = flags.autoReplyToClose !== false;
   const enhanced = !!flags.enhancedErrors;
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}`;
+  const maxMessageSize = flags.largeMessages
+    ? LARGE_WEBSOCKET_MAX_MESSAGE_SIZE
+    : WEBSOCKET_MAX_MESSAGE_SIZE;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}/${maxMessageSize}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -985,6 +1076,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         this[1].autoReplyToClose = autoReply;
         this[0].enhancedErrors = enhanced;
         this[1].enhancedErrors = enhanced;
+        this[0].maxMessageSize = maxMessageSize;
+        this[1].maxMessageSize = maxMessageSize;
       }
     };
     pairClasses.set(key, cls);

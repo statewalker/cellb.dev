@@ -59,6 +59,20 @@ export interface Scenario {
    */
   siteGap?: string;
   /**
+   * A difference only where a Worker Loader's code is loaded from Blob URLs, as for a bundled
+   * project in a browser (e2e-browser/celld-projects.spec.ts, the site's example pages): expected
+   * to fail there. A site serves loaded code through its module server, which gives it workerd's
+   * globals, so site-projects.spec.ts judges it as usual.
+   */
+  bundleGap?: string;
+  /**
+   * A difference only where the realm a Worker Loader's code runs in has a Content Security
+   * Policy without 'unsafe-eval', as cellb.dev's example pages (the site kit's policy): CommonJS
+   * runs there in strict mode (docs/gaps.md). Expected to fail there and in
+   * e2e-browser/celld-projects.spec.ts's run under that policy; judged as usual elsewhere.
+   */
+  cspGap?: string;
+  /**
    * Whose recording cellb must match: the real `workerd serve`'s (`golden-workerd-serve/`,
    * record-workerd-serve.ts), or, for a project `workerd serve` cannot run (Worker Loaders,
    * service bindings), workerd's through Miniflare (`golden-workerd/`, record-workerd.ts). Without
@@ -130,6 +144,10 @@ const json = { "content-type": "application/json" };
 const SITE_WITH_RESOLVERS =
   "Promise.withResolvers() on a site is the realm's: a site's modules get Workers globals by name, and it is a member of Promise (statewalker/cellb.dev#339)";
 
+/** Why a `no_bundle` project differs in browsers (docs/gaps.md). */
+const NO_BUNDLE_IN_BROWSERS =
+  "A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md)";
+
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
@@ -137,6 +155,8 @@ const BROWSER_NO_GET_BUILTIN_MODULE =
   "In a browser, nodejs_compat's `process` has no `getBuiltinModule()` (docs/gaps.md)";
 const BROWSER_NO_NODE_TIMERS =
   "In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md)";
+const LOADED_NODE_MODULES =
+  'code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md)';
 
 // The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
 const DISPATCH_EXCEPTION_ROUTES = [
@@ -671,6 +691,73 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
+  // A `no_bundle` project: modules loaded one by one, each with its own `import.meta`
+  // (statewalker/cellb.dev#560).
+  "modules-no-bundle": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
+  },
+  "modules-no-bundle-legacy": {
+    steps: [{ path: "/meta" }, { path: "/modules" }, { path: "/require" }],
+    judge: "workerd-serve",
+    browserGap: NO_BUNDLE_IN_BROWSERS,
+  },
+  // A computed `import()` of anything but the project's one bundled module or a built-in rejects
+  // with the registry's error, as on workerd serve (statewalker/cellb.dev#557).
+  "modules-dynamic-import": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
+  "modules-dynamic-import-legacy": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
+  // An async generator's object, values and AsyncLocalStorage store, where a browser bundle
+  // lowers `await` (statewalker/cellb.dev#587).
+  "modules-async-generators": {
+    steps: [{ path: "/shape" }, { path: "/values" }],
+    judge: "workerd-serve",
+  },
+  "modules-async-generators-als": {
+    project: "modules-async-generators",
+    steps: [{ path: "/als" }],
+    judge: "workerd-serve",
+    siteGap:
+      "an in-browser site keeps its async generators native: after an `await` in one, its body sees no AsyncLocalStorage store (docs/gaps.md)",
+  },
+  // What workerd refuses while a Worker's module is evaluated (statewalker/cellb.dev#569).
+  // What workerd refuses at global scope (statewalker/cellb.dev#569): while the module is
+  // evaluated, and in the microtasks queued then, `fetch()` and `connect()` throw workerd's error
+  // (refused there in CellB as in workerd)…
+  "modules-global-scope-io": { steps: [{ path: "/io" }], judge: "workerd-serve" },
+  // …and random values and bindings' I/O, which CellB does not refuse yet.
+  "modules-global-scope-random": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/random" }],
+    judge: "workerd-serve",
+    knownGap:
+      "random values at global scope (`crypto.getRandomValues()`, `randomUUID()`, `subtle.generateKey()`): CellB's Worker code has the realm's `crypto`, which does not know its Worker's global scope (docs/gaps.md)",
+  },
+  "modules-global-scope-bindings": {
+    project: "modules-global-scope-io",
+    steps: [{ path: "/bindings" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a binding at global scope: CellB's `env` holds only the project's vars until its runtime exists, so `env.KV` is undefined there, where workerd's is the binding, whose calls throw (docs/gaps.md)",
+  },
+  "modules-create-require": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-legacy": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
+  "modules-create-require-namespace": {
+    steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",
@@ -726,6 +813,48 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/" }, { path: "/facet" }, { path: "/error" }, { path: "/stream" }],
     judge: "workerd",
   },
+  // What `require()` in a loaded Worker's CommonJS module gives, and its errors, by the loaded
+  // code's own date and flags (statewalker/cellb.dev#562).
+  "wd-loader-require": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "legacy-copy", "old", "early", "new-namespace"].map((c) => ({
+      path: `/require/${c}`,
+    })),
+    judge: "workerd",
+    // Assigning to the namespace `require()` gives for an ES module without a default export
+    // throws in strict mode, where workerd's sloppy-mode CommonJS ignores it.
+    cspGap:
+      "a loaded CommonJS module runs in strict mode under a Content Security Policy without 'unsafe-eval' (cellb.dev's own), so assigning to the namespace `require()` gives for an ES module throws `TypeError: Cannot assign to property`, where workerd's sloppy-mode module leaves it unchanged",
+  },
+  // A loaded Worker's own `Cloudflare` global and each of its modules' own `import.meta`, by the
+  // loaded code's date and flags, not its loader's (statewalker/cellb.dev#559).
+  "wd-loader-meta": {
+    project: "wd-loader-modules",
+    steps: ["new", "legacy", "old"].map((c) => ({ path: `/meta/${c}` })),
+    judge: "workerd",
+  },
+  // A computed `import()` in a loaded Worker's modules: its modules, the built-ins and workerd's
+  // errors, by the loaded code's own date and flags (statewalker/cellb.dev#557).
+  "wd-loader-import": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import/new" }, { path: "/import/legacy" }],
+    judge: "workerd",
+  },
+  // A Node.js module of loaded code, imported statically and by a computed specifier: the same
+  // module on workerd.
+  "wd-loader-import-node": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
+    judge: "workerd",
+    knownGap: LOADED_NODE_MODULES,
+  },
+  // What a loaded Worker's own global scope refuses, while its loader runs a request
+  // (statewalker/cellb.dev#569).
+  "wd-loader-global-scope": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/global-scope/new" }],
+    judge: "workerd",
+  },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],
     // A D1 bookmark is the time (12 hex digits) and a count.
@@ -752,6 +881,29 @@ export const scenarios: Record<string, Scenario> = {
     knownGap:
       "new Promise(executor)'s resolvers called from another request settle at once: Worker code's Promise stays the realm's (statewalker/cellb.dev#339, docs/gaps.md)",
   },
+  // An object that resets (its blockConcurrencyWhile() callback or its constructor throws, its
+  // code calls ctx.abort()): what its callers get (`durableObjectReset`) and which stubs stay
+  // broken (statewalker/cellb.dev#552), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `do-reset${variant}`,
+      {
+        steps: ["/kinds", "/stubs", "/abort", "/constructor", "/fetch"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A facet's stub over JS RPC: what it throws and returns, a method it lacks, and a facet that
+  // resets (statewalker/cellb.dev#551), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `facet-rpc${variant}`,
+      {
+        steps: ["/errors", "/results", "/reset"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],
@@ -959,6 +1111,21 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["x-text", "x-latin1", "x-tokyo", "x-in"],
     judge: "workerd-serve",
   },
+  // Header names above U+007F, and the empty one, which workerd takes (statewalker/cellb.dev#531).
+  "headers-text-names": {
+    project: "headers-text",
+    steps: [{ path: "/wide-names" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`): CellB's Headers are built over the host's, which holds no such name (docs/gaps.md)",
+  },
+  // Each level of the console, a Durable Object's too: workerd serve writes console.warn and
+  // error on stderr, where its own messages go too (statewalker/cellb.dev#537).
+  "console-levels": {
+    steps: [{ path: "/levels" }, { path: "/lines" }, { path: "/object" }],
+    logs: true,
+    judge: "workerd-serve",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {
@@ -1018,6 +1185,19 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/encoding" }, { path: "/limits" }],
     judge: "workerd-serve",
   },
+  // A body's stream put as workerd's pump reads it: a string as its UTF-8, a value neither bytes
+  // nor text failing the put (statewalker/cellb.dev#589).
+  "cache-api-chunks": {
+    project: "cache-api",
+    steps: [{ path: "/chunks" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate is stored as its WTF-8 (statewalker/cellb.dev#568).
+  "cache-api-text-bytes": {
+    project: "cache-api",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
   // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
   "cache-api-gzip-empty": {
     project: "cache-api",
@@ -1068,8 +1248,32 @@ export const scenarios: Record<string, Scenario> = {
     project: "fetcher-redirects-services",
     steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
     judge: "workerd",
-    browserGap:
-      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
+  },
+  // The Headers, Request and Response of code a Worker Loader loads: workerd's, by the code's own
+  // date and flags, before cache_option_enabled, with it alone and with cache_no_cache_enabled
+  // (statewalker/cellb.dev#590); a module of it that declares those names (and `fetch`) at its top
+  // level has its own. Its `process`, `Buffer` and `global` are its own nodejs_compat_v2's
+  // (statewalker/cellb.dev#554).
+  "loader-own-classes": {
+    project: "fetcher-redirects-services",
+    steps: [
+      ...["2024-01-01", "2025-01-01", "2026-01-01"].map((date) => `date=${date}`),
+      "date=2026-01-01&flag=nodejs_compat",
+    ].map((query) => ({ path: `/loader-classes?${query}` })),
+    judge: "workerd",
+  },
+  // The Fetchers a loaded Worker is given, and its own `ctx.exports`, called under its own date
+  // and flags, which differ from its loader's (2026-01-01): workerd's caller isolate builds the
+  // request and follows its redirects (statewalker/cellb.dev#609). An error its loader's
+  // entrypoint throws keeps its class.
+  "loader-fetcher-flags": {
+    project: "fetcher-redirects-services",
+    steps: [
+      "date=2026-01-01&rpc&own",
+      "date=2026-01-01&flag=fetch_redirect_error&flag=retain_authorization_on_cross_origin_redirect&rpc&own",
+      "date=2024-01-01&flag=enable_ctx_exports&own",
+    ].map((query) => ({ path: `/loader-fetchers?${query}` })),
+    judge: "workerd",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
@@ -1102,18 +1306,28 @@ export const scenarios: Record<string, Scenario> = {
   "fetcher-encoded": {
     project: "fetcher-crossing",
     steps: ["hop", "default", "object"].flatMap((via) =>
-      [`/case/encoded?via=${via}`, `/case/encoded-pass?via=${via}`].map((path) => ({ path })),
+      [
+        `/case/encoded?via=${via}`,
+        `/case/encoded-pass?via=${via}`,
+        // Asked for as it is sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608);
+        // such an answer sent on is P544's (test/p535-fleet-node-wire.test.ts).
+        `/case/as-sent?via=${via}`,
+      ].map((path) => ({ path })),
     ),
     headers: ["content-encoding"],
     judge: "workerd-serve",
   },
-  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`
+  // (statewalker/cellb.dev#604): a Blob's, a File's, a slice's, one a body read, an empty one's.
   "fetcher-crossing-lengths": {
     project: "fetcher-crossing",
-    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
+    steps: [
+      ...["blobStream", "fileStream", "sliceStream", "readBlobStream", "emptyBlobStream"].map(
+        (body) => ({ path: `/case/lengths?via=hop&body=${body}` }),
+      ),
+      { path: "/case/lengths?via=object&body=blobStream" },
+    ],
     judge: "workerd-serve",
-    knownGap:
-      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
   // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
@@ -1136,6 +1350,53 @@ export const scenarios: Record<string, Scenario> = {
       {
         project: `request-flags${variant}`,
         steps: [{ path: "/bodies" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A Request's and a Response's `cf`: the dictionary's type checks, the copy kept and the copies
+  // made of it; a Fetcher's answer has none (statewalker/cellb.dev#567).
+  "request-cf": {
+    project: "request-flags",
+    steps: [{ path: "/cf-kinds" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate, which workerd's Body holds as WTF-8 (the surrogate as its
+  // own three bytes), with a text's content type; copies, clones and a Fetcher keep the bytes
+  // (statewalker/cellb.dev#568).
+  "request-text-bytes": {
+    project: "request-flags",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
+  // The values of a body's stream as workerd takes them: read by the Body methods as bytes if they
+  // are buffers, refused otherwise; sent through a Fetcher and on the wire, a string as its UTF-8,
+  // a value neither bytes nor text failing the body (statewalker/cellb.dev#589).
+  "request-chunks": {
+    project: "request-flags",
+    steps: [
+      { path: "/chunks" },
+      ...["strings", "buffers"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
+    ],
+    judge: "workerd-serve",
+  },
+  // A view of a SharedArrayBuffer as a body's value, read and sent as its bytes.
+  "request-chunks-shared": {
+    project: "request-flags",
+    steps: [{ path: "/chunks?kinds=shared" }, { path: "/chunks-answer?k=shared" }],
+    judge: "workerd-serve",
+    browserGap:
+      "the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer",
+  },
+  // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
+  // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
+  // it (statewalker/cellb.dev#610).
+  ...Object.fromEntries(
+    ["", "-2025"].map((variant) => [
+      `request-signals${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/signal" }],
         judge: "workerd-serve",
       } satisfies Scenario,
     ]),

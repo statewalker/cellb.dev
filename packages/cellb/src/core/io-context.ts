@@ -115,6 +115,27 @@ export function ioContextOf(storage: object): IoContext | undefined {
 }
 
 /**
+ * workerd's error for what needs a request's I/O context while none is current: at global scope,
+ * while a Worker's module is evaluated and the microtasks it queued run (io/io-context.h,
+ * `IoContext::current()`).
+ */
+export const GLOBAL_SCOPE_MESSAGE =
+  "Disallowed operation called within global scope. Asynchronous I/O (ex: fetch() or connect()), setting a timeout, and generating random values are not allowed within global scope. To fix this error, perform this operation within a handler. https://developers.cloudflare.com/workers/runtime-apis/handlers/";
+
+/** Tells whether a Worker's code runs at global scope now (its WorkerScope, worker-scope.ts). */
+export interface GlobalScopeState {
+  readonly atGlobalScope: boolean;
+}
+
+/**
+ * Throws workerd's Error where the Worker `state` tells of runs at global scope: where workerd's
+ * operation asks for the current I/O context first (`fetch()`, `connect()`).
+ */
+export function refuseAtGlobalScope(state: GlobalScopeState | undefined): void {
+  if (state?.atGlobalScope) throw new Error(GLOBAL_SCOPE_MESSAGE);
+}
+
+/**
  * workerd's message for a function bound in one request and called in another
  * (api/node/async-hooks.c++, validateIoContext).
  */

@@ -4,6 +4,8 @@ import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
+import { cloudflareGlobal } from "../core/workerd-extensions.js";
+import { compatibilityFlagsObject } from "../project/compatibility-flags.js";
 import { warnThroughInspector } from "../project/node-runtime-warnings.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import {
@@ -109,7 +111,19 @@ function unloaded(): never {
   requestClassOf,
   responseClassOf,
   fetchOf: (policy: RedirectPolicy) => workersFetch(realmFetch, policy),
+  // Its event targets, AbortController and AbortSignal included: workerd's, whose listeners'
+  // exceptions follow the loaded code's own flags (over ws/workers-abort.ts's abort reasons).
   ...events,
+  // The loaded Worker's own `Cloudflare` for its compiled flags, as workerd gives each Worker
+  // (statewalker/cellb.dev#559): its bundle's, and this realm's global, the realm being its own.
+  cloudflareOf: (flags: string[]) => {
+    const on = new Set(flags);
+    const own = cloudflareGlobal(compatibilityFlagsObject(on), {
+      toStringTag: on.has("set_tostring_tag"),
+    });
+    (globalThis as Record<string, unknown>).Cloudflare = own;
+    return own;
+  },
 };
 
 serveIsolate(

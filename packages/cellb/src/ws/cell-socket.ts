@@ -3,7 +3,15 @@
  * cluster port): platform-neutral, so a browser node uses it too.
  */
 import { createWebSocketClass } from "./client.js";
-import { type CfWebSocket, DISCONNECTED, takeClientPort } from "./server.js";
+import {
+  type CfWebSocket,
+  DISCONNECTED,
+  takeClientPort,
+  webSocketProtocolError,
+} from "./server.js";
+
+/** The port each cell socket of `cellSocket` talks over. */
+const ports = new WeakMap<WebSocket, MessagePort>();
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
@@ -43,6 +51,7 @@ export function cellSocket(
     }));
     const cell = new WS("ws://cell/", offeredProtocols(offered)) as WebSocket;
     cell.binaryType = "arraybuffer";
+    ports.set(cell, port);
     return cell;
   } catch (error) {
     port.close();
@@ -83,4 +92,17 @@ export function passClose(cell: WebSocket, code: number, reason: string): void {
   else if (code === 1006) disconnect(cell);
   else if (cell.readyState === cell.OPEN)
     (cell as unknown as PortSocketFrames)._startClose(code, code === 1005 ? "" : reason);
+}
+
+/**
+ * Tells the cell's end of a `cellSocket` that the network socket refused a frame (close `code`,
+ * `description`): the end fails with workerd's error, after the messages sent before this, and
+ * disconnects (the cell socket then closes with 1006).
+ */
+export function failCellSocket(cell: WebSocket, code: number, description: string): void {
+  try {
+    ports
+      .get(cell)
+      ?.postMessage({ t: "c", code: 1006, reason: webSocketProtocolError(code, description) });
+  } catch {}
 }

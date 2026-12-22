@@ -1,7 +1,7 @@
 // `ctx.exports` as workerd serve gives it (statewalker/cellb.dev#533): a `WorkflowEntrypoint`
 // class is there only when the configuration declares a workflow of it, as that workflow, after
 // the `WorkerEntrypoint` classes; the classes of the services the bindings use are never there.
-import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
+import { DurableObject, ServiceStub, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 
 export class Flow extends WorkflowEntrypoint {
   async run(event) {
@@ -85,13 +85,37 @@ export default {
       // workerd's D1 client keeps its fetcher, session and bookmark in #private fields: a
       // database and its statements have no such own properties.
       const statement = env.DB.prepare("SELECT 1");
+      // The other bindings are JSG resource types of their own (api/kv.h, queue.h, r2-bucket.h,
+      // actor.h): a Durable Object's stub is a `DurableObject`, a `Fetcher` (`ServiceStub`) below.
+      const stub = env.OBJ.getByName("x");
+      const id = env.OBJ.idFromName("x");
       return Response.json({
+        // The Worker's bindings and vars, and nothing of the runtime's own (the services behind
+        // the bindings reach theirs through an env of their own), in workerd serve's order.
+        env: Object.keys(env),
         DB: of(env.DB),
         FLOW: of(env.FLOW),
+        KV: of(env.KV),
+        QUEUE: of(env.QUEUE),
+        R2: of(env.R2),
+        OBJ: of(env.OBJ),
+        stub: of(stub),
+        id: of(id),
+        own: {
+          KV: Object.keys(env.KV),
+          QUEUE: Object.keys(env.QUEUE),
+          R2: Object.keys(env.R2),
+          OBJ: Object.keys(env.OBJ),
+          stub: Object.keys(stub),
+          id: Object.keys(id),
+        },
+        stubIsServiceStub: stub instanceof ServiceStub,
         dbOwn: Object.keys(env.DB),
         dbFetcher: "fetcher" in env.DB,
         statementOwn: Object.keys(statement).sort(),
         sessionOwn: Object.keys(env.DB.withSession()),
+        session: of(env.DB.withSession()),
+        statement: of(statement),
       });
     }
     if (url.pathname === "/use") {

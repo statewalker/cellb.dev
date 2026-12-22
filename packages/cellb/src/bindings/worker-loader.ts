@@ -12,9 +12,14 @@ import {
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
-import { type CompatConfig, enhancedErrorSerialization } from "../project/compat-flags.js";
-import { type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
-import { commonJsModule } from "./cjs-module.js";
+import {
+  type CompatConfig,
+  enhancedErrorSerialization,
+  requestPolicyOf,
+} from "../project/compat-flags.js";
+import { compileCompatibilityFlags } from "../project/compatibility-flags.js";
+import { fetcherUnder, type RedirectPolicy, requestClassOf } from "../ws/workers-fetch.js";
+import { type CommonJsRequire, commonJsModule, requirePolicyOf } from "./cjs-module.js";
 
 /** workerd's refusal of a loaded Worker's entrypoint passed on to another Worker. */
 const DYNAMIC_ENTRYPOINT =
@@ -112,12 +117,14 @@ function base64(bytes: BufferSource): string {
 /**
  * One `WorkerCode.modules` entry as ES module source; text and JSON become a default export,
  * data bytes an `ArrayBuffer`, wasm bytes a compiled `WebAssembly.Module`, and a CommonJS
- * module's `module.exports` the default export. `name` names a CommonJS module in stack traces.
+ * module's `module.exports` the default export. `name` names a CommonJS module in stack traces;
+ * `names` and `require` (commonJsRequireOf) are the code's modules and what its `require()` does.
  */
 export function moduleText(
   entry: WorkerCode["modules"][string],
   name = "module.cjs",
   names?: ReadonlySet<string>,
+  require?: CommonJsRequire,
 ): string {
   if (typeof entry === "string") return entry;
   const m = (entry instanceof WebAssembly.Module ? { wasm: entry } : entry) as {
@@ -129,7 +136,7 @@ export function moduleText(
     data?: BufferSource;
     wasm?: BufferSource | WebAssembly.Module;
   };
-  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names);
+  if (typeof m.cjs === "string") return commonJsModule(m.cjs, name, names, { require });
   if (m.wasm instanceof WebAssembly.Module)
     return `export default globalThis.${WASM_TABLE}[${JSON.stringify(wasmModuleKey(m.wasm))}];`;
   if (m.wasm)
@@ -250,6 +257,42 @@ export function loadedCompat(code: WorkerCode): CompatConfig {
   };
 }
 
+/**
+ * What `require()` in the CommonJS modules of `code` does, as on workerd: by the code's own
+ * compatibility date and flags, and whether each module it requires is an ES module (a string
+ * or `{ js }` entry; `{ cjs }`, text, JSON, data and wasm modules are not).
+ */
+export function commonJsRequireOf(code: WorkerCode): CommonJsRequire {
+  const esModules = new Set<string>();
+  for (const [name, m] of Object.entries(code.modules))
+    if (
+      typeof m === "string" ||
+      (typeof m === "object" &&
+        !(m instanceof WebAssembly.Module) &&
+        ("js" in m || "esModule" in m))
+    )
+      esModules.add(name);
+  return {
+    policy: requirePolicyOf(
+      compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags),
+    ),
+    esModules,
+  };
+}
+
+/**
+ * The env code loaded into its loader's realm reads: each Fetcher in it builds its requests and
+ * follows their redirects under the code's own date and flags (`fetcherUnder`), as workerd's
+ * Fetcher does in the isolate that calls it (statewalker/cellb.dev#609). Code in an isolate of
+ * its own calls its loader's Fetchers through its port, which reads them (isolate/host.ts).
+ */
+function inRealmEnv(code: WorkerCode): Record<string, unknown> {
+  const policy = requestPolicyOf(loadedCompat(code));
+  return Object.fromEntries(
+    Object.entries(code.env ?? {}).map(([k, v]) => [k, fetcherUnder(v, policy)]),
+  );
+}
+
 export function workerLoader(
   load: ModuleLoader,
   opts: {
@@ -320,8 +363,16 @@ export function workerLoader(
               forget(id, p!);
               if (own === p) own = undefined;
             });
-            const env = code.env ?? {};
-            const exports = ctxExports(module, env, {}, undefined, loadedEnhancedErrors(code));
+            const isolated = (module as Record<symbol, unknown>)[ISOLATED] !== undefined;
+            const env = isolated ? (code.env ?? {}) : inRealmEnv(code);
+            // Its own Fetchers follow its own date and flags too (statewalker/cellb.dev#609).
+            const exports = ctxExports(
+              module,
+              env,
+              {},
+              requestPolicyOf(loadedCompat(code)),
+              loadedEnhancedErrors(code),
+            );
             return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
@@ -387,7 +438,7 @@ export function workerLoader(
               p = (async () => {
                 const code = await getCode();
                 checkWorkerCode(code);
-                return { module: await opts.classes!(id, code), env: code.env ?? {} };
+                return { module: await opts.classes!(id, code), env: inRealmEnv(code) };
               })();
               classCache.set(id, p);
             }

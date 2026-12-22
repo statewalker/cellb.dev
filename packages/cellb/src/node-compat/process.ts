@@ -28,3 +28,5 @@ export const process = {
   emitWarning: () => {},
 };
 export default process;
+// Its members as named exports too, as workerd's node:process has them.
+export const { env, argv, platform, version, versions, nextTick, cwd, emitWarning } = process;

@@ -130,6 +130,41 @@ export async function* encoded(
   yield* chunksOf(input.pipeThrough(codec));
 }
 
+/**
+ * `body` compressed as workerd sends a body in `encoding` (`encoded`), as a stream: cancelling it
+ * cancels the body, and a chunk that is not bytes fails it.
+ */
+export function encodedStream(
+  body: ReadableStream,
+  encoding: "gzip" | "br",
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  const out = encoded(
+    {
+      async next() {
+        const r = await reader.read();
+        return r.done ? { done: true, value: undefined } : { done: false, value: bytesOf(r.value) };
+      },
+      async return() {
+        await reader.cancel().catch(() => {});
+        return { done: true, value: undefined };
+      },
+    },
+    encoding,
+  );
+  return new ReadableStream<Uint8Array>({
+    async pull(ctl) {
+      const r = await out.next();
+      if (r.done) ctl.close();
+      else ctl.enqueue(r.value);
+    },
+    cancel(reason) {
+      void reader.cancel(reason).catch(() => {});
+      void out.return(undefined).catch(() => {});
+    },
+  });
+}
+
 /** workerd's errors of a body that does not decompress. */
 function decodeError(encoding: "gzip" | "br", e: unknown): TypeError {
   const name = encoding === "gzip" ? "Gzip" : "Brotli";

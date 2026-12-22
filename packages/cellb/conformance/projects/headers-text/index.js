@@ -212,6 +212,49 @@ function names() {
   return o;
 }
 
+// The names workerd takes and no host's Headers can hold (statewalker/cellb.dev#531): above
+// U+007F, or empty. Each name as code points, as iterating reads it back.
+const WIDE_NAMES = [
+  ["latin1", "\u00e9"],
+  ["mixed", "a\u00e9"],
+  ["wide", "\u20ac"],
+  ["empty", ""],
+];
+
+const points = (h) => [...h].map(([k, v]) => [[...k].map((c) => c.codePointAt(0)), v]);
+
+function wideNames() {
+  const o = {};
+  for (const [n, name] of WIDE_NAMES)
+    o[n] = {
+      construct: outcome(() => points(new Headers({ [name]: "v", b: "w" }))),
+      found: outcome(() => {
+        const h = new Headers({ [name]: "v" });
+        return [h.get(name), h.has(name)];
+      }),
+      append: outcome(() => {
+        const h = new Headers({ z: "1" });
+        h.append(name, "v");
+        h.append(name, "v2");
+        return points(h);
+      }),
+      set: outcome(() => {
+        const h = new Headers();
+        h.set(name, "v");
+        h.set(name, "v2");
+        return points(h);
+      }),
+      deleted: outcome(() => {
+        const h = new Headers({ [name]: "v" });
+        h.delete(name);
+        return points(h);
+      }),
+      get: outcome(() => new Headers().get(name)),
+      response: outcome(() => points(new Response("x", { headers: { [name]: "v" } }).headers)),
+    };
+  return o;
+}
+
 const VALUES = [
   ["nul", "a\x00b"],
   ["cr", "a\rb"],
@@ -266,6 +309,8 @@ async function probe(req, env, ctx) {
       return Response.json(statusTexts());
     case "/names":
       return Response.json(names());
+    case "/wide-names":
+      return Response.json(wideNames());
     case "/values":
       return Response.json(values());
     case "/echo":

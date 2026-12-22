@@ -11,6 +11,7 @@ import type { CellStorage } from "../ports.js";
 import {
   bindsAsyncLocalStorageSnapshot,
   dispatchExceptionPolicyOf,
+  requestPolicyOf,
 } from "../project/compat-flags.js";
 import { hostPort, type PortLike } from "./protocol.js";
 
@@ -98,6 +99,10 @@ export function isolatedModuleLoader(opts: {
     const env: Record<string, unknown> = { ...code.env };
     // The loaded code's global fetch(): blocked in the isolate, or sent back here to the Fetcher.
     const fetcher = outboundFetch(code);
+    // The loaded code's date and flags: a Fetcher it calls, its loader's (here) or its own (its
+    // `ctx.exports`), reads them, as workerd's Fetcher does in the calling isolate
+    // (statewalker/cellb.dev#609).
+    const requests = requestPolicyOf(loadedCompat(code));
     const outbound = code.globalOutbound === null ? "blocked" : fetcher ? "fetcher" : undefined;
     // Disposed before its isolate starts: none starts (the listener below sees later aborts).
     signal?.throwIfAborted();
@@ -159,6 +164,7 @@ export function isolatedModuleLoader(opts: {
         }
       },
       fetcher,
+      { requests },
     );
     closePort = close;
     if (signal?.aborted) {
@@ -180,6 +186,7 @@ export function isolatedModuleLoader(opts: {
       // bound to (statewalker/cellb.dev#600).
       dispatchExceptions: dispatchExceptionPolicyOf(loadedCompat(code)),
       bindsAsyncLocalStorage: bindsAsyncLocalStorageSnapshot(loadedCompat(code)),
+      requests,
     });
     const facade = (name: string) =>
       new Proxy(

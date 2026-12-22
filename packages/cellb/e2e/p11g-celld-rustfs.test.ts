@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { celldBucket, s3ObjectStore, wasmMemoryOpener } from "../src/index.js";
 import { loadNodeProject, nodeSqliteOpener, startCelldPeerServer } from "../src/node.js";
 import { freePorts } from "../test/free-port.js";
+import { untilReady } from "../test/process-ready.js";
 
 // A real celld fleet node and cellb on ONE S3 bucket served by a local RustFS: cells
 // move between them through celld's ownership protocol (own.json epochs, node leases), and
@@ -73,11 +74,14 @@ async function celldNode(
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 150 && !log.includes("readiness is open"); i++)
-    await new Promise((r) => setTimeout(r, 200));
-  if (!log.includes("readiness is open")) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => log.includes("readiness is open"),
+  );
+  if (why) {
     p.kill("SIGKILL");
-    throw new Error(`celld node did not start:\n${log.slice(-2000)}`);
+    throw new Error(`celld node did not start (${why}):\n${log.slice(-2000)}`);
   }
   return { p, base: `http://127.0.0.1:${at}`, log: () => log };
 }

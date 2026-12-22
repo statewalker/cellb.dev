@@ -21,6 +21,7 @@ import { d1Engine } from "../../vendor/workerd-d1/d1.js";
 import { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
 import { entrypointStub } from "../core/handles.js";
 import { splitSqlStatements } from "../core/sql-split.js";
+import { withShadowTablesWritable } from "../core/sql-storage.js";
 import type { DurableObjectState } from "../core/state.js";
 import { makeD1Binding } from "../miniflare-compat/vendored.js";
 
@@ -105,7 +106,7 @@ export class D1DatabaseObject extends engine.D1Database {
     return moveOutOf(this.#ctx.storage);
   }
   moved(): void {
-    this.#ctx.storage.kv.put(MOVED, Date.now());
+    markMoved(this.#ctx.storage);
   }
 }
 
@@ -148,8 +149,13 @@ export class LegacyD1Object extends DurableObject {
   }
 
   moved(): void {
-    this.ctx.storage.kv.put(MOVED, Date.now());
+    markMoved(this.ctx.storage);
   }
+}
+
+/** Marks a database's old object moved, once (an open that finds the copy marks it again). */
+function markMoved(storage: DurableObjectState["storage"]): void {
+  if (storage.kv.get(MOVED) === undefined) storage.kv.put(MOVED, Date.now());
 }
 
 /** A database's tables, unless moved already or holding none of the application's. */
@@ -161,9 +167,18 @@ function moveOutOf(storage: DurableObjectState["storage"]): D1Tables | null {
       `SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE ${OWN} AND sql IS NOT NULL ORDER BY rowid`,
     )
     .toArray() as D1Tables["schema"];
-  const shadow = shadowTables(schema);
+  const shadow = shadowTables(sql);
   const rows: D1Tables["rows"] = {};
-  const tables = schema.filter((o) => o.type === "table" && !shadow.has(o.name)).map((o) => o.name);
+  // A virtual table that keeps its data in shadow tables moves by them, as they are (as
+  // `sqlite3 .dump` keeps them): rebuilt from its columns, a contentless index would be empty and
+  // another module's rows lose what only its shadow tables hold (statewalker/cellb.dev#529).
+  const tables = schema
+    .filter(
+      (o) =>
+        o.type === "table" &&
+        !(isVirtual(o.sql) && [...shadow].some((t) => t.startsWith(`${o.name}_`))),
+    )
+    .map((o) => o.name);
   if (sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_sequence'").toArray().length)
     tables.push("sqlite_sequence");
   for (const t of tables) {
@@ -204,16 +219,17 @@ function keptRowid(table: string, created: string, info: TableColumn[]): string 
   return ["rowid", "_rowid_", "oid"].find((n) => !taken.has(n));
 }
 
-/** The tables virtual tables keep their data in (`<vtab>_<suffix>`), which they create themselves. */
-function shadowTables(schema: D1Tables["schema"]): Set<string> {
-  const virtual = schema
-    .filter((o) => o.type === "table" && /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(o.sql))
-    .map((o) => `${o.name}_`);
-  return new Set(
-    schema
-      .filter((o) => o.type === "table" && virtual.some((v) => o.name.startsWith(v)))
-      .map((o) => o.name),
-  );
+const isVirtual = (created: string) => /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(created);
+/** A virtual table's module, lower case (`fts5`, `rtree`), from its CREATE statement. */
+const moduleOf = (created: string) => /\bUSING\s+([A-Za-z0-9_]+)/i.exec(created)?.[1].toLowerCase();
+
+/**
+ * The tables virtual tables keep their data in (`<vtab>_<suffix>`), which they create themselves:
+ * as SQLite tells (`PRAGMA table_list`), not by name, which an application's table may share.
+ */
+function shadowTables(sql: SqlLike): Set<string> {
+  const listed = sql.exec("PRAGMA main.table_list").toArray() as { name: string; type: string }[];
+  return new Set(listed.filter((t) => t.type === "shadow").map((t) => t.name));
 }
 
 const escapeId = (id: string) => `"${id.replace(/"/g, '""')}"`;
@@ -224,8 +240,8 @@ const checked = new WeakMap<LegacyNamespace, Set<string>>();
  * Moves a database CellB stored before in `legacy` (under `name`, by default this object's) into this object, if this one
  * holds none of the application's objects yet: tables first, their rows, then indexes, views and
  * triggers (so triggers do not fire on the copy), in one transaction; then marks the old one
- * moved. Asked once per runtime and database while this object has no tables; on a bucket only
- * once `held` found the old object there.
+ * moved. Asked once per runtime and database (marking the old one if this one holds tables); on
+ * a bucket only once `held` found the old object there.
  */
 async function moveIn(
   ctx: DurableObjectState,
@@ -236,31 +252,105 @@ async function moveIn(
   const sql = ctx.storage.sql as unknown as SqlLike;
   const asked = checked.get(legacy) ?? new Set<string>();
   checked.set(legacy, asked);
-  if (name === undefined || asked.has(name) || hasOwnObjects(sql)) return;
+  if (name === undefined || asked.has(name)) return;
   if (held && !(await held())) {
     asked.add(name);
     return;
   }
   const old = legacy.getByName(name);
-  const tables = await old.moveOut();
+  // Nothing here is written but in one transaction, which commits only once the copy proved
+  // whole; the old object is read, then marked moved once that commit is durable, never
+  // emptied. A move that stops anywhere leaves either nothing here (the next open moves it again)
+  // or the whole copy, which the next open keeps, marking the old object then: what this one
+  // holds wins, and a database dropped empty later is not filled again from the old one.
+  if (hasOwnObjects(sql)) {
+    asked.add(name);
+    await old.moved();
+    return;
+  }
+  const refused = (e: unknown) =>
+    new Error(
+      `could not move D1 database "${name}" into workerd's D1 object: ${e instanceof Error ? e.message : String(e)}; it stays where CellB kept it, unchanged`,
+    );
+  let tables: D1Tables | null;
+  try {
+    tables = await old.moveOut();
+  } catch (e) {
+    throw refused(e);
+  }
   if (!tables) {
     asked.add(name);
     return;
   }
-  const shadow = shadowTables(tables.schema);
-  ctx.storage.transactionSync(() => {
-    for (const o of tables.schema) if (o.type === "table" && !shadow.has(o.name)) sql.exec(o.sql);
-    for (const [table, { columns, rows }] of Object.entries(tables.rows)) {
-      if (!rows.length) continue;
-      // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces that.
-      if (table === "sqlite_sequence") sql.exec("DELETE FROM sqlite_sequence");
-      const insert = `INSERT INTO ${escapeId(table)} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
-      for (const row of rows) sql.exec(insert, ...row);
-    }
-    for (const o of tables.schema) if (o.type !== "table") sql.exec(o.sql);
-  });
+  const { schema, rows: copied } = tables;
+  try {
+    // Copying a virtual table's shadow tables writes them, which SQLite's defensive mode (on in
+    // Node 24's node:sqlite, as in workerd for Worker code) refuses.
+    withShadowTablesWritable(ctx.storage.sql, () =>
+      ctx.storage.transactionSync(() => {
+        // Each table, virtual ones creating their shadow tables (which come after them), before any
+        // row is written: a virtual table is first read by the proof, after its shadow tables hold
+        // the old rows.
+        const exists = (name: string) =>
+          sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", name).toArray()
+            .length > 0;
+        const made = new Set<string>();
+        for (const o of schema)
+          if (o.type === "table" && !exists(o.name)) {
+            sql.exec(o.sql);
+            made.add(o.name);
+          }
+        for (const [table, { columns, rows }] of Object.entries(copied)) {
+          // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces
+          // that. A shadow table holds what its virtual table wrote as it was created.
+          if (!made.has(table)) sql.exec(`DELETE FROM ${escapeId(table)}`);
+          if (!rows.length) continue;
+          const insert = `INSERT INTO ${escapeId(table)} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+          for (const row of rows) sql.exec(insert, ...row);
+        }
+        proveCopy(sql, tables);
+        for (const o of schema) if (o.type !== "table") sql.exec(o.sql);
+      }),
+    );
+  } catch (e) {
+    throw refused(e);
+  }
+  // The copy is committed and durable (on a fleet node: in the bucket) before the old object is
+  // marked: their commits are two cells', in no order of their own.
+  await ctx.storage.sync();
   asked.add(name);
   await old.moved();
+}
+
+/**
+ * Throws unless the copy holds every row read, and its full-text and R*Tree indexes check out
+ * (FTS5's `integrity-check`, `rtreecheck`), each failure named by its table.
+ */
+function proveCopy(sql: SqlLike, tables: D1Tables): void {
+  const named = (table: string, check: () => void) => {
+    try {
+      check();
+    } catch (e) {
+      throw new Error(`${table}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  for (const [table, { rows }] of Object.entries(tables.rows))
+    named(table, () => {
+      const [{ n }] = sql.exec(`SELECT count(*) AS n FROM ${escapeId(table)}`).toArray();
+      if (n !== rows.length) throw new Error(`${n} rows copied of ${rows.length}`);
+    });
+  for (const o of tables.schema) {
+    if (o.type !== "table" || !isVirtual(o.sql)) continue;
+    const module = moduleOf(o.sql);
+    const t = escapeId(o.name);
+    if (module === "fts5")
+      named(o.name, () => sql.exec(`INSERT INTO ${t} (${t}) VALUES ('integrity-check')`));
+    else if (module === "rtree" || module === "rtree_i32")
+      named(o.name, () => {
+        const [{ c }] = sql.exec("SELECT rtreecheck(?) AS c", o.name).toArray();
+        if (c !== "ok") throw new Error(String(c));
+      });
+  }
 }
 
 type Cursor = { raw(): Iterator<unknown[]> & Iterable<unknown[]> } & Record<string, unknown>;
