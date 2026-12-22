@@ -78,6 +78,9 @@ const NOW: unique symbol = Symbol("now") as never;
 const ifSettled = <T>(p: Promise<T>): Promise<T | typeof NOW> =>
   Promise.race<T | typeof NOW>([p, NOW]);
 
+/** The most bytes one draining read of `sentBody` collects before it hands them on. */
+const DRAIN_LIMIT = 64 * 1024;
+
 /**
  * `stream` as workerd sends it: its values as bytes (`sentBytes`), read in draining reads. A value
  * that is no bytes nor text fails the body if `stream` held it when a read began (the reader is
@@ -96,6 +99,7 @@ export function sentBody(
   /** One draining read: the values `stream` holds (and one it waited for), or its failure. */
   async function drain(): Promise<{ chunks: Uint8Array[]; done: boolean; failed?: TypeError }> {
     const chunks: Uint8Array[] = [];
+    let size = 0;
     if (waiting) {
       // A value that came while the pump waited: sent if it can be, else skipped.
       const r = await waiting;
@@ -122,6 +126,10 @@ export function sentBody(
           ),
         };
       chunks.push(bytes);
+      size += bytes.byteLength;
+      // A source that enqueues on every pull settles each read at once: one drain stops after a
+      // bound, or an endless body would be held whole before its reader takes any of it.
+      if (size >= DRAIN_LIMIT) return { chunks, done: false };
     }
   }
   return new ReadableStream({
