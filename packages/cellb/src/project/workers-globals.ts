@@ -6,6 +6,7 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheBinding,
   cacheOption,
   closeReasonByteLimit,
   Cloudflare as compatCloudflare,
@@ -37,13 +38,15 @@ import {
   WorkersResponse,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
+  workerCaches,
   workerEventGlobals,
   workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
+  Cache,
+  CacheStorage,
   CloseEvent,
-  caches,
   DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
@@ -71,6 +74,13 @@ export const Request = redirectError
  * the project's `pedantic_wpt` flag, a status text is the Fetch standard's reason phrase.
  */
 export const Response = pedanticWpt ? PedanticWorkersResponse : WorkersResponse;
+
+/**
+ * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, over its scope's cache binding
+ * ("cellb:compat"'s `cacheBinding`), which the runtime points at its cache service, its matches
+ * of its `Response`; code without a scope has no cache (`No Cache was configured`).
+ */
+export const caches = workerCaches(cacheBinding, Response);
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its

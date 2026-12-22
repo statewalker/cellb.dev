@@ -826,6 +826,65 @@ export const scenarios: Record<string, Scenario> = {
     statusText: true,
     judge: "workerd-serve",
   },
+  // The Cache API as workerd serve keeps it (statewalker/cellb.dev#534): put, match and delete on
+  // the default and named caches, what is stored or refused and the errors, conditional and range
+  // matches, cache keys, the API's shape, and its I/O refused at global scope.
+  "cache-api": {
+    steps: [
+      "/outside",
+      "/basic",
+      "/refusals",
+      "/storable",
+      "/conditional",
+      "/ranges",
+      "/methods",
+      "/options",
+      "/keys",
+      "/named",
+      "/args",
+      "/shape",
+    ].map((path) => ({ path })),
+    // A multipart answer's boundary is random.
+    textMask: [["workerd-boundary-[0-9a-f]{32}", "workerd-boundary-<random>"]],
+    judge: "workerd-serve",
+  },
+  // How long entries live (max-age, s-maxage, Age, Expires, Last-Modified), and that they are
+  // still there once workerd serve restarts on the same state directory.
+  "cache-api-expiry": {
+    project: "cache-api",
+    steps: [
+      { path: "/expiry-put" },
+      { waitMs: 2500 },
+      { path: "/expiry-get" },
+      { path: "/persist-put" },
+      { waitMs: 1100 },
+      { restart: true },
+      { path: "/persist-get" },
+    ],
+    judge: "workerd-serve",
+  },
+  // A body put with `Content-Encoding: gzip` is stored compressed; the size limits of an entry.
+  "cache-api-encoding": {
+    project: "cache-api",
+    steps: [{ path: "/encoding" }, { path: "/limits" }],
+    judge: "workerd-serve",
+  },
+  // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
+  "cache-api-gzip-empty": {
+    project: "cache-api",
+    steps: [{ path: "/encoding-empty" }],
+    judge: "workerd-serve",
+    browserGap:
+      "Chromium's Response.text() rejects with its own `TypeError: Failed to fetch` when the body's stream errors, where workerd rejects with the stream's error (`Gzip compressed stream ended prematurely.`) (docs/gaps.md)",
+  },
+  // A body put with `Content-Encoding: br` is stored compressed with Brotli.
+  "cache-api-brotli": {
+    project: "cache-api",
+    steps: [{ path: "/brotli" }],
+    judge: "workerd-serve",
+    browserGap:
+      "Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md)",
+  },
   // A Fetcher follows the redirects the other side answers, as the request's `redirect` mode
   // asks (statewalker/cellb.dev#532): `ctx.exports`, a Durable Object's stub, the assets binding;
   // a service binding in fetcher-redirects-services.

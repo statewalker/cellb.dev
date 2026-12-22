@@ -439,6 +439,9 @@ async function importWorkerCode(
     // a site's modules.
     installAsyncContext();
   }
+  const Response = webSocketFlagsOf(config).pedanticWpt
+    ? workersGlobals.PedanticWorkersResponse
+    : workersGlobals.WorkersResponse;
   const globals = {
     ...workersGlobals,
     // EventTarget, AbortController, AbortSignal, MessageChannel and the global scope's
@@ -451,9 +454,9 @@ async function importWorkerCode(
     Request: requestGlobalOf(workersGlobals, config),
     // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
     structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,

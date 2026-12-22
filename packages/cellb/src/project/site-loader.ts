@@ -73,6 +73,8 @@ export function workersHostRegistry(entries: {
   Response: unknown;
   WebSocketPair: unknown;
   caches: unknown;
+  Cache?: unknown;
+  CacheStorage?: unknown;
   HTMLRewriter: unknown;
   WebSocketRequestResponsePair?: unknown;
   WebSocket?: unknown;

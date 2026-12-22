@@ -355,8 +355,9 @@ export interface CellRuntime {
   /** Replaces one object's instance with a fresh one on the same storage (facet abort). */
   restartObject(cellKey: string): void;
   /**
-   * Ends one object for good: its instance goes and its database closes (with its facets'). The
-   * next event opens it afresh. Answers once the database is closed.
+   * Closes one object: its instance goes and its database closes (with its facets'), as for a
+   * facet of loaded code that is aborted (#500) or deleted. Its next event opens it again.
+   * Answers once the database is closed.
    */
   closeObject(cellKey: string): Promise<void>;
   /**

@@ -80,6 +80,8 @@ export interface IsolatedClass {
   fetch(cellKey: string, req: Request): Promise<Response>;
   call(cellKey: string, method: string, args: unknown[]): Promise<unknown>;
   restart(cellKey: string): Promise<void>;
+  /** Closes the facet's instance and database in the isolate (an aborted facet, #500). */
+  close?(cellKey: string): Promise<void>;
   delete(cellKey: string): Promise<void>;
   /**
    * Tells the isolate which root epoch the facet's log is written under, and the name of the
