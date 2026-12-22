@@ -1012,13 +1012,17 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["content-encoding"],
     judge: "workerd-serve",
   },
-  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`
+  // (statewalker/cellb.dev#604): a Blob's, a File's, a slice's, one a body read, an empty one's.
   "fetcher-crossing-lengths": {
     project: "fetcher-crossing",
-    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
+    steps: [
+      ...["blobStream", "fileStream", "sliceStream", "readBlobStream", "emptyBlobStream"].map(
+        (body) => ({ path: `/case/lengths?via=hop&body=${body}` }),
+      ),
+      { path: "/case/lengths?via=object&body=blobStream" },
+    ],
     judge: "workerd-serve",
-    knownGap:
-      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
   // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache

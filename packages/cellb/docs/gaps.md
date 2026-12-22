@@ -14,7 +14,6 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
-| `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -443,10 +442,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
   passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
   project's. CellB knows no calling project when a Fetcher is called.
-- **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
-  of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
-  text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream
-  of `blob.stream()` is the host's, whose length CellB does not know.
+- **A branch of a body's `tee()` is sent chunked.** workerd knows the length of each branch of a
+  stream whose length it knows (a Blob's, a body of bytes or text) and frames it with its
+  `content-length` (a Worker's answer of `new Blob(["teeing\n"]).stream().tee()[0]` is sent with
+  `Content-Length: 7`); CellB knows a body's length by its stream, and a branch is a stream the
+  host's `tee()` makes, so it crosses a Fetcher and leaves on the wire as `transfer-encoding:
+  chunked`.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
