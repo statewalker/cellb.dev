@@ -25,3 +25,13 @@ them, whatever its flags (`No such module "node:buffer"`), and in the project's 
 `nodejs_als` alone gave none; they are the thread's own Node.js modules. In a browser, where
 loaded code had none either, they are CellB's polyfills, in a loaded Worker's isolate, in the
 project's realm, and on an in-browser site under the project's nodejs_compat.
+
+`AsyncLocalStorage` is workerd's on every host (statewalker/cellb.dev#596): `enterWith()` and
+`disable()` throw `asyncLocalStorage.enterWith() is not implemented` and
+`asyncLocalStorage.disable() is not implemented`, and `exit()` runs its callback with no store,
+as `run(undefined, …)`. On Node both worked as Node's (and Node's `exit()` disabled the store),
+and in a browser `enterWith()` worked and `disable()` dropped the store; this holds under
+nodejs_compat and under `nodejs_als` alone, for the project's code and for code a Worker Loader
+loads. On Node, nodejs_compat's `process.getBuiltinModule("node:async_hooks")` gives the module
+the Worker imports, with the same classes, as on workerd: it gave Node's own, which bound
+nothing to a request.

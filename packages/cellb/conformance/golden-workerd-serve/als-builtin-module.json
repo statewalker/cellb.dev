@@ -1,0 +1,14 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /builtin",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "same": true,
+        "bare": true
+      }
+    }
+  ]
+}

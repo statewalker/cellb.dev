@@ -5,12 +5,23 @@
 const ALS = `
 import { AsyncLocalStorage } from "node:async_hooks";
 const als = new AsyncLocalStorage();
+const t = (f) => {
+  try {
+    return "ok " + String(f());
+  } catch (e) {
+    return e?.constructor?.name + ": " + e?.message;
+  }
+};
 export default {
   fetch() {
     return Response.json({
       store: als.run(42, () => als.getStore()),
       process: typeof process,
       buffer: typeof Buffer,
+      // workerd's AsyncLocalStorage (statewalker/cellb.dev#596).
+      enterWith: als.run(1, () => [t(() => als.enterWith(2)), als.getStore()]),
+      disable: als.run(3, () => [t(() => als.disable()), als.getStore()]),
+      exit: als.run(4, () => t(() => als.exit(() => als.getStore()))),
     });
   },
 };`;

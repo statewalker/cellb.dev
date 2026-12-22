@@ -180,6 +180,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   fails when it runs (`No such module "node:child_process"`) instead of loading as a stub. On an
   in-browser site, loaded code gets them only when the project has `nodejs_compat`, and a module
   its own flags leave out fails as it is evaluated (`Cannot read properties of undefined`).
+- **In a browser, nodejs_compat's `process` has no `getBuiltinModule()`.** On workerd and on
+  Node, `process.getBuiltinModule("node:async_hooks")` gives the module code imports (its default
+  export, with workerd's `AsyncLocalStorage`: `als-builtin-module`); a browser's `process`
+  polyfill has no such method. Import the module instead.
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
@@ -318,15 +322,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   and `queueMicrotask`, and with nodejs_compat `await` is lowered to generators
   (`bundleWorkerForBrowser` with esbuild, `createProjectSite` with `lowerAwait`), so most code
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
-  polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
-  throws.
+  polyfill uses `AsyncContext.Variable` and `Snapshot`, and nothing is lowered. On every host,
+  as on workerd, `enterWith()` and `disable()` throw and `exit()` runs with no store.
 - **A function `AsyncLocalStorage` binds to a request runs where CellB cannot tell the request.**
   With `bind_asynclocalstorage_snapshot_to_request`, workerd throws when such a function runs
   outside the request that made it; CellB lets it run where it does not know the request, and in a
   few places runs code in another request than workerd does. A call into the Worker's own
   entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
   workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
-  `process.getBuiltinModule("node:async_hooks")` on Node gives Node's module, which binds nothing;
   a Worker Loader's code binds by its own flag to the request of the Worker that calls it, where
   workerd gives each call a request of its own, and in an isolate binds nothing; an
   `AsyncResource` made inside `als.run(undefined, …)` alone is taken as made outside every store.

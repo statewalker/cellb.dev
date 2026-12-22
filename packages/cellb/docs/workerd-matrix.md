@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**143 of 148** scenarios `workerd serve` records get the same answers from CellB.
+**146 of 151** scenarios `workerd serve` records get the same answers from CellB.
 20 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -33,7 +33,7 @@ Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd
 | Dynamic Workers (Worker Loader) | 7 | 0 | 0 | 0 | 7 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
-| Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
+| Node.js compatibility | 7 | 7 | 7 | 0 | 0 |
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
@@ -125,6 +125,9 @@ Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd
 | Node.js compatibility | `node-compat` | alike | workerd serve |
 | Node.js compatibility | `als-snapshot` | alike | workerd serve |
 | Node.js compatibility | `als-snapshot-early` | alike | workerd serve |
+| Node.js compatibility | `als-methods` | alike | workerd serve |
+| Node.js compatibility | `als-builtin-module` | alike | workerd serve; Chromium: In a browser, nodejs_compat's `process` has no `getBuiltinModule()` (docs/gaps.md) |
+| Node.js compatibility | `als-methods-early` | alike | workerd serve |
 | Node.js compatibility | `wd-als` | alike | workerd serve; Chromium: AsyncLocalStorage in a browser carries its stores only through code it can see: a custom thenable loses the store (docs/gaps.md) |
 | Compatibility flags | `compat-dated` | alike | workerd serve |
 | Compatibility flags | `compat-dated-off` | alike | workerd serve |

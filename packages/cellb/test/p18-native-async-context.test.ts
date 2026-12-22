@@ -82,7 +82,7 @@ describe("node:async_hooks over native AsyncContext", () => {
     expect(als.getStore()).toBeUndefined();
   });
 
-  it("snapshot, bind, disable; enterWith is refused", async () => {
+  it("snapshot, bind, exit; enterWith and disable throw workerd's errors (#596)", async () => {
     const als = new hooks.AsyncLocalStorage<string>();
     const [later, bound] = als.run("x", () => [
       hooks.AsyncLocalStorage.snapshot(),
@@ -91,11 +91,13 @@ describe("node:async_hooks over native AsyncContext", () => {
     expect(later(() => als.getStore())).toBe("x");
     expect(bound()).toBe("x");
     als.run("y", () => {
-      als.disable();
-      expect(als.getStore()).toBeUndefined();
+      // workerd's AsyncLocalStorage implements neither (async-hooks.h).
+      expect(() => als.disable()).toThrow("asyncLocalStorage.disable() is not implemented");
+      expect(als.getStore()).toBe("y");
+      expect(als.exit(() => als.getStore())).toBeUndefined();
     });
-    expect(als.run("z", () => als.getStore())).toBe("z"); // run() lifts disable()
-    expect(() => als.enterWith("w")).toThrow(/not available with AsyncContext/);
+    expect(() => als.enterWith("w")).toThrow("asyncLocalStorage.enterWith() is not implemented");
+    expect(als.getStore()).toBeUndefined();
   });
 
   it("lowered code runs on it too", async () => {

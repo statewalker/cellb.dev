@@ -8,7 +8,10 @@
       "body": {
         "store": 42,
         "process": "undefined",
-        "buffer": "undefined"
+        "buffer": "undefined",
+        "enterWith": ["Error: asyncLocalStorage.enterWith() is not implemented", 1],
+        "disable": ["Error: asyncLocalStorage.disable() is not implemented", 3],
+        "exit": "ok undefined"
       }
     },
     {

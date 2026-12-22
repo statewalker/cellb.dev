@@ -4,7 +4,8 @@
  * In a realm with TC39 AsyncContext (Stage 2; no browser ships it yet), each AsyncLocalStorage
  * is an `AsyncContext.Variable`: the engine carries it through every `await`, as workerd, celld
  * and Node do, and `installAsyncContext()` patches nothing. Code needs no lowering there (lowered
- * code works too). `enterWith()` has no AsyncContext counterpart and throws.
+ * code works too). As workerd's, `enterWith()` and `disable()` throw, and `exit()` is a `run()`
+ * with no store, whichever backend.
  *
  * Elsewhere this module simulates it:
  *
@@ -32,6 +33,7 @@
 import { type NativeAsyncContext, nativeAsyncContext } from "../core/async-context.js";
 import { bindingRequest, checkIoContext, type IoContext } from "../core/io-context.js";
 import {
+  notImplemented,
   requestBound,
   resourceOrigin,
   SNAPSHOT_ARGUMENT,
@@ -43,8 +45,6 @@ type Frame = ReadonlyMap<AsyncLocalStorage<unknown>, unknown>;
 const native = nativeAsyncContext();
 type NativeVariable = InstanceType<NativeAsyncContext["Variable"]>;
 const variables = new WeakMap<AsyncLocalStorage<unknown>, NativeVariable>();
-/** Stores whose `disable()` holds until their next `run()` (native backend). */
-const disabled = new WeakSet<AsyncLocalStorage<unknown>>();
 const variableOf = (als: AsyncLocalStorage<unknown>, ac: NativeAsyncContext) => {
   let v = variables.get(als);
   if (!v) {
@@ -99,14 +99,12 @@ export class AsyncLocalStorage<T> {
   }
   getStore(): T | undefined {
     const self = this as AsyncLocalStorage<unknown>;
-    if (native) return disabled.has(self) ? undefined : (variableOf(self, native).get() as T);
+    if (native) return variableOf(self, native).get() as T;
     return state.current.get(self) as T | undefined;
   }
   run<R>(store: T, fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-    if (native) {
-      disabled.delete(this as AsyncLocalStorage<unknown>);
+    if (native)
       return variableOf(this as AsyncLocalStorage<unknown>, native).run(store, fn, ...args);
-    }
     const frame = new Map(state.current).set(this as AsyncLocalStorage<unknown>, store);
     if (state.propagate) return runIn(frame, fn, undefined, args);
     // Without installAsyncContext() (code whose `await` is not lowered): the store stays set
@@ -128,30 +126,17 @@ export class AsyncLocalStorage<T> {
     state.current = prev;
     return r;
   }
-  /** The store for the rest of the current synchronous part and what it schedules. */
-  enterWith(store: T): void {
-    if (native)
-      throw new Error(
-        "AsyncLocalStorage.enterWith() is not available with AsyncContext: use run() instead",
-      );
-    state.current = new Map(state.current).set(this as AsyncLocalStorage<unknown>, store);
+  /** workerd's: not implemented (async-hooks.h), whatever the store. */
+  enterWith(_store: T): never {
+    throw notImplemented("enterWith");
   }
+  /** workerd's: `fn` run with no store (async-hooks.c++), and what it schedules. */
   exit<R>(fn: (...args: unknown[]) => R, ...args: unknown[]): R {
-    if (native)
-      return variableOf(this as AsyncLocalStorage<unknown>, native).run(undefined, fn, ...args);
-    const frame = new Map(state.current);
-    frame.delete(this as AsyncLocalStorage<unknown>);
-    return runIn(frame, fn, undefined, args);
+    return this.run(undefined as T, fn, ...args);
   }
-  disable(): void {
-    if (native) {
-      disabled.add(this as AsyncLocalStorage<unknown>);
-      return;
-    }
-    if (!state.current.has(this as AsyncLocalStorage<unknown>)) return;
-    const frame = new Map(state.current);
-    frame.delete(this as AsyncLocalStorage<unknown>);
-    state.current = frame;
+  /** workerd's: not implemented (async-hooks.h). */
+  disable(): never {
+    throw notImplemented("disable");
   }
   /** `fn` bound to the current stores (and, in a request, to that request). */
   // biome-ignore lint/suspicious/noExplicitAny: any function, called with its own arguments

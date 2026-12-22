@@ -9,13 +9,22 @@
  * holds no request's state. Made outside a request (a module's top level), all of them run
  * anywhere.
  *
- * `requestBoundAsyncHooks` gives Worker code Node's own module so (node-project.ts substitutes it
- * for `node:async_hooks` with the flag); the browser polyfill (async_hooks.ts) binds its own.
+ * `workerAsyncHooks` gives Worker code Node's own module so (node-project.ts substitutes it for
+ * `node:async_hooks`), and with workerd's methods whatever the flag; the browser polyfill
+ * (async_hooks.ts) does the same with its own.
  */
 import { bindingRequest, checkIoContext, type IoContext } from "../core/io-context.js";
 
 /** workerd's TypeError for a snapshot called with something else than a function. */
 export const SNAPSHOT_ARGUMENT = "The first argument must be a function";
+
+/**
+ * workerd's errors for the methods its AsyncLocalStorage does not implement (async-hooks.h):
+ * `enterWith()` and `disable()` throw, on every host.
+ */
+export function notImplemented(method: "enterWith" | "disable"): Error {
+  return new Error(`asyncLocalStorage.${method}() is not implemented`);
+}
 
 interface Store {
   getStore(): unknown;
@@ -67,15 +76,83 @@ export function requestBound<F extends (...args: any[]) => unknown>(fn: F, origi
 
 type Hooks = typeof import("node:async_hooks");
 
+/** The classes `requestBoundAsyncHooks` gives for `node:async_hooks`. */
+interface BoundClasses {
+  AsyncLocalStorage: Hooks["AsyncLocalStorage"];
+  AsyncResource: Hooks["AsyncResource"];
+}
+
+/** What `workerAsyncHooks` gives for `node:async_hooks`. */
+export interface WorkerAsyncHooks extends BoundClasses {
+  /**
+   * The module's exports with those classes: its default export, and what
+   * `process.getBuiltinModule("node:async_hooks")` gives, as on workerd.
+   */
+  module: Record<string, unknown>;
+}
+
+/**
+ * By Node's class, then by flag: the module's importers and `getBuiltinModule` share them, kept
+ * on the realm, which a bundle's copy of this module shares.
+ */
+const MADE = Symbol.for("cellb.workerAsyncHooks");
+const realm = globalThis as Record<symbol, WeakMap<object, Map<boolean, WorkerAsyncHooks>>>;
+realm[MADE] ??= new WeakMap();
+const made = realm[MADE];
+
+/**
+ * Node's `node:async_hooks` as workerd's for Worker code: its `AsyncLocalStorage` with workerd's
+ * methods (`enterWith()` and `disable()` throw, `exit()` is `run(undefined)`), and with
+ * `bindToRequest` (bind_asynclocalstorage_snapshot_to_request) its binding, `AsyncResource`
+ * too; subclassed, so instances of the real classes still. The same for one Node module (its
+ * namespace or its exports) and flag.
+ */
+export function workerAsyncHooks(hooks: Hooks, bindToRequest: boolean): WorkerAsyncHooks {
+  let byFlag = made.get(hooks.AsyncLocalStorage);
+  if (!byFlag) {
+    byFlag = new Map();
+    made.set(hooks.AsyncLocalStorage, byFlag);
+  }
+  const known = byFlag.get(bindToRequest);
+  if (known) return known;
+  const classes = bindToRequest ? requestBoundAsyncHooks(hooks) : workerdMethods(hooks);
+  const exports = (hooks as { default?: object }).default ?? hooks;
+  const own = { ...classes, module: { ...exports, ...classes } };
+  byFlag.set(bindToRequest, own);
+  return own;
+}
+
+/** Node's AsyncLocalStorage with workerd's methods (async-hooks.h, async-hooks.c++). */
+function withWorkerdMethods(Base: Hooks["AsyncLocalStorage"]): Hooks["AsyncLocalStorage"] {
+  class AsyncLocalStorage<T> extends Base<T> {
+    override enterWith(_store: T): never {
+      throw notImplemented("enterWith");
+    }
+
+    override disable(): never {
+      throw notImplemented("disable");
+    }
+
+    // workerd's: a run with no store (Node's own calls disable()).
+    override exit<R, TArgs extends unknown[]>(callback: (...args: TArgs) => R, ...args: TArgs): R {
+      return this.run(undefined as T, callback, ...args);
+    }
+  }
+  return AsyncLocalStorage as unknown as Hooks["AsyncLocalStorage"];
+}
+
+function workerdMethods(hooks: Hooks): BoundClasses {
+  const AsyncLocalStorage = withWorkerdMethods(hooks.AsyncLocalStorage);
+  Object.defineProperty(AsyncLocalStorage, "name", { value: "AsyncLocalStorage" });
+  return { AsyncLocalStorage, AsyncResource: hooks.AsyncResource };
+}
+
 /**
  * Node's `node:async_hooks` with workerd's binding: its `AsyncLocalStorage` and `AsyncResource`
  * subclassed (instances of the real classes still), the rest as it is.
  */
-export function requestBoundAsyncHooks(hooks: Hooks): {
-  AsyncLocalStorage: Hooks["AsyncLocalStorage"];
-  AsyncResource: Hooks["AsyncResource"];
-} {
-  const BaseStorage = hooks.AsyncLocalStorage;
+export function requestBoundAsyncHooks(hooks: Hooks): BoundClasses {
+  const BaseStorage = withWorkerdMethods(hooks.AsyncLocalStorage);
   const BaseResource = hooks.AsyncResource;
   const stores = new TrackedStores();
   class AsyncLocalStorage<T> extends BaseStorage<T> {

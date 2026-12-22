@@ -31,6 +31,36 @@ function make() {
   return m;
 }
 
+/** What an AsyncLocalStorage's methods do, workerd's not those of Node (statewalker/cellb.dev#596). */
+async function methods() {
+  const a = new AsyncLocalStorage();
+  const t = (f) => {
+    try {
+      return `ok ${String(f())}`;
+    } catch (e) {
+      return `${e?.constructor?.name}: ${e?.message}`;
+    }
+  };
+  return {
+    enterWith: t(() => a.enterWith(1)),
+    enterWithIn: a.run(2, () => [t(() => a.enterWith(3)), String(a.getStore())]),
+    afterEnterWith: String(a.getStore()),
+    disable: t(() => a.disable()),
+    disableIn: a.run(4, () => [t(() => a.disable()), String(a.getStore())]),
+    exit: a.run(5, () => t(() => a.exit((x) => `${String(a.getStore())} ${x}`, "arg"))),
+    exitAwaits: await a.run(6, () =>
+      a.exit(async () => {
+        await null;
+        return String(a.getStore());
+      }),
+    ),
+    afterExit: a.run(7, () => {
+      a.exit(() => {});
+      return String(a.getStore());
+    }),
+  };
+}
+
 /** Each function called: its result, or the error it threw. */
 function call(m) {
   const out = {};
@@ -109,6 +139,16 @@ export default {
       return Response.json(late ?? null);
     }
     if (url.pathname === "/use") return Response.json(call(made));
+    if (url.pathname === "/methods") return Response.json(await methods());
+    // nodejs_compat's process.getBuiltinModule() gives the module imported (#596, #597).
+    if (url.pathname === "/builtin") {
+      if (typeof process === "undefined") return Response.json(null);
+      const b = process.getBuiltinModule("node:async_hooks");
+      return Response.json({
+        same: b.AsyncLocalStorage === AsyncLocalStorage && b.AsyncResource === AsyncResource,
+        bare: process.getBuiltinModule("async_hooks") === b,
+      });
+    }
     if (url.pathname === "/top") return Response.json(call(top));
     if (url.pathname === "/use-object")
       return Response.json(call(objects[url.searchParams.get("id")]));

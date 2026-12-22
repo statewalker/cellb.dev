@@ -133,6 +133,8 @@ const SITE_WITH_RESOLVERS =
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
+const BROWSER_NO_GET_BUILTIN_MODULE =
+  "In a browser, nodejs_compat's `process` has no `getBuiltinModule()` (docs/gaps.md)";
 const BROWSER_NO_NODE_TIMERS =
   "In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md)";
 
@@ -531,6 +533,21 @@ export const scenarios: Record<string, Scenario> = {
   // a function AsyncLocalStorage binds in one request throws in another, or runs anywhere.
   "als-snapshot": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
   "als-snapshot-early": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
+  // An AsyncLocalStorage's `enterWith()` and `disable()` throw, its `exit()` is `run(undefined)`:
+  // workerd's, under nodejs_compat and under `nodejs_als` alone (statewalker/cellb.dev#596).
+  "als-methods": { project: "als-snapshot", steps: [{ path: "/methods" }], judge: "workerd-serve" },
+  // …and `process.getBuiltinModule("node:async_hooks")` is the module imported, its classes too.
+  "als-builtin-module": {
+    project: "als-snapshot",
+    steps: [{ path: "/builtin" }],
+    judge: "workerd-serve",
+    browserGap: BROWSER_NO_GET_BUILTIN_MODULE,
+  },
+  "als-methods-early": {
+    project: "als-snapshot-early",
+    steps: [{ path: "/methods" }],
+    judge: "workerd-serve",
+  },
   // Code a Worker Loader loads gets the Node.js modules of its own flags: node:async_hooks under
   // `nodejs_als` alone, every one under `nodejs_compat` (statewalker/cellb.dev#595).
   "loader-node-modules": {
