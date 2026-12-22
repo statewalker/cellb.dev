@@ -154,9 +154,53 @@ async function sent(ctx, input, init) {
   }
 }
 
+/** What `f()` gives (awaited), or why not. */
+async function settle(f) {
+  try {
+    return await f();
+  } catch (e) {
+    return `${e.name}: ${e.message}`;
+  }
+}
+
+/** A stream holding `chunks`, all at once (as a stream that has them already). */
+const chunked = (chunks) =>
+  new ReadableStream({
+    start(c) {
+      for (const chunk of chunks) c.enqueue(chunk);
+      c.close();
+    },
+  });
+
+/** A stream giving `chunks` one by one, each a moment after it is asked for. */
+const later = (chunks) => {
+  let i = 0;
+  return new ReadableStream({
+    async pull(c) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (i < chunks.length) c.enqueue(chunks[i++]);
+      else c.close();
+    },
+  });
+};
+
+/** The values of body streams (statewalker/cellb.dev#589). */
+const CHUNKS = {
+  bytes: () => [u8("ab"), u8("cd")],
+  strings: () => [u8("ab"), "c\ud800d"],
+  buffers: () => [u8("ab"), new Uint16Array([0x6463]).buffer, new DataView(u8("ef").buffer), new Int8Array([0x67])],
+  shared: () => [u8("ab"), new Uint8Array(new SharedArrayBuffer(2))],
+  emptyString: () => ["", u8("x")],
+  numberFirst: () => [5, u8("cd")],
+  numberMid: () => [u8("ab"), 5, u8("cd")],
+  objectMid: () => [u8("ab"), { a: 1 }],
+  nullMid: () => [u8("ab"), null],
+};
+
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
     switch (pathname) {
       case "/echo":
         return Response.json({
@@ -319,6 +363,122 @@ export default {
         });
       case "/text-answer":
         return new Response("a\ud800b");
+      case "/chunks-answer":
+        return new Response(chunked(CHUNKS[url.searchParams.get("k")]()));
+      case "/chunks-later-answer":
+        return new Response(later([u8("ab"), 5, u8("cd")]));
+      case "/chunks": {
+        // The values of a body's stream (statewalker/cellb.dev#589): workerd's Body reads an
+        // ArrayBuffer or a view of one as its bytes and refuses anything else; sent (a Fetcher's
+        // request or answer), a string is its UTF-8, and a value neither bytes nor text fails the
+        // body if the stream held it already, and is skipped if it came while the pump waited.
+        const out = {};
+        for (const [name, chunks] of Object.entries(CHUNKS)) {
+          out[name] = {
+            text: await text(() => new Response(chunked(chunks()))),
+            request: await settle(async () =>
+              hex(await new Request(URL_, { method: "POST", body: chunked(chunks()) }).arrayBuffer()),
+            ),
+            iterable: await text(() => new Response(chunks())),
+            sent: await settle(async () =>
+              (
+                await ctx.exports.default.fetch("http://x/echo-bytes", {
+                  method: "POST",
+                  body: chunked(chunks()),
+                })
+              ).json(),
+            ),
+            answer: await settle(async () =>
+              hex(await (await ctx.exports.default.fetch(`http://x/chunks-answer?k=${name}`)).arrayBuffer()),
+            ),
+          };
+        }
+        const readAll = async (stream) => {
+          const reader = stream.getReader();
+          const got = [];
+          try {
+            for (;;) {
+              const r = await reader.read();
+              if (r.done) return [...got, "done"];
+              got.push(hex(r.value));
+            }
+          } catch (e) {
+            return [...got, `${e.name}: ${e.message}`];
+          }
+        };
+        out.later = {
+          sent: await settle(async () =>
+            (
+              await ctx.exports.default.fetch("http://x/echo-chunks", {
+                method: "POST",
+                body: later([u8("ab"), 5, u8("cd")]),
+              })
+            ).json(),
+          ),
+          sentString: await settle(async () =>
+            (
+              await ctx.exports.default.fetch("http://x/echo-chunks", {
+                method: "POST",
+                body: later([u8("ab"), "s", u8("cd")]),
+              })
+            ).json(),
+          ),
+          answer: await settle(async () =>
+            readAll((await ctx.exports.default.fetch("http://x/chunks-later-answer")).body),
+          ),
+        };
+        const strings = () => chunked(["s", 5]);
+        const res = new Response(strings());
+        const reader = res.body.getReader();
+        out.reader = [typeof (await reader.read()).value, typeof (await reader.read()).value, res.bodyUsed];
+        const failed = new Response(strings());
+        out.usedAfterFailure = [await text(() => failed), failed.bodyUsed];
+        const cancelled = [];
+        await text(
+          () =>
+            new Response(
+              new ReadableStream({
+                start(c) {
+                  c.enqueue("s");
+                },
+                cancel(reason) {
+                  cancelled.push(`${reason?.name}: ${reason?.message}`);
+                },
+              }),
+            ),
+        );
+        out.cancelled = cancelled;
+        const buffer = () => chunked([new Uint16Array([0x6261]).buffer]);
+        const cloned = new Response(buffer());
+        out.cloned = [await text(() => cloned.clone()), await text(() => cloned)];
+        const original = new Request(URL_, { method: "POST", body: chunked([new DataView(u8("hi").buffer)]) });
+        out.copied = await text(() => new Request(original));
+        const asInit = new Request(URL_, { method: "PUT", body: buffer() });
+        out.asInit = await text(() => new Request("http://y/", asInit));
+        out.json = await settle(() => new Response(chunked([u8("[1"), new Uint8Array([0x5d]).buffer])).json());
+        out.formData = await settle(async () => [
+          ...(await new Response(chunked([u8("a=1").buffer]), {
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+          }).formData()),
+        ]);
+        out.bytesRead = await settle(async () => hex(await new Response(chunked([new Int8Array([0x41])])).bytes()));
+        out.blobSize = await settle(async () => (await new Response(chunked([new Int8Array([0x41])])).blob()).size);
+        return Response.json(out);
+      }
+      case "/echo-chunks": {
+        // What a Fetcher's request body gave, read value by value.
+        const reader = request.body.getReader();
+        const got = [];
+        try {
+          for (;;) {
+            const r = await reader.read();
+            if (r.done) return Response.json([...got, "done"]);
+            got.push(hex(r.value));
+          }
+        } catch (e) {
+          return Response.json([...got, `${e.name}: ${e.message}`]);
+        }
+      }
       case "/text-bytes": {
         // A text body with a lone surrogate (statewalker/cellb.dev#568): workerd's Body holds its
         // bytes as jsg converts a string, the surrogate as its own three bytes (WTF-8).

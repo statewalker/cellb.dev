@@ -910,6 +910,13 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/encoding" }, { path: "/limits" }],
     judge: "workerd-serve",
   },
+  // A body's stream put as workerd's pump reads it: a string as its UTF-8, a value neither bytes
+  // nor text failing the put (statewalker/cellb.dev#589).
+  "cache-api-chunks": {
+    project: "cache-api",
+    steps: [{ path: "/chunks" }],
+    judge: "workerd-serve",
+  },
   // A text body with a lone surrogate is stored as its WTF-8 (statewalker/cellb.dev#568).
   "cache-api-text-bytes": {
     project: "cache-api",
@@ -1051,6 +1058,17 @@ export const scenarios: Record<string, Scenario> = {
   "request-text-bytes": {
     project: "request-flags",
     steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
+  // The values of a body's stream as workerd takes them: read by the Body methods as bytes if they
+  // are buffers, refused otherwise; sent through a Fetcher and on the wire, a string as its UTF-8,
+  // a value neither bytes nor text failing the body (statewalker/cellb.dev#589).
+  "request-chunks": {
+    project: "request-flags",
+    steps: [
+      { path: "/chunks" },
+      ...["strings", "buffers", "shared"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
+    ],
     judge: "workerd-serve",
   },
   // A Request's `signal` is the one it was given, which copies and clones keep; an incoming

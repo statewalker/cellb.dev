@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**143 of 147** scenarios `workerd serve` records get the same answers from CellB.
+**145 of 149** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 57 | 54 | 52 | 2 | 3 |
+| Workers (stateless handlers) | 59 | 56 | 54 | 2 | 3 |
 
 ## By scenario
 
@@ -182,6 +182,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `cache-api` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-expiry` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-encoding` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-chunks` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-text-bytes` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-gzip-empty` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-brotli` | alike | workerd serve; Chromium: Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md) |
@@ -205,6 +206,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `request-bodies-early-on` | alike | workerd serve |
 | Workers (stateless handlers) | `request-cf` | alike | workerd serve |
 | Workers (stateless handlers) | `request-text-bytes` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks` | alike | workerd serve |
 | Workers (stateless handlers) | `request-signals` | alike | workerd serve |
 | Workers (stateless handlers) | `request-signals-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-dated` | alike | workerd serve |

@@ -409,12 +409,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In a project dated before 2024-11-11 (without `cache_option_enabled`), a request Worker code
     makes declares no `cache`, as on workerd, but one it receives (its fetch handler's, a Durable
     Object's) has the getter, giving `undefined`: `"cache" in request` is true.
-  - A body's values are read as the host reads a stream's chunks, whatever the date: from an
-    iterable (`fetch_iterable_type_support`) or a stream, an ArrayBuffer or a typed array other
-    than a Uint8Array (a DataView too), which workerd reads as its bytes, is refused by the
-    host's reader (Node: `TypeError: Received non-Uint8Array chunk`); a string is refused in the
-    host's words where workerd, reading the body, says `TypeError: This ReadableStream did not
-    return bytes.`, and, sending it, sends the string's UTF-8.
+  - A body's stream sent into a Worker Loader's isolate (a request the loader's code makes of
+    the loaded Worker) crosses its port through a pump of its own: a buffer goes as its bytes
+    and a string as its UTF-8, as workerd sends them, but a value neither bytes nor text goes as
+    bytes of its own (a number n as n zero bytes, another value as none), where workerd's pump
+    fails the body or skips the value. Elsewhere a body's values are read and sent as workerd
+    does ([cellb.dev#589](https://github.com/statewalker/cellb.dev/issues/589); the scenarios
+    `request-chunks` and `cache-api-chunks`).
   - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
     one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
     A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.
