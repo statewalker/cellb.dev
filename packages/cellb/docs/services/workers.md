@@ -45,6 +45,9 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
   is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
   connection (before the head if it failed first); a body whose client goes away is cancelled.
+  A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
+  unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
+  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)).
   A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
   chose, or none) among them, where CellB used to pick the first the client offered.
   A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,

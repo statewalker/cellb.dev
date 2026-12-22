@@ -15,13 +15,15 @@
 //     connection ends; a body that fails drops the connection, before the head if it failed first;
 //   - a WebSocket upgrade the Worker refuses gets its answer as any other, on a connection that
 //     goes on serving, and any other upgrade is a plain request (statewalker/cellb.dev#546);
-//   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545).
+//   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545);
+//   - a body goes encoded as its Content-Encoding says (statewalker/cellb.dev#544).
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { WebSocket } from "ws";
@@ -273,6 +275,29 @@ async function route(url, req, env) {
       server.addEventListener("close", (e) => server.close(e.code, e.reason));
       return new Response(null, { status: 101, webSocket: client });
     }
+    // Bodies their Content-Encoding encodes (statewalker/cellb.dev#544).
+    case "/gz":
+    case "/br":
+    case "/gz-upper":
+    case "/gz-empty":
+      return new Response(url.pathname === "/gz-empty" ? "" : "hello, encoded\\n", {
+        headers: {
+          "content-encoding": { "/gz": "gzip", "/br": "br", "/gz-upper": "GZIP", "/gz-empty": "gzip" }[
+            url.pathname
+          ],
+          "content-type": "text/plain",
+        },
+      });
+    case "/gz-null":
+      return new Response(null, { headers: { "content-encoding": "gzip" } });
+    case "/gz-stream":
+      return new Response(streamed("hello, streamed\\n"), { headers: { "content-encoding": "gzip" } });
+    case "/gz-manual": {
+      const gzipped = await new Response(
+        new Blob(["hello, manual\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
+      ).arrayBuffer();
+      return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+    }
     case "/ws-headers": {
       // A 101 with the subprotocol the Worker chose and headers of its own.
       const [client, server] = Object.values(new WebSocketPair());
@@ -418,9 +443,15 @@ async function startWorkerd(): Promise<{
 let origin: Server;
 let outside = "";
 beforeAll(async () => {
-  origin = createServer((_req, res) => {
+  origin = createServer((req, res) => {
     res.sendDate = false;
     res.setHeader("date", "Tue, 02 Jan 2024 00:00:00 GMT");
+    if (req.url === "/gzip") {
+      // An answer the origin sent gzipped, with its length (statewalker/cellb.dev#544).
+      const gzipped = gzipSync("from outside, gzipped\n");
+      res.writeHead(200, { "content-encoding": "gzip", "content-length": gzipped.length });
+      return res.end(gzipped);
+    }
     res.end("from outside\n");
   });
   await new Promise<void>((r) => origin.listen(0, "127.0.0.1", r));
@@ -1118,6 +1149,155 @@ describe("P536 a leaving node", () => {
       await node.close();
     }
   }, 60_000);
+});
+
+describe("P544 a body goes encoded as its Content-Encoding says, as workerd serve's encodeBody", () => {
+  // workerd's Response::send: `getContentEncoding` (exactly `gzip`, or `br` under
+  // `brotli_content_encoding`, unless the Response was made with `encodeBody: "manual"`) encodes
+  // the body on the way out, its length then unknown (`tryGetLength(encoding)`).
+  const decoded = (a: Answer) => {
+    const bytes = Buffer.from(a.body, "latin1");
+    const encoding = a.headers.find((h) => h.startsWith("content-encoding: "))?.slice(18);
+    if (!bytes.length || (encoding !== "gzip" && encoding !== "br")) return a.body;
+    try {
+      return (encoding === "gzip" ? gunzipSync(bytes) : brotliDecompressSync(bytes)).toString();
+    } catch {
+      return `undecodable ${encoding} (${bytes.length} bytes)`;
+    }
+  };
+  const summary = (a: Answer) => ({
+    status: a.status,
+    framing: a.framing,
+    headers: a.headers.filter((h) => !h.startsWith("date: ")),
+    body: decoded(a),
+  });
+  const plain = "content-type: text/plain";
+  const chunked = "transfer-encoding: chunked";
+  const cases: [string, Sent, ReturnType<typeof summary>][] = [
+    [
+      "gzip, a Worker's text",
+      ["GET", "/gz"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "br, a Worker's text",
+      ["GET", "/br"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: br", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "GZIP (not exactly gzip) is sent as it is",
+      ["GET", "/gz-upper"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: GZIP", "content-length: 15", plain],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "gzip, an empty body",
+      ["GET", "/gz-empty"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "",
+      },
+    ],
+    [
+      "gzip, no body",
+      ["GET", "/gz-null"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 0"],
+        body: "",
+      },
+    ],
+    [
+      "gzip, a stream",
+      ["GET", "/gz-stream"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", chunked],
+        body: "hello, streamed\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual",
+      ["GET", "/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, manual\n",
+      },
+    ],
+    [
+      "gzip, HEAD",
+      ["HEAD", "/gz"],
+      { status: "200 OK", framing: "none", headers: ["content-encoding: gzip", plain], body: "" },
+    ],
+  ];
+  // A fetched answer the origin sent gzipped: workerd sends its bytes as they came, with their
+  // length. Node's fetch() always decodes, and gives no way to the bytes it received: CellB
+  // encodes the decoded body again, its length unknown (chunked).
+  const fetched = (judge: boolean): ReturnType<typeof summary> => ({
+    status: "200 OK",
+    framing: judge ? "length" : "chunked",
+    headers: ["content-encoding: gzip", judge ? "content-length: 42" : chunked],
+    body: "from outside, gzipped\n",
+  });
+  const targets: [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", true, startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          false,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+              network: PRIVATE_NETWORK,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  describe.each(targets)("%s", (_, judge, start) => {
+    let target: Awaited<ReturnType<typeof start>>;
+    beforeAll(async () => {
+      target = await start();
+    }, 60_000);
+    afterAll(() => target?.close());
+    it.each(cases)("%s", async (_name, sent, want) => {
+      const got = await exchange(target.port, [sent]);
+      expect(got.answers.map(summary)).toEqual([want]);
+    });
+    it("gzip, a fetched answer the origin sent gzipped", async () => {
+      const got = await exchange(target.port, [
+        ["GET", `/through?t=${encodeURIComponent(`${outside}gzip`)}`],
+      ]);
+      expect(got.answers.map(summary)).toEqual([fetched(judge)]);
+    });
+  });
 });
 
 describe("P546 a Worker's 101, as workerd serve writes it", () => {
