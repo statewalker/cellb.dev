@@ -113,16 +113,84 @@ const judgeOf = (s: Scenario) =>
       ? `workerd (Miniflare)${s.knownGap ? `; differs: ${cell(s.knownGap)}` : ""}`
       : `celld 0.6.3, as workerd cannot run it: ${cell(s.celldOnly ?? "no reason given")}`;
 
-export function renderMatrix(): string {
-  const names = Object.keys(scenarios);
+/** Scenarios by judge: what the matrix counts, and the site's pages state (verdictOf). */
+export interface ScenarioCounts {
+  scenarios: number;
+  /** Recorded by `workerd serve`. */
+  recorded: number;
+  /** Of those, the ones CellB gives the same answers (not pinned in workerd-serve-differs.ts). */
+  alike: number;
+  /** Not recordable by `workerd serve`, judged by the same workerd through Miniflare. */
+  miniflare: number;
+  /** Of those, the ones CellB passes (no known gap). */
+  miniflareAlike: number;
+  /** Judged by celld 0.6.3, as workerd cannot run them. */
+  celld: number;
+}
+
+function countsOf(list: string[]): ScenarioCounts {
+  const viaMiniflare = list.filter((n) => !recorded(n) && scenarios[n].judge === "workerd");
+  const rec = list.filter(recorded);
+  return {
+    scenarios: list.length,
+    recorded: rec.length,
+    alike: rec.filter((n) => !differs[n]).length,
+    miniflare: viaMiniflare.length,
+    miniflareAlike: viaMiniflare.filter((n) => !scenarios[n].knownGap).length,
+    celld: list.filter((n) => !scenarios[n].judge).length,
+  };
+}
+
+/** The scenarios of each feature, in the page's order (features without one left out). */
+function scenariosByFeature(): Map<string, string[]> {
   const byFeature = new Map<string, string[]>();
   for (const [feature] of FEATURES) byFeature.set(feature, []);
-  for (const name of names) byFeature.get(featureOf(name))?.push(name);
+  for (const name of Object.keys(scenarios)) byFeature.get(featureOf(name))?.push(name);
+  for (const [feature, list] of byFeature) if (!list.length) byFeature.delete(feature);
+  return byFeature;
+}
 
-  const rec = names.filter(recorded);
-  const alike = rec.filter((n) => !differs[n]);
-  const miniflare = names.filter((n) => !recorded(n) && scenarios[n].judge === "workerd");
-  const celld = names.filter((n) => !scenarios[n].judge);
+/**
+ * The numbers the site's pages state (site/content/index.md, site/content/compatibility/index.md;
+ * test/site-numbers.test.ts checks them): the corpus's counts, its known gaps, workerd's flags
+ * and those CellB honours, and each feature's counts.
+ */
+export function matrixCounts(): ScenarioCounts & {
+  knownGaps: string[];
+  flags: number;
+  flagsHonoured: number;
+  features: Map<string, ScenarioCounts>;
+} {
+  const names = Object.keys(scenarios);
+  const flags = parseCompatFlags();
+  return {
+    ...countsOf(names),
+    knownGaps: names.filter((n) => scenarios[n].knownGap),
+    flags: flags.length,
+    flagsHonoured: flags.filter((f) => STATUS[f.enable]?.status === "honoured").length,
+    features: new Map([...scenariosByFeature()].map(([f, list]) => [f, countsOf(list)])),
+  };
+}
+
+/**
+ * A feature's counts in words, as the site's table gives them in its "CellB vs workerd" column:
+ * `43 of 44 alike; 1 of 1 alike through Miniflare`.
+ */
+export function verdictOf(c: ScenarioCounts): string {
+  const parts: string[] = [];
+  if (c.recorded) parts.push(`${c.alike} of ${c.recorded} alike`);
+  if (c.miniflare) parts.push(`${c.miniflareAlike} of ${c.miniflare} alike through Miniflare`);
+  if (c.celld)
+    parts.push(
+      `${c.celld} judged by celld 0.6.3, as workerd cannot run ${c.celld === 1 ? "it" : "them"}`,
+    );
+  return parts.join("; ");
+}
+
+export function renderMatrix(): string {
+  const names = Object.keys(scenarios);
+  const byFeature = scenariosByFeature();
+  const all = countsOf(names);
   const lines: string[] = [
     "# Compatibility matrix: CellB and `workerd serve`",
     "",
@@ -134,12 +202,12 @@ export function renderMatrix(): string {
     "`test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in",
     "Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).",
     "",
-    `**${alike.length} of ${rec.length}** scenarios \`workerd serve\` records get the same answers from CellB.`,
-    `${names.length - rec.length} more cannot be recorded by \`workerd serve\` (it refuses a field of their`,
+    `**${all.alike} of ${all.recorded}** scenarios \`workerd serve\` records get the same answers from CellB.`,
+    `${all.scenarios - all.recorded} more cannot be recorded by \`workerd serve\` (it refuses a field of their`,
     "`wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).",
-    `Of those, ${miniflare.length} are recorded by the same workerd through Miniflare (\`golden-workerd/\`,`,
+    `Of those, ${all.miniflare} are recorded by the same workerd through Miniflare (\`golden-workerd/\`,`,
     "`conformance/record-workerd.ts`), which judges them, and",
-    `${celld.length} ${celld.length === 1 ? "is" : "are"} still judged by celld 0.6.3's recording, as workerd cannot run ${celld.length === 1 ? "it" : "them"} at all.`,
+    `${all.celld} ${all.celld === 1 ? "is" : "are"} still judged by celld 0.6.3's recording, as workerd cannot run ${all.celld === 1 ? "it" : "them"} at all.`,
     "",
     "## By feature",
     "",
@@ -147,11 +215,9 @@ export function renderMatrix(): string {
     "|---|---|---|---|---|---|",
   ];
   for (const [feature, list] of byFeature) {
-    if (!list.length) continue;
-    const r = list.filter(recorded);
-    const a = r.filter((n) => !differs[n]);
+    const c = countsOf(list);
     lines.push(
-      `| ${feature} | ${list.length} | ${r.length} | ${a.length} | ${r.length - a.length} | ${list.length - r.length} |`,
+      `| ${feature} | ${c.scenarios} | ${c.recorded} | ${c.alike} | ${c.recorded - c.alike} | ${c.scenarios - c.recorded} |`,
     );
   }
   lines.push(
