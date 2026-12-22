@@ -1,10 +1,10 @@
+import { PERFORMANCE_CLASS_NAMES } from "./workers-global-names.js";
 import {
   compatibilityFlagOn,
   socketFlagsOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
-import { PERFORMANCE_CLASS_NAMES } from "./workers-global-names.js";
 
 /**
  * What a project's compatibility flags make of the globals its Worker code sees, besides those
