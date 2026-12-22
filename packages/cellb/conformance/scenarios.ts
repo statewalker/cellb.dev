@@ -974,6 +974,19 @@ export const scenarios: Record<string, Scenario> = {
     ].map((query) => ({ path: `/loader-classes?${query}` })),
     judge: "workerd",
   },
+  // The Fetchers a loaded Worker is given, and its own `ctx.exports`, called under its own date
+  // and flags, which differ from its loader's (2026-01-01): workerd's caller isolate builds the
+  // request and follows its redirects (statewalker/cellb.dev#609). An error its loader's
+  // entrypoint throws keeps its class.
+  "loader-fetcher-flags": {
+    project: "fetcher-redirects-services",
+    steps: [
+      "date=2026-01-01&rpc&own",
+      "date=2026-01-01&flag=fetch_redirect_error&flag=retain_authorization_on_cross_origin_redirect&rpc&own",
+      "date=2024-01-01&flag=enable_ctx_exports&own",
+    ].map((query) => ({ path: `/loader-fetchers?${query}` })),
+    judge: "workerd",
+  },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
     steps: [

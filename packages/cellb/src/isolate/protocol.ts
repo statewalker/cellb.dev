@@ -12,6 +12,13 @@ import {
   structuredCodec,
 } from "@statewalker/webrun-rpc";
 import {
+  domExceptionOf,
+  ERROR_KINDS,
+  fromEnhancedParts,
+  isDomException,
+  isNativeError,
+} from "../core/error-serialization.js";
+import {
   type ClassHandle,
   cross,
   isClassHandle,
@@ -43,6 +50,7 @@ import {
   presentRequest,
   presentResponse,
   presentSentResponse,
+  type RedirectPolicy,
   redirectModeOf,
   withManualEncoding,
   withRedirectMode,
@@ -97,6 +105,16 @@ type Fetch = (target: FetchTarget, req: Request) => Promise<Response>;
 export type Call = <T = unknown>(msg: object) => Promise<T>;
 type Handle = (msg: any) => Promise<unknown>;
 
+/** What the host's end of an isolate's port knows of the code the isolate runs. */
+export interface HostPortOptions {
+  /**
+   * The loaded code's request policy (its date and flags): a Fetcher of the host's it calls
+   * builds the request and follows its redirects under it, as workerd's Fetcher does in the
+   * calling isolate (statewalker/cellb.dev#609).
+   */
+  readonly requests?: RedirectPolicy;
+}
+
 /**
  * The host's end of an isolate's port: one webrun-rpc multiplexer over it, a calls port on
  * which each side calls the other (`callPort`/`listenPort`, no timeout: a call lasts as long
@@ -107,6 +125,7 @@ export async function hostPort(
   port: PortLike,
   handle: Handle,
   outbound?: (req: Request) => Promise<Response>,
+  options: HostPortOptions = {},
 ): Promise<{ call: Call; fetch: Fetch; close(reason: unknown): Promise<void> }> {
   const bodies = new Bodies();
   const mux = multiplexPort(messageTarget(port), {
@@ -123,7 +142,10 @@ export async function hostPort(
       return true;
     },
   });
-  const call = callsOver(await mux.openPort({ kind: "calls" }), handle, mux, bodies);
+  const call = callsOver(await mux.openPort({ kind: "calls" }), handle, mux, bodies, {
+    keepsStacks: true,
+    caller: options.requests,
+  });
   const fetch: Fetch = (target, req) =>
     isUpgrade(req)
       ? upgradeOver(mux, { kind: "upgrade", target }, req)
@@ -168,7 +190,7 @@ export function isolatePort(
         return true;
       }
       if (m?.kind !== "calls" || calls) return false;
-      calls = callsOver(p, handle, mux, bodies);
+      calls = callsOver(p, handle, mux, bodies, { keepsStacks: false });
       return true;
     },
   });
@@ -705,9 +727,18 @@ const HELD = Symbol.for("cellb.class-held");
  * passed (by id, and how many ids hold each); the other side calls them through stubs. A
  * stub's `Symbol.dispose` (or its garbage collection) releases its id; the last release of a
  * value runs the value's own `Symbol.dispose`, as workerd does for an `RpcTarget`. A call
- * returns an RpcPromise: calls on it go to the other side at once, naming its answer.
+ * returns an RpcPromise: calls on it go to the other side at once, naming its answer. What a
+ * call throws reaches its caller of its kind (`thrownAcross`), with the other side's stack where
+ * `keepsStacks`; a Fetcher's `fetch` the other side calls reads `caller`, that side's request
+ * policy (`pipeTo`).
  */
-function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bodies): Call {
+function callsOver(
+  port: MessageTarget,
+  handle: Handle,
+  mux: PortMux,
+  bodies: Bodies,
+  sides: { keepsStacks: boolean; caller?: RedirectPolicy },
+): Call {
   const values = new Map<number, any>();
   const answers = new Map<number, unknown>();
   let lastAnswer = 0;
@@ -826,10 +857,10 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
   };
   const run = (m: any): unknown => {
     if (m.type !== "ref") return handle(m);
-    if (m.on !== undefined) return pipeTo(answers.get(m.on), m.path, m.args);
+    if (m.on !== undefined) return pipeTo(answers.get(m.on), m.path, m.args, sides.caller);
     const v = values.get(m.id);
     if (v === undefined) throw new Error("A stub was used after it was disposed.");
-    return pipeTo(v, m.path, m.args);
+    return pipeTo(v, m.path, m.args, sides.caller);
   };
   // The answer is kept as the message arrives: a pipelined call on it may arrive before it
   // settles.
@@ -853,18 +884,71 @@ function callsOver(port: MessageTarget, handle: Handle, mux: PortMux, bodies: Bo
     const m = decode(msg);
     return serve(m)
       .then((r) => encode(asFetchAnswer(m, r)))
-      .catch(throwOwn);
+      .catch(thrownAcross);
   });
   const call: Call = (msg) => {
     const answer = ++lastAnswer;
     const result = (async () =>
-      decode(await callPort(port, encode({ ...msg, answer }), { timeout: NO_TIMEOUT })))();
+      decode(
+        await callPort(port, encode({ ...msg, answer }), { timeout: NO_TIMEOUT }).catch((e) => {
+          throw caughtAcross(e, sides.keepsStacks);
+        }),
+      ))();
     // Calls on the answer sent before now are ahead of this release on the port.
     const done = () => send({ type: "release", answer });
     result.then(done, done);
     return rpcPromise(result, (path, args) => call({ type: "ref", on: answer, path, args }));
   };
   return call;
+}
+
+/** The key that marks what a served call threw as an error of a kind (`thrownAcross`). */
+const THROWN = "__cellsThrown";
+
+/**
+ * What crosses for what a served call threw: an error as webrun-rpc carries an object (its
+ * message, stack and own enumerable properties, so `code` and `remote` cross), with its name and
+ * whether it is a DOMException, so the caller makes it again of its kind (`caughtAcross`): a
+ * TypeError stays one. The error itself is left as it is; any other value crosses as it is.
+ */
+function thrownAcross(e: unknown): never {
+  if (isDomException(e) || isNativeError(e))
+    throw {
+      ...e,
+      message: e.message,
+      stack: e.stack,
+      name: e.name,
+      [THROWN]: isDomException(e) ? "DOMException" : "Error",
+    };
+  throw e;
+}
+
+/**
+ * The error a call's caller gets for what `thrownAcross` sent (webrun-rpc gives it as an `Error`
+ * holding those properties): of its kind again (an Error, a TypeError, a RangeError..., a
+ * DOMException), its name inherited unless it is no kind's, and its own properties. Its stack is
+ * the other side's where `keepStack` (the host sees where loaded code threw); else a fresh one,
+ * so loaded code never sees the host's frames and file paths. Anything else is as it came (a
+ * port's closing reason).
+ */
+function caughtAcross(e: unknown, keepStack: boolean): unknown {
+  const kind = (e as Record<string, unknown> | null)?.[THROWN];
+  if (kind !== "Error" && kind !== "DOMException") return e;
+  const { [THROWN]: _, message, stack, name, ...own } = e as Record<string, unknown>;
+  const text = typeof message === "string" ? message : String(message ?? "");
+  const props = Object.entries(own);
+  if (kind === "DOMException")
+    return domExceptionOf(String(name), text, keepStack ? { value: stack } : undefined, props);
+  const known = ERROR_KINDS.find((k) => k === name);
+  const out = fromEnhancedParts({ kind: known, name, message: text, props }, false);
+  if (keepStack)
+    Object.defineProperty(out, "stack", {
+      value: stack,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+  return out;
 }
 
 /** Errors cross with their own properties (so `code` does); `name` is inherited, so copy it. */

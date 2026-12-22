@@ -62,7 +62,12 @@ for (const name of Object.keys(scenarios)) {
 // Code a Worker Loader loads into the site's own realm (no isolate) reads its own date and flags
 // too (statewalker/cellb.dev#554): its `Request`, `Response` and `fetch()`, its `process`,
 // `Buffer` and `global`. (wd-worker-loader's `abortIsolate()` needs an isolate.)
-for (const name of ["loader-own-classes", "fetcher-encoded-loader", "wd-worker-loader-gc"])
+for (const name of [
+  "loader-own-classes",
+  "loader-fetcher-flags",
+  "fetcher-encoded-loader",
+  "wd-worker-loader-gc",
+])
   test(`${name}, its code loaded into the site's realm`, async ({ page }) => {
     const s = scenarios[name];
     test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);

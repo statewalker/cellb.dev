@@ -229,7 +229,8 @@ export function serveIsolate(
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
       scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
-      exports = ctxExports(module, env, {}, undefined, enhancedErrors);
+      // Its own Fetchers follow its own date and flags (statewalker/cellb.dev#609).
+      exports = ctxExports(module, env, {}, m.requests, enhancedErrors);
       scope.bind({ env, exports });
       return Object.fromEntries(Object.entries(module).map(([k, v]) => [k, typeof v]));
     }

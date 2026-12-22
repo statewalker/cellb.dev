@@ -1641,6 +1641,33 @@ export function crossingFetch(
 }
 
 /**
+ * On a Fetcher (a service binding's stub, `ctx.exports`' entrypoints, a Durable Object stub): its
+ * `fetch` as a caller holding other compatibility flags calls it, `fetcher[FETCH_UNDER](policy)`.
+ * workerd's Fetcher builds the request and follows its redirects in the isolate that calls it, so
+ * code a Worker Loader loads reads its own date and flags when it calls a Fetcher its loader gave
+ * it (statewalker/cellb.dev#609): through its isolate's port (isolate/protocol.ts), or, loaded
+ * into its loader's realm, through `fetcherUnder`.
+ */
+export const FETCH_UNDER: unique symbol = Symbol.for("cellb.fetchUnder") as never;
+
+/** What a Fetcher answers for `FETCH_UNDER` (no policy: a new project's). */
+export type FetchUnder = (policy?: RedirectPolicy) => typeof fetch;
+
+/**
+ * `value` as code holding `policy` reads it: a Fetcher whose `fetch` reads that policy, its other
+ * members its own; anything else as it is.
+ */
+export function fetcherUnder(value: unknown, policy: RedirectPolicy): unknown {
+  const under = (value as Record<symbol, unknown> | null | undefined)?.[FETCH_UNDER];
+  if (typeof under !== "function") return value;
+  const fetch = (under as FetchUnder)(policy);
+  return new Proxy(value as object, {
+    get: (target, prop, receiver) =>
+      prop === "fetch" ? fetch : Reflect.get(target, prop, receiver),
+  });
+}
+
+/**
  * The compatibility flags workerd's Request and its Fetchers read: how a redirect is followed, and
  * what a request takes and sends (statewalker/cellb.dev#274). Each defaults to a new project's.
  */

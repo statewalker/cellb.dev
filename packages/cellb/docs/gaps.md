@@ -431,11 +431,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
   date (`fetch_standard_url`).
-- **A Fetcher a Worker Loader's code is given follows redirects under its loader's flags.**
-  workerd follows a Fetcher's redirects under the calling isolate's compatibility date and flags
-  (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
-  passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
-  project's. CellB knows no calling project when a Fetcher is called.
+- **Code a Worker Loader loads into its loader's realm reads its own flags only in its `env`'s
+  Fetchers.** workerd's Fetcher builds the request and follows its redirects under the calling
+  isolate's compatibility date and flags (`fetch_redirect_error`,
+  `strip_authorization_on_cross_origin_redirect`, methods, `cache`). A loaded Worker in an isolate
+  of its own (`cellb serve`, a site, a browser host with an isolate script) does the same for
+  every Fetcher it calls. Loaded into its loader's realm (a host without `isolatedModules`, a
+  browser without an isolate script), only the Fetchers at the top of its `env` and its own
+  `ctx.exports` do: one a call returns it, or one inside an object of its `env`, follows its
+  loader's flags.
 - **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
   of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
   text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream

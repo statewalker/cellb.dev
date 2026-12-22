@@ -5,7 +5,13 @@ import {
   fetchSpanAttributes,
   withSpan,
 } from "../telemetry/tracer.js";
-import { fetchThrough, hostRequest, type RedirectPolicy } from "../ws/workers-fetch.js";
+import {
+  FETCH_UNDER,
+  type FetchUnder,
+  fetchThrough,
+  hostRequest,
+  type RedirectPolicy,
+} from "../ws/workers-fetch.js";
 import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { BrokenObjectError, type ObjectHost } from "./object-host.js";
@@ -309,30 +315,32 @@ function createStub(
   // [id, name], and two stubs of one object are deep-equal.
   Object.defineProperty(target, kEndpoint, { value: endpoint });
   Object.defineProperty(target, STUB, { value: true });
-  Object.defineProperty(target, "fetch", {
-    value(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-      // workerd's wording for a URL it cannot take (api/http.c++, api/global-scope.c++).
-      if (!(input instanceof Request)) {
-        const href = String(input);
-        if (!URL.canParse(href)) return Promise.reject(new TypeError(`Invalid URL: ${href}`));
-        const { protocol } = new URL(href);
-        if (protocol !== "http:" && protocol !== "https:")
-          return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
-      }
-      // workerd's Request: headers of any text (statewalker/cellb.dev#530), the WebSocket
-      // upgrade that browsers strip from new Request() (forbidden headers) carried over, and its
-      // `cf`. To the object as the host holds it (its own transport, another node's): the bytes,
-      // each redirect it answers followed as the request asks (statewalker/cellb.dev#532). The
-      // answer as workerd's caller reads it: the reason phrase it was sent with, the request's
-      // URL, immutable headers (statewalker/cellb.dev#274).
-      return fetchThrough(
-        input,
-        init,
-        (sent) => tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))),
-        redirects,
-      );
-    },
-  });
+  // Its `fetch` under the flags of the code that calls it (`redirects`, its holder's, or loaded
+  // code's own: statewalker/cellb.dev#609).
+  const fetchUnder: FetchUnder = (policy) => (input, init) => {
+    // workerd's wording for a URL it cannot take (api/http.c++, api/global-scope.c++).
+    if (!(input instanceof Request)) {
+      const href = String(input);
+      if (!URL.canParse(href)) return Promise.reject(new TypeError(`Invalid URL: ${href}`));
+      const { protocol } = new URL(href);
+      if (protocol !== "http:" && protocol !== "https:")
+        return Promise.reject(new TypeError(`Fetch API cannot load: ${new URL(href).href}`));
+    }
+    // workerd's Request: headers of any text (statewalker/cellb.dev#530), the WebSocket
+    // upgrade that browsers strip from new Request() (forbidden headers) carried over, and its
+    // `cf`. To the object as the host holds it (its own transport, another node's): the bytes,
+    // each redirect it answers followed as the request asks (statewalker/cellb.dev#532). The
+    // answer as workerd's caller reads it: the reason phrase it was sent with, the request's
+    // URL, immutable headers (statewalker/cellb.dev#274).
+    return fetchThrough(
+      input,
+      init,
+      (sent) => tracedFetch(id, sent, () => endpoint().fetch(hostRequest(sent))),
+      policy,
+    );
+  };
+  Object.defineProperty(target, FETCH_UNDER, { value: fetchUnder });
+  Object.defineProperty(target, "fetch", { value: fetchUnder(redirects) });
   const stub = new Proxy(target, {
     // workerd's RpcStub.prototype, by which capnweb passes the stub on (core/handles.ts).
     getPrototypeOf: () => getStubPrototype(),

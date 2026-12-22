@@ -199,6 +199,9 @@ export class Hop extends WorkerEntrypoint {
   fetch(req) {
     return far(req, "hop");
   }
+  fail() {
+    throw new RangeError("refused");
+  }
 }
 
 /**
@@ -226,6 +229,51 @@ const LOADED = `export default {
         manual: [manual.status, manual.url, manual.redirected, await manual.text()],
       };
     }
+    return Response.json(out);
+  },
+};`;
+
+/**
+ * A loaded Worker calling the Fetchers its loader gives it, and its own (`ctx.exports`): workerd's
+ * caller isolate builds the request and follows its redirects, so they read the loaded code's
+ * own date and flags (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`, the
+ * methods and cache modes a request takes), not its loader's (statewalker/cellb.dev#609). An
+ * error its loader's entrypoint throws keeps its class (`rpc`: dated before 2024-04-03, a Fetcher
+ * takes no RPC calls in workerd, while CellB's always do).
+ */
+const LOADED_FETCHERS = `import { WorkerEntrypoint } from "cloudflare:workers";
+const seen = ${seen};
+const far = ${far};
+const to = (status, location) =>
+  "http://x/to?status=" + status + "&to=" + encodeURIComponent(location);
+export class Own extends WorkerEntrypoint {
+  fetch(req) {
+    return far(req, "own");
+  }
+}
+export default {
+  async fetch(req, env, ctx) {
+    const q = new URL(req.url).searchParams;
+    const out = {};
+    const fetchers = [["hop", env.HOP], ["self", env.SELF]];
+    if (q.has("own")) fetchers.push(["own", ctx.exports.Own]);
+    for (const [name, binding] of fetchers) {
+      out[name] = {
+        error: await seen(binding.fetch(to(301, "/echo"), { redirect: "error" })),
+        crossOrigin: await seen(
+          binding.fetch(to(302, "http://other.example/echo"), {
+            headers: { authorization: "Bearer t" },
+          }),
+        ),
+        cache: await seen(binding.fetch("http://x/echo", { cache: "no-store" })),
+        patch: await seen(binding.fetch("http://x/echo", { method: "patch", body: "x" })),
+      };
+    }
+    if (q.has("rpc"))
+      out.rpc = await env.HOP.fail().then(
+        () => "no error",
+        (e) => [e?.constructor?.name, e?.name, e?.message, e?.remote ?? null],
+      );
     return Response.json(out);
   },
 };`;
@@ -310,6 +358,19 @@ export default {
         }))
           .getEntrypoint()
           .fetch("http://loaded/");
+      }
+      case "/loader-fetchers": {
+        const date = url.searchParams.get("date");
+        const flags = url.searchParams.getAll("flag");
+        return env.LOADER.get(`fetchers-${date}-${flags.join(",")}`, () => ({
+          compatibilityDate: date,
+          compatibilityFlags: flags,
+          mainModule: "loaded.js",
+          modules: { "loaded.js": LOADED_FETCHERS },
+          env: { HOP: env.HOP, SELF: env.SELF },
+        }))
+          .getEntrypoint()
+          .fetch(`http://loaded/${url.search}`);
       }
       case "/run": {
         const binding = { self: env.SELF, hop: env.HOP }[url.searchParams.get("via")];

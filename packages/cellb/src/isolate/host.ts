@@ -1,5 +1,6 @@
 import {
   type LogSink,
+  loadedCompat,
   loadedEnhancedErrors,
   type ModuleLoader,
   outboundFetch,
@@ -7,6 +8,7 @@ import {
 } from "../bindings/worker-loader.js";
 import { FORWARDS_CALLS, ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
 import type { CellStorage } from "../ports.js";
+import { requestPolicyOf } from "../project/compat-flags.js";
 import { hostPort, type PortLike } from "./protocol.js";
 
 /**
@@ -93,6 +95,10 @@ export function isolatedModuleLoader(opts: {
     const env: Record<string, unknown> = { ...code.env };
     // The loaded code's global fetch(): blocked in the isolate, or sent back here to the Fetcher.
     const fetcher = outboundFetch(code);
+    // The loaded code's date and flags: a Fetcher it calls, its loader's (here) or its own (its
+    // `ctx.exports`), reads them, as workerd's Fetcher does in the calling isolate
+    // (statewalker/cellb.dev#609).
+    const requests = requestPolicyOf(loadedCompat(code));
     const outbound = code.globalOutbound === null ? "blocked" : fetcher ? "fetcher" : undefined;
     // Disposed before its isolate starts: none starts (the listener below sees later aborts).
     signal?.throwIfAborted();
@@ -154,6 +160,7 @@ export function isolatedModuleLoader(opts: {
         }
       },
       fetcher,
+      { requests },
     );
     closePort = close;
     if (signal?.aborted) {
@@ -171,6 +178,7 @@ export function isolatedModuleLoader(opts: {
       outbound,
       // How errors cross the loaded code's own JS RPC (its compatibility date and flags).
       enhancedErrors: loadedEnhancedErrors(code),
+      requests,
     });
     const facade = (name: string) =>
       new Proxy(

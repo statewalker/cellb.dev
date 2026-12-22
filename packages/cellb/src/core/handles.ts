@@ -1,6 +1,8 @@
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
 import type { RequestSignalFlags } from "../ws/request-signal.js";
 import {
+  FETCH_UNDER,
+  type FetchUnder,
   fetchThrough,
   type RedirectPolicy,
   receivedRequest,
@@ -318,12 +320,25 @@ export function rpcCall(call: () => unknown, map?: (v: unknown) => unknown): any
   return rpcPromise(map ? result.then(map) : result, (path, args) => pipeTo(r, path, args));
 }
 
-/** Calls `path` of `r` (a value, a promise of one, or an RpcPromise) with `args`. */
-export function pipeTo(r: unknown, path: string[], args: unknown[]): unknown {
+/**
+ * Calls `path` of `r` (a value, a promise of one, or an RpcPromise) with `args`. With `caller`,
+ * the request policy of the code that calls, a Fetcher's `fetch` reads that policy
+ * (`FETCH_UNDER`): workerd's Fetcher follows the calling isolate's flags.
+ */
+export function pipeTo(
+  r: unknown,
+  path: string[],
+  args: unknown[],
+  caller?: RedirectPolicy,
+): unknown {
   const callAt = (v: any) => {
     if (!path.length) return v(...args);
     const receiver = path.slice(0, -1).reduce((o, k) => o[k], v);
-    return receiver[path[path.length - 1]](...args);
+    const name = path[path.length - 1];
+    const under = caller && name === "fetch" ? receiver?.[FETCH_UNDER] : undefined;
+    if (typeof under === "function")
+      return (under as FetchUnder)(caller)(...(args as Parameters<typeof fetch>));
+    return receiver[name](...args);
   };
   return (r as Record<symbol, unknown>)?.[RPC_PROMISE]
     ? callAt(r)
@@ -404,6 +419,10 @@ export function asyncStub(
       get(_t, prop) {
         if (prop === STUB) return true;
         if (prop === SERVICE_STUB) return service;
+        // Its `fetch` under another caller's flags (loaded code's, statewalker/cellb.dev#609).
+        if (prop === FETCH_UNDER)
+          return ((policy) => (input, init) =>
+            fetchThrough(input, init, fetch, policy)) as FetchUnder;
         if (prop === "then" || typeof prop === "symbol") return undefined;
         // workerd's `stub.dup()`: in one realm, a stub holds nothing to release, so it is itself.
         if (prop === "dup") return () => stub;

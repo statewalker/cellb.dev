@@ -110,7 +110,14 @@ does not protect.
   without it; the methods, `cache` modes, `redirect: "error"` and bodies of
   [Workers](workers.md)) and `enhanced_error_serialization` (how the errors it returns and throws
   cross to its caller), on a site too
-  ([cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)).
+  ([cellb.dev#554](https://github.com/statewalker/cellb.dev/issues/554)). A Fetcher it calls (a
+  service binding or a Durable Object stub its loader gives it, one a call returns, its own
+  `ctx.exports`) builds the request and follows its redirects under them too, as workerd's
+  Fetcher does in the calling isolate (`fetch_redirect_error`,
+  `strip_authorization_on_cross_origin_redirect`, methods, `cache`;
+  [cellb.dev#609](https://github.com/statewalker/cellb.dev/issues/609)); what its loader's
+  Fetchers and entrypoints throw reaches it of its class (a `TypeError`, a `DOMException`), with
+  none of the host's frames in its stack.
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.

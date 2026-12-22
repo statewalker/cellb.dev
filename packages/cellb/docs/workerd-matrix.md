@@ -9,9 +9,9 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
 **138 of 142** scenarios `workerd serve` records get the same answers from CellB.
-20 more cannot be recorded by `workerd serve` (it refuses a field of their
+21 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 20 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 53 | 49 | 47 | 2 | 4 |
+| Workers (stateless handlers) | 54 | 49 | 47 | 2 | 5 |
 
 ## By scenario
 
@@ -189,6 +189,7 @@ Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `fetcher-encoded-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `loader-own-classes` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `loader-fetcher-flags` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |
