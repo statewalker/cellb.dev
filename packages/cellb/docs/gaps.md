@@ -203,8 +203,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   binding (KV, R2, D1, a queue, an RPC method of a Durable Object or a service) is not cancelled,
   and what the code waiting on it does then still happens, but for the subrequests and timers it
   starts. A Durable Object another node owns is not told that its caller went away. In a browser this holds where CellB
-  can tell the event's context (`core/io-context.ts`), and it is not checked against workerd
-  there. `request.signal` also aborts when the runtime closes, which workerd has no counterpart
+  can tell the event's context (`core/io-context.ts`); only a streamed answer's timer is checked
+  there (`e2e-browser/request-signal.spec.ts`). `request.signal` also aborts when the runtime closes, which workerd has no counterpart
   of.
 - **`fetch()` to the network with `encodeResponseBody: "manual"` reads the answer decoded.** On
   workerd its body is the bytes the origin sent, still in their `Content-Encoding`, and a server
