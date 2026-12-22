@@ -622,6 +622,12 @@ function requestTraits(
 }
 
 /**
+ * The `cf` of `req` as workerd keeps it (`cfOf`): an incoming request's own, else the JSON copy
+ * of the one it was made with or copied from. What the Cache API reads its `cacheKey` from.
+ */
+export const requestCf = (req: Request): unknown => cfOf(req);
+
+/**
  * `init` with `signal` as its signal, a Request as init read into a dictionary first; `undefined`
  * leaves it as it is.
  */
@@ -735,7 +741,16 @@ export class RedirectErrorWorkersRequest extends WorkersRequest {
   static override readonly policy: RedirectPolicy = { redirectError: true };
 }
 
-type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
+type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null; encodeBody?: string };
+
+/**
+ * Responses made with `encodeBody: "manual"`: their body is sent as it is, already encoded as
+ * their `Content-Encoding` says (workerd's `BodyEncoding::MANUAL`).
+ */
+const manualBodies = new WeakSet<Response>();
+
+/** Whether `res` is sent without encoding its body as its `Content-Encoding` says. */
+export const encodesBodyManually = (res: Response): boolean => manualBodies.has(res);
 
 /**
  * A ResponseInit (or a Response, whose status, status text, headers and WebSocket workerd
@@ -745,7 +760,7 @@ type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
 function hostResponseInit(
   init: WorkersResponseInit | Response | null | undefined,
   pedantic: boolean,
-): { init: WorkersResponseInit; text?: string; empty?: boolean } {
+): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean } {
   if (init === undefined || init === null) return { init: {} };
   if (init instanceof HostResponse) {
     const text = statusTexts.get(init);
@@ -758,11 +773,19 @@ function hostResponseInit(
       },
       text,
       empty: emptyStatusTexts.has(init),
+      manual: manualBodies.has(init),
     };
   }
   const given = init.statusText;
   const bytes = given === undefined ? undefined : utf8Bytes(checkStatusText(`${given}`, pedantic));
   const statusText = bytes === undefined ? undefined : hostReasonBytes(bytes);
+  let manual = false;
+  if (init.encodeBody !== undefined) {
+    const encodeBody = `${init.encodeBody}`;
+    if (encodeBody === "manual") manual = true;
+    else if (encodeBody !== "automatic")
+      throw new TypeError(`encodeBody: unexpected value: ${encodeBody}`);
+  }
   return {
     init: {
       status: init.status,
@@ -772,6 +795,7 @@ function hostResponseInit(
     },
     text: statusText === bytes ? undefined : utf8Text(bytes as string),
     empty: bytes === "",
+    manual,
   };
 }
 
@@ -795,6 +819,7 @@ export class WorkersResponse extends CellsResponse {
     super(taken, host.init);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
+    if (host.manual) manualBodies.add(this);
     // A browser's response keeps its headers as its own (CellsResponse): they present text too.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
     if (own?.value) presentHeaders(own.value as Headers);
@@ -820,6 +845,7 @@ export class WorkersResponse extends CellsResponse {
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
     if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
+    if (manualBodies.has(this)) manualBodies.add(copy);
     for (const k of ["headers", "cf", "url", "redirected"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
@@ -850,6 +876,7 @@ export class WorkersResponse extends CellsResponse {
           // A status text only if the response has one: unset stays unset (workerd's Maybe).
           ...(hasStatusText(from) ? { statusText: statusTextOf(from) } : {}),
           webSocket: (from as { webSocket?: CfWebSocket | null }).webSocket ?? null,
+          encodeBody: manualBodies.has(from) ? "manual" : "automatic",
         }
       : init;
     return new Self(json ?? "undefined", { ...dict, headers });

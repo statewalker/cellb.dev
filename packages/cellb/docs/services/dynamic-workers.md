@@ -105,7 +105,10 @@ does not protect.
   (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
 - Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
   `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
-  `clearImmediate`), `cache_option_enabled` (a `RequestInit`'s `cache` is refused without it)
+  `clearImmediate`), the flags its `Request` and `fetch()` read (`cache_option_enabled`: a
+  `RequestInit`'s `cache` is refused without it; the methods, `cache` modes, `redirect: "error"`
+  and bodies of [Workers](workers.md); in a browser realm only without `cache_option_enabled`, its
+  `fetch()` then or with a `globalOutbound`; not on a site, [Gaps](../gaps.md))
   and `enhanced_error_serialization` (how the errors it returns and throws cross to its caller).
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of

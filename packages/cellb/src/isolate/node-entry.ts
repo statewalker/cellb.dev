@@ -4,7 +4,10 @@ import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
+import { realmWorkerScope } from "../project/worker-scope.js";
 import {
+  Cache,
+  CacheStorage,
   CellsRequest,
   CellsResponse,
   CloseEvent,
@@ -14,6 +17,8 @@ import {
   WebSocketPair,
   WebSocketRequestResponsePair,
   WorkersHeaders,
+  WorkersResponse,
+  workerCaches,
   workersFetch,
 } from "../project/workers-globals-module.js";
 import type { RedirectPolicy } from "../ws/workers-fetch.js";
@@ -67,6 +72,10 @@ Object.assign(globalThis, {
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
+  // A loaded Worker's `caches` has no cache behind it, as on workerd (`No Cache was configured`).
+  caches: workerCaches(realmWorkerScope().cacheBinding, WorkersResponse),
+  Cache,
+  CacheStorage,
 });
 
 // workerd's Headers, Request, Response and fetch() for the loaded code, whose bundle reads them

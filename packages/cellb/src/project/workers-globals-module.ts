@@ -9,7 +9,12 @@ import "./uint8array-base64.js";
 import "./suppressed-error.js";
 import { workersDOMException } from "../core/error-serialization.js";
 
-export { cellsCaches as caches } from "../bindings/cache.js";
+export {
+  Cache,
+  CacheStorage,
+  unconfiguredCaches as caches,
+  workerCaches,
+} from "../bindings/cache.js";
 export { structuredCloneFor } from "../core/error-serialization.js";
 
 /**

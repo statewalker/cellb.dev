@@ -1,0 +1,32 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /encoding-empty",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "gzipEmpty put": {
+          "resolved": "undefined"
+        },
+        "gzipEmpty": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Gzip compressed stream ended prematurely.",
+            "type": "TypeError"
+          }
+        },
+        "gzipNull put": {
+          "resolved": "undefined"
+        },
+        "gzipNull": {
+          "rejected": {
+            "name": "TypeError",
+            "message": "Gzip compressed stream ended prematurely.",
+            "type": "TypeError"
+          }
+        }
+      }
+    }
+  ]
+}

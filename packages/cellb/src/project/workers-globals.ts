@@ -6,6 +6,7 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheBinding,
   closeReasonByteLimit,
   Cloudflare as compatCloudflare,
   crossRequestPromises,
@@ -29,12 +30,14 @@ import {
   structuredCloneFor,
   WebSocket as WorkersWebSocket,
   webSocketPairClass,
+  workerCaches,
   workersWebSocketWithin,
 } from "cellb:ws";
 
 export {
+  Cache,
+  CacheStorage,
   CloseEvent,
-  caches,
   DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
@@ -57,6 +60,13 @@ export const Request = requestClassOf(requestPolicy);
  * bodies read by the project's flags (`requestPolicy`: iterables, statewalker/cellb.dev#274).
  */
 export const Response = responseClassOf(requestPolicy, pedanticWpt);
+
+/**
+ * workerd's `caches` (statewalker/cellb.dev#534): the Worker's own, over its scope's cache binding
+ * ("cellb:compat"'s `cacheBinding`), which the runtime points at its cache service, its matches
+ * of its `Response`; code without a scope has no cache (`No Cache was configured`).
+ */
+export const caches = workerCaches(cacheBinding, Response);
 
 /**
  * The project's `pedantic_wpt` flag: `send()` while CONNECTING throws InvalidStateError; its
