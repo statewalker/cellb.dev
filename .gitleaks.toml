@@ -42,3 +42,12 @@ description = "PEM header regexes in matrix-workers' APNs key import"
 condition = "AND"
 paths = ['''^apps/matrix/src/durable-objects/PushDurableObject\.ts$''']
 regexes = ['''-----BEGIN (EC )?PRIVATE KEY-----''']
+
+# packages/cellb/test/p564-cache-cluster-store.test.ts names a Cache API entry of a cluster's cache
+# by a made-up key: the cache's name and 64 hex digits counting 0 to f, a fixture that guards
+# nothing.
+[[allowlists]]
+description = "a counting hex fixture as a clustered Cache API key"
+condition = "AND"
+paths = ['''^packages/cellb/test/p564-cache-cluster-store\.test\.ts$''']
+regexes = ['''default/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''']
