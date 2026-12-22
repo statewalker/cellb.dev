@@ -5,6 +5,7 @@
  * (wrangler.ts) or a Worker Loader's code's own. compatibility-flags.ts imports only the
  * generated table: the isolates' realms read these too.
  */
+import { type RedirectPolicy, redirectPolicyOf } from "../ws/workers-fetch.js";
 import { compileCompatibilityFlags } from "./compatibility-flags.js";
 
 /** The compatibility date and flags of a Worker (a wrangler configuration, or WorkerCode's). */
@@ -63,4 +64,30 @@ export const NODE_COMPAT_GLOBALS = [
  */
 export function cacheOptionEnabled(config: CompatConfig): boolean {
   return compatFlagOn(config, "cache_option_enabled");
+}
+
+/**
+ * The compatibility flags a Worker's `Request`, `Response`, `fetch()` and Fetchers read (a
+ * project's, wrangler.ts's `redirectsOf`, or a Worker Loader's code's own), as workerd compiles
+ * its date and flags: the redirect flags (`redirectPolicyOf`: `fetch_redirect_error`,
+ * `strip_authorization_on_cross_origin_redirect`), and those it reads methods, cache modes and
+ * bodies by (statewalker/cellb.dev#274): `upper_case_all_http_methods` (on from 2024-10-14),
+ * `cache_option_enabled` (2024-11-11, `cacheOptionEnabled`), `cache_no_cache_enabled` (implied by
+ * it from 2025-08-07), `cache_reload_enabled` (experimental), `cache_option_preserves_cache_control`
+ * (2026-11-17), `fetch_iterable_type_support` (2026-02-19) and
+ * `fetch_iterable_type_support_override_adjustment` (implied by it from 2026-01-15).
+ */
+export function requestPolicyOf(config: CompatConfig): RedirectPolicy {
+  const flags = compileCompatibilityFlags(config.compatibility_date, config.compatibility_flags);
+  const on = (flag: string) => flags.has(flag);
+  return {
+    ...redirectPolicyOf(config.compatibility_date, config.compatibility_flags),
+    upperCaseMethods: on("upper_case_all_http_methods"),
+    cacheOption: on("cache_option_enabled"),
+    cacheNoCache: on("cache_no_cache_enabled"),
+    cacheReload: on("cache_reload_enabled"),
+    cacheControlPreserved: on("cache_option_preserves_cache_control"),
+    iterableBodies: on("fetch_iterable_type_support"),
+    iterableOverride: on("fetch_iterable_type_support_override_adjustment"),
+  };
 }

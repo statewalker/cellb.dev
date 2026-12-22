@@ -30,15 +30,9 @@ import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
 import { filesApiBlobService } from "../miniflare-compat/blob-service.js";
 import { systemClock } from "../ports.js";
-import {
-  cachelessFetch,
-  type RedirectPolicy,
-  redirectPolicyOf,
-  sentResponse,
-  workersFetch,
-} from "../ws/workers-fetch.js";
+import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
-import { cacheOptionEnabled, enhancedErrorSerialization } from "./compat-flags.js";
+import { enhancedErrorSerialization, requestPolicyOf } from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
   compatibilityFlagsObject,
@@ -65,6 +59,7 @@ export {
   NODE_COMPAT_GLOBALS,
   nodeCompatGlobals,
   nodeCompatModules,
+  requestPolicyOf,
 } from "./compat-flags.js";
 
 /** The subset of wrangler.json(c) that celld deploys (and cellb reads). */
@@ -1371,61 +1366,44 @@ export function navigationPrefersAssetServing(config: WranglerConfig): boolean {
 }
 
 /**
- * The compatibility flags a project's Fetchers follow redirects under, and its `Request` checks
- * `redirect` by (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`).
+ * The compatibility flags a project's `Request`, `Response`, `fetch()` and Fetchers read
+ * (`requestPolicyOf`): redirects (`fetch_redirect_error`,
+ * `strip_authorization_on_cross_origin_redirect`), methods, cache modes and bodies.
  */
-export const redirectsOf = (config: WranglerConfig): RedirectPolicy =>
-  redirectPolicyOf(config.compatibility_date, config.compatibility_flags);
-
-/** The four `Request` classes a project's global `Request` is chosen from (workers-globals.ts). */
-export interface WorkersRequestClasses<T> {
-  WorkersRequest: T;
-  RedirectErrorWorkersRequest: T;
-  CachelessWorkersRequest: T;
-  CachelessRedirectErrorWorkersRequest: T;
-}
-
-/**
- * workerd's `Request` for a project: it takes `redirect: "error"` under `fetch_redirect_error`
- * (redirectsOf), and refuses a `RequestInit`'s `cache` without `cache_option_enabled`.
- */
-export function requestGlobalOf<T>(classes: WorkersRequestClasses<T>, config: WranglerConfig): T {
-  const cache = cacheOptionEnabled(config);
-  return redirectsOf(config).redirectError
-    ? cache
-      ? classes.RedirectErrorWorkersRequest
-      : classes.CachelessRedirectErrorWorkersRequest
-    : cache
-      ? classes.WorkersRequest
-      : classes.CachelessWorkersRequest;
-}
-
-/**
- * A project's global `fetch()` as workerd's: without `cache_option_enabled` a RequestInit's
- * `cache` is refused, as its `Request` refuses it (requestGlobalOf).
- */
-export function fetchGlobalOf(fetch: typeof globalThis.fetch, config: WranglerConfig) {
-  return cacheOptionEnabled(config) ? fetch : cachelessFetch(fetch);
-}
+export const redirectsOf = (config: WranglerConfig): RedirectPolicy => requestPolicyOf(config);
 
 /**
  * A project's WebSocket compatibility flags, as workerd reads them: `websocket_standard_binary_type`
  * (on from compatibility date 2026-03-17, `no_websocket_standard_binary_type` turns it off),
- * `pedantic_wpt` (`non_pedantic_wpt` turns it off) and `websocket_close_reason_byte_limit` (on
- * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off).
+ * `pedantic_wpt` (`non_pedantic_wpt` turns it off), `websocket_close_reason_byte_limit` (on
+ * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off) and
+ * `web_socket_auto_reply_to_close` (on from 2026-04-07, `web_socket_manual_reply_to_close` turns
+ * it off).
  */
 export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
   pedanticWpt: boolean;
   reasonByteLimit: boolean;
+  autoReplyToClose: boolean;
   enhancedErrors: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
     pedanticWpt: compatibilityFlagOn(config, "pedantic_wpt"),
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
+    autoReplyToClose: compatibilityFlagOn(config, "web_socket_auto_reply_to_close"),
     enhancedErrors: enhancedErrorSerialization(config),
   };
+}
+
+/**
+ * A project's `cloudflare:sockets` flags, as workerd reads them: `udp_ingress` (on from
+ * compatibility date 2026-12-16, `no_udp_ingress` turns it off; workerd's `isUdpIngressEnabled`
+ * also takes `experimental`), which gives a socket its `protocol` (cloudflare-sockets.ts).
+ */
+export function socketFlagsOf(config: WranglerConfig): { udpIngress: boolean } {
+  const flags = compatibilityFlagsOf(config);
+  return { udpIngress: flags.has("udp_ingress") || flags.has("experimental") };
 }
 
 /**

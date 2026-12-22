@@ -100,7 +100,10 @@ export class DurableObjectState {
     (ws as { hibernatable?: boolean }).hibernatable = true;
     // webSocketMessage() gets string | ArrayBuffer, whatever the pair's default binaryType.
     (ws as { binaryType?: string }).binaryType = "arraybuffer";
-    ws.accept();
+    // As workerd's, whatever web_socket_auto_reply_to_close says: a hibernatable end never
+    // replies to a close frame by itself; webSocketClose() sees it CLOSING, and its close() is
+    // the reply.
+    ws.accept({ allowHalfOpen: true });
     const deliver = (fn: (o: any) => unknown) => this.#dispatch?.(fn).catch(() => {});
     ws.addEventListener("message", (e: MessageEvent) => {
       const auto = this.#autoResponse;
@@ -145,7 +148,7 @@ Object.defineProperty(DurableObjectState.prototype, DURABLE_OBJECT_STATE, { valu
 
 /** The server end of a WebSocketPair, as seen by the hibernation API. */
 export interface WebSocketLike {
-  accept(): void;
+  accept(options?: { allowHalfOpen?: boolean }): void;
   send(data: string | ArrayBuffer | ArrayBufferView): void;
   close(code?: number, reason?: string): void;
   addEventListener(type: string, fn: (e: any) => void): void;

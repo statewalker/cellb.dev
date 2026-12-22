@@ -22,6 +22,24 @@ async function minified(entry: string): Promise<Record<string, unknown>> {
 }
 
 describe("class names a host's minifier leaves", () => {
+  it("workerd's unimplemented importScripts", async () => {
+    const m = await minified(
+      `export { unimplementedImportScripts } from "./project/workers-import-scripts.ts";`,
+    );
+    expect((m.unimplementedImportScripts as () => never).name).toBe("importScripts");
+  });
+
+  it("workerd's Socket (a connect() socket the internet service refuses)", async () => {
+    const m = await minified(
+      `export { connectWithin } from "./project/cloudflare-sockets.ts";
+       export { workerNetwork } from "./core/network.ts";`,
+    );
+    const connect = (m.connectWithin as (n: unknown) => (a: string) => object)(
+      (m.workerNetwork as () => unknown)(),
+    );
+    expect(connect("127.0.0.1:1").constructor.name).toBe("Socket");
+  });
+
   it("workerd's Navigator", async () => {
     const m = await minified(`export { Navigator } from "./project/workers-navigator.ts";`);
     const Navigator = m.Navigator as { name: string; prototype: object };

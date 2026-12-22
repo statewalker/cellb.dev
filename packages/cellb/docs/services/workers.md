@@ -157,6 +157,28 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   global `fetch()` does not send them either. `AbortController` and `AbortSignal` give workerd's
   reasons: `AbortError: The operation was aborted` when none is given, `TimeoutError: The
   operation was aborted due to timeout` for `AbortSignal.timeout()`.
+- A `Request` reads its method and `cache` as workerd's, by the project's compatibility date and
+  flags ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). A method kj does
+  not know is refused, `CONNECT` in any case (`TypeError: Invalid HTTP method string: <method>`);
+  from 2024-10-14 (`upper_case_all_http_methods`) every method it knows is upper-cased (`patch`
+  is `PATCH`), before only the Fetch standard's six. `cache` is refused before 2024-11-11
+  (`cache_option_enabled`); after, it takes `no-store`, `no-cache` (from 2025-08-07,
+  `cache_no_cache_enabled`) and `reload` (`cache_reload_enabled`), and refuses any other
+  (`TypeError: Unsupported cache mode: <mode>`). A request with a mode goes with `Cache-Control`
+  and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's `no-store`,
+  which adds them, a browser without a CORS preflight), and through a Fetcher with the `cf`
+  workerd makes of it (`cacheTtl`, `cacheLevel`, `cacheForceRevalidate`; `cacheControl` too before
+  2026-11-17, `cache_option_preserves_cache_control`). The global `fetch()` refuses a redirect
+  under `redirect: "error"` with workerd's error; a `Request` takes `redirect: "error"` from
+  2026-12-22 (`fetch_redirect_error`), a date after workerd's release that `workerd serve` takes
+  once it is not in the future (the `request-flags-dated` project). From 2026-02-19 (`fetch_iterable_type_support`)
+  a body that is an iterable or an async iterable (an Array, a Set, a generator), not a string, a
+  buffer, a stream, a Blob, FormData or URLSearchParams, is a stream of its values, read one
+  `next()` at a time, with no `Content-Type`; from 2026-01-15 with it
+  (`fetch_iterable_type_support_override_adjustment`) a sync iterable that is not an Array and has
+  a `toString` or `Symbol.toPrimitive` of its own is its text. Before, any such object is its
+  text (`[object AsyncGenerator]`, `a,b`). A stream body needs no `duplex`. The `request-flags`
+  and `request-bodies` projects check this against workerd.
 
 ## The compatibility date and flags
 
@@ -184,9 +206,11 @@ from a date), and gives these flags both ways:
   (custom names and own properties kept), else V8's
   ([Conformance](../conformance.md#errors-as-workerd-serializes-them)).
 - `cache_option_enabled` (from 2024-11-11): a `RequestInit` may give `cache`; without it
-  `new Request()` and the global `fetch()` refuse the field (`The 'cache' field on
-  'RequestInitializerDict' is not implemented.`), as the `cache-option` projects check against
-  workerd. A Fetcher's `fetch(url, init)` (a binding, a stub) still takes it.
+  `new Request()`, the global `fetch()` and a Fetcher's `fetch(url, init)` (a binding, a stub,
+  `ctx.exports`) refuse the field (`The 'cache' field on 'RequestInitializerDict' is not
+  implemented.`), as the `cache-option` and `request-flags-early` projects check against workerd.
+  It and the other flags of a `Request` (above) are read from one policy
+  (`requestPolicyOf`): the project's, or a Worker Loader's code's own.
 
 `createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
 and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The

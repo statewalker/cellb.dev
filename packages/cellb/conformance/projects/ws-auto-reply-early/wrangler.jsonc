@@ -1,0 +1,8 @@
+{
+  // The day before web_socket_auto_reply_to_close turns on: no automatic reply.
+  "name": "ws-auto-reply-early",
+  "main": "index.js",
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "compatibility_date": "2026-04-06"
+}

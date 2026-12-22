@@ -242,9 +242,10 @@ const standard = (cellb: string, workerdOff: string) =>
     "enabled",
     `CellB: ${cellb} (the host's, Node's and Chromium's). workerd without the flag: ${workerdOff}.`,
   );
-const CACHE_MODES = differs(
-  true,
-  "With `cache_option_enabled` (on from 2024-11-11) a `Request` takes any `cache` mode (the host's): `reload`, `default`, `force-cache`… too. workerd takes `no-store`, `no-cache` only with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` only with `cache_reload_enabled`, and refuses the others (`TypeError: Unsupported cache mode: <mode>`). Without it CellB refuses the field in `new Request()` and the global `fetch()` as workerd does (`The 'cache' field on 'RequestInitializerDict' is not implemented.`; `cacheOptionEnabled`, by a project's date and flags or a Worker Loader's code's own), but a Fetcher's `fetch(url, init)` (a service binding, a Durable Object's stub, `ctx.exports`) still takes it, which workerd refuses there too.",
+/** `cache_option_enabled`, `cache_no_cache_enabled`, `cache_reload_enabled` (statewalker/cellb.dev#274). */
+const CACHE_MODES = honoured(
+  ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#cacheValue"],
+  "By date and flags (a project's, or a Worker Loader's code's own), as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`; a Request given as the init passes) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. `new Request()`, the global `fetch()` and a Fetcher's `fetch(url, init)` (a service binding, a Durable Object's stub, `ctx.exports`, `env.ASSETS`) read it alike. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too.",
 );
 const EVAL = differsAs(
   "enabled",
@@ -387,9 +388,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's.",
   ),
-  no_global_importscripts: differs(
-    false,
-    "On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws.",
+  no_global_importscripts: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/workers-import-scripts.ts#unimplementedImportScripts",
+      "src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES",
+    ],
+    "By date and flag: with it Worker code has no `importScripts` (not a browser worker's own), without it (before 2024-03-04, or `global_importscripts`) workerd's, which throws `Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented.`. As every substituted global, by its bare name and as `globalThis.importScripts`/`self.importScripts`; a site's modules get the bare name only, and `\"importScripts\" in globalThis` is the realm's.",
   ),
   nodejs_als: honoured(
     ["src/project/wrangler.ts#hasNodeAls"],
@@ -438,9 +443,9 @@ export const STATUS: Record<string, FlagStatus> = {
   cache_option_enabled: CACHE_MODES,
   kv_direct_binding: UNREAD,
   allow_custom_ports: FL,
-  increase_websocket_message_size: differsAs(
-    "enabled",
-    "CellB's WebSockets have no message size limit; workerd's is 1 MiB (128 MiB with the flag).",
+  increase_websocket_message_size: differs(
+    true,
+    "CellB's WebSockets have no message size limit. workerd's limits what a socket receives from the network (an HTTP client's socket through a 101 response, a `new WebSocket()` client's) to 32 MiB (`WEBSOCKET_MAX_MESSAGE_SIZE`; kj's own 1 MiB is overridden), 128 MiB with this experimental flag (`workerd serve --experimental`): the client of a bigger message gets close 1009 `Message is too large: <n> > 33554432`, and the Worker's end an `error` event (`WebSocket protocol error; protocolError.statusCode = 1009; protocolError.description = Message is too large: …`) and a `close` 1006 (`WebSocket disconnected without sending Close frame.`, not clean). The ends of a WebSocketPair, and the sockets between a Worker and its Durable Objects, have no limit in workerd either (`workerd serve` delivers 129 MiB), as in CellB. The network side is `cellb serve`'s wire and the host's `WebSocket`.",
   ),
   internal_writable_stream_abort_clears_queue: standard(
     "`abort()` clears a writable stream's queue at once",
@@ -460,9 +465,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "enabled",
     "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
   ),
-  upper_case_all_http_methods: differs(
-    true,
-    "A `Request`'s method is the host's: only `get`, `post`, `put`, `delete`, `head` and `options` are upper-cased (`patch` stays `patch`), and any token is taken. workerd with the flag upper-cases every method it knows (`PATCH`); with or without it, it refuses a method it does not know (`TypeError: Invalid HTTP method string: <method>`), and without it a lower-case `patch` too.",
+  upper_case_all_http_methods: honoured(
+    ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#methodValue"],
+    "By date and flags, as workerd's `Request` reads a method: from 2024-10-14 (or with the flag) every method kj knows is taken in any case and upper-cased (`patch` is `PATCH`); before, only `get`, `post`, `put`, `delete`, `head` and `options` are, and a lower-case `patch` is refused. Either way a method kj does not know, `CONNECT` in any case, is refused (`TypeError: Invalid HTTP method string: <method>`). Whatever the flag, `TRACE`, which kj knows, is refused by the host's `Request` CellB's is built on (Node: `'TRACE' HTTP method is unsupported.`; scenario `request-flags-trace`, docs/gaps.md).",
   ),
   python_external_packages: OBSOLETE,
   disable_top_level_await_in_require: differsAs(
@@ -654,9 +659,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "disabled",
     "The API classes' prototypes stay mutable; workerd with the flag makes them immutable.",
   ),
-  fetch_iterable_type_support: differs(
-    true,
-    'A body is the host\'s: on Node an async iterable is read (as with the flag), in Chromium it is taken as text (`[object AsyncGenerator]`, as without it); both take a sync iterable, an Array included, as text (`new Response(["a", "b"])` is `a,b`), as without the flag. workerd with the flag reads a sync iterable too (and refuses a string chunk: `TypeError: This ReadableStream did not return bytes.`), without it takes an async iterable as text.',
+  fetch_iterable_type_support: honoured(
+    ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#bodyValue"],
+    "By date and flag (on from 2026-02-19), as workerd's `Request`, `Response` and `fetch()` read a body: with it an iterable or async iterable that is no string, buffer, stream, Blob, FormData or URLSearchParams (an Array, a Set, a generator) is a stream of its values, one `next()` per read, a promise awaited, no `Content-Type`, `return()` called when the stream is cancelled, and a request with such a body is not sent again by a redirect; without it any such object is its text (`[object AsyncGenerator]`, `a,b` for an Array), on Node and in Chromium alike (Node's own Request reads an async iterable whatever the date). Two differences that are no flag's (docs/gaps.md): a value is read as the host reads a stream's chunks (an ArrayBuffer, a DataView, a string: workerd reads the first two as bytes, refuses a string with `TypeError: This ReadableStream did not return bytes.` when the body is read and sends its UTF-8 when it is sent; the host refuses all three), and Chromium's `fetch()` streams a request body only over HTTP/2.",
   ),
   env_module_nullable_support: differs(
     false,
@@ -666,9 +671,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "enabled",
     "`Date.now()` and `performance.now()` advance while code runs (the host's clocks); workerd's advance only between events and I/O (with the flag at a 3 ms granularity).",
   ),
-  fetch_iterable_type_support_override_adjustment: differs(
-    false,
-    "As `fetch_iterable_type_support`: an Array body is stringified whatever its `toString`.",
+  fetch_iterable_type_support_override_adjustment: honoured(
+    ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#bodyIterator"],
+    "By date and flag (implied by `fetch_iterable_type_support` from 2026-01-15), as workerd reads a body that is a sync iterable: with it one that is not an Array, with a `toString` or `Symbol.toPrimitive` of its own (or its class's), is its text; without it, read as an iterable. An async iterable is read either way.",
   ),
   strip_bom_in_read_all_text: standard("`text()` drops a leading UTF-8 BOM", "it is kept"),
   allow_irrevocable_stub_storage: differsAs(
@@ -681,7 +686,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   enable_nodejs_global_timers: differs(
     true,
-    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag.",
+    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it.",
   ),
   streams_no_default_auto_allocate_chunk_size: differsAs(
     "enabled",
@@ -742,9 +747,14 @@ export const STATUS: Record<string, FlagStatus> = {
     ["src/bindings/workflows.ts#engineFlags"],
     "By date and flags, handed to workerd's own Workflows engine: a `NonRetryableError` keeps its message.",
   ),
-  web_socket_auto_reply_to_close: differsAs(
-    "enabled",
-    "A WebSocketPair end replies to a close frame by itself unless accepted with `allowHalfOpen` (ws/server.ts), whatever the date; workerd without the flag sends no reply and fires `close` with `readyState` CLOSING.",
+  web_socket_auto_reply_to_close: honoured(
+    [
+      "src/project/wrangler.ts#webSocketFlagsOf",
+      "src/ws/server.ts#webSocketPairClass",
+      "src/ws/server.ts#CfWebSocket",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: a WebSocketPair end that `accept()` gives no `allowHalfOpen` replies to a close frame by itself and is CLOSED in its `close` event, or, without the flag, is half-open as workerd's: CLOSING in its `close` event, still able to send, its own `close()` the reply. `accept({ allowHalfOpen })` decides either way (any value but `undefined`, by its truthiness, as JSG's). A hibernatable end (`ctx.acceptWebSocket()`) never replies by itself, whatever the date, as workerd's. `new WebSocket()` clients are the host's, which reply by themselves (as with the flag).",
   ),
   enable_ctx_version_metadata: notApplicable("`ctx.version` is not in CellB."),
   no_resizable_array_buffer_in_blob: differs(
@@ -797,9 +807,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "`pipeTo()`/`pipeThrough()` propagate the destination's errors and closure backward",
     "a pipe can resolve, or never settle, when the destination errors",
   ),
-  cache_option_preserves_cache_control: standard(
-    "`cache` never sets `cf.cacheControl`",
-    "`no-cache`/`no-store` also set it",
+  cache_option_preserves_cache_control: honoured(
+    ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#cfBlobOf"],
+    "By date and flag: from 2026-11-17 a request's `cache` mode leaves the `cf` a Fetcher's far side reads without `cacheControl`; before (or with `cache_option_overrides_cache_control`) `no-store` and `no-cache` set it to the mode, unless the `cf` has one. (`fetch()` to the internet sends no `cf` in CellB, nor does `workerd serve`'s internet service read one.)",
   ),
   durable_object_snapshots: notApplicable(
     "`storage.snapshot()` and `onNextSessionRestore()` are not in CellB.",
@@ -818,12 +828,12 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   temporal: differs(
     true,
-    "Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date.",
+    "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
   ),
   python_zstd_snapshot: PYTHON,
   nodejs_process_version_24: differs(
     true,
-    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without.",
+    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
@@ -845,9 +855,13 @@ export const STATUS: Record<string, FlagStatus> = {
   connect_handler_immediate_tls: notApplicable(
     "`connect()` handlers (inbound sockets) are not in CellB.",
   ),
-  udp_ingress: differs(
-    true,
-    "CellB has no `connect()` handler and its sockets have no `protocol`; workerd from 2026-12-16 gives `socket.protocol` (`tcp`).",
+  udp_ingress: honoured(
+    [
+      "src/project/wrangler.ts#socketFlagsOf",
+      "src/project/cloudflare-sockets.ts#connectWithin",
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+    ],
+    "By date and flag: `connect()`'s socket (workerd's `Socket`, its members on its prototype) gives `protocol` (`tcp`, the `protocol` option ignored without udp_egress) from 2026-12-16 or with the flag (`experimental` too), none with `no_udp_ingress` or before. CellB has no `connect()` handler (socket ingress), which the flag also enables in workerd.",
   ),
   fetch_redirect_error: honoured(
     ["src/ws/workers-fetch.ts#redirectPolicyOf", "src/ws/workers-fetch.ts#requestClassOf"],

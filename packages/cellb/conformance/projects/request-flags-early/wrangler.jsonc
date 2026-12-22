@@ -1,0 +1,9 @@
+{
+  // Before upper_case_all_http_methods (2024-10-14) and cache_option_enabled (2024-11-11): only
+  // the six methods of the Fetch standard upper-cased, the `cache` field refused, and no `cache`
+  // on a Request (statewalker/cellb.dev#274).
+  "name": "request-flags-early",
+  "main": "index.js",
+  "compatibility_date": "2024-01-01",
+  "compatibility_flags": ["enable_ctx_exports"]
+}

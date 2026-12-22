@@ -49,12 +49,12 @@ export {
   WorkersAbortSignal as AbortSignal,
 } from "../ws/workers-abort.js";
 export {
-  CachelessRedirectErrorWorkersRequest,
-  CachelessWorkersRequest,
-  cachelessFetch,
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
+  requestClassOf,
+  responseClassOf,
   WorkersRequest,
   WorkersResponse,
   workersFetch,
 } from "../ws/workers-fetch.js";
+export { unimplementedImportScripts } from "./workers-import-scripts.js";

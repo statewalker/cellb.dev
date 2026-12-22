@@ -14,6 +14,18 @@ import {
 /** Where a realm's hosts put the internet service of the Worker code it runs (a browser worker). */
 export const REALM_NETWORK = Symbol.for("cellb.workerNetwork");
 
+/** Where they put the socket flags of that Worker code (`SocketFlags`, from its project's). */
+export const REALM_SOCKET_FLAGS = Symbol.for("cellb.workerSocketFlags");
+
+/** A project's flags for `connect()`'s sockets (wrangler.ts `socketFlagsOf`). */
+export interface SocketFlags {
+  /** udp_ingress (on from 2026-12-16): a socket gives `protocol` ("tcp"), as workerd's. */
+  udpIngress: boolean;
+}
+
+/** A new project's (the pinned release's date, no flags). */
+export const NEW_PROJECT_SOCKET_FLAGS: SocketFlags = { udpIngress: true };
+
 type Address = string | { hostname?: unknown; port?: unknown };
 
 /** The host name of `connect()`'s address ("host:port", "[v6]:port", or `{ hostname, port }`). */
@@ -27,49 +39,109 @@ function hostnameOf(address: Address): string | undefined {
   return i < 0 ? s : s.slice(0, i);
 }
 
-/** A socket that never opens: workerd's for an address its internet service refuses. */
-function refusedSocket() {
-  const error = () => new Error(CONNECT_REFUSED);
-  const opened = Promise.reject(error());
-  const closed = Promise.reject(error());
-  opened.catch(() => {});
-  closed.catch(() => {});
-  return {
-    opened,
-    closed,
-    upgraded: false,
-    secureTransport: "off",
-    readable: new ReadableStream({
-      start(c) {
-        c.error(error());
-      },
-    }),
-    writable: new WritableStream({
-      start(c) {
-        c.error(new Error(`jsg.Error: ${CONNECT_REFUSED}`));
-      },
-    }),
-    close: async () => {},
-    startTls: () => {
-      throw error();
-    },
-  };
+const OWN = Symbol("cellb.refusedSocket");
+
+/**
+ * workerd's `Socket` for an address its internet service refuses: `opened` and `closed` reject
+ * with workerd's error and its streams are errored. Its members are its prototype's, as workerd's,
+ * and with `udpIngress` that prototype has `protocol` too (workerd's `isUdpIngressEnabled`; the
+ * `protocol` option is ignored without udp_egress, so it is always "tcp").
+ */
+function socketClass(udpIngress: boolean) {
+  class Socket {
+    #opened: Promise<never>;
+    #closed: Promise<never>;
+    #readable: ReadableStream;
+    #writable: WritableStream;
+
+    constructor(own?: unknown) {
+      if (own !== OWN) throw new TypeError("Illegal constructor");
+      const error = () => new Error(CONNECT_REFUSED);
+      this.#opened = Promise.reject(error());
+      this.#closed = Promise.reject(error());
+      this.#opened.catch(() => {});
+      this.#closed.catch(() => {});
+      this.#readable = new ReadableStream({
+        start(c) {
+          c.error(error());
+        },
+      });
+      this.#writable = new WritableStream({
+        start(c) {
+          c.error(new Error(`jsg.Error: ${CONNECT_REFUSED}`));
+        },
+      });
+    }
+
+    get readable(): ReadableStream {
+      return this.#readable;
+    }
+
+    get writable(): WritableStream {
+      return this.#writable;
+    }
+
+    get closed(): Promise<never> {
+      return this.#closed;
+    }
+
+    get opened(): Promise<never> {
+      return this.#opened;
+    }
+
+    get upgraded(): boolean {
+      return false;
+    }
+
+    get secureTransport(): string {
+      return "off";
+    }
+
+    async close(): Promise<void> {}
+
+    startTls(): never {
+      throw new Error(CONNECT_REFUSED);
+    }
+  }
+  if (udpIngress)
+    Object.defineProperty(Socket.prototype, "protocol", {
+      get: () => "tcp",
+      configurable: true,
+    });
+  // Worker code reads it (`constructor.name`): kept under a host's minifier.
+  Object.defineProperty(Socket, "name", { value: "Socket" });
+  return Socket;
 }
 
-/** `connect()` of Worker code whose internet service is `network`. */
-export function connectWithin(network: WorkerNetwork) {
+const socketClasses = [socketClass(false), socketClass(true)] as const;
+
+/** A socket that never opens: workerd's for an address its internet service refuses. */
+function refusedSocket(flags: SocketFlags) {
+  return new socketClasses[flags.udpIngress ? 1 : 0](OWN);
+}
+
+/** `connect()` of Worker code whose internet service is `network`, of a project with `flags`. */
+export function connectWithin(
+  network: WorkerNetwork,
+  flags: SocketFlags = NEW_PROJECT_SOCKET_FLAGS,
+) {
   return function connect(address: Address, _options?: unknown) {
     const host = hostnameOf(address);
     const known = host === undefined ? undefined : knownAddresses(host);
-    if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket();
+    if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket(flags);
     throw new Error("cloudflare:sockets is not supported by cellb");
   };
 }
 
-const defaultConnect = connectWithin(workerNetwork());
+const defaultNetwork = workerNetwork();
 
-/** `connect()` of this realm's Worker code (the network its host set, else public addresses only). */
+/**
+ * `connect()` of this realm's Worker code: the network and socket flags its host set, else public
+ * addresses only and a new project's flags.
+ */
 export function connect(address: Address, options?: unknown) {
-  const network = (globalThis as Record<symbol, WorkerNetwork | undefined>)[REALM_NETWORK];
-  return network ? connectWithin(network)(address, options) : defaultConnect(address, options);
+  const realm = globalThis as Record<symbol, unknown>;
+  const network = realm[REALM_NETWORK] as WorkerNetwork | undefined;
+  const flags = realm[REALM_SOCKET_FLAGS] as SocketFlags | undefined;
+  return connectWithin(network ?? defaultNetwork, flags)(address, options);
 }

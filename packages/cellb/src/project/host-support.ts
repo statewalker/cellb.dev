@@ -89,8 +89,17 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   // 2026-03-17), else "arraybuffer".
   "websocket_standard_binary_type",
   "no_websocket_standard_binary_type",
-  // A WebSocketPair end replies to a close frame unless accept({ allowHalfOpen: true }).
+  // A WebSocketPair end replies to a close frame by itself (on from 2026-04-07), else it is
+  // half-open; accept({ allowHalfOpen }) decides either way.
   "web_socket_auto_reply_to_close",
+  "web_socket_manual_reply_to_close",
+  // connect()'s sockets give `protocol` (on from 2026-12-16; socketFlagsOf).
+  "udp_ingress",
+  "no_udp_ingress",
+  // Worker code's global importScripts: none with it (on from 2024-03-04), else workerd's
+  // unimplemented one (workerGlobalsFlagsOf).
+  "no_global_importscripts",
+  "global_importscripts",
   // workerd's navigator (on from 2022-03-21), with language and languages (from 2025-05-19).
   "global_navigator",
   "no_global_navigator",
@@ -122,9 +131,25 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   // encoding (on from 2026-04-21; enhancedErrorSerialization), else V8's.
   "enhanced_error_serialization",
   "legacy_error_serialization",
-  // A RequestInit's `cache` is taken (on from 2024-11-11; cacheOptionEnabled), else refused.
+  // A Request's methods (all of kj's upper-cased, from 2024-10-14) and `cache` modes (the field
+  // refused before 2024-11-11, then "no-store"; "no-cache" from 2025-08-07, "reload" by flag),
+  // and the `cf.cacheControl` a mode sends (none from 2026-11-17).
+  "upper_case_all_http_methods",
+  "no_upper_case_all_http_methods",
   "cache_option_enabled",
   "cache_option_disabled",
+  "cache_no_cache_enabled",
+  "cache_no_cache_disabled",
+  "cache_reload_enabled",
+  "cache_reload_disabled",
+  "cache_option_preserves_cache_control",
+  "cache_option_overrides_cache_control",
+  // Bodies read as iterables (from 2026-02-19), and objects with their own `toString` kept as text
+  // (implied by it from 2026-01-15).
+  "fetch_iterable_type_support",
+  "no_fetch_iterable_type_support",
+  "fetch_iterable_type_support_override_adjustment",
+  "no_fetch_iterable_type_support_override_adjustment",
 ] as const;
 
 export type BindingSupport =

@@ -43,11 +43,12 @@ import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { workersFetch } from "../ws/workers-fetch.js";
 import { browserModuleLoader } from "./browser-modules.js";
-import { REALM_NETWORK } from "./cloudflare-sockets.js";
+import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
+import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -57,7 +58,6 @@ import {
   compatibilityFlagsOf,
   createProjectRuntime,
   enhancedErrorSerialization,
-  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -65,7 +65,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   redirectsOf,
-  requestGlobalOf,
+  socketFlagsOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -431,21 +431,29 @@ async function importWorkerCode(
     // a site's modules.
     installAsyncContext();
   }
-  const Response = webSocketFlagsOf(config).pedanticWpt
-    ? workersGlobals.PedanticWorkersResponse
-    : workersGlobals.WorkersResponse;
+  // workerd's Response, reading the project's flags: bodies (iterables), status texts
+  // (`pedantic_wpt`).
+  const Response = workersGlobals.responseClassOf(
+    redirectsOf(config),
+    webSocketFlagsOf(config).pedanticWpt,
+  );
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`; without
-    // cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
-    Request: requestGlobalOf(workersGlobals, config),
+    // workerd's Request, reading the project's flags: methods, `cache` modes (the field refused
+    // without cache_option_enabled), `redirect: "error"`, bodies (iterables).
+    Request: workersGlobals.requestClassOf(redirectsOf(config)),
     // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
     structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response,
     // The Worker's own `caches` (its scope's), its matches of its `Response`.
     caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,
@@ -465,8 +473,9 @@ async function importWorkerCode(
   };
   // Code outside the project's that reads the realm's `Cloudflare` sees the project's.
   setRealmCloudflare(globals.Cloudflare);
-  // cloudflare:sockets' connect() of this realm's Worker code.
+  // cloudflare:sockets' connect() of this realm's Worker code, with its project's flags.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
+  (globalThis as Record<symbol, unknown>)[REALM_SOCKET_FLAGS] = socketFlagsOf(config);
   // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
   // gated setTimeout.
   (globalThis as Record<string, unknown>).__cellsGlobals = globals;
@@ -513,10 +522,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = fetchGlobalOf(
-    workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config)),
-    opts.config,
-  );
+  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

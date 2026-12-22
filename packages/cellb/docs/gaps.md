@@ -13,6 +13,7 @@ from its judge's recording, workerd's, and turns red when it stops differing
 |---|---|---|
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
+| `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -142,13 +143,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   dated yet) is not named: it differs for every project; nor is a project without a date
   (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
   `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
-  `cache_option_enabled` and `enhanced_error_serialization`
+  `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
+  `redirect: "error"`, bodies: `requestPolicyOf`; in a browser realm its `Request` is workerd's only
+  without `cache_option_enabled`, its `fetch()` only then or with a `globalOutbound`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
   others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
   (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
+  The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
+  where workerd has none (`import-scripts` and `import-scripts-early-on`).
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
@@ -231,8 +236,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` to an address the
   network refuses gives workerd's refused socket (`opened` rejects with "proxy request failed,
-  cannot connect to the specified address"), and any other `connect()` throws ("cloudflare:sockets
-  is not supported by cellb"): CellB opens no raw TCP sockets from Worker code. The in-browser
+  cannot connect to the specified address"; its `protocol` is "tcp" from 2026-12-16, by
+  udp_ingress), and any other `connect()` throws ("cloudflare:sockets is not supported by
+  cellb"): CellB opens no raw TCP sockets from Worker code, and has no `connect()` handler. To
+  port 80 workerd's message adds "It looks like you might be trying to connect to a HTTP-based
+  service — consider using fetch instead", CellB's does not. The in-browser
   `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
 - **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
   `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,
@@ -286,6 +294,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   behaves as on Node. In a browser with TC39 AsyncContext (not shipped by any browser yet), the
   polyfill uses `AsyncContext.Variable` and `Snapshot`, nothing is lowered, and `enterWith()`
   throws.
+- **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
+  AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
+  and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`
+  give `[object Object]` where workerd gives `[object AsyncGenerator]`, so one given as a body read
+  as text (`no_fetch_iterable_type_support`) is `[object Object]`. Read as a stream, as a new
+  project reads it, it is the same everywhere. A site (`createProjectSite`) and Node keep them
+  native (pinned in `e2e-browser/request-flags.spec.ts`).
 - **An object's events start in the async context the runtime was made in.** The callee (and its
   constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
   see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host
@@ -344,6 +359,33 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   redirect the origin answers is handed back, as it is on Node. A browser's `fetch()` follows it:
   its `"manual"` gives an opaque redirect (status 0), not the redirect. A Fetcher follows
   workerd's rules on both hosts ([Workers](services/workers.md)).
+- **A `Request` refuses `TRACE`.** As on workerd, a project's `Request` takes the methods kj knows
+  and reads `cache` by the project's compatibility date and flags
+  ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274); the conformance projects
+  `request-flags*`). Where CellB differs:
+  - `TRACE` (in any case) is refused with the host's TypeError (Node: `'TRACE' HTTP method is
+    unsupported.`), by `new Request()`, `fetch()` and every Fetcher: the host's `Request`, which
+    CellB's is built on, refuses the methods the Fetch standard forbids. workerd takes it
+    (`request-flags-trace`, pinned).
+  - In a project dated before 2024-11-11 (without `cache_option_enabled`), a request Worker code
+    makes declares no `cache`, as on workerd, but one it receives (its fetch handler's, a Durable
+    Object's) has the getter, giving `undefined`: `"cache" in request` is true.
+  - A body's values are read as the host reads a stream's chunks, whatever the date: from an
+    iterable (`fetch_iterable_type_support`) or a stream, an ArrayBuffer or a typed array other
+    than a Uint8Array (a DataView too), which workerd reads as its bytes, is refused by the
+    host's reader (Node: `TypeError: Received non-Uint8Array chunk`); a string is refused in the
+    host's words where workerd, reading the body, says `TypeError: This ReadableStream did not
+    return bytes.`, and, sending it, sends the string's UTF-8.
+  - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
+    one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
+    A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.
+- **A compatibility date in the future is taken.** `workerd serve` refuses to start a Worker dated
+  after today (UTC), `Can't set compatibility date in the future: "<date>". Today's date (UTC) is
+  "<today>".`, or after its binary's newest date, `This Worker requires compatibility date
+  "<date>", but the newest date supported by this server binary is "2026-12-31".` (workerd
+  1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
+  date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
+  that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that

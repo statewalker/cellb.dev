@@ -1,0 +1,10 @@
+{
+  // After cache_no_cache_enabled's implied date (2025-08-07), before
+  // cache_option_preserves_cache_control's (2026-11-17): `cache: "no-cache"` taken, the cache
+  // option setting `cf.cacheControl` (statewalker/cellb.dev#274). `ctx.exports` by flag (on from
+  // 2025-11-17).
+  "name": "request-flags-2025-09",
+  "main": "index.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["enable_ctx_exports"]
+}
