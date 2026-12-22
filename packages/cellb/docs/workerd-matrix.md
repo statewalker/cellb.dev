@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**112 of 114** scenarios `workerd serve` records get the same answers from CellB.
+**116 of 118** scenarios `workerd serve` records get the same answers from CellB.
 17 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 24 | 23 | 23 | 0 | 1 |
+| Workers (stateless handlers) | 28 | 27 | 27 | 0 | 1 |
 
 ## By scenario
 
@@ -156,6 +156,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-legacy` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-early` | alike | workerd serve |
+| Workers (stateless handlers) | `import-scripts-early-on` | alike | workerd serve |
 | Workers (stateless handlers) | `socket-protocol` | alike | workerd serve |
 | Workers (stateless handlers) | `socket-protocol-off` | alike | workerd serve |
 | Workers (stateless handlers) | `socket-protocol-early` | alike | workerd serve |
@@ -188,14 +192,14 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 19 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 20 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 130 | a Worker can tell CellB from workerd |
+| differs | 129 | a Worker can tell CellB from workerd |
 
-Of the 130 that differ, **29** differ for a new project (no flags, the
-release's date 2026-12-17); the other 101 only for an older date or a flag named in
+Of the 129 that differ, **29** differ for a new project (no flags, the
+release's date 2026-12-17); the other 100 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -239,7 +243,7 @@ release's date 2026-12-17); the other 101 only for an older date or a flag named
 | `vectorize_query_metadata_optional` | `vectorize_query_original` | 2023-11-08 |  |  | on | not-applicable | Vectorize: CellB provides no `vectorize` binding. |
 | `unsafe_module` |  |  |  | yes | off | not-applicable | `workerd:unsafe` is not in CellB. |
 | `js_rpc` |  |  |  | yes | off | differs (old dates, flags) | CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's. |
-| `no_global_importscripts` | `global_importscripts` | 2024-03-04 |  |  | on | differs (old dates, flags) | On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws. |
+| `no_global_importscripts` | `global_importscripts` | 2024-03-04 |  |  | on | honoured | By date and flag: with it Worker code has no `importScripts` (not a browser worker's own), without it (before 2024-03-04, or `global_importscripts`) workerd's, which throws `Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented.`. As every substituted global, by its bare name and as `globalThis.importScripts`/`self.importScripts`; a site's modules get the bare name only, and `"importScripts" in globalThis` is the realm's. Code: `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`, `src/project/workers-import-scripts.ts#unimplementedImportScripts`, `src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES`. |
 | `nodejs_als` | `no_nodejs_als` |  |  |  | off | honoured | By flag (`no_nodejs_als` turns it off): `node:async_hooks` resolves without nodejs_compat (Node's own on Node; CellB's polyfill and continuation tracking in Chromium, which bring the other nodejs_compat polyfills with them). Code: `src/project/wrangler.ts#hasNodeAls`. |
 | `queues_json_messages` | `no_queues_json_messages` | 2024-03-18 |  |  | on | honoured | By date and flags: messages sent as JSON, or as V8 serialization. Code: `src/bindings/queue-workerd.ts#queueCompat`. |
 | `python_workers` |  |  | `python_workers_development` from 2000-01-01 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |

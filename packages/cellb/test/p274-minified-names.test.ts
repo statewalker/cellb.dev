@@ -22,6 +22,13 @@ async function minified(entry: string): Promise<Record<string, unknown>> {
 }
 
 describe("class names a host's minifier leaves", () => {
+  it("workerd's unimplemented importScripts", async () => {
+    const m = await minified(
+      `export { unimplementedImportScripts } from "./project/workers-import-scripts.ts";`,
+    );
+    expect((m.unimplementedImportScripts as () => never).name).toBe("importScripts");
+  });
+
   it("workerd's Socket (a connect() socket the internet service refuses)", async () => {
     const m = await minified(
       `export { connectWithin } from "./project/cloudflare-sockets.ts";

@@ -48,6 +48,7 @@ import * as workersModule from "./cloudflare-workers.js";
 import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
+import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -444,6 +445,11 @@ async function importWorkerCode(
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,

@@ -29,9 +29,10 @@ export const WORKERS_GLOBAL_NAMES = [
  * writable properties (a DOM shim sets `globalThis.navigator`): each is read and written through
  * one object of the bundle's, `__cellbWritableGlobals`, which its injected globals module exports
  * (`navigator` and `Navigator`: workerd's, or undefined without `global_navigator`,
- * workers-navigator.ts).
+ * workers-navigator.ts; `importScripts`: workerd's unimplemented one without
+ * `no_global_importscripts`, else undefined, workers-import-scripts.ts).
  */
-export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator"] as const;
+export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator", "importScripts"] as const;
 
 /**
  * Each writable global as a JS expression over the realm that runs the code, whose host gives its

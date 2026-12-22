@@ -18,5 +18,9 @@ More compatibility flags behave as workerd 1.20261217.1's, by date and by flag
   its prototype, and gives `protocol` ("tcp") from that date or with the flag, none before it or
   with `no_udp_ingress`. `udp_ingress` and `no_udp_ingress` are no longer reported as flags
   CellB does not honour.
+- `no_global_importscripts` (on from 2024-03-04): Worker code has no `importScripts` in a browser
+  either (a browser worker's own is no longer Worker code's), and without the flag (an earlier
+  date, or `global_importscripts`) it has workerd's, which throws "Failed to execute
+  'importScripts' on 'WorkerGlobalScope': the method is not implemented.", on every host.
 
 Nothing stored changes.

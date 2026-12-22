@@ -31,6 +31,7 @@ import {
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   structuredCloneFor,
+  unimplementedImportScripts,
   WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
@@ -110,7 +111,12 @@ export const structuredClone = structuredCloneFor(enhancedErrors);
  * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
  * `enable_navigator_language` flags ("cellb:compat", one per bundle).
  */
-export const __cellbWritableGlobals = { navigator, Navigator };
+export const __cellbWritableGlobals = {
+  navigator,
+  Navigator,
+  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
+  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
+};
 
 /**
  * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its

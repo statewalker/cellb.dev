@@ -387,9 +387,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "CellB does not read it: whether a Durable Object class that does not extend `DurableObject` takes RPC calls is CellB's own rule (core/object-host.ts), not this flag's.",
   ),
-  no_global_importscripts: differs(
-    false,
-    "On Node there is no `importScripts`, as with the flag; in Chromium Worker code sees the realm's own, if it has one. workerd without the flag defines one that throws.",
+  no_global_importscripts: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/workers-import-scripts.ts#unimplementedImportScripts",
+      "src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES",
+    ],
+    "By date and flag: with it Worker code has no `importScripts` (not a browser worker's own), without it (before 2024-03-04, or `global_importscripts`) workerd's, which throws `Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented.`. As every substituted global, by its bare name and as `globalThis.importScripts`/`self.importScripts`; a site's modules get the bare name only, and `\"importScripts\" in globalThis` is the realm's.",
   ),
   nodejs_als: honoured(
     ["src/project/wrangler.ts#hasNodeAls"],

@@ -70,8 +70,24 @@ describe("P274 the globals' compatibility flags", () => {
     expect(workerGlobalsFlagsOf(config("2026-12-15")).udpIngress).toBe(false);
   });
 
+  it("gives workerd's unimplemented importScripts before 2024-03-04 (no_global_importscripts)", () => {
+    expect(workerGlobalsFlagsOf(config("2024-03-03")).importScripts).toBe(true);
+    expect(workerGlobalsFlagsOf(config("2024-03-04")).importScripts).toBe(false);
+    expect(
+      workerGlobalsFlagsOf(config("2024-03-03", "no_global_importscripts")).importScripts,
+    ).toBe(false);
+    expect(workerGlobalsFlagsOf(config("2026-12-17", "global_importscripts")).importScripts).toBe(
+      true,
+    );
+  });
+
   it("does not report the flags it honours", async () => {
-    for (const flag of ["web_socket_manual_reply_to_close", "udp_ingress", "no_udp_ingress"]) {
+    for (const flag of [
+      "web_socket_manual_reply_to_close",
+      "udp_ingress",
+      "no_udp_ingress",
+      "global_importscripts",
+    ]) {
       expect(KNOWN_COMPATIBILITY_FLAGS).toContain(flag);
       expect(await reported(flag)).toEqual([]);
     }

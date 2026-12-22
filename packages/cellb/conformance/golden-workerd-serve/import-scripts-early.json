@@ -1,0 +1,21 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bare": "function",
+        "self": "function",
+        "globalThis": "function",
+        "name": "importScripts",
+        "length": 0,
+        "call": {
+          "name": "Error",
+          "message": "Failed to execute 'importScripts' on 'WorkerGlobalScope': the method is not implemented."
+        }
+      }
+    }
+  ]
+}

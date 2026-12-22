@@ -96,6 +96,10 @@ export const KNOWN_COMPATIBILITY_FLAGS = [
   // connect()'s sockets give `protocol` (on from 2026-12-16; socketFlagsOf).
   "udp_ingress",
   "no_udp_ingress",
+  // Worker code's global importScripts: none with it (on from 2024-03-04), else workerd's
+  // unimplemented one (workerGlobalsFlagsOf).
+  "no_global_importscripts",
+  "global_importscripts",
   // workerd's navigator (on from 2022-03-21), with language and languages (from 2025-05-19).
   "global_navigator",
   "no_global_navigator",

@@ -50,6 +50,7 @@ import {
   nodeModuleLoader,
   writeStderr,
 } from "./node-project.js";
+import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -254,6 +255,11 @@ async function runBuilt(
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
+    // workerd's unimplemented importScripts without no_global_importscripts, else none (not the
+    // realm's own).
+    importScripts: workerGlobalsFlagsOf(config).importScripts
+      ? workersGlobals.unimplementedImportScripts
+      : undefined,
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,

@@ -683,6 +683,23 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/codes" }, { path: "/reasons" }],
     judge: "workerd-serve",
   },
+  // The global `importScripts`, by date and flag (no_global_importscripts, statewalker/cellb.dev#274).
+  // Where Worker code has none, a site's `self.importScripts` is a browser worker's own.
+  ...Object.fromEntries(
+    ["", "-legacy", "-early", "-early-on"].map((variant) => [
+      `import-scripts${variant}`,
+      {
+        steps: [{ path: "/" }],
+        judge: "workerd-serve",
+        ...(variant === "" || variant === "-early-on"
+          ? {
+              siteGap:
+                "a site's modules get Workers globals by their bare names: `globalThis.importScripts` and `self.importScripts` are the realm's there (statewalker/cellb.dev#274)",
+            }
+          : {}),
+      } satisfies Scenario,
+    ]),
+  ),
   // A connect() socket's `protocol`, by date and flag (udp_ingress, statewalker/cellb.dev#274).
   ...Object.fromEntries(
     ["", "-off", "-early", "-early-on"].map((variant) => [

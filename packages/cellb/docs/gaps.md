@@ -146,6 +146,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
+  The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
+  where workerd has none (`import-scripts` and `import-scripts-early-on`).
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).
