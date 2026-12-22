@@ -6,14 +6,8 @@
       "status": 200,
       "contentType": "application/json",
       "body": {
-        "additionalData": [
-          true,
-          true
-        ],
-        "tagLength": [
-          true,
-          true
-        ],
+        "additionalData": [true, true],
+        "tagLength": [true, true],
         "label": true,
         "hmacGenerate": 512,
         "hmacImport": 48,
