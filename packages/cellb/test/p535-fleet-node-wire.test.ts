@@ -1239,6 +1239,18 @@ describe("P536 a leaving node", () => {
   }, 60_000);
 });
 
+/** Waits until the node's cache keeps what is put in it: the node joined its cluster. */
+async function cacheServing(url: string): Promise<void> {
+  const deadline = Date.now() + 40_000;
+  for (;;) {
+    const r = await fetch(new URL("/cache-gz?k=ready", url));
+    await r.arrayBuffer();
+    if (r.status === 200) return;
+    if (Date.now() > deadline) throw new Error(`the cache of ${url} never served`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 describe("P544 a body goes encoded as its Content-Encoding says, as workerd serve's encodeBody", () => {
   // workerd's Response::send: `getContentEncoding` (exactly `gzip`, or `br` under
   // `brotli_content_encoding`, unless the Response was made with `encodeBody: "manual"`) encodes
@@ -1504,7 +1516,11 @@ describe("P544 a body goes encoded as its Content-Encoding says, as workerd serv
               clusterKey: "k".repeat(64),
               format,
               network: PRIVATE_NETWORK,
+              // A cluster's cache serves once the node joined (`joinMs`, a quarter longer than the
+              // lease), as workerd's cluster cache does (statewalker/cellb.dev#564).
+              leaseTtlMs: 5_000,
             });
+            await cacheServing(node.url);
             return { port: Number(new URL(node.url).port), close: () => node.close() };
           },
         ] as [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>],
