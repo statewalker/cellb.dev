@@ -40,6 +40,12 @@ export class AppRuntime extends DurableObject {
       }),
     );
   }
+
+  // A hibernatable socket does not answer a close frame by itself, whatever the date: the reply
+  // is its close() (statewalker/cellb.dev#274).
+  async webSocketClose(ws) {
+    ws.close();
+  }
 }
 
 /** `<user>/<name>` from `<BASE>runtimes/<user>/<name>[/…]`: two decoded, non-empty segments. */
