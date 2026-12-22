@@ -9,7 +9,7 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
-import { isWorkerStream, markWorkerStream, sentBody } from "./body-chunks.js";
+import { handedOn, isWorkerStream, markWorkerStream, sentBody } from "./body-chunks.js";
 import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
@@ -832,12 +832,18 @@ export class WorkersRequest extends CellsRequest {
     const cfCopy = cf && jsonCopy(cf);
     const credentialed = credentialedUrl(input);
     const held = heldSignalOf(input, init);
-    // A copy of a request with a Worker stream, whose body the host pipes into a stream of its own.
+    // A copy of a request with a Worker stream, whose values it hands on (`handedOn`); a used or
+    // locked one is refused as the host refuses it.
     const carries =
       input instanceof HostRequest &&
       checked.host?.body === undefined &&
-      isWorkerStream(input.body);
-    const sentInit = withSignal(checked.host, signalFor(input, checked.host, false));
+      isWorkerStream(input.body) &&
+      !input.bodyUsed &&
+      !(input.body as ReadableStream).locked;
+    const hostInit = carries
+      ? { ...checked.host, body: handedOn(input.body as ReadableStream), duplex: "half" }
+      : checked.host;
+    const sentInit = withSignal(hostInit, signalFor(input, hostInit, false));
     super(
       credentialed !== undefined && !(input instanceof HostRequest)
         ? withoutCredentials(credentialed)
@@ -1026,9 +1032,13 @@ export class WorkersResponse extends CellsResponse {
     if (host.empty) emptyStatusTexts.add(this);
     if (host.manual) manualBodies.add(this);
     if (host.cf !== undefined) responseCfs.set(this, host.cf);
-    // A browser's response keeps its headers as its own (CellsResponse): they present text too.
+    // A browser's response keeps its headers as its own (CellsResponse): they present text too,
+    // and hold a text's type.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
-    if (own?.value) presentHeaders(own.value as Headers);
+    if (own?.value) {
+      typedAsText(taken, own.value as Headers);
+      presentHeaders(own.value as Headers);
+    }
   }
 
   override get headers(): Headers {
@@ -1678,10 +1688,12 @@ export function rpcCopy<T extends Request | Response>(v: T): T {
 export function hostRequest(req: Request): Request {
   const headers = req.headers;
   if (!textBeyondAscii(headers)) return req;
-  const given = isWorkerStream(req.body);
-  const out = new CellsRequest(req, { headers: copyHostHeaders(headers) });
-  // The host pipes the body into a stream of its own, which holds the values Worker code gave.
-  if (given) markWorkerStream(out.body);
+  // A Worker stream's values handed on as they are (`handedOn`).
+  const given = isWorkerStream(req.body) && !req.bodyUsed && !(req.body as ReadableStream).locked;
+  const out = new CellsRequest(req, {
+    headers: copyHostHeaders(headers),
+    ...(given && { body: handedOn(req.body as ReadableStream), duplex: "half" }),
+  } as RequestInit);
   for (const k of ["cf", "signal"]) {
     const d = Object.getOwnPropertyDescriptor(req, k);
     if (d) Object.defineProperty(out, k, d);

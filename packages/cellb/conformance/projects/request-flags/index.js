@@ -372,8 +372,12 @@ export default {
         // ArrayBuffer or a view of one as its bytes and refuses anything else; sent (a Fetcher's
         // request or answer), a string is its UTF-8, and a value neither bytes nor text fails the
         // body if the stream held it already, and is skipped if it came while the pump waited.
+        // A SharedArrayBuffer's view (`?kinds=shared`) apart: a page that is not cross-origin
+        // isolated has no SharedArrayBuffer.
+        const kinds = url.searchParams.get("kinds")?.split(",");
         const out = {};
         for (const [name, chunks] of Object.entries(CHUNKS)) {
+          if (kinds ? !kinds.includes(name) : name === "shared") continue;
           out[name] = {
             text: await text(() => new Response(chunked(chunks()))),
             request: await settle(async () =>
@@ -393,6 +397,7 @@ export default {
             ),
           };
         }
+        if (kinds) return Response.json(out);
         const readAll = async (stream) => {
           const reader = stream.getReader();
           const got = [];

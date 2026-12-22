@@ -1,0 +1,29 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /chunks?kinds=shared",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "shared": {
+          "text": "ab\u0000\u0000",
+          "request": "61 62 00 00",
+          "iterable": "ab\u0000\u0000",
+          "sent": {
+            "hex": "61 62 00 00",
+            "length": null,
+            "type": null
+          },
+          "answer": "61 62 00 00"
+        }
+      }
+    },
+    {
+      "request": "GET /chunks-answer?k=shared",
+      "status": 200,
+      "contentType": null,
+      "body": "ab\u0000\u0000"
+    }
+  ]
+}

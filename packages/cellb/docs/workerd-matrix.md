@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**146 of 150** scenarios `workerd serve` records get the same answers from CellB.
+**147 of 151** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 60 | 57 | 55 | 2 | 3 |
+| Workers (stateless handlers) | 61 | 58 | 56 | 2 | 3 |
 
 ## By scenario
 
@@ -208,6 +208,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `request-cf` | alike | workerd serve |
 | Workers (stateless handlers) | `request-text-bytes` | alike | workerd serve |
 | Workers (stateless handlers) | `request-chunks` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks-shared` | alike | workerd serve; Chromium: the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer |
 | Workers (stateless handlers) | `request-signals` | alike | workerd serve |
 | Workers (stateless handlers) | `request-signals-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-dated` | alike | workerd serve |

@@ -24,6 +24,17 @@ export function markWorkerStream<S extends ReadableStream | null | undefined>(st
   return stream;
 }
 
+/**
+ * A Worker stream (`markWorkerStream`) a copy of a request takes as its body: `stream`'s values
+ * handed on as they are, through a stream of the copy's own. The host's copy pipes them into one
+ * of its own, which in a browser takes bytes alone (`TypeError: network error` for a DataView).
+ */
+export function handedOn(stream: ReadableStream): ReadableStream {
+  const { readable, writable } = new TransformStream();
+  stream.pipeTo(writable).catch(() => {});
+  return markWorkerStream(readable);
+}
+
 /** Whether `stream` is one Worker code gave as a body (`markWorkerStream`). */
 export const isWorkerStream = (stream: ReadableStream | null | undefined): boolean =>
   !!stream && workerStreams.has(stream);

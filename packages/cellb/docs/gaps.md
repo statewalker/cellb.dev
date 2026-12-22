@@ -420,7 +420,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     bytes of its own (a number n as n zero bytes, another value as none), where workerd's pump
     fails the body or skips the value. Elsewhere a body's values are read and sent as workerd
     does ([cellb.dev#589](https://github.com/statewalker/cellb.dev/issues/589); the scenarios
-    `request-chunks` and `cache-api-chunks`).
+    `request-chunks`, `request-chunks-shared` and `cache-api-chunks`). `request-chunks-shared`
+    (a view of a SharedArrayBuffer) is pinned in Chromium: the browser specs' pages are not
+    cross-origin isolated, so they have no SharedArrayBuffer.
   - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
     one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
     A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.

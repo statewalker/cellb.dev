@@ -1079,9 +1079,17 @@ export const scenarios: Record<string, Scenario> = {
     project: "request-flags",
     steps: [
       { path: "/chunks" },
-      ...["strings", "buffers", "shared"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
+      ...["strings", "buffers"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
     ],
     judge: "workerd-serve",
+  },
+  // A view of a SharedArrayBuffer as a body's value, read and sent as its bytes.
+  "request-chunks-shared": {
+    project: "request-flags",
+    steps: [{ path: "/chunks?kinds=shared" }, { path: "/chunks-answer?k=shared" }],
+    judge: "workerd-serve",
+    browserGap:
+      "the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer",
   },
   // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
   // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
