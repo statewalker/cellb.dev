@@ -1,0 +1,10 @@
+{
+  // nodejs_compat's own timers (statewalker/cellb.dev#594): a callback of `setImmediate`, of
+  // `node:timers` or of the global `setTimeout` reached through `globalThis` that throws is logged
+  // as the Worker's uncaught exception (a timer, as workerd runs them), and one of
+  // `process.nextTick` is reported at the global (a microtask, as workerd queues it).
+  "name": "node-timers-exceptions",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"]
+}

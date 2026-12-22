@@ -42,6 +42,59 @@ export const WORKERS_GLOBAL_NAMES = [
 ] as const;
 
 /**
+ * The timer globals every bundle's injected globals module gives (scheduler.ts's TIMER_GLOBALS in
+ * browsers, workers-globals.ts on Node), which Worker code also reads through the global object:
+ * a callback's exception is then the Worker's (logged), not the realm's, which ends a Node host
+ * (statewalker/cellb.dev#594), and `globalThis.setTimeout === setTimeout`, as on workerd. They are
+ * read as properties of the bundle's `__cellbGlobalTimers`, not as the bare name: code that binds
+ * one of these names reads the global through the global object
+ * (`export const setTimeout = globalThis.setTimeout?.bind(globalThis)`, unenv's node:timers).
+ */
+export const TIMER_GLOBAL_NAMES = [
+  "setTimeout",
+  "setInterval",
+  "clearTimeout",
+  "clearInterval",
+] as const;
+
+/**
+ * A module source exporting `name`, an object standing for the global object's properties
+ * `names`, as esbuild `define`s of `globalThis.<n>` and `self.<n>` read, assign and delete them:
+ * each reads the module's binding of its name when read (a module evaluated before the one that
+ * defines the binding finds it there once defined) until it is assigned, as a global object's
+ * property is, and then holds its own value; `delete` takes it away.
+ */
+export function globalObjectSource(name: string, names: readonly string[]): string {
+  const props = names.map(
+    (n) =>
+      `get ${n}() { return ${n}; }, set ${n}(v) { Object.defineProperty(this, "${n}", { value: v, writable: true, enumerable: true, configurable: true }); }`,
+  );
+  return `export const ${name} = { ${props.join(", ")} };`;
+}
+
+/** The module source exporting `__cellbGlobalTimers`, over the module's own timer bindings. */
+export const GLOBAL_TIMERS_SOURCE = globalObjectSource("__cellbGlobalTimers", TIMER_GLOBAL_NAMES);
+
+/**
+ * esbuild `define`s reading, assigning and deleting each of `names` through the global object
+ * (`globalThis.<n>`, `self.<n>`) as a property of the bundle's object `name`
+ * (globalObjectSource's), not as the bare name: code that binds the name itself reads the global
+ * through the global object (`const process = globalThis.process`), which a bare name would make
+ * its own binding.
+ */
+export function globalObjectDefines(
+  name: string,
+  names: readonly string[],
+): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const n of names) {
+    defines[`globalThis.${n}`] = `${name}.${n}`;
+    defines[`self.${n}`] = `${name}.${n}`;
+  }
+  return defines;
+}
+
+/**
  * The Workers globals Worker code may also assign, as workerd's global object holds them in
  * writable properties (a DOM shim sets `globalThis.navigator`): each is read and written through
  * one object of the bundle's, `__cellbWritableGlobals`, which its injected globals module exports
@@ -93,6 +146,7 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
+  Object.assign(defines, globalObjectDefines("__cellbGlobalTimers", TIMER_GLOBAL_NAMES));
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
   // realm's: its identity is observable (`p.constructor === Promise`).
   defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";

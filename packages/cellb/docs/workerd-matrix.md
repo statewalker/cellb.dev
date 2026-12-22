@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**138 of 142** scenarios `workerd serve` records get the same answers from CellB.
+**143 of 148** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 52 | 49 | 47 | 2 | 3 |
+| Workers (stateless handlers) | 58 | 55 | 52 | 3 | 3 |
 
 ## By scenario
 
@@ -158,6 +158,12 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `node-timers-exceptions` | alike | workerd serve |
+| Workers (stateless handlers) | `node-timers-exceptions-global` | alike | workerd serve |
+| Workers (stateless handlers) | `node-timers-exceptions-process` | alike | workerd serve |
+| Workers (stateless handlers) | `node-timers-exceptions-immediate` | alike | workerd serve; Chromium: In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md) |
+| Workers (stateless handlers) | `node-timers-order` | differs: On Node, `setImmediate` (the global) is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (docs/gaps.md) | workerd serve; Chromium: In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md) |
+| Workers (stateless handlers) | `node-timers-module` | alike | workerd serve; Chromium: In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md) |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |

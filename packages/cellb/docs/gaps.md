@@ -14,6 +14,7 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
+| `node-timers-order` | `workerd serve` | On a Node host `setImmediate` is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (statewalker/cellb.dev#594; also pinned in `conformance/workerd-serve-differs.ts`; see the `node:timers` entry below). |
 | `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
@@ -155,6 +156,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
   The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
   where workerd has none (`import-scripts` and `import-scripts-early-on`).
+- **On Node, `setImmediate` and `node:timers` are Node's own timers.** What their callbacks throw
+  is the Worker's, logged as workerd logs its timers' (statewalker/cellb.dev#594), but they run on
+  Node's event loop: `setImmediate` in its check phase, before the 0 ms timers set before it
+  (`node-timers-order` above), and none of them waits for a Durable Object's input lock, as
+  workerd's do (they are its global timers, which CellB's global `setTimeout` and `setInterval`
+  are too: statewalker/cellb.dev#518). In a Durable Object, use the global `setTimeout`.
+- **In a browser, nodejs_compat code has no `setImmediate`, and its `node:timers` is not
+  workerd's.** workerd gives code under `nodejs_compat_v2` (every project's from 2026-08-04)
+  `setImmediate` and `clearImmediate` globals, and `node:timers` runs on the Worker's timers: a
+  callback's exception is logged as the Worker's. In a browser bundle (`bundleWorkerForBrowser`)
+  and on a site neither global exists (`ReferenceError: setImmediate is not defined`); a bundle's
+  `node:timers` throws when used (`node:timers.setTimeout is not available in browsers
+  (nodejs_compat)`), and a site's is a browser polyfill over the browser's own timers. Use
+  `setTimeout(fn, 0)`, which is workerd's `setImmediate`. On Node both are there, Node's own, their
+  callbacks' exceptions the Worker's (statewalker/cellb.dev#594).
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).

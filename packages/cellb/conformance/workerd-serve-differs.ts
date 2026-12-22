@@ -14,6 +14,9 @@ export const differs: Record<string, string> = {
   "fetcher-crossing-lengths":
     "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  // statewalker/cellb.dev#594: nodejs_compat's `setImmediate` on a Node host is Node's own.
+  "node-timers-order":
+    "On Node, `setImmediate` (the global) is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (docs/gaps.md)",
   // statewalker/cellb.dev#274: a method kj knows that the Fetch standard forbids.
   "request-flags-trace":
     "workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request",

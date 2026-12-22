@@ -298,9 +298,10 @@ const realClearInterval = (h?: Handle) => globalThis.clearInterval(h);
  * (statewalker/cellb.dev#594). workerd runs the callback in IoContext::run, which logs a
  * JavaScript exception and goes on, an interval rescheduled; the host's timer would make it an
  * uncaught exception of the host process, which ends a Node host that handles none. A handler
- * that is no function (a string) is the host's to refuse.
+ * that is no function (a string) is the host's to refuse. nodejs_compat's `setImmediate` and
+ * `node:timers` wrap theirs too on a Node host (node-compat/worker-timers.ts).
  */
-function caught(handler: unknown): TimerHandler {
+export function loggedTimerCallback(handler: unknown): (...args: unknown[]) => void {
   if (typeof handler !== "function") return handler as TimerHandler;
   return (...args: unknown[]) => {
     try {
@@ -318,9 +319,9 @@ function caught(handler: unknown): TimerHandler {
 export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetTimeout(caught(handler), ms, ...args);
+  if (!sections || !from) return realSetTimeout(loggedTimerCallback(handler), ms, ...args);
   const state = { cleared: false };
-  const run = caught(handler);
+  const run = loggedTimerCallback(handler);
   const handle = realSetTimeout(() => {
     cleared.delete(handle);
     sections.deliver(from, () => {
@@ -346,9 +347,9 @@ if ((globalThis.setTimeout as unknown as Record<symbol, unknown>)[PROMISIFY])
 export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetInterval(caught(handler), ms, ...args);
+  if (!sections || !from) return realSetInterval(loggedTimerCallback(handler), ms, ...args);
   const state = { cleared: false };
-  const run = caught(handler);
+  const run = loggedTimerCallback(handler);
   let pending = false;
   const handle = realSetInterval(() => {
     if (pending) return;

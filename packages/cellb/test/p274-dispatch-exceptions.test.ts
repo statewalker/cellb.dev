@@ -278,3 +278,95 @@ describe("P274 a timer or microtask callback's exception is the Worker's, not th
     }
   }, 30_000);
 });
+
+// nodejs_compat's own timers (statewalker/cellb.dev#594): on a Node host they were Node's own, so
+// a callback's exception became an uncaught exception of the host process. workerd runs
+// `setImmediate` and node:timers' timers as its timers (logged as the Worker's uncaught exception)
+// and `process.nextTick` as a queueMicrotask() (reported at the global, then logged), however the
+// code reaches them: the globals, `globalThis`, node:timers and node:process imported or required.
+const NODE_TIMERS = `
+import timers from "node:timers";
+import nodeProcess from "node:process";
+import { lateTimers } from "./late.cjs";
+let reported = [];
+addEventListener("error", (e) => reported.push(e.message));
+const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+export default {
+  async fetch() {
+    reported = [];
+    setImmediate(() => { throw new Error("immediate"); });
+    globalThis.setImmediate(() => { throw new Error("globalThis immediate"); });
+    globalThis.setTimeout(() => { throw new Error("globalThis timeout"); }, 0);
+    timers.setTimeout(() => { throw new Error("node:timers timeout"); }, 0);
+    timers.setImmediate(() => { throw new Error("node:timers immediate"); });
+    let ticks = 0;
+    const interval = timers.setInterval(() => { ticks++; throw new Error("node:timers interval"); }, 5);
+    lateTimers();
+    process.nextTick(() => { throw new Error("nextTick"); });
+    nodeProcess.nextTick(() => { throw new Error("node:process nextTick"); });
+    await settle(60);
+    timers.clearInterval(interval);
+    return Response.json({ answered: true, intervalKeptTicking: ticks > 1, reported });
+  },
+};`;
+// A CommonJS dependency's require() of the same modules.
+const LATE_CJS = `
+const timers = require("timers");
+const process = require("process");
+exports.lateTimers = () => {
+  timers.setTimeout(() => { throw new Error("required timeout"); }, 0);
+  process.nextTick(() => { throw new Error("required nextTick"); });
+};`;
+
+describe("P274 a callback of nodejs_compat's timers is the Worker's, not the host process's (#594)", () => {
+  it("setImmediate and node:timers' are logged, process.nextTick's reported", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = mkdtempSync(join(tmpdir(), "node-timer-exceptions-"));
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "node-timers",
+        main: "index.js",
+        compatibility_date: "2026-12-17",
+        compatibility_flags: ["nodejs_compat"],
+      }),
+    );
+    writeFileSync(join(dir, "index.js"), NODE_TIMERS);
+    writeFileSync(join(dir, "late.cjs"), LATE_CJS);
+    const { runtime } = await loadNodeProject(dir, {
+      openSql: nodeSqliteOpener(),
+      files: new MemFilesApi(),
+    });
+    try {
+      const { value, uncaught } = await uncaughtDuring(async () =>
+        (await runtime.fetch(new Request("http://t/"))).json(),
+      );
+      expect(uncaught).toEqual([]);
+      expect(value).toEqual({
+        answered: true,
+        intervalKeptTicking: true,
+        reported: [
+          "Uncaught Error: required nextTick",
+          "Uncaught Error: nextTick",
+          "Uncaught Error: node:process nextTick",
+        ],
+      });
+      const lines = stderr.mock.calls.map(([s]) => String(s));
+      for (const name of [
+        "immediate",
+        "globalThis immediate",
+        "globalThis timeout",
+        "node:timers timeout",
+        "node:timers immediate",
+        "node:timers interval",
+        "required timeout",
+        "required nextTick",
+        "nextTick",
+        "node:process nextTick",
+      ])
+        expect(lines.some((l) => l.includes(`: Uncaught Error: ${name}\n`))).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+});

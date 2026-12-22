@@ -881,29 +881,54 @@ export function workerEventGlobals(
         );
       worker().reportError(args[0]);
     },
-    // workerd's ServiceWorkerGlobalScope::queueMicrotask: a callback's exception is reported at
-    // the Worker's global (its `error` event, whatever spec_compliant_dispatch_exceptions says),
-    // and one an `error` listener throws while it is reported is logged; the next task runs. The
-    // host's would make it an uncaught exception of the Node host (statewalker/cellb.dev#594). The
-    // realm's own is looked up when called: a browser's async-context polyfill wraps it.
     queueMicrotask(...args: unknown[]) {
       const callback = args[0];
       if (typeof callback !== "function")
         throw new TypeError(
           "Failed to execute 'queueMicrotask' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
         );
-      const d = worker();
-      globalThis.queueMicrotask(() => {
-        try {
-          callback();
-        } catch (error) {
-          try {
-            d.reportError(error);
-          } catch (thrown) {
-            d.logUncaught(thrown);
-          }
-        }
-      });
+      queueWorkerMicrotask(worker(), callback as () => void);
     },
+  };
+}
+
+/**
+ * workerd's ServiceWorkerGlobalScope::queueMicrotask, once its argument is a function: a
+ * callback's exception is reported at the Worker's global (its `error` event, whatever
+ * spec_compliant_dispatch_exceptions says), and one an `error` listener throws while it is
+ * reported is logged; the next task runs. The host's would make it an uncaught exception of the
+ * Node host (statewalker/cellb.dev#594). The realm's own is looked up when called: a browser's
+ * async-context polyfill wraps it.
+ */
+export function queueWorkerMicrotask(worker: WorkerDispatch, callback: () => void): void {
+  globalThis.queueMicrotask(() => {
+    try {
+      callback();
+    } catch (error) {
+      try {
+        worker.reportError(error);
+      } catch (thrown) {
+        worker.logUncaught(thrown);
+      }
+    }
+  });
+}
+
+/**
+ * workerd's `process.nextTick` (src/node/internal/internal_process.ts) for the Worker `worker()`
+ * gives: `queueMicrotask(() => { cb(...args); })`, so a tick runs in the microtasks' order (not
+ * before promise reactions, as Node's), takes any callback, and what it throws (a callback that
+ * is no function: `cb is not a function`) is reported at the Worker's global
+ * (statewalker/cellb.dev#594).
+ */
+export function workerNextTick(
+  worker: () => WorkerDispatch,
+): (callback: unknown, ...args: unknown[]) => void {
+  return function nextTick(cb: unknown, ...args: unknown[]) {
+    queueWorkerMicrotask(worker(), () => {
+      // workerd's message for a callback that is no function, whatever this code is minified to.
+      if (typeof cb !== "function") throw new TypeError("cb is not a function");
+      cb(...args);
+    });
   };
 }

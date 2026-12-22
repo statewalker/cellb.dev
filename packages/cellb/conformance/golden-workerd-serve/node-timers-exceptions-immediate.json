@@ -1,0 +1,17 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /immediate",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "calls": ["immediate", "args 1 2", "globalThis immediate"],
+        "notFunction": {
+          "thrown": "TypeError: Failed to execute 'setImmediate' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'."
+        },
+        "reported": []
+      }
+    }
+  ]
+}

@@ -30,7 +30,12 @@ import {
   type WorkerCode,
   wasmModulesOf,
 } from "../bindings/worker-loader.js";
-import { type WorkerDispatch, workerDispatch } from "../core/dispatch-exceptions.js";
+import {
+  currentWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+  workerNextTick,
+} from "../core/dispatch-exceptions.js";
 import { ctxExports } from "../core/handles.js";
 import { inIoContext } from "../core/io-context.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
@@ -61,7 +66,13 @@ import {
   workerGlobalsFlagsOf,
 } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
-import { workersGlobalDefines } from "./workers-global-names.js";
+import {
+  GLOBAL_TIMERS_SOURCE,
+  globalObjectDefines,
+  globalObjectSource,
+  TIMER_GLOBAL_NAMES,
+  workersGlobalDefines,
+} from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bindsAsyncLocalStorageSnapshot,
@@ -133,6 +144,29 @@ export * from "node:fs/promises";
 const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
+
+/**
+ * Worker code's `node:timers` under nodejs_compat on Node: Node's own, but a callback's exception is
+ * logged as the Worker's uncaught one, as workerd's timers (node-compat/worker-timers.ts,
+ * statewalker/cellb.dev#594).
+ */
+const TIMERS_OVERLAY = `import * as real from "node:timers";
+import { workerNodeTimers } from "cellb:worker-timers";
+export * from "node:timers";
+const o = workerNodeTimers(real);
+export const { setTimeout, setInterval, setImmediate } = o;
+export default { ...real.default, ...o };`;
+/**
+ * nodejs_compat_v2's global `setImmediate` of Worker code on Node, the same way (injected), and
+ * `__cellbNodeGlobals`, which Worker code reads `setImmediate` and `process` through the global
+ * object as (`nodeGlobalObjectDefines`).
+ */
+const NODE_GLOBAL_OBJECT_NAMES = ["setImmediate", "process"];
+const NODE_GLOBALS_MODULE = `import { workerSetImmediate } from "cellb:worker-timers";
+import { process } from "cellb:process-global";
+const realm = globalThis;
+export const setImmediate = workerSetImmediate(() => realm.setImmediate);
+${globalObjectSource("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES)}`;
 
 /**
  * Worker code's `node:module` (an ES module's import) under nodejs_compat on Node: Node's own, but
@@ -312,16 +346,22 @@ export async function bundleWorker(
     cloudflare?: object;
   } = {},
 ): Promise<WorkerModule> {
-  // A process of the bundle's own: the real one, but for `env`.
-  const processKey =
-    opts.nodeCompat && opts.processEnv ? `p${Math.random().toString(36).slice(2)}` : "";
+  // The Worker's listener exceptions: the bundle's global scope (registered below).
+  const dispatch = opts.dispatch ?? workerDispatch();
+  // nodejs_compat: a process of the bundle's own, the real one but for `nextTick`, which is
+  // workerd's (its exceptions the Worker's, statewalker/cellb.dev#594), and `env` with
+  // `processEnv`.
+  const processKey = opts.nodeCompat ? `p${Math.random().toString(36).slice(2)}` : "";
   if (processKey) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsProcesses ??= {};
-    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess({
-      ...opts.processEnv,
+    (g.__cellsProcesses as Record<string, unknown>)[processKey] = processView({
+      env: opts.processEnv && { ...opts.processEnv },
+      nextTick: workerNextTick(() => currentWorkerDispatch() ?? dispatch),
     });
   }
+  // nodejs_compat_v2's global `setImmediate`, when the bundle has the Node globals.
+  const nodeGlobals = !!opts.nodeCompat && !opts.hideNodeGlobals;
   // `env` and `exports` of `cloudflare:workers` belong to one Worker: the bundle reads them
   // from its own scope (empty objects for code that has none).
   const scopeKey = opts.scope ? `s${Math.random().toString(36).slice(2)}` : "";
@@ -346,8 +386,7 @@ export async function bundleWorker(
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
     // …its global scope and listener exceptions…
     g.__cellsDispatches ??= {};
-    (g.__cellsDispatches as Record<string, unknown>)[outboundKey] =
-      opts.dispatch ?? workerDispatch();
+    (g.__cellsDispatches as Record<string, unknown>)[outboundKey] = dispatch;
     // …its `navigator`, whose beacons go through that `fetch`.
     g.__cellsNavigators ??= {};
     (g.__cellsNavigators as Record<string, unknown>)[outboundKey] = navigatorGlobals(
@@ -448,10 +487,16 @@ export async function bundleWorker(
     define: {
       ...workersGlobalDefines(),
       ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
+      // nodejs_compat_v2's `setImmediate` and `process` through the global object are the
+      // bundle's, as on workerd: their callbacks' exceptions are the Worker's
+      // (statewalker/cellb.dev#594).
+      ...(nodeGlobals ? globalObjectDefines("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES) : {}),
     },
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
-      ...(processKey ? ["cellb:process-global"] : []),
+      "cellb:global-timers",
+      ...(processKey && !opts.hideNodeGlobals ? ["cellb:process-global"] : []),
+      ...(nodeGlobals ? ["cellb:node-globals"] : []),
       ...(logs ? ["cellb:console"] : []),
       "cellb:fetch",
     ],
@@ -464,7 +509,8 @@ export async function bundleWorker(
             namespace: "cells-console",
           }));
           // nodejs_compat on a Node host: `node:*` are the real Node.js modules, except that
-          // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts).
+          // `node:fs` also reads workerd's `/bundle` (node-compat/bundle-files.ts), and the
+          // callbacks of `node:timers` and of the process's `nextTick` are the Worker's.
           if (opts.nodeCompat) {
             if (processKey) {
               // The bundle's own process: the global, and `node:process` (or "process"),
@@ -501,6 +547,29 @@ export async function bundleWorker(
             }));
             b.onLoad({ filter: /.*/, namespace: "cells-fs" }, (a) => ({
               contents: a.path === "fs" ? FS_OVERLAY : FS_PROMISES_OVERLAY,
+              loader: "js",
+            }));
+            // `node:timers` (or "timers"), imported or require()d; its overlay's own import, and
+            // node:timers/promises (whose promises take no callback), are Node's.
+            b.onResolve({ filter: /^(node:)?timers$/ }, (a) =>
+              a.namespace === "cells-timers"
+                ? { path: "node:timers", external: true }
+                : { path: "timers", namespace: "cells-timers" },
+            );
+            b.onResolve({ filter: /^cellb:worker-timers$/ }, () => ({
+              path: ownModule(join(import.meta.dirname, "../node-compat"), "worker-timers"),
+              external: true,
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-timers" }, () => ({
+              contents: TIMERS_OVERLAY,
+              loader: "js",
+            }));
+            b.onResolve({ filter: /^cellb:node-globals$/ }, () => ({
+              path: "node-globals",
+              namespace: "cells-node-globals",
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-node-globals" }, () => ({
+              contents: NODE_GLOBALS_MODULE,
               loader: "js",
             }));
             // `node:module` as an ES module imports it (a CommonJS `require()` gets Node's own).
@@ -552,6 +621,16 @@ export async function bundleWorker(
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
             path: "fetch",
             namespace: "cells-fetch",
+          }));
+          // The timers through the global object: the bundle's (workersGlobalDefines).
+          b.onResolve({ filter: /^cellb:global-timers$/ }, () => ({
+            path: "global-timers",
+            namespace: "cells-global-timers",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "cells-global-timers" }, () => ({
+            contents: `import { ${TIMER_GLOBAL_NAMES.join(", ")} } from ${JSON.stringify(ownModule(import.meta.dirname, "workers-globals"))};\n${GLOBAL_TIMERS_SOURCE}`,
+            loader: "js",
+            resolveDir: import.meta.dirname,
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-fetch" }, () => ({
             contents: `export const fetch = globalThis.__cellsOutbound[${JSON.stringify(outboundKey)}];`,
@@ -1035,18 +1114,23 @@ function installHostModuleGlobals(scope: WorkerScope): void {
 const requireBuiltin = createRequire(import.meta.url);
 
 /**
- * A view of Node's process whose `env` is `env`: everything else reads and writes the real one,
- * so `nextTick`, `cwd()`, `versions` and the event emitter behave as they do.
+ * A view of Node's process whose `nextTick` is `nextTick` (workerd's), and whose `env` is `env`
+ * when given: everything else reads and writes the real one, so `cwd()`, `versions` and the event
+ * emitter behave as they do.
  */
-function ownProcess(env: Record<string, string>): NodeJS.Process {
-  let own: Record<string, string | undefined> = env;
+function processView(opts: {
+  env?: Record<string, string>;
+  nextTick: (callback: unknown, ...args: unknown[]) => void;
+}): NodeJS.Process {
+  const own: Record<string | symbol, unknown> = { nextTick: opts.nextTick };
+  if (opts.env) own.env = opts.env;
   return new Proxy(process, {
-    get: (target, key) => (key === "env" ? own : Reflect.get(target, key, target)),
+    get: (target, key) => (key in own ? own[key] : Reflect.get(target, key, target)),
     set: (target, key, value) => {
-      if (key === "env") own = value;
+      if (key in own) own[key] = value;
       else Reflect.set(target, key, value, target);
       return true;
     },
-    has: (target, key) => key === "env" || Reflect.has(target, key),
+    has: (target, key) => key in own || Reflect.has(target, key),
   });
 }
