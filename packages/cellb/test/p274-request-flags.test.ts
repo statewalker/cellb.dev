@@ -5,7 +5,12 @@ import { entrypointStub } from "../src/core/handles.js";
 import { guardedFetch, workerNetwork } from "../src/core/network.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
 import { redirectsOf, type WranglerConfig } from "../src/project/wrangler.js";
-import { requestClassOf, WorkersRequest, workersFetch } from "../src/ws/workers-fetch.js";
+import {
+  incomingRequest,
+  requestClassOf,
+  WorkersRequest,
+  workersFetch,
+} from "../src/ws/workers-fetch.js";
 
 // statewalker/cellb.dev#274: workerd's Request reads the project's compatibility flags: the
 // methods it takes (upper_case_all_http_methods), its `cache` modes (cache_option_enabled,
@@ -19,20 +24,35 @@ const config = (compatibility_date: string, compatibility_flags?: string[]) =>
 
 /** A server that tells what each request carried, and redirects `/to` to `/echo`. */
 let origin = "";
-const seen: { method?: string; url?: string; cacheControl?: string; pragma?: string }[] = [];
+const seen: {
+  method?: string;
+  url?: string;
+  cacheControl?: string;
+  pragma?: string;
+  body?: string;
+  type?: string;
+  chunked?: boolean;
+}[] = [];
 const server = createServer((req, res) => {
-  seen.push({
-    method: req.method,
-    url: req.url,
-    cacheControl: req.headers["cache-control"],
-    pragma: req.headers.pragma,
+  const chunks: Buffer[] = [];
+  req.on("data", (c: Buffer) => chunks.push(c));
+  req.on("end", () => {
+    seen.push({
+      method: req.method,
+      url: req.url,
+      cacheControl: req.headers["cache-control"],
+      pragma: req.headers.pragma,
+      body: Buffer.concat(chunks).toString(),
+      type: req.headers["content-type"],
+      chunked: req.headers["transfer-encoding"] === "chunked",
+    });
+    if (req.url === "/to") {
+      res.writeHead(302, { location: "/echo" });
+      res.end();
+      return;
+    }
+    res.end("ok");
   });
-  if (req.url === "/to") {
-    res.writeHead(302, { location: "/echo" });
-    res.end();
-    return;
-  }
-  res.end("ok");
 });
 beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -318,5 +338,67 @@ describe("P274 workerd's Request by the project's compatibility flags", () => {
     given.length = 0;
     await (await fetch(`${origin}/a`)).text();
     expect(given).toEqual([{ cache: undefined, cacheControl: null, pragma: null }]);
+  });
+
+  it("reads the flags of bodies as workerd's dates give them", () => {
+    const flags = (c: WranglerConfig) => {
+      const p = redirectsOf(c);
+      return [p.iterableBodies, p.iterableOverride];
+    };
+    // compatibility-date.capnp: fetchIterableTypeSupport from 2026-02-19, its override
+    // adjustment implied by it from 2026-01-15.
+    expect(flags(config("2026-02-18"))).toEqual([false, false]);
+    expect(flags(config("2026-02-19"))).toEqual([true, true]);
+    expect(flags(config("2024-01-01", ["fetch_iterable_type_support"]))).toEqual([true, false]);
+    expect(flags(config("2026-12-17", ["no_fetch_iterable_type_support"]))).toEqual([
+      false,
+      false,
+    ]);
+    expect(
+      flags(config("2026-12-17", ["no_fetch_iterable_type_support_override_adjustment"])),
+    ).toEqual([true, false]);
+    for (const f of [
+      "fetch_iterable_type_support",
+      "no_fetch_iterable_type_support",
+      "fetch_iterable_type_support_override_adjustment",
+      "no_fetch_iterable_type_support_override_adjustment",
+    ])
+      expect(KNOWN_COMPATIBILITY_FLAGS).toContain(f);
+  });
+
+  it("sends an iterable body as its values, a stream without duplex, as workerd does", async () => {
+    const fetch = workersFetch(globalThis.fetch, redirectsOf(config("2026-12-17")));
+    const enc = (t: string) => new TextEncoder().encode(t);
+    async function* parts() {
+      yield enc("a");
+      yield enc("b");
+    }
+    const post = (body: unknown) => ({ method: "POST", body }) as RequestInit;
+    // fetch_iterable_type_support: streamed, without a Content-Type.
+    expect(await sent(() => fetch(`${origin}/body`, post(parts())))).toMatchObject([
+      { method: "POST", body: "ab", type: undefined, chunked: true },
+    ]);
+    expect(await sent(() => fetch(`${origin}/body`, post([enc("c"), enc("d")])))).toMatchObject([
+      { body: "cd", type: undefined },
+    ]);
+    // workerd takes a stream without `duplex`, which Node's fetch() refuses.
+    const stream = new ReadableStream({
+      start(c) {
+        c.enqueue(enc("e"));
+        c.close();
+      },
+    });
+    expect(await sent(() => fetch(`${origin}/body`, post(stream)))).toMatchObject([{ body: "e" }]);
+    // A Request given as the init (here an incoming one, whose redirect mode the host's is not)
+    // gives its body too.
+    const incoming = incomingRequest(new WorkersRequest(`${origin}/x`, post("f")));
+    expect(
+      await sent(() => fetch(`${origin}/body`, incoming as unknown as RequestInit)),
+    ).toMatchObject([{ method: "POST", body: "f" }]);
+    // Without the flag an iterable is its text.
+    const old = workersFetch(globalThis.fetch, redirectsOf(config("2025-01-01")));
+    expect(await sent(() => old(`${origin}/body`, post([enc("c"), enc("d")])))).toMatchObject([
+      { body: "99,100", type: "text/plain;charset=UTF-8" },
+    ]);
   });
 });
