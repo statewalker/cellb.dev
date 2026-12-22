@@ -94,6 +94,8 @@ export function sentBody(
   onFailure: "error" | "end",
 ): ReadableStream<Uint8Array> {
   const reader = stream.getReader();
+  // Taken by `sentDrains`: the copy gives nothing more.
+  let taken = false;
   // A read that was waiting when the last drain ended: the next one starts with it.
   let waiting: Promise<ReadableStreamReadResult<unknown>> | undefined;
   /** One draining read: the values `stream` holds (and one it waited for), or its failure. */
@@ -132,9 +134,10 @@ export function sentBody(
       if (size >= DRAIN_LIMIT) return { chunks, done: false };
     }
   }
-  return new ReadableStream({
+  const out = new ReadableStream({
     type: "bytes",
     async pull(c) {
+      if (taken) return;
       // Until it gives bytes or ends: a pull that gives nothing is not called again.
       for (;;) {
         let drained: Awaited<ReturnType<typeof drain>>;
@@ -172,4 +175,34 @@ export function sentBody(
       return reader.cancel(reason);
     },
   }) as ReadableStream<Uint8Array>;
+  drainSources.set(out, async function* () {
+    taken = true;
+    for (;;) {
+      const { chunks, done, failed } = await drain();
+      if (failed) {
+        void reader.cancel(failed).catch(() => {});
+        if (onFailure === "error") throw failed;
+        return;
+      }
+      if (chunks.length) yield chunks;
+      if (done) return;
+    }
+  });
+  return out;
+}
+
+/** The draining reads of a `sentBody` copy nothing has read yet (`sentDrains`). */
+const drainSources = new WeakMap<ReadableStream, () => AsyncGenerator<Uint8Array[]>>();
+
+/**
+ * The draining reads of `body`, a `sentBody` copy nothing has read yet, as workerd's pump writes
+ * them: each one write of its values' bytes, an empty value's too (a byte stream takes no empty
+ * chunk, so the copy itself drops it, and one drain may give several chunks). Taking them takes
+ * the body: the copy gives nothing more. Undefined for any other body.
+ */
+export function sentDrains(body: ReadableStream): AsyncGenerator<Uint8Array[]> | undefined {
+  const source = drainSources.get(body);
+  if (!source || body.locked) return undefined;
+  drainSources.delete(body);
+  return source();
 }

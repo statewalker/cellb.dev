@@ -7,6 +7,7 @@ import {
   type Gzip,
   constants as zlibConstants,
 } from "node:zlib";
+import { sentDrains } from "../ws/body-chunks.js";
 import { encodedSourceOf, encodedStream } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
@@ -306,7 +307,30 @@ function flushedEncodedBody(
   body: ReadableStream,
   encoding: "gzip" | "br",
 ): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
+  // A Worker's stream goes in workerd's writes: one per draining read, its empty writes too
+  // (`sentDrains`); any other body, one write per chunk.
+  const drains = sentDrains(body);
+  const reader = drains
+    ? {
+        read: async (): Promise<{ done: true } | { done: false; value: Uint8Array[] }> => {
+          const r = await drains.next();
+          return r.done ? { done: true } : { done: false, value: r.value };
+        },
+        cancel: async (reason?: unknown) => {
+          await drains.return(undefined);
+          await body.cancel(reason).catch(() => {});
+        },
+      }
+    : (() => {
+        const r = body.getReader();
+        return {
+          read: async (): Promise<{ done: true } | { done: false; value: Uint8Array[] }> => {
+            const x = await r.read();
+            return x.done ? { done: true } : { done: false, value: [bytesOf(x.value)] };
+          },
+          cancel: (reason?: unknown) => r.cancel(reason),
+        };
+      })();
   let codec: Gzip | BrotliCompress | undefined;
   let output: Buffer[] = [];
   const open = () => {
@@ -358,13 +382,12 @@ function flushedEncodedBody(
           ctl.close();
           return;
         }
-        const bytes = bytesOf(r.value);
         codec ??= open();
         const z = codec;
-        const pieces = [
-          ...(await step(z, (done) => z.write(bytes, done))),
-          ...(await step(z, (done) => z.flush(flush, () => done()))),
-        ];
+        const pieces: Uint8Array[] = [];
+        for (const bytes of r.value)
+          pieces.push(...(await step(z, (done) => z.write(bytes, done))));
+        pieces.push(...(await step(z, (done) => z.flush(flush, () => done()))));
         for (const piece of pieces) ctl.enqueue(piece);
         if (pieces.length) return;
       }
