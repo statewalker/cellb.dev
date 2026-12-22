@@ -560,15 +560,26 @@ async function open(backend: Backend, args: unknown[]): Promise<object> {
 // =======================================================================================
 // The classes, shaped as workerd's
 
+// Each class takes its name from an object literal's key, which a host's minifier keeps (a site's
+// build): V8 names an object in its messages (`#<CacheStorage>`) by its constructor's own function
+// name, which a minifier renames even where the `name` property is set, and folds `{ k: f }.k`
+// back into `f` (`Object.values` it leaves). Test: test/p274-minified-names.
+
 /** workerd's `Cache`: not constructible, its methods on its prototype. */
-export const Cache = function Cache(): never {
-  throw new TypeError("Illegal constructor");
-} as unknown as { prototype: object };
+export const Cache = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  Cache: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { prototype: object };
 
 /** workerd's `CacheStorage`: not constructible; `default` is each one's own. */
-export const CacheStorage = function CacheStorage(): never {
-  throw new TypeError("Illegal constructor");
-} as unknown as { prototype: object };
+export const CacheStorage = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  CacheStorage: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { prototype: object };
 
 /** A prototype of `methods` (enumerable, as jsg defines them), its `constructor` last. */
 function prototypeOf(ctor: { prototype: object }, name: string, methods: object): object {
