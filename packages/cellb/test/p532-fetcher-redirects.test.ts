@@ -194,6 +194,62 @@ describe("P532 a Fetcher follows redirects, as workerd's", () => {
     }
   }, 30_000);
 
+  it("gives a loaded Worker workerd's AbortController and AbortSignal", async () => {
+    // A loaded Worker's free names come from its isolate's globals module (node-project.ts):
+    // workerd's abort reasons there too, and a Fetcher's call it aborts rejects with them.
+    const dir = mkdtempSync(join(tmpdir(), "p532-abort-"));
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "p532",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        worker_loaders: [{ binding: "LOADER" }],
+      }),
+    );
+    const child = `export default {
+      async fetch(req, env, ctx) {
+        if (new URL(req.url).pathname === "/slow") return new Promise(() => {});
+        const c = new AbortController();
+        c.abort();
+        const reason = c.signal.reason;
+        const timeout = AbortSignal.timeout(1);
+        await new Promise((r) => setTimeout(r, 30));
+        const w = new AbortController();
+        setTimeout(() => w.abort(), 30);
+        const waited = await ctx.exports.default
+          .fetch("http://child/slow", { signal: w.signal })
+          .then(() => "answered", (e) => e.name + ": " + e.message);
+        return Response.json({
+          reason: [reason.name, reason.message],
+          timeout: [timeout.reason.name, timeout.reason.message],
+          waited,
+        });
+      },
+    };`;
+    writeFileSync(
+      join(dir, "index.js"),
+      `export default { async fetch(req, env) {
+        const w = env.LOADER.get("a1", () => ({ compatibilityDate: "2026-01-01", mainModule: "c.js", modules: { "c.js": ${JSON.stringify(child)} } }));
+        return w.getEntrypoint().fetch("http://child/");
+      } };`,
+    );
+    const { runtime } = await loadNodeProject(dir, {
+      openSql: nodeSqliteOpener(),
+      files: new MemFilesApi(),
+    });
+    try {
+      const res = await runtime.fetch(new Request("http://p532/"));
+      expect(await res.json()).toEqual({
+        reason: ["AbortError", "The operation was aborted"],
+        timeout: ["TimeoutError", "The operation was aborted due to timeout"],
+        waited: "AbortError: The operation was aborted",
+      });
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+
   it("reads the compatibility flags a redirect depends on, as workerd's dates give them", () => {
     // compatibility-date.capnp: stripAuthorizationOnCrossOriginRedirect from 2025-09-01,
     // fetchRedirectError from 2026-12-22, each with its disable flag.
