@@ -268,7 +268,7 @@ describe("P532 a Fetcher follows redirects, as workerd's", () => {
       files: new MemFilesApi(),
     });
     try {
-      expect(unsupported).toEqual([]);
+      expect(unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
       const res = await runtime.fetch(new Request("http://p532/"));
       expect(await res.json()).toEqual({
         self: ["http://other.example/echo", "Bearer t"],

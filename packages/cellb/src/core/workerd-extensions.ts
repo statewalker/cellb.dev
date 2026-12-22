@@ -7,9 +7,10 @@
  *   pass through.
  * - `crypto.DigestStream(algorithm)`: a WritableStream whose `digest` resolves to the digest of
  *   the bytes written (the SHA family; workerd's MD5 is not in WebCrypto).
- * - `Cloudflare.compatibilityFlags`: the compatibility flags of the projects in this realm, true
- *   for each one a project enabled (`enableCompatibilityFlags`); unknown names are undefined.
- *   The realm is shared, so projects running in one realm see the union of their flags.
+ * - `Cloudflare`: workerd's global of that name, whose `compatibilityFlags` are a project's
+ *   compiled flags (`cloudflareGlobal`). Each project's code gets its own (its bundle or site
+ *   substitutes it, as `navigator`); the realm's own, which only code outside a project reads, is
+ *   the one of the project whose code a host loaded last (`setRealmCloudflare`).
  * - `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub` (rpc-stub.ts).
  */
 import { noteBodyLength } from "../ws/body-length.js";
@@ -99,23 +100,63 @@ if (webCrypto && typeof webCrypto.DigestStream === "undefined") {
   }
 }
 
-const flags = new Set<string>();
-if (typeof g.Cloudflare === "undefined")
-  g.Cloudflare = {
-    compatibilityFlags: new Proxy({} as Record<string, boolean | undefined>, {
-      get: (_t, name) => (typeof name === "string" && flags.has(name) ? true : undefined),
-      has: (_t, name) => typeof name === "string" && flags.has(name),
-      ownKeys: () => [...flags],
-      getOwnPropertyDescriptor: (_t, name) =>
-        typeof name === "string" && flags.has(name)
-          ? { value: true, enumerable: true, configurable: true }
-          : undefined,
-    }),
-  };
+/**
+ * workerd's `Cloudflare` class (global-scope.h): its one instance is the `Cloudflare` global, and
+ * calling it, with `new` or not, throws. With `set_tostring_tag` (on from 2024-09-26) its prototype
+ * has workerd's `Symbol.toStringTag`, so `String(Cloudflare)` is `[object Cloudflare]`; without,
+ * `[object Object]`. One class each way, so that a project's object follows its own flag.
+ */
+const cloudflareClasses = new Map<boolean, { prototype: object }>();
+function cloudflareClass(toStringTag: boolean): { prototype: object } {
+  let Class = cloudflareClasses.get(toStringTag);
+  if (!Class) {
+    Class = function Cloudflare(): never {
+      throw new TypeError("Illegal constructor");
+    } as unknown as { prototype: object };
+    // Named explicitly: a host that bundles CellB with a minifier renames the function.
+    Object.defineProperty(Class, "name", { value: "Cloudflare" });
+    if (toStringTag)
+      Object.defineProperty(Class.prototype, Symbol.toStringTag, {
+        value: "Cloudflare",
+        writable: true,
+        configurable: true,
+      });
+    cloudflareClasses.set(toStringTag, Class);
+  }
+  return Class;
+}
 
-/** Records a project's compatibility flags in this realm's `Cloudflare.compatibilityFlags`. */
-export function enableCompatibilityFlags(names: Iterable<string>): void {
-  for (const n of names) flags.add(n);
+/**
+ * A `Cloudflare` global as workerd gives a Worker: an instance of workerd's class whose own
+ * `compatibilityFlags` (read-only, enumerable, configurable, as workerd's) is `flags`, the Worker's
+ * compiled flags (project/compatibility-flags.ts, `compatibilityFlagsObject`). Extensible, as
+ * workerd's: one per Worker, so what one adds to it no other sees.
+ */
+export function cloudflareGlobal(
+  flags: Readonly<Record<string, boolean>>,
+  options: { toStringTag?: boolean } = {},
+): object {
+  const cloudflare = Object.create(cloudflareClass(options.toStringTag ?? true).prototype);
+  Object.defineProperty(cloudflare, "compatibilityFlags", {
+    value: flags,
+    enumerable: true,
+    configurable: true,
+  });
+  return cloudflare;
+}
+
+// The realm's own, until a host loads a project: one with no flags. A realm that has a
+// `Cloudflare` of its own (CellB running inside workerd) keeps it.
+const ownsCloudflare = typeof g.Cloudflare === "undefined";
+if (ownsCloudflare) g.Cloudflare = cloudflareGlobal(Object.freeze(Object.create(null)));
+
+/**
+ * Makes `cloudflare` the realm's `globalThis.Cloudflare` (a host, as it loads a project's code),
+ * a writable data property as on workerd. Code reading it by its name gets its project's own
+ * anyway; this is what code outside any project's bundle or site reads.
+ */
+export function setRealmCloudflare(cloudflare: object): void {
+  if (ownsCloudflare) g.Cloudflare = cloudflare;
 }
 
 for (const [name, value] of Object.entries({ RpcStub, RpcPromise, RpcProperty, ServiceStub }))

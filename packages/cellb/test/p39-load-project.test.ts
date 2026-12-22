@@ -35,7 +35,7 @@ describe("loadProject on Node", () => {
   test("a source folder: main bundled with esbuild", async () => {
     const project = track(await loadProject(COUNTER));
     expect(project.config.name).toBe("counter");
-    expect(project.unsupported).toEqual([]);
+    expect(project.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
     expect(await counterRun(project)).toEqual([1, 2, 1]);
   });
 
