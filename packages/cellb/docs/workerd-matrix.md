@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**148 of 154** scenarios `workerd serve` records get the same answers from CellB.
-24 more cannot be recorded by `workerd serve` (it refuses a field of their
+**162 of 168** scenarios `workerd serve` records get the same answers from CellB.
+26 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 25 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -29,15 +29,15 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Object alarms | 7 | 7 | 7 | 0 | 0 |
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
 | WebSockets, hibernation | 19 | 19 | 19 | 0 | 0 |
-| Durable Object facets | 2 | 0 | 0 | 0 | 2 |
+| Durable Object facets | 4 | 2 | 2 | 0 | 2 |
 | Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
-| Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 69 | 61 | 57 | 4 | 8 |
+| Durable Objects / cells | 17 | 16 | 15 | 1 | 1 |
+| Workers (stateless handlers) | 81 | 71 | 67 | 4 | 10 |
 
 ## By scenario
 
@@ -102,6 +102,8 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | WebSockets, hibernation | `wd-websocket-send-blob` | alike | workerd serve |
 | Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Durable Object facets | `facet-rpc` | alike | workerd serve |
+| Durable Object facets | `facet-rpc-legacy` | alike | workerd serve |
 | Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api-pipeline` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
@@ -143,6 +145,8 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Objects / cells | `do-ids` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises` | alike | workerd serve |
 | Durable Objects / cells | `do-cross-request-promises-executor` | differs: new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md) | workerd serve |
+| Durable Objects / cells | `do-reset` | alike | workerd serve |
+| Durable Objects / cells | `do-reset-legacy` | alike | workerd serve |
 | Durable Objects / cells | `storage-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details` | alike | workerd serve |
 | Durable Objects / cells | `miniflare2-details-relative-url` | alike | workerd serve |
@@ -195,20 +199,26 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `error-serialization-workflows` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-workflows-enhanced` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
+| Workers (stateless handlers) | `headers-text-names` | differs: workerd's Headers take a name above U+007F, or an empty one (one of code points up to U+00FF held as one byte each, which iterating reads back as UTF-8: `é` as U+FFFD); CellB's are built over the host's, which refuse any name that is not a token (`TypeError: Invalid header name.`), and so do Node's HTTP server and fetch() (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `console-levels` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-expiry` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-encoding` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-chunks` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-text-bytes` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-gzip-empty` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-brotli` | alike | workerd serve; Chromium: Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md) |
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-encoded-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
-| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); Chromium: In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md) |
+| Workers (stateless handlers) | `fetcher-encoded-loader` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `loader-own-classes` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `loader-fetcher-flags` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |
-| Workers (stateless handlers) | `fetcher-crossing-lengths` | differs: `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `fetcher-crossing-lengths` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-off` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-2025-09` | alike | workerd serve |
@@ -219,6 +229,12 @@ Of those, 23 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `request-bodies-off` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-early-on` | alike | workerd serve |
+| Workers (stateless handlers) | `request-cf` | alike | workerd serve |
+| Workers (stateless handlers) | `request-text-bytes` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks-shared` | alike | workerd serve; Chromium: the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer |
+| Workers (stateless handlers) | `request-signals` | alike | workerd serve |
+| Workers (stateless handlers) | `request-signals-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-trace` | differs: workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request | workerd serve |
 
@@ -296,7 +312,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `internal_stream_byob_return_view` | `internal_stream_byob_return_undefined` | 2024-05-13 |  |  | on | differs (old dates, flags) | CellB: a BYOB read at the end gives `done` with an empty view (`Uint8Array(0)`) (the host's, Node's and Chromium's). workerd without the flag: `value` is `undefined`. |
 | `blob_standard_mime_type` | `blob_legacy_mime_type` | 2024-06-03 |  |  | on | **differs** (new projects too) | A `Blob`'s `type` is the host's, lower-cased whole (`text/plain;charset=utf-8`): neither workerd's parsed MIME type (`text/plain;charset=UTF-8`, with the flag) nor the type as given (without it). |
 | `fetch_standard_url` | `fetch_legacy_url` | 2024-06-03 |  |  | on | differs (old dates, flags) | CellB: `fetch()` parses its URL with the WHATWG parser (the host's, Node's and Chromium's). workerd without the flag: its original parser. |
-| `nodejs_compat_v2` | `no_nodejs_compat_v2` | 2026-08-04 | `nodejs_compat` from 2024-09-23 |  | on | differs (old dates, flags) | Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd (except in Chromium without `isolateScript`, where it runs in the page's realm and sees the page's globals). `import.meta.resolve()` and the `require()` of `createRequire()` name a bare built-in `node:<name>` under this flag only, as workerd's (but the `require()` of a Worker Loader's code, Node's or the polyfills', takes bare names whatever the flag). |
+| `nodejs_compat_v2` | `no_nodejs_compat_v2` | 2026-08-04 | `nodejs_compat` from 2024-09-23 |  | on | differs (old dates, flags) | Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd, a site's loader's included (except in Chromium without `isolateScript` or a site, where it runs in the page's realm from Blob URLs and sees the page's globals); with it, a browser gives it `process`, `Buffer` and `global`, but no `setImmediate` or `clearImmediate`. `import.meta.resolve()` and the `require()` of `createRequire()` name a bare built-in `node:<name>` under this flag only, as workerd's (but the `require()` of a Worker Loader's code, Node's or the polyfills', takes bare names whatever the flag). |
 | `global_fetch_strictly_public` | `global_fetch_private_origin` |  |  |  | off | not-applicable | No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's. |
 | `new_module_registry` | `legacy_module_registry` | 2026-11-17 |  |  | on | **differs** (new projects too) | `import.meta` is workerd serve's by date and flag, on Node, in browser bundles and on sites (src/project/import-meta.ts, `workerdImportMeta`: the host reshapes the module's own): with the flag `main` true, `url` `file:///bundle/index.js` (workerd serve bundles a project into one module, `index.js`), `filename`, `dirname` and `resolve()` (workerd's errors; Node.js built-ins as `node:` under nodejs_compat_v2), without it an empty object with no prototype. `node:module`'s `createRequire()` takes what workerd's takes, with its errors (so `createRequire(import.meta.url)` throws without the flag; src/node-compat/module.ts, `createRequirePath`). A dynamic `import()` left to run time (a computed specifier) resolves as workerd's (src/project/dynamic-import.ts): with the flag by URL against `file:///bundle/index.js`, a query or fragment ignored, `Error: Module not found: <URL>` for nothing; without it by path, `Error: No such module "<path>".`; a loaded Worker's against its own modules. The `require()` `createRequire()` makes is workerd's (src/project/workerd-require.ts): with the flag by URL against the path given (the bundle's namespace, a built-in's default, `Module not found: <specifier>`, `Circular dependency when resolving module` while the bundle is evaluated), without it by kj path from the path's directory (`No such module "<path>".`, a path with a query or a fragment refused); a Worker Loader's code keeps the host's. |
 | `cache_option_enabled` | `cache_option_disabled` | 2024-11-11 |  |  | on | honoured | By date and flags (a project's, or a Worker Loader's code's own), as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`; a Request given as the init passes) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. `new Request()`, the global `fetch()` and a Fetcher's `fetch(url, init)` (a service binding, a Durable Object's stub, `ctx.exports`, `env.ASSETS`) read it alike. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too. Code: `src/project/compat-flags.ts#requestPolicyOf`, `src/ws/workers-fetch.ts#cacheValue`. |
@@ -309,7 +325,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `replica_routing` |  |  |  | yes | off | not-applicable | Durable Object replicas are not in CellB. |
 | `enable_d1_with_sessions_api` |  |  |  | yes | off | not-applicable | Obsolete: workerd gives D1's `withSession()` to every Worker. (CellB's D1 binding has no `withSession()`, whatever the flag.) |
 | `handle_cross_request_promise_resolution` | `no_handle_cross_request_promise_resolution` | 2024-10-14 |  |  | on | honoured | By date and flags: a Durable Object's promise settled from another request runs its continuations once the object's open `blockConcurrencyWhile()` sections end. Code: `src/project/wrangler.ts#handlesCrossRequestPromises`. |
-| `set_tostring_tag` | `do_not_set_tostring_tag` | 2024-09-26 |  |  | on | differs (old dates, flags) | CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`. |
+| `set_tostring_tag` | `do_not_set_tostring_tag` | 2024-09-26 |  |  | on | differs (old dates, flags) | CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), and so do the bindings (`[object KvNamespace]`, `[object DurableObject]`; src/core/resource-type.ts), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`. |
 | `upper_case_all_http_methods` | `no_upper_case_all_http_methods` | 2024-10-14 |  |  | on | honoured | By date and flags, as workerd's `Request` reads a method: from 2024-10-14 (or with the flag) every method kj knows is taken in any case and upper-cased (`patch` is `PATCH`); before, only `get`, `post`, `put`, `delete`, `head` and `options` are, and a lower-case `patch` is refused. Either way a method kj does not know, `CONNECT` in any case, is refused (`TypeError: Invalid HTTP method string: <method>`). Whatever the flag, `TRACE`, which kj knows, is refused by the host's `Request` CellB's is built on (Node: `'TRACE' HTTP method is unsupported.`; scenario `request-flags-trace`, docs/gaps.md). Code: `src/project/compat-flags.ts#requestPolicyOf`, `src/ws/workers-fetch.ts#methodValue`. |
 | `python_external_packages` |  |  |  |  | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `disable_top_level_await_in_require` | `enable_top_level_await_in_require` | 2024-12-02 |  |  | on | differs (old dates, flags) | CellB's bundler (esbuild) refuses top-level await in a module that is `require()`d; workerd without the flag runs it. |
@@ -336,7 +352,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `enable_web_file_system` |  |  |  | yes | off | not-applicable | The Web File System API (`navigator.storage`) is not in CellB. |
 | `enable_abortsignal_rpc` | `disable_abortsignal_rpc` | 2027-01-12 |  |  | off | differs (old dates, flags) | CellB's RPC cannot send an `AbortSignal` (structured cloning refuses it), as without the flag. |
 | `allow_eval_during_startup` | `disallow_eval_during_startup` | 2025-06-01 |  |  | on | differs (old dates, flags) | CellB never forbids code generation from strings: `eval()` and `new Function()` work at startup and while handling an event. workerd forbids them while handling an event (`EvalError: Code generation from strings disallowed for this context`) unless `allow_insecure_inefficient_logged_eval`, and at startup unless `allow_eval_during_startup` (on from 2025-06-01). |
-| `enable_request_signal` | `disable_request_signal` | 2026-11-17 |  |  | on | honoured | By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the ServiceWorker's transport gives up on the page's request. As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/core/object-host.ts#closingWith`, `src/peer/workerd-http.ts#withClientSignal`, `src/ws/request-signal.ts#disconnectsWith`. |
+| `enable_request_signal` | `disable_request_signal` | 2026-11-17 |  |  | on | honoured | By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the page gives up on an answer the Worker streams (Chromium tells a ServiceWorker nothing of a request the page gives up on before its answer starts, so a handler still working on one is not told: docs/gaps.md). As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/core/closing-signal.ts#closingWith`, `src/peer/workerd-http.ts#withClientSignal`, `src/ws/request-signal.ts#disconnectsWith`. |
 | `connect_pass_through` |  |  |  | yes | off | not-applicable | Outbound Workers (`globalOutbound`) are not in CellB. |
 | `bind_asynclocalstorage_snapshot_to_request` | `do_not_bind_asynclocalstorage_snapshot_to-request` | 2025-06-16 |  |  | on | honoured | By date and flag, on Node (Node's `node:async_hooks`, its `AsyncLocalStorage` and `AsyncResource` subclassed) and in browsers (CellB's polyfill, which has `AsyncResource` now): a function `AsyncLocalStorage.snapshot()` or `AsyncLocalStorage.bind()` returns in a request throws workerd's `Error: Cannot call this AsyncLocalStorage bound function outside of the request in which it was created.` when it runs in another one, checked before the snapshot's argument; so do an `AsyncResource`'s `bind()`, `runInAsyncScope()` and static `bind()` when it was made in a request inside a store, or in a Durable Object's event (workerd's async frame). A stateless event (a fetch, a cron's, a queue batch) is a request of its own; all the events of one Durable Object instance, from its constructor on, share its I/O context, as a workerd actor's (a new instance after hibernation or a restart has a new one). What a module's top level binds, and an `AsyncResource` made in a stateless request outside every store (workerd's root frame), run anywhere, as everything does without the flag. A WebSocket end's listeners run in the request that accepted it, an RpcTarget's methods in the object it was sent from. Where CellB cannot tell the request, the function runs: a call into the Worker's own entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's I/O context, an RpcTarget sent from a stateless request is called in none, `process.getBuiltinModule('node:async_hooks')` gives Node's module unchanged, a Worker Loader's code binds by its own flag to the request of the Worker that calls it, and in an isolate not at all (docs/gaps.md). Code: `src/project/compat-flags.ts#bindsAsyncLocalStorageSnapshot`, `src/core/io-context.ts#checkIoContext`, `src/node-compat/request-bound-async-hooks.ts#requestBoundAsyncHooks`, `src/node-compat/async_hooks.ts#AsyncResource`. |
 | `throw_on_unrecognized_import_assertion` | `ignore_unrecognized_import_assertion` | 2025-06-16 |  |  | on | differs (old dates, flags) | Import attributes are esbuild's to check when CellB bundles: it refuses a `type` it does not know; workerd without the flag ignores unknown attributes. |

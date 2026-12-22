@@ -1,6 +1,11 @@
 import { type FilesApi, readText } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { newDefaultTransform, newModuleServer, type Transform } from "@statewalker/webrun-modules";
+import {
+  defaultGlobals,
+  newDefaultTransform,
+  newModuleServer,
+  type Transform,
+} from "@statewalker/webrun-modules";
 import { SiteBuilder, type SiteHandler } from "@statewalker/webrun-site-builder";
 import { routeComputedImports } from "../bindings/module-registry.js";
 import { nativeAsyncContext } from "../core/async-context.js";
@@ -10,7 +15,13 @@ import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { TIMER_GLOBALS } from "./scheduler.js";
-import { ESM_HEADER, LOADED_CONSOLES, WORKERS_MODULE_NAMES } from "./site-loader.js";
+import {
+  ESM_HEADER,
+  LOADED_CONSOLES,
+  LOADED_SITE_GLOBAL_NAMES,
+  LOADED_SITE_GLOBALS,
+  WORKERS_MODULE_NAMES,
+} from "./site-loader.js";
 import { WORKERS_GLOBAL_NAMES, WRITABLE_GLOBAL_EXPRESSIONS } from "./workers-global-names.js";
 
 /** webrun-modules' transform, then `lowerAwait` on its output. */
@@ -168,9 +179,19 @@ export function createProjectSite(opts: {
     transform: projectModuleTransform(transform ?? newDefaultTransform(true), opts.main),
   });
   // One module server per loaded Worker: its globals proxy (one per project root in
-  // webrun-modules) can then bind `console` to that Worker's own console (Tail Workers).
+  // webrun-modules) can then bind `console` to that Worker's own console (Tail Workers), and the
+  // globals of its own date and flags to its own (site-loader.ts's `ownSiteGlobals`: its
+  // `process` is none without its nodejs_compat_v2, whatever the project's).
   // `esm`: modules stored as ESM already (text, json, wasm entries), served as they are: the
   // module server would serve `math.wasm` or `text.txt` by their extension.
+  const before: Record<string, string> = { ...defaultGlobals("browser"), ...globals };
+  const ownGlobals = (id: string) =>
+    Object.fromEntries(
+      LOADED_SITE_GLOBAL_NAMES.map((n) => [
+        n,
+        `((own) => (own && ${JSON.stringify(n)} in own ? own.${n} : ${before[n]}))(globalThis.${LOADED_SITE_GLOBALS}?.[${JSON.stringify(id)}])`,
+      ]),
+    );
   const loaded = new Map<
     string,
     { files: FilesApi; server: ReturnType<typeof newModuleServer>; esm: Set<string> }
@@ -189,7 +210,7 @@ export function createProjectSite(opts: {
         globals: {
           ...globals,
           console: `(globalThis.${LOADED_CONSOLES}?.[${JSON.stringify(id)}] ?? globalThis.console)`,
-          fetch: `(globalThis.__cellsLoadedOutbound?.[${JSON.stringify(id)}] ?? globalThis.fetch)`,
+          ...ownGlobals(id),
           // The loaded Worker's own (installLoadedSiteGlobals), not its loader's.
           Cloudflare: `(globalThis.__cellsLoadedCloudflares?.[${JSON.stringify(id)}] ?? ${host}("Cloudflare"))`,
         },

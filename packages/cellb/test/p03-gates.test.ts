@@ -123,7 +123,9 @@ describe("P03 input gate", () => {
 });
 
 describe("P03 failing blockConcurrencyWhile", () => {
-  it("resets the object: queued events reject with the cause, the next call builds a fresh instance", async () => {
+  // As workerd (conformance/projects/do-reset): the stub that reached the reset instance stays
+  // broken, and a new stub reaches a fresh instance.
+  it("resets the object: queued events reject with the cause, a new stub's call builds a fresh instance", async () => {
     let fail = true;
     Probe.init = async () => {
       await sleep(10);
@@ -139,7 +141,10 @@ describe("P03 failing blockConcurrencyWhile", () => {
         /initialization failed: database is locked/,
       );
       fail = false;
-      expect(await runInDurableObject(stub, () => "ran")).toBe("ran");
+      await expect(runInDurableObject(stub, () => "ran")).rejects.toThrow(
+        /initialization failed: database is locked/,
+      );
+      expect(await runInDurableObject(ns.getByName("bcw-fail"), () => "ran")).toBe("ran");
       expect(Probe.constructed).toBe(before + 2);
     } finally {
       Probe.init = undefined;
@@ -198,7 +203,9 @@ describe("P03 output gate", () => {
     expect(seqs).toEqual([1]);
   });
 
-  it("a failed durable commit breaks the object: caller gets an error, next call gets a fresh instance", async () => {
+  // workerd resets an object whose output gate broke ("broken.outputGateBroken"): its stub stays
+  // broken, a new one reaches a fresh instance.
+  it("a failed durable commit breaks the object: caller gets an error, a new stub's call gets a fresh instance", async () => {
     let fail = true;
     const { ns } = probeRuntime({
       durability: {
@@ -210,13 +217,14 @@ describe("P03 output gate", () => {
     const stub = ns.getByName("broken");
     await runInDurableObject(stub, () => 0); // instantiate
     const before = Probe.constructed;
-    await expect(
-      runInDurableObject(stub, (_o, ctx) => {
-        ctx.storage.kv.put("x", 1);
-      }),
-    ).rejects.toBeInstanceOf(BrokenObjectError);
+    const failed = runInDurableObject(stub, (_o, ctx) => {
+      ctx.storage.kv.put("x", 1);
+    });
+    await expect(failed).rejects.toBeInstanceOf(BrokenObjectError);
+    await expect(failed).rejects.toMatchObject({ durableObjectReset: true });
     fail = false;
-    await runInDurableObject(stub, () => 1);
+    await expect(runInDurableObject(stub, () => 1)).rejects.toBeInstanceOf(BrokenObjectError);
+    await runInDurableObject(ns.getByName("broken"), () => 1);
     expect(Probe.constructed).toBe(before + 1);
   });
 

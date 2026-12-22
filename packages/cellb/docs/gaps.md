@@ -13,8 +13,8 @@ from its judge's recording, workerd's, and turns red when it stops differing
 |---|---|---|
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
+| `headers-text-names` | `workerd serve` | workerd's `Headers` take a name above U+007F, or an empty one; CellB's are built over the host's, which refuse any name that is not a token (also pinned in `conformance/workerd-serve-differs.ts`; see the header entry below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
-| `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
 | `modules-global-scope-random` | `workerd serve` | At global scope (while the module is evaluated, and in the microtasks queued then), workerd refuses random values: `crypto.getRandomValues()` and `crypto.randomUUID()` throw `Disallowed operation called within global scope. …`, `crypto.subtle.generateKey()` rejects with it. CellB gives them: Worker code has the realm's `crypto`, which does not know its Worker's global scope (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). CellB refuses `fetch()`, `connect()` and the Cache API's I/O there, as workerd does. |
 | `modules-global-scope-bindings` | `workerd serve` | At global scope, workerd's `env` (of `cloudflare:workers`) holds the bindings, whose calls throw `Disallowed operation called within global scope. …` (`env.KV.get()`). CellB's `env` holds only the project's `vars` (and `ai`) until its runtime exists, after the module ran, so `env.KV` is undefined there (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). |
 
@@ -101,8 +101,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (await it), or use an alarm. Cloudflare's own idle timeout is longer for an object without
   hibernatable WebSockets; CellB uses one timeout for every object.
 - **The browser Worker Loader without `isolateScript` keeps a little per load.** Each load of
-  loaded code into the project's own realm registers its console, its outbound `fetch` and its
-  `import()` table on `globalThis` for its Blob-URL modules to read, and they are never freed:
+  loaded code into the project's own realm registers its globals (its console, `Headers`,
+  `Request`, `Response` and `fetch`) and its `import()` table on `globalThis` for its Blob-URL
+  modules to read, and they are never freed:
   a browser never unloads a module, so there is no point at which nothing can read them. With
   `isolateScript` (the default of `loadProject`) each loaded Worker has a Dedicated Worker of its
   own, and these go with it.
@@ -144,11 +145,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   about a dozen for a project dated 2026-01-01, and three for a new one (2026-12-17), from flags
   dated after the release. A flag no date turns on (an experimental one, or one workerd has not
   dated yet) is not named: it differs for every project; nor is a project without a date
-  (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
-  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
+  (`workerd serve` refuses one). Code loaded by a Worker Loader follows its own
+  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat` (on a site, the `node:*`
+  modules it imports are those the project's `nodejs_compat` serves), `nodejs_compat_v2`,
   `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
-  `redirect: "error"`, bodies: `requestPolicyOf`; in a browser realm its `Request` is workerd's only
-  without `cache_option_enabled`, its `fetch()` only then or with a `globalOutbound`)
+  `redirect: "error"`, bodies: `requestPolicyOf`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
   others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
@@ -181,12 +182,29 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
   them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
   workerd waits for its connections as long as they take.
+- **`fetch()` to the network with `encodeResponseBody: "manual"` reads the answer decoded.** On
+  workerd its body is the bytes the origin sent, still in their `Content-Encoding`, and a server
+  sends them on as they came. Node's and the browser's `fetch()` decode them and keep no way to
+  the bytes they received, so CellB's answer reads decoded, as with `"automatic"`. Through a
+  Fetcher (a service binding, `ctx.exports`, a Durable Object's stub) the answer is the bytes the
+  far side sends, as on workerd
+  ([cellb.dev#608](https://github.com/statewalker/cellb.dev/issues/608)).
 - **The client going away aborts the request's signal, and stops nothing else.** With
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside
   `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
-  also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
-  request `signal` follows its caller's `signal`, whatever the flags.
+  also aborts when the runtime closes, which workerd has no counterpart of. A request a Durable
+  Object, an entrypoint of `ctx.exports` or a service binding to the project's own entrypoint
+  receives gets the signal of its Worker's flags, as on workerd. One another project's entrypoint
+  receives (a fragment host's service binding) gets CellB's defaults (`enable_request_signal` on,
+  no `request_signal_passthrough`) whatever that project's flags say, and one a Worker Loader's
+  code receives in its own isolate never aborts: no abort crosses the isolate's port. In a
+  browser, a page's request that its ServiceWorker serves aborts the signal only once the Worker's
+  answer has started (a body the Worker streams): Chromium tells a ServiceWorker nothing of a
+  request the page gives up on before that (its `FetchEvent`'s `request.signal` never aborts;
+  [w3c/ServiceWorker#1544](https://github.com/w3c/ServiceWorker/issues/1544)), so a handler still
+  working on it is not told, where workerd aborts the signal (`e2e-browser/request-signal.spec.ts`
+  pins it; [cellb.dev#550](https://github.com/statewalker/cellb.dev/issues/550)).
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.
@@ -398,18 +416,33 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530); the conformance project
   `headers-text`). Where CellB differs:
   - A header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`),
-    where workerd takes it: no host's `Headers` can hold one.
+    where workerd takes it (the scenario `headers-text-names`): its `get`, `has`, `set` and
+    `delete` find it, its entries sort by its bytes, and it crosses a Fetcher; a name of code
+    points up to U+00FF is held as one byte each, which iterating reads back as UTF-8 (`é` as
+    U+FFFD, `aé` as `a` and U+FFFD), any other as its UTF-8 (`€` stays). No host's `Headers` can
+    hold such a name, nor can Node's HTTP server or `fetch()` send one: holding it would take a
+    `Headers` of CellB's own, carried by every copy that reads a host's bytes.
   - A DEL in a status text stays in what Worker code reads, but the reason phrase sent drops it;
     and a header value holding a control character Headers take (U+0001 to U+001F but a tab, LF
     or CR, and DEL) fails the response where it leaves on Node: Node's HTTP server and an
     isolate's port refuse it. workerd sends both.
-  - In a browser, code a Worker Loader loads from Blob URLs (a runtime without a site) keeps the
-    browser's own `Headers`, `Request`, `Response` and `fetch`, which hold one byte per character
-    and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
-    `eval`. Such code's `Response` takes no `encodeBody` either: an answer it makes with
-    `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
-    (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
-    site, and on Node code a Worker Loader loads, have workerd's.
+  - Code an isolate builds with `Function` or `eval` keeps the realm's own `Headers`, `Request`,
+    `Response` and `fetch`, which hold one byte per character and refuse a character above
+    U+00FF, and whose `Response` takes no `encodeBody`. So does, in a browser, a module of code a
+    Worker Loader loads from Blob URLs (a runtime without a site) whose text may declare one of
+    those names (after `var`, `let`, `const`, `class` or `function`, or in an import, even in a
+    nested scope or a string): where its own declaration does not reach, it reads the realm's.
+    A project's own code, and the other code a Worker Loader loads, have workerd's.
+- **A `FormData`'s text with a lone surrogate is sent as U+FFFD.** As on workerd, a text body of
+  a `Request` or a `Response` (a string, a String object, an object's text) holds a lone surrogate
+  as its own three bytes (WTF-8: `ED A0 80` for U+D800), with a text's content type, and so do its
+  copies and clones, what a Fetcher sends and the global `fetch()`
+  ([cellb.dev#568](https://github.com/statewalker/cellb.dev/issues/568); the scenario
+  `request-text-bytes`). A `FormData`'s names, values and file names are the host's, which holds
+  them as well-formed text: in its multipart bytes a lone surrogate is U+FFFD (`EF BF BD`), where
+  workerd writes it as WTF-8. A `Blob`'s string parts are the host's too
+  (`blob_string_parts_usvstring` in the [matrix](workerd-matrix.md), which workerd turns on from
+  2027-01-26).
 - **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
   On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a
@@ -427,12 +460,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In a project dated before 2024-11-11 (without `cache_option_enabled`), a request Worker code
     makes declares no `cache`, as on workerd, but one it receives (its fetch handler's, a Durable
     Object's) has the getter, giving `undefined`: `"cache" in request` is true.
-  - A body's values are read as the host reads a stream's chunks, whatever the date: from an
-    iterable (`fetch_iterable_type_support`) or a stream, an ArrayBuffer or a typed array other
-    than a Uint8Array (a DataView too), which workerd reads as its bytes, is refused by the
-    host's reader (Node: `TypeError: Received non-Uint8Array chunk`); a string is refused in the
-    host's words where workerd, reading the body, says `TypeError: This ReadableStream did not
-    return bytes.`, and, sending it, sends the string's UTF-8.
+  - A body's stream sent into a Worker Loader's isolate (a request the loader's code makes of
+    the loaded Worker) crosses its port through a pump of its own: a buffer goes as its bytes
+    and a string as its UTF-8, as workerd sends them, but a value neither bytes nor text goes as
+    bytes of its own (a number n as n zero bytes, another value as none), where workerd's pump
+    fails the body or skips the value. Elsewhere a body's values are read and sent as workerd
+    does ([cellb.dev#589](https://github.com/statewalker/cellb.dev/issues/589); the scenarios
+    `request-chunks`, `request-chunks-shared` and `cache-api-chunks`). `request-chunks-shared`
+    (a view of a SharedArrayBuffer) is pinned in Chromium: the browser specs' pages are not
+    cross-origin isolated, so they have no SharedArrayBuffer.
   - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
     one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
     A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.
@@ -443,27 +479,25 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
   date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
   that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
-- **A loaded Worker's answer crosses its isolate's port without its length.** On workerd an answer
-  a Worker Loader's entrypoint returns keeps its `Content-Length`, and one made with
-  `encodeBody: "manual"` its encoded bytes, which the caller's server sends on as they came.
-  CellB's isolate port carries a body as a stream of unknown length, decoded inside the isolate:
-  the caller reads the same text, but `cellb serve` sends such an answer on with
-  `transfer-encoding: chunked`, and compresses a `Content-Encoding: gzip` or `br` body again
-  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574);
-  `fetcher-encoded-loader` checks the text).
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
   date (`fetch_standard_url`).
-- **A Fetcher a Worker Loader's code is given follows redirects under its loader's flags.**
-  workerd follows a Fetcher's redirects under the calling isolate's compatibility date and flags
-  (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
-  passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
-  project's. CellB knows no calling project when a Fetcher is called.
-- **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
-  of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
-  text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream
-  of `blob.stream()` is the host's, whose length CellB does not know.
+- **Code a Worker Loader loads into its loader's realm reads its own flags only in its `env`'s
+  Fetchers.** workerd's Fetcher builds the request and follows its redirects under the calling
+  isolate's compatibility date and flags (`fetch_redirect_error`,
+  `strip_authorization_on_cross_origin_redirect`, methods, `cache`). A loaded Worker in an isolate
+  of its own (`cellb serve`, a site, a browser host with an isolate script) does the same for
+  every Fetcher it calls. Loaded into its loader's realm (a host without `isolatedModules`, a
+  browser without an isolate script), only the Fetchers at the top of its `env` and its own
+  `ctx.exports` do: one a call returns it, or one inside an object of its `env`, follows its
+  loader's flags.
+- **A branch of a body's `tee()` is sent chunked.** workerd knows the length of each branch of a
+  stream whose length it knows (a Blob's, a body of bytes or text) and frames it with its
+  `content-length` (a Worker's answer of `new Blob(["teeing\n"]).stream().tee()[0]` is sent with
+  `Content-Length: 7`); CellB knows a body's length by its stream, and a branch is a stream the
+  host's `tee()` makes, so it crosses a Fetcher and leaves on the wire as `transfer-encoding:
+  chunked`.
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.

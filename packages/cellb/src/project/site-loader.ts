@@ -1,12 +1,16 @@
 import {
   commonJsRequireOf,
   type LogSink,
+  loadedCompat,
   type ModuleLoader,
   moduleText,
   outboundFetch,
   type WorkerCode,
 } from "../bindings/worker-loader.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
+import { WorkersHeaders } from "../ws/fetch-text.js";
+import { requestClassOf, responseClassOf, workersFetch } from "../ws/workers-fetch.js";
+import { nodeCompatGlobals, requestPolicyOf } from "./compat-flags.js";
 import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
 import { importValueModule, valueNamespace, workerdDynamicImport } from "./dynamic-import.js";
 import { loadedImportMetaShaper } from "./import-meta.js";
@@ -149,6 +153,56 @@ export function workersHostRegistry(entries: {
 export const ESM_HEADER = "x-cellb-esm";
 
 /**
+ * The globals of its own a loaded Worker's modules read on a site, by the Worker's id (site.ts's
+ * module server of that Worker): `globalThis[LOADED_SITE_GLOBALS][id]`, which its loader sets
+ * before it imports the code (`ownSiteGlobals`). A name it does not hold is read as before.
+ */
+export const LOADED_SITE_GLOBALS = "__cellsLoadedSiteGlobals";
+
+/** The names `ownSiteGlobals` gives a loaded Worker's modules on a site. */
+export const LOADED_SITE_GLOBAL_NAMES = [
+  "Headers",
+  "Request",
+  "Response",
+  "fetch",
+  "process",
+  "Buffer",
+  "global",
+] as const;
+
+/**
+ * Sets the globals a loaded Worker's modules on a site read, by its own date and flags, as for
+ * code sent as modules (browser-modules.ts) and on Node (statewalker/cellb.dev#554): `process`,
+ * `Buffer` and `global` under its own nodejs_compat_v2, else none, whatever the project's flags;
+ * its `Headers`, `Request`, `Response` and `fetch()` workerd's by its own flags (`cache` refused
+ * without cache_option_enabled, header values and status texts of any text, `encodeBody`). Its
+ * `fetch()` goes through `base`.
+ */
+export async function ownSiteGlobals(
+  id: string,
+  code: Pick<WorkerCode, "compatibilityDate" | "compatibilityFlags">,
+  base: typeof fetch,
+): Promise<void> {
+  const compat = loadedCompat(code as WorkerCode);
+  const policy = requestPolicyOf(compat);
+  const node = nodeCompatGlobals(compat)
+    ? (await import("../node-compat/install.js")).nodeGlobalValues()
+    : undefined;
+  const own: Record<(typeof LOADED_SITE_GLOBAL_NAMES)[number], unknown> = {
+    Headers: WorkersHeaders,
+    Request: requestClassOf(policy),
+    Response: responseClassOf(policy),
+    fetch: workersFetch(base, policy),
+    process: node?.process,
+    Buffer: node?.Buffer,
+    global: node ? globalThis : undefined,
+  };
+  const g = globalThis as Record<string, unknown>;
+  g[LOADED_SITE_GLOBALS] ??= {};
+  (g[LOADED_SITE_GLOBALS] as Record<string, unknown>)[id] = own;
+}
+
+/**
  * Stores one module of loaded code on the site (PUT /loaded-src/<id>/<name>). Source goes
  * through webrun-modules; a text, json or wasm entry is stored as the ESM that wraps it.
  */
@@ -251,12 +305,10 @@ export function siteModuleLoader(baseUrl: string): ModuleLoader {
       names: Object.keys(code.modules),
       base: `${base}loaded/${dir}/~/`,
     });
+    // Its globals are its own, though this realm is the project's: its outbound's `fetch()`
+    // (else this realm's, read at each call), its own date and flags.
     const outbound = outboundFetch(code);
-    if (outbound) {
-      const g = globalThis as Record<string, unknown>;
-      g.__cellsLoadedOutbound ??= {};
-      (g.__cellsLoadedOutbound as Record<string, unknown>)[id] = outbound;
-    }
+    await ownSiteGlobals(id, code, outbound ?? ((input, init) => globalThis.fetch(input, init)));
     if (logs) {
       const g = globalThis as Record<string, unknown>;
       g[LOADED_CONSOLES] ??= {};

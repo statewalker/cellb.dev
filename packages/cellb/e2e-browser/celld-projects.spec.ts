@@ -66,7 +66,7 @@ for (const name of Object.keys(scenarios)) {
     (s.settleMs ?? 1500) + s.steps.reduce((n, st) => n + ("waitMs" in st ? st.waitMs : 0), 0);
   test(name, async ({ page }) => {
     test.skip(!!s.knownGap, `known gap: ${s.knownGap}`);
-    test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
+    test.fail(!!(s.browserGap ?? s.bundleGap), `browser gap: ${s.browserGap ?? s.bundleGap}`);
     test.setTimeout(wait + 60_000);
     await check(page, name);
   });
@@ -75,7 +75,7 @@ for (const name of Object.keys(scenarios)) {
   // does (statewalker/cellb.dev#274; P09 does the same on Node).
   if (s.judge === "workerd-serve" && !s.knownGap && !s.workerdFormatOnly && usesKvOrQueues(name))
     test(`${name} — KV and queues in celld's storage format`, async ({ page }) => {
-      test.fail(!!s.browserGap, `browser gap: ${s.browserGap}`);
+      test.fail(!!(s.browserGap ?? s.bundleGap), `browser gap: ${s.browserGap ?? s.bundleGap}`);
       test.setTimeout(wait + 60_000);
       await check(page, name, "celld");
     });

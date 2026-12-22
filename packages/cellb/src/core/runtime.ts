@@ -18,6 +18,7 @@ import {
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { closingAnswer } from "../ws/body-length.js";
+import type { RequestSignalFlags } from "../ws/request-signal.js";
 import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
@@ -257,9 +258,10 @@ export interface CellRuntimeOptions {
    * `enabled` (`enable_request_signal`, default true) keeps the request's own signal in it, which
    * a front-end aborts when the client goes away; `passthrough` (`request_signal_passthrough`,
    * default false) lets subrequests made with the request take it. Either way it also aborts
-   * when the runtime closes.
+   * when the runtime closes. The same flags make the signal of a request its Durable Objects and
+   * its entrypoints receive through a Fetcher (core/closing-signal.ts's `calledWith`).
    */
-  requestSignal?: { enabled?: boolean; passthrough?: boolean };
+  requestSignal?: RequestSignalFlags;
   /**
    * workerd's `experimental` compatibility flag, as far as `ctx.storage.sql` goes: false hides
    * `sql.ingest()`, which workerd declares only under it. Default true (a runtime built by hand
@@ -452,6 +454,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
     opts.workflowExports,
     opts.redirects,
     enhancedErrors,
+    opts.requestSignal,
   );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
@@ -673,6 +676,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           seed: opts.seedCell?.({ className, binding, id, cellKey }),
           now: () => clock.now(),
           redirects: opts.redirects,
+          requestSignal: opts.requestSignal,
         });
         hosts.set(cellKey, h);
       }

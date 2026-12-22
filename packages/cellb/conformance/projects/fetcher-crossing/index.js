@@ -9,13 +9,30 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const encoder = new TextEncoder();
 
-/** A body whose first chunk comes at once and whose end comes after `ms`. */
-function lateBody(ms) {
+/**
+ * The answers `/slow?held` holds, and the ends of `lateBody`, each until `/release` (or a
+ * minute): a call its caller aborts while it waits never races a timer, however loaded the
+ * machine is.
+ */
+const held = new Set();
+const hold = () =>
+  new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(cap);
+      held.delete(done);
+      resolve();
+    };
+    const cap = setTimeout(done, 60_000);
+    held.add(done);
+  });
+
+/** A body whose first chunk comes at once and whose end waits for `/release` (`hold`). */
+function lateBody() {
   const { readable, writable } = new TransformStream();
   (async () => {
     const w = writable.getWriter();
     await w.write(encoder.encode("a"));
-    await sleep(ms);
+    await hold();
     await w.write(encoder.encode("b"));
     await w.close();
   })().catch(() => {}); // a caller that aborts cancels it
@@ -27,17 +44,21 @@ async function far(req, side) {
   const url = new URL(req.url);
   switch (url.pathname) {
     case "/slow":
-      await sleep(Number(url.searchParams.get("ms") ?? 300));
+      if (url.searchParams.has("held")) await hold();
+      else await sleep(Number(url.searchParams.get("ms") ?? 300));
       return new Response(`slow ${side}`);
+    case "/release":
+      for (const done of [...held]) done();
+      return new Response("released");
     case "/to":
       return new Response("moved", {
         status: Number(url.searchParams.get("status")),
         headers: { location: url.searchParams.get("to") },
       });
     case "/late-body":
-      return new Response(lateBody(300));
+      return new Response(lateBody());
     case "/late-redirect":
-      return new Response(lateBody(300), { status: 302, headers: { location: "/slow?ms=5" } });
+      return new Response(lateBody(), { status: 302, headers: { location: "/slow?ms=5" } });
     case "/headers":
       return Response.json({ side, url: req.url, headers: [...req.headers] });
     case "/frame": {
@@ -70,17 +91,100 @@ async function far(req, side) {
     case "/creds":
       return Response.json({ side, url: req.url, authorization: req.headers.get("authorization") });
     case "/gz-manual": {
-      // Bytes already gzipped, sent as they are.
+      // Bytes already gzipped, sent as they are; `x-gz-length` says how many.
       const gzipped = await new Response(
         new Blob([`hello from ${side}\n`]).stream().pipeThrough(new CompressionStream("gzip")),
       ).arrayBuffer();
       return new Response(gzipped, {
         encodeBody: "manual",
-        headers: { "content-encoding": "gzip" },
+        headers: { "content-encoding": "gzip", "x-gz-length": String(gzipped.byteLength) },
       });
     }
+    case "/gz-auto":
+      // Text the far side's server compresses on its way (`encodeBody: "automatic"`).
+      return new Response(`hello from ${side}, compressed on the way\n`, {
+        headers: { "content-encoding": "gzip" },
+      });
   }
   return new Response(`no route ${url.pathname}`, { status: 404 });
+}
+
+/**
+ * Answers asked for as they are sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608):
+ * the bytes the far side sends, still encoded (whether they are gzip, what they decode to, and
+ * for a manual answer whether they are the far side's own), and which requests ask so: an init's
+ * member, a Request as the init, a clone; not a request made from one as its input (workerd's
+ * constructor does not copy it from there), so not `fetch(request)`. Then the values workerd's
+ * dictionary refuses, checked after its `cf` and before the method and redirect mode.
+ */
+async function asSentAnswers(send) {
+  const describe = (e) => `${e?.constructor?.name}: ${e?.message}`;
+  const seen = async (call) => {
+    try {
+      const r = await call();
+      if (r.body === null) return { body: null, encoding: r.headers.get("content-encoding") };
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      const gzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+      const made = r.headers.get("x-gz-length");
+      return {
+        encoding: r.headers.get("content-encoding"),
+        gzip,
+        text: gzip
+          ? await new Response(
+              new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+            ).text()
+          : new TextDecoder().decode(bytes),
+        ...(made === null ? {} : { asMade: bytes.length === Number(made) }),
+      };
+    } catch (e) {
+      return describe(e);
+    }
+  };
+  const manual = { encodeResponseBody: "manual" };
+  const request = () => new Request("http://x/gz-auto", manual);
+  const out = {};
+  out.manualAnswer = await seen(() => send("http://x/gz-manual", manual));
+  out.compressedOnTheWay = await seen(() => send("http://x/gz-auto", manual));
+  out.automatic = await seen(() => send("http://x/gz-auto", { encodeResponseBody: "automatic" }));
+  out.byDefault = await seen(() => send("http://x/gz-auto"));
+  out.requestAsInit = await seen(() => send("http://x/gz-auto", request()));
+  out.cloneAsInit = await seen(() => send("http://x/gz-auto", request().clone()));
+  out.requestAsInput = await seen(() => send(request()));
+  out.copyOfInput = await seen(() => send(new Request(request(), { headers: { "x-a": "1" } })));
+  out.inputThenInit = await seen(() => send(new Request("http://x/gz-auto"), manual));
+  out.head = await seen(() => send("http://x/gz-auto", { ...manual, method: "HEAD" }));
+  const values = {
+    foo: "foo",
+    upperCase: "Manual",
+    empty: "",
+    null: null,
+    number: 1,
+    symbol: Symbol("s"),
+    object: { toString: () => "manual" },
+  };
+  out.values = {};
+  for (const [name, value] of Object.entries(values))
+    try {
+      new Request("http://x/", { encodeResponseBody: value });
+      out.values[name] = "taken";
+    } catch (e) {
+      out.values[name] = describe(e);
+    }
+  const order = {
+    cf: { cf: { cacheControl: "no-store", cacheTtl: 5 } },
+    method: { method: "not a method" },
+    redirect: { redirect: "nowhere" },
+  };
+  out.order = {};
+  for (const [name, init] of Object.entries(order))
+    try {
+      new Request("http://x/", { ...init, encodeResponseBody: "foo" });
+      out.order[name] = "taken";
+    } catch (e) {
+      out.order[name] = describe(e);
+    }
+  out.fetchRefused = await seen(() => send("http://x/gz-auto", { encodeResponseBody: "foo" }));
+  return out;
 }
 
 /**
@@ -238,7 +342,7 @@ async function aborts(send, waits) {
     if (!waits) aborting(c, reason);
     else setTimeout(() => aborting(c, reason), 30);
     try {
-      const res = await send("http://x/slow?ms=300", { signal: c.signal });
+      const res = await send("http://x/slow?held", { signal: c.signal });
       out[name] = { resolved: res.status, text: await res.text() };
     } catch (e) {
       out[name] = { same: e === c.signal.reason, ...describe(e) };
@@ -267,7 +371,7 @@ function abortsAfter(ms, reason) {
 async function abortCases(send) {
   const out = { before: await aborts(send, false), waiting: await aborts(send, true) };
   const timeout = AbortSignal.timeout(30);
-  out.timeoutWaiting = await rejection(send("http://x/slow?ms=300", { signal: timeout }), timeout);
+  out.timeoutWaiting = await rejection(send("http://x/slow?held", { signal: timeout }), timeout);
   const expired = AbortSignal.timeout(1);
   await sleep(20);
   out.timeoutBefore = await rejection(send("http://x/slow?ms=5", { signal: expired }), expired);
@@ -281,12 +385,12 @@ async function abortCases(send) {
   // Aborted while the second hop of a redirect waits.
   const hop = abortsAfter(40);
   out.secondHop = await rejection(
-    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?ms=300")}`, { signal: hop }),
+    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?held")}`, { signal: hop }),
     hop,
   );
   const hopString = abortsAfter(40, "hop reason");
   out.secondHopString = await rejection(
-    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?ms=300")}`, { signal: hopString }),
+    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?held")}`, { signal: hopString }),
     hopString,
   );
   // Aborted while a redirect's body drains.
@@ -317,6 +421,7 @@ async function abortCases(send) {
   const read = await (await send("http://x/slow?ms=5", { signal: after.signal })).text();
   after.abort();
   out.abortAfterRead = read;
+  await (await send("http://x/release")).text();
   return out;
 }
 
@@ -379,11 +484,16 @@ async function lengths(send, which) {
   const bodies = {
     blobStream: () => new Blob(["blob"]).stream(),
     responseBody: () => new Response("xyz").body,
+    // Every Blob's stream knows its length: a File's, a slice's, one a body read, an empty one's.
+    fileStream: () => new File(["file"], "f.txt").stream(),
+    sliceStream: () => new Blob(["abcdef"]).slice(1, 4).stream(),
+    readBlobStream: async () => (await new Response("read").blob()).stream(),
+    emptyBlobStream: () => new Blob([]).stream(),
   };
   const out = {};
   for (const [name, body] of Object.entries(bodies))
     if (!which || which === name)
-      out[name] = await settled(json(send("http://x/frame", { method: "POST", body: body() })));
+      out[name] = await settled(json(send("http://x/frame", { method: "POST", body: await body() })));
   return out;
 }
 
@@ -423,12 +533,13 @@ async function reasons(send) {
     const reason = make();
     const signal = abortsAfter(30, reason);
     try {
-      const res = await send("http://x/slow?ms=300", { signal });
+      const res = await send("http://x/slow?held", { signal });
       out[name] = { resolved: res.status };
     } catch (e) {
       out[name] = { same: e === signal.reason, ...describe(e) };
     }
   }
+  await (await send("http://x/release")).text();
   return out;
 }
 
@@ -529,6 +640,8 @@ export default {
       case "/case/encoded-pass":
         // The answer itself, which the server sends on.
         return send("http://x/gz-manual");
+      case "/case/as-sent":
+        return Response.json(await asSentAnswers(send));
     }
     return far(req, "default");
   },

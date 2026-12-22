@@ -59,6 +59,11 @@ for (const [name, { entry, from }] of Object.entries(simulators)) {
     format: "esm",
     platform: "neutral",
     target: "es2022",
+    // workerd's client modules are what Worker code holds: each class and function keeps its
+    // source's name as a string (`__name`), so a host that bundles CellB minified (a site's Vite
+    // build) cannot rename what Worker code reads, such as `env.DB.constructor.name`
+    // ("D1Database" on workerd). Miniflare's simulators are objects only CellB sees.
+    keepNames: from === "workerd",
     mainFields: ["module", "main"],
     inject: [
       resolve(app, "src/miniflare-compat/shims/workerd-globals.ts"),

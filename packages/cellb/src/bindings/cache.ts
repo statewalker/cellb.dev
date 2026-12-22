@@ -9,8 +9,9 @@
  *   its body at once: `bodyUsed` right after the call. Whether it is stored, and for how long, is
  *   the service's.
  * - `match()` gives workerd's response: its status and status text as stored, `CF-Cache-Status:
- *   HIT`, immutable headers (a clone's too), and a body decompressed as it is read. A range or a
- *   conditional request gets the service's 206, 304 or 416.
+ *   HIT`, immutable headers (a clone's too), and a body decompressed as it is read, which a server
+ *   sends as it was stored while nothing read it. A range or a conditional request gets the
+ *   service's 206, 304 or 416.
  * - `delete()` says whether a fresh entry was there.
  * - A key is the request's URL with its fragment, or its `cf.cacheKey`; a cache's name is its
  *   UTF-8, the default cache's none (`open("")` too).
@@ -22,7 +23,8 @@
  */
 
 import { GLOBAL_SCOPE_MESSAGE } from "../core/io-context.js";
-import { bytesOf, decoded, encoded } from "../ws/body-codings.js";
+import { isWorkerStream, sentBody } from "../ws/body-chunks.js";
+import { bodyCodingOf, bytesOf, decodedOnRead, encoded } from "../ws/body-codings.js";
 import { bodyLength, noteBodyLength, noteProxiedBody, WHOLE } from "../ws/body-length.js";
 import {
   byteEntries,
@@ -211,9 +213,14 @@ function matched(answer: CacheAnswer, Self: unknown): Response {
     void body?.cancel().catch(() => {});
     body = null;
   }
-  const encoding = hostGet(headers, "content-encoding");
-  const decodes = body !== null && (encoding === "gzip" || encoding === "br");
-  if (decodes) body = decoded(body as ReadableStream<Uint8Array>, encoding as "gzip" | "br");
+  // The stored bytes have the length the service gave them.
+  const length = answer.headers.get("content-length");
+  if (body && length !== undefined && /^\d+$/.test(length)) noteBodyLength(body, Number(length));
+  // A body stored in a coding workerd knows reads decoded, and a server sends the stored bytes as
+  // they are, with their length (`decodedOnRead`): workerd's pump of such a body into an answer of
+  // the same coding passes them through (statewalker/cellb.dev#607).
+  const coding = body ? bodyCodingOf(hostGet(headers, "content-encoding")) : undefined;
+  if (body && coding) body = decodedOnRead(body, coding);
   const out = new CellsResponse(body, {
     status: answer.status,
     statusText: hostReasonBytes(utf8Bytes(answer.text)),
@@ -223,8 +230,7 @@ function matched(answer: CacheAnswer, Self: unknown): Response {
   // The service's body, which workerd's server writes once the handler is done (deferred
   // proxying), as a subrequest's; read as it was stored, it has the length the service gave it.
   noteProxiedBody(out.body);
-  const length = answer.headers.get("content-length");
-  if (body && !decodes && length !== undefined && /^\d+$/.test(length))
+  if (body && !coding && length !== undefined && /^\d+$/.test(length))
     noteBodyLength(out.body, Number(length));
   presentResponse(out, Self);
   immutableHeaders(out.headers);
@@ -333,7 +339,11 @@ function put(
         "Body has already been used. It can only be used once. Use tee() first if you need to read it twice.",
       );
     if (res.body?.locked) throw new TypeError("The ReadableStream has been locked to a reader.");
-    body = res.body?.getReader();
+    // A stream Worker code gave, as workerd's pump reads it: a string as its UTF-8, a value that
+    // is no bytes nor text failing the put (ws/body-chunks.ts).
+    body = (
+      isWorkerStream(res.body) ? sentBody(res.body as ReadableStream, "error") : res.body
+    )?.getReader();
     first = body?.read();
     first?.catch(() => {});
   } catch (e) {

@@ -7,10 +7,11 @@
  * `judge: "workerd"`; without names it records those. Miniflare runs the pinned `workerd`
  * devDependency, the binary record-workerd-serve.ts runs, not the one Miniflare bundles.
  *
- * A scenario with `logs` also records what user code logged: the lines workerd writes on stdout
- * (console.log, info and debug, formatted as Node's util.format), masked and sorted. It prints,
- * for information only, whether celld's old recording (golden/) agrees. Projects with a binding
- * it does not map (another Worker's service, a celld-only flag) are skipped and listed.
+ * A scenario with `logs` also records what user code logged, formatted as Node's util.format,
+ * masked and sorted: every level of the Worker's console, from workerd's structured logs, where
+ * workerd's own messages are told apart (workerd-logs.ts). It prints, for information only,
+ * whether celld's old recording (golden/) agrees. Projects with a binding it does not map
+ * (another Worker's service, a celld-only flag) are skipped and listed.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -22,6 +23,7 @@ import { startReferenceServer } from "../test/ws-reference-server.ts";
 import { httpTarget } from "./http-target.ts";
 import { projectDir } from "./projects.ts";
 import { alignDocumentedDifferences, normalizeLogs, runScenario, scenarios } from "./scenarios.ts";
+import { workerConsoleOfStructured } from "./workerd-logs.ts";
 
 const MAPPED = new Set([
   "$schema",
@@ -123,7 +125,9 @@ for (const name of names) {
       ]),
     ),
     kvNamespaces: Object.fromEntries((config.kv_namespaces ?? []).map((k) => [k.binding, k.id])),
-    structuredWorkerdLogs: false,
+    // The console as JSON lines with their level, workerd's own messages with their source:
+    // console.warn and error then come apart from workerd's messages (statewalker/cellb.dev#537).
+    structuredWorkerdLogs: true,
     handleRuntimeStdio(out, err) {
       out.on("data", (b: Buffer) => (stdout += b.toString()));
       err.on("data", (b: Buffer) => (stderr += b.toString()));
@@ -132,6 +136,7 @@ for (const name of names) {
   try {
     const url = await mf.ready;
     const from = stdout.length;
+    const errFrom = stderr.length;
     // workerd's stack traces name files of this checkout: kept out of the committed goldens.
     const transcript = JSON.parse(
       JSON.stringify(
@@ -146,7 +151,12 @@ for (const name of names) {
     let logs: string[] | undefined;
     if (scenario.logs) {
       await new Promise((r) => setTimeout(r, scenario.settleMs ?? 1500));
-      logs = normalizeLogs(stdout.slice(from).replace(ANSI, "").split("\n"), scenario);
+      logs = normalizeLogs(
+        workerConsoleOfStructured(stdout.slice(from), stderr.slice(errFrom)).map((line) =>
+          line.replace(ANSI, ""),
+        ),
+        scenario,
+      );
     }
     writeFileSync(
       resolve(here, "golden-workerd", `${name}.json`),
@@ -171,7 +181,9 @@ for (const name of names) {
   } catch (e) {
     failed = true;
     console.log(`✗ ${name}: ${(e as Error).message.split("\n")[0]}`);
-    if (stderr) console.log(stderr.trim().split("\n").slice(-20).join("\n"));
+    // workerd's own messages: KJ's on stdout (structured logs), the command line's on stderr.
+    for (const text of [stdout, stderr])
+      if (text) console.log(text.trim().split("\n").slice(-20).join("\n"));
   } finally {
     await mf.dispose().catch(() => {}); // a project that failed to load has nothing to stop
     await ref?.close();

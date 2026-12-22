@@ -656,9 +656,12 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 - **`Durable Object <Class>/<id> is owned by another node`** (`CellOwnedElsewhereError`). Another live
   node owns the cell in the fleet bucket. Pass `peers` to route to it, or wait for it to release the
   cell or for its node lease to expire.
-- **`Durable Object reset because …`** (`BrokenObjectError`). A commit did not become durable, the
-  constructor's `blockConcurrencyWhile()` failed, or the cell lease was lost. The next call builds a
-  fresh instance.
+- **`Durable Object reset because …`** (`BrokenObjectError`, `durableObjectReset: true`). A commit
+  did not become durable, the constructor's `blockConcurrencyWhile()` failed, or the cell lease was
+  lost. A new stub's call builds a fresh instance; as on workerd, a stub whose call reached the reset
+  instance keeps failing (but after a lost lease). When the object's own code reset it (a
+  `blockConcurrencyWhile()` callback or its constructor threw, it called `ctx.abort()`), its callers
+  get that error, marked `durableObjectReset`, as on workerd.
 - **`unable to open database file`** from `nodeSqliteOpener(dir)` or `sqliteObjectStore(file)`. The
   directory does not exist; neither creates it. (`celld dev` creates `.celld/dev/` on its first run.)
 - **`NoModificationAllowedError` in a browser.** Two workers opened the same OPFS pool. Each worker

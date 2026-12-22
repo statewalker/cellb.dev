@@ -22,7 +22,12 @@ These rules hold on every host and with every storage.
   for the storage's `committed()` promise. A read-only event is not delayed.
 - **Reset.** If a commit fails to become durable, a constructor's `blockConcurrencyWhile()` rejects,
   or the cell lease is lost, the object is *broken*: queued and later callers get
-  `BrokenObjectError` ("Durable Object reset because …"), and the next call builds a fresh instance.
+  `BrokenObjectError` ("Durable Object reset because …", `durableObjectReset: true`), and the next
+  call through a new stub builds a fresh instance. When the object's own code reset it (a
+  `blockConcurrencyWhile()` callback or its constructor threw, it called `ctx.abort()`), its callers
+  get that error as workerd gives it, marked `durableObjectReset`, the calls in flight at once. As
+  on workerd, a stub whose call reached the reset instance keeps failing with it (except the lost
+  lease, after which the runtime routes the cell anew).
 
 The gates need no `AsyncLocalStorage`: each object owns its gate, and its storage holds it by
 closure.

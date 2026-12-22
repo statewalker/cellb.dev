@@ -61,6 +61,19 @@ export class NodeSqliteDriver implements SyncSqlDriver {
     this.#walSetup();
   }
 
+  unguarded<T>(fn: () => T): T {
+    // Node 24's node:sqlite opens with defensive mode on (`enableDefensive`), Node 22's has
+    // neither the mode nor the method.
+    const db = this.#db as DatabaseSyncT & { enableDefensive?: (on: boolean) => void };
+    if (typeof db.enableDefensive !== "function") return fn();
+    db.enableDefensive(false);
+    try {
+      return fn();
+    } finally {
+      db.enableDefensive(true);
+    }
+  }
+
   /** Extensions loaded so far, by name: a new connection (restore()) loads them again. */
   #extensions: string[] = [];
   /** The directory restore() made for an in-memory database's file. */

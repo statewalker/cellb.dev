@@ -30,6 +30,8 @@ const seen: {
   cacheControl?: string;
   pragma?: string;
   body?: string;
+  hex?: string;
+  length?: string;
   type?: string;
   chunked?: boolean;
 }[] = [];
@@ -43,6 +45,8 @@ const server = createServer((req, res) => {
       cacheControl: req.headers["cache-control"],
       pragma: req.headers.pragma,
       body: Buffer.concat(chunks).toString(),
+      hex: Buffer.concat(chunks).toString("hex"),
+      length: req.headers["content-length"],
       type: req.headers["content-type"],
       chunked: req.headers["transfer-encoding"] === "chunked",
     });
@@ -415,6 +419,37 @@ describe("P274 workerd's Request by the project's compatibility flags", () => {
     const old = workersFetch(globalThis.fetch, redirectsOf(config("2025-01-01")));
     expect(await sent(() => old(`${origin}/body`, post([enc("c"), enc("d")])))).toMatchObject([
       { body: "99,100", type: "text/plain;charset=UTF-8" },
+    ]);
+  });
+
+  it("sends a text with a lone surrogate as workerd's bytes, with a text's content type", async () => {
+    // statewalker/cellb.dev#568: workerd's Body holds a text as jsg converts it, a lone surrogate
+    // as its own three bytes (WTF-8), where the host writes U+FFFD. The request-text-bytes
+    // scenario holds what a Request, a Response and a Fetcher hold; this, the global fetch().
+    const fetch = workersFetch(globalThis.fetch);
+    const post = (body: unknown, headers?: HeadersInit) =>
+      ({ method: "POST", body, headers }) as RequestInit;
+    expect(await sent(() => fetch(`${origin}/body`, post("a\ud800b")))).toMatchObject([
+      { hex: "61eda08062", length: "5", type: "text/plain;charset=UTF-8" },
+    ]);
+    // A content type given stays.
+    expect(
+      await sent(() => fetch(`${origin}/body`, post("a\udc00", { "content-type": "x/y" }))),
+    ).toMatchObject([{ hex: "61edb080", length: "4", type: "x/y" }]);
+    // A Request's body and headers, its own or copied with a new body.
+    expect(
+      await sent(() => fetch(new WorkersRequest(`${origin}/body`, post("r\ud800")))),
+    ).toMatchObject([{ hex: "72eda080", type: "text/plain;charset=UTF-8" }]);
+    const put = new WorkersRequest(`${origin}/body`, {
+      method: "PUT",
+      headers: { "content-type": "a/b" },
+    });
+    expect(await sent(() => fetch(put, { body: "c\ud800" }))).toMatchObject([
+      { method: "PUT", hex: "63eda080", type: "a/b" },
+    ]);
+    // A well-formed text is the host's own, as before.
+    expect(await sent(() => fetch(`${origin}/body`, post("a\ud83d\ude00")))).toMatchObject([
+      { hex: "61f09f9880", type: "text/plain;charset=UTF-8" },
     ]);
   });
 });

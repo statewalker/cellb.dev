@@ -5,6 +5,14 @@ export interface Env {
   ROOM: import("../src/index.js").DurableObjectNamespace;
 }
 
+/**
+ * The producer side of Counter's `/ticks` event stream (three events, 30 ms apart), for a test
+ * of streaming (p04): how many events it has written, and what it waits for before writing the
+ * last one. A test that holds the last event until it has read the first shows that the body
+ * streams, whatever the machine's load does to the spacing of the events.
+ */
+export const ticksStream: { written: number; holdLast?: Promise<unknown> } = { written: 0 };
+
 /** A Wrangler-style Worker module, written exactly as for Cloudflare/celld. */
 export class Counter extends DurableObject<Env> {
   static constructed = 0;
@@ -52,7 +60,10 @@ export class Counter extends DurableObject<Env> {
       const body = new ReadableStream({
         async start(c) {
           for (let i = 0; i < 3; i++) {
+            // The last event waits until the reader has the first one (ticksStream.holdLast).
+            if (i === 2) await ticksStream.holdLast;
             c.enqueue(enc.encode(`data: ${i}\n\n`));
+            ticksStream.written = i + 1;
             await new Promise((r) => setTimeout(r, 30));
           }
           c.close();
