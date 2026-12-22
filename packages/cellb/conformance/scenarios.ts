@@ -531,6 +531,13 @@ export const scenarios: Record<string, Scenario> = {
   // a function AsyncLocalStorage binds in one request throws in another, or runs anywhere.
   "als-snapshot": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
   "als-snapshot-early": { steps: ALS_SNAPSHOT_STEPS, judge: "workerd-serve" },
+  // Code a Worker Loader loads gets the Node.js modules of its own flags: node:async_hooks under
+  // `nodejs_als` alone, every one under `nodejs_compat` (statewalker/cellb.dev#595).
+  "loader-node-modules": {
+    project: "loader-flags",
+    steps: [{ path: "/als" }, { path: "/node-compat" }],
+    judge: "workerd",
+  },
   // nodejs_compat's timers whose callback throws (statewalker/cellb.dev#594): `process.nextTick`'s
   // exception reported at the global, in the microtasks' order.
   "node-timers-exceptions": { steps: [{ path: "/next-tick" }], judge: "workerd-serve" },

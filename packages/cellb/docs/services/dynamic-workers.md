@@ -105,7 +105,9 @@ does not protect.
   (`404 Not Found`), and headers the caller cannot change, as across any Worker boundary.
 - Its `compatibilityDate` and `compatibilityFlags` are its own, as on workerd: they decide
   `nodejs_compat` and `nodejs_compat_v2` (its `process`, `Buffer`, `global`, `setImmediate` and
-  `clearImmediate`), the flags its `Request` and `fetch()` read (`cache_option_enabled`: a
+  `clearImmediate`, and its `node:*` modules), `nodejs_als` (`node:async_hooks` alone; on Node the
+  thread's own modules, in a browser CellB's polyfills: [Gaps](../gaps.md)), the flags its
+  `Request` and `fetch()` read (`cache_option_enabled`: a
   `RequestInit`'s `cache` is refused without it; the methods, `cache` modes, `redirect: "error"`
   and bodies of [Workers](workers.md); in a browser realm only without `cache_option_enabled`, its
   `fetch()` then or with a `globalOutbound`; not on a site, [Gaps](../gaps.md))

@@ -49,6 +49,16 @@ export function nodeCompatModules(config: CompatConfig): boolean {
   return compatFlagOn(config, "nodejs_compat") || compatFlagOn(config, "nodejs_compat_v2");
 }
 
+/**
+ * The Node.js modules code gets for its date and flags: every `node:*` one with Node.js
+ * compatibility (`all`: nodeCompatModules), `node:async_hooks` alone with `nodejs_als`
+ * (`async_hooks`), else none, as on workerd.
+ */
+export function nodeModulesOf(config: CompatConfig): "all" | "async_hooks" | "none" {
+  if (nodeCompatModules(config)) return "all";
+  return compatFlagOn(config, "nodejs_als") ? "async_hooks" : "none";
+}
+
 /** The globals nodejs_compat_v2 adds: code without it has none of them (nodeCompatGlobals). */
 export const NODE_COMPAT_GLOBALS = [
   "process",

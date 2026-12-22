@@ -92,6 +92,7 @@ import {
   navigatorFlagsOf,
   nodeCompatGlobals,
   nodeCompatModules,
+  nodeModulesOf,
   type ProjectHost,
   type ProjectRuntime,
   populatesProcessEnv,
@@ -768,6 +769,8 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
     scope,
     network,
     nodeCompat: nodeCompatModules(own),
+    // nodejs_als alone: its node:async_hooks (statewalker/cellb.dev#595).
+    nodeAls: hasNodeAls(own),
     bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
     hideNodeGlobals: !nodeCompatGlobals(own),
     standardBinaryType: ws.standardBinaryType,
@@ -973,7 +976,13 @@ export function nodeIsolatedLoader(
       // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and how its
       // Request, Response and fetch() read their inits. They are part of what is prepared.
       const own = loadedCompat(code);
-      const compat = { nodeGlobals: nodeCompatGlobals(own), requestPolicy: requestPolicyOf(own) };
+      const compat = {
+        nodeGlobals: nodeCompatGlobals(own),
+        // Its Node.js modules, the thread's own: every one under nodejs_compat, node:async_hooks
+        // alone under nodejs_als, else none, as on workerd (statewalker/cellb.dev#595).
+        nodeModules: nodeModulesOf(own),
+        requestPolicy: requestPolicyOf(own),
+      };
       const key = preparedCacheKey(code.mainModule, {
         ...texts,
         "\0compat": JSON.stringify(compat),
@@ -1056,6 +1065,21 @@ export function nodeIsolatedLoader(
                 contents: registry,
                 loader: "js",
               }));
+              // node:* are the isolate thread's Node.js modules, by the loaded code's own flags; a
+              // module of the code's own of that name comes first, as on workerd.
+              const external = (a: { path: string; namespace: string }) =>
+                a.namespace !== "memory" || a.path in modules
+                  ? undefined
+                  : {
+                      path: a.path.startsWith("node:") ? a.path : `node:${a.path}`,
+                      external: true,
+                    };
+              if (compat.nodeModules === "all") {
+                b.onResolve({ filter: /^node:/ }, external);
+                // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
+                b.onResolve({ filter: nodeBuiltinName }, external);
+              } else if (compat.nodeModules === "async_hooks")
+                b.onResolve({ filter: /^node:async_hooks$/ }, external);
               // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
               // modules, or else a module that throws when it is evaluated (missingModule).
               b.onResolve({ filter: /.*/ }, (a) => {

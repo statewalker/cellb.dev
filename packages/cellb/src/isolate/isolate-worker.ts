@@ -9,7 +9,7 @@ import * as emailModule from "../project/cloudflare-email.js";
 import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
-import { nodeCompatGlobals, requestPolicyOf } from "../project/compat-flags.js";
+import { nodeCompatGlobals, nodeModulesOf, requestPolicyOf } from "../project/compat-flags.js";
 import { workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
@@ -103,6 +103,18 @@ async function ownSiteGlobals(load: {
   } else {
     registry.set("process", undefined);
     registry.set("Buffer", undefined);
+  }
+  // Its `node:*` modules (the site serves them under the project's nodejs_compat): every one
+  // under its own nodejs_compat, node:async_hooks alone under nodejs_als (statewalker/cellb.dev#595).
+  // The site lowers their awaits, which carry AsyncLocalStorage stores once this realm's
+  // continuations do (the realm is this loaded Worker's alone).
+  const nodeModules = nodeModulesOf(compat);
+  if (nodeModules !== "none") {
+    const all = (await import("../node-compat/browser-registry.js")).nodeRegistryEntries;
+    for (const [name, entry] of Object.entries(all))
+      if (name.startsWith("node:") && (nodeModules === "all" || name === "node:async_hooks"))
+        registry.set(name, entry);
+    (await import("../node-compat/async_hooks.js")).installAsyncContext();
   }
   // Without cache_option_enabled its `Request` is workerd's for its flags (requestClassOf), which
   // refuses a RequestInit's `cache`, and so is its `fetch()` (reading this realm's at each call,

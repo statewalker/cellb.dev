@@ -9,9 +9,9 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
 **143 of 148** scenarios `workerd serve` records get the same answers from CellB.
-19 more cannot be recorded by `workerd serve` (it refuses a field of their
+20 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 19 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -30,7 +30,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Object SQL storage | 5 | 5 | 4 | 1 | 0 |
 | WebSockets, hibernation | 19 | 19 | 19 | 0 | 0 |
 | Durable Object facets | 2 | 0 | 0 | 0 | 2 |
-| Dynamic Workers (Worker Loader) | 6 | 0 | 0 | 0 | 6 |
+| Dynamic Workers (Worker Loader) | 7 | 0 | 0 | 0 | 7 |
 | RPC (stubs, pipelining, streams) | 11 | 5 | 5 | 0 | 6 |
 | HTMLRewriter | 2 | 2 | 2 | 0 | 0 |
 | Node.js compatibility | 4 | 4 | 4 | 0 | 0 |
@@ -103,6 +103,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Durable Object facets | `facets` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Durable Object facets | `facets-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `dynamic-worker-tails` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Dynamic Workers (Worker Loader) | `loader-node-modules` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `isolation-api-pipeline` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Dynamic Workers (Worker Loader) | `wd-worker-loader-stubs` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |

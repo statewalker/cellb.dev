@@ -145,6 +145,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   dated yet) is not named: it differs for every project; nor is a project without a date
   (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
   `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
+  `nodejs_als` (its `node:*` modules: statewalker/cellb.dev#595),
   `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
   `redirect: "error"`, bodies: `requestPolicyOf`; in a browser realm its `Request` is workerd's only
   without `cache_option_enabled`, its `fetch()` only then or with a `globalOutbound`)
@@ -171,6 +172,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (nodejs_compat)`), and a site's is a browser polyfill over the browser's own timers. Use
   `setTimeout(fn, 0)`, which is workerd's `setImmediate`. On Node both are there, Node's own, their
   callbacks' exceptions the Worker's (statewalker/cellb.dev#594).
+- **Code a Worker Loader loads gets Node's own modules on Node, and polyfills in a browser.** Its
+  own flags decide which: every `node:*` module (and its bare name, `"path"`) under
+  `nodejs_compat`, `node:async_hooks` alone under `nodejs_als`, as on workerd. On Node they are the
+  thread's own Node.js modules (its `node:fs` has no `/bundle`, its `node:async_hooks` binds nothing
+  to a request); in a browser CellB's polyfills, where a module without one (`node:child_process`)
+  fails when it runs (`No such module "node:child_process"`) instead of loading as a stub. On an
+  in-browser site, loaded code gets them only when the project has `nodejs_compat`, and a module
+  its own flags leave out fails as it is evaluated (`Cannot read properties of undefined`).
 - **In a browser, `nodejs_als` alone brings the rest of nodejs_compat.** workerd gives such a
   project `node:async_hooks` alone; CellB's browser bundles and sites give it every `node:*`
   polyfill and the `Buffer` and `process` globals too (on Node only `node:async_hooks` resolves).

@@ -17,3 +17,11 @@ refuses a callback that is no function with workerd's message. Read through the 
 read back as assigned, and a module that binds the name it reads (`export const setTimeout =
 globalThis.setTimeout?.bind(globalThis)`, as unenv's `node:timers`) gets the global. On Node
 `setImmediate` is still Node's, run in Node's check phase (docs/gaps.md).
+
+Code a Worker Loader loads gets the Node.js modules of its own date and flags, as on workerd
+(statewalker/cellb.dev#595): `node:async_hooks` alone under `nodejs_als`, and every `node:*`
+module (by its bare name too) under `nodejs_compat`. On Node a loaded Worker's thread had none of
+them, whatever its flags (`No such module "node:buffer"`), and in the project's realm
+`nodejs_als` alone gave none; they are the thread's own Node.js modules. In a browser, where
+loaded code had none either, they are CellB's polyfills, in a loaded Worker's isolate, in the
+project's realm, and on an in-browser site under the project's nodejs_compat.
