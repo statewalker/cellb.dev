@@ -13,5 +13,9 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
 - A flag a project names that its date turns on anyway gets `workerd serve`'s warning on the
   host's log (`log`, else `console.warn`): "service <name>: The compatibility flag
   nodejs_compat became the default as of 2026-08-04 so does not need to be specified anymore."
+- A `compatibility_date` `workerd serve` refuses (one after today, UTC by the host's clock, one
+  after 2026-12-31, the newest workerd 1.20261217.1 supports, or one it cannot parse) is named in
+  `unsupported` with workerd's words, as `compatibility_date: <date> (workerd refuses it: …)`.
+  The project still runs.
 
 Nothing stored changes.

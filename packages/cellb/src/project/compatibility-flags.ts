@@ -239,3 +239,63 @@ export function redundantFlagWarning({ flag, from }: RedundantFlag): string {
     ? `The compatibility flag ${flag} is the default, so does not need to be specified anymore.`
     : `The compatibility flag ${flag} became the default as of ${from} so does not need to be specified anymore.`;
 }
+
+/** The newest compatibility date the pinned workerd supports (its maximum-compatibility-date.txt). */
+export const NEWEST_COMPATIBILITY_DATE = "2026-12-31";
+
+/**
+ * A compatibility date as workerd parses it (date.rs `CompatDate::parse_bytes`), written
+ * `YYYY-MM-DD`: ten characters of digits and dashes starting with `2`, dashes at 4 and 7, the
+ * numbers read as `sscanf("%d-%d-%d")` reads them (`2021-05-1-` is May 1st), a year from 2000 to
+ * 2999, a month from 1 to 12, a day from 1 to 31 (`2022-02-30` is a date). Undefined when it is not
+ * one.
+ */
+export function parseCompatibilityDate(text: string): string | undefined {
+  if (text.length !== 10 || text[0] !== "2" || text[4] !== "-" || text[7] !== "-") return undefined;
+  if (!/^[0-9-]*$/.test(text)) return undefined;
+  let pos = 0;
+  const int = (): number | undefined => {
+    let sign = 1;
+    if (text[pos] === "-") {
+      sign = -1;
+      pos++;
+    }
+    const start = pos;
+    while (pos < text.length && text[pos] >= "0" && text[pos] <= "9") pos++;
+    return pos === start ? undefined : sign * Number(text.slice(start, pos));
+  };
+  const dash = () => text[pos++] === "-";
+  const year = int();
+  if (year === undefined || !dash()) return undefined;
+  const month = int();
+  if (month === undefined || !dash()) return undefined;
+  const day = int();
+  if (day === undefined) return undefined;
+  if (year < 2000 || year >= 3000 || month < 1 || month > 12 || day < 1 || day > 31)
+    return undefined;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Why workerd refuses to start a Worker with compatibility date `date` on `today` (UTC,
+ * `YYYY-MM-DD`), in workerd's words and order (compile.rs `compile_with_today` and
+ * `validate_date`): a date it cannot parse (it then goes on as with 2021-05-01), one after the
+ * newest it supports, one in the future. None for a date it takes.
+ */
+export function compatibilityDateRefusals(date: string, today: string): string[] {
+  const refusals: string[] = [];
+  let parsed = parseCompatibilityDate(date);
+  if (parsed === undefined) {
+    refusals.push(`Invalid compatibility date: ${date}`);
+    parsed = "2021-05-01";
+  }
+  if (NEWEST_COMPATIBILITY_DATE < parsed)
+    refusals.push(
+      `This Worker requires compatibility date "${parsed}", but the newest date supported by this server binary is "${NEWEST_COMPATIBILITY_DATE}".`,
+    );
+  if (today < parsed)
+    refusals.push(
+      `Can't set compatibility date in the future: "${parsed}". Today's date (UTC) is "${today}".`,
+    );
+  return refusals;
+}

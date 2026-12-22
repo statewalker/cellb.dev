@@ -118,7 +118,8 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   compatibility flags it does not honour (workerd's names; the
   [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
   a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), and the bindings of Cloudflare's services CellB does not
+  refuses to start with), a `compatibility_date` workerd refuses (`compatibility_date: <date>
+  (workerd refuses it: …)`, below), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
   What CellB runs, but differently from workerd for the project, is in `warnings` beside it
@@ -415,9 +416,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   after today (UTC), `Can't set compatibility date in the future: "<date>". Today's date (UTC) is
   "<today>".`, or after its binary's newest date, `This Worker requires compatibility date
   "<date>", but the newest date supported by this server binary is "2026-12-31".` (workerd
-  1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
-  date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
-  that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
+  1.20261217.1; both lines for a date past both), or with one it cannot parse, `Invalid
+  compatibility date: <date>`. CellB runs such a project, each flag on by its date (today by the
+  host's clock), and names the date in its `unsupported` with workerd's words. A date after
+  workerd's release (2026-12-17) that is not in the future, as 2026-12-22,
+  `fetch_redirect_error`'s, runs on both alike.
 - **A loaded Worker's answer crosses its isolate's port without its length.** On workerd an answer
   a Worker Loader's entrypoint returns keeps its `Content-Length`, and one made with
   `encodeBody: "manual"` its encoded bytes, which the caller's server sends on as they came.

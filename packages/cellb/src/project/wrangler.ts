@@ -40,6 +40,7 @@ import {
 } from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
+  compatibilityDateRefusals,
   compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
@@ -787,6 +788,15 @@ export function createProjectRuntime(
     unsupported.push(
       `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
     );
+  // A date workerd cannot parse, newer than the pinned workerd supports, or after today (UTC, by
+  // the host's clock): CellB runs the project, each flag on by its date.
+  if (config.compatibility_date !== undefined) {
+    const today = new Date((host.clock ?? systemClock).now()).toISOString().slice(0, 10);
+    for (const refusal of compatibilityDateRefusals(config.compatibility_date, today))
+      unsupported.push(
+        `compatibility_date: ${config.compatibility_date} (workerd refuses it: ${refusal})`,
+      );
+  }
   // As workerd serve warns at startup, on the host's log: each flag the date turns on anyway.
   for (const redundant of redundantCompatibilityFlags(
     config.compatibility_date,

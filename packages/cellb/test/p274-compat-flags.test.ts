@@ -9,6 +9,7 @@ import { WebSocketServer } from "ws";
 import { workerNetwork } from "../src/core/network.js";
 import { createProjectRuntime } from "../src/index.js";
 import { bundleWorkerForBrowser, nodeSqliteOpener } from "../src/node.js";
+import { systemClock } from "../src/ports.js";
 import { compileCompatibilityFlags } from "../src/project/compatibility-flags.js";
 import { KNOWN_COMPATIBILITY_FLAGS } from "../src/project/host-support.js";
 import {
@@ -134,6 +135,33 @@ describe("P274 compatibility flags", () => {
       "compatibility_flags: mutually contradictory: pedantic_wpt vs non_pedantic_wpt (workerd refuses them)",
     ]);
     await p.runtime.close();
+  });
+
+  it("reports a date workerd serve refuses: not a date, after its newest, in the future", async () => {
+    // Today, as the host's clock says (UTC): 2026-12-22, a minute before midnight.
+    const clock = { ...systemClock, now: () => Date.UTC(2026, 11, 22, 23, 59) };
+    const reported = async (compatibility_date: string) => {
+      const p = createProjectRuntime(
+        { compatibility_date },
+        { default: {} },
+        { openSql: nodeSqliteOpener(), files: new MemFilesApi(), clock },
+      );
+      await p.runtime.close();
+      return p.unsupported;
+    };
+    // workerd 1.20261217.1's words (compile.rs `validate_date`), as `workerd serve` printed them.
+    const future = (date: string) =>
+      `compatibility_date: ${date} (workerd refuses it: Can't set compatibility date in the future: "${date}". Today's date (UTC) is "2026-12-22".)`;
+    const tooNew = (date: string) =>
+      `compatibility_date: ${date} (workerd refuses it: This Worker requires compatibility date "${date}", but the newest date supported by this server binary is "2026-12-31".)`;
+    expect(await reported("2026-12-17")).toEqual([]);
+    expect(await reported("2026-12-22")).toEqual([]);
+    expect(await reported("2026-12-23")).toEqual([future("2026-12-23")]);
+    expect(await reported("2027-01-01")).toEqual([tooNew("2027-01-01"), future("2027-01-01")]);
+    for (const date of ["abc", "2026-13-01", "2026-12-1", "1999-12-31"])
+      expect(await reported(date)).toEqual([
+        `compatibility_date: ${date} (workerd refuses it: Invalid compatibility date: ${date})`,
+      ]);
   });
 
   it("does not report the flags it honours, either way", async () => {
