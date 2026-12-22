@@ -97,12 +97,9 @@ describe("the fragment host on Node", () => {
     const host = await routed();
     const alpha = await host.add("org.example.alpha", ALPHA);
     const beta = await host.add("org.example.beta", BETA);
-    // Leaving out what their date (2025-06-01) gives both (`compatibility_date: …`).
-    const configured = (u: readonly string[] = []) =>
-      u.filter((s) => !s.startsWith("compatibility_date:"));
-    expect(configured(alpha.unsupported)).toEqual([]);
-    expect(configured(beta.unsupported)).toEqual(["compatibility_flags: no_such_flag_for_test"]);
-    expect(configured(host.project("org.example.alpha")?.unsupported)).toEqual([]);
+    expect(alpha.unsupported).toEqual([]);
+    expect(beta.unsupported).toEqual(["compatibility_flags: no_such_flag_for_test"]);
+    expect(host.project("org.example.alpha")?.unsupported).toEqual([]);
   });
 
   test("adds and removes projects while running; the others keep serving; data is kept", async () => {
@@ -134,10 +131,7 @@ describe("the fragment host on Node", () => {
   test("a fragment needs no Durable Object: the router is a Worker alone", async () => {
     const host = await routed();
     expect(own(host)).toEqual([]);
-    expect(host.project(ROUTER)).toMatchObject({ id: ROUTER });
-    expect(
-      host.project(ROUTER)?.unsupported.filter((u) => !u.startsWith("compatibility_date:")),
-    ).toEqual([]);
+    expect(host.project(ROUTER)).toMatchObject({ id: ROUTER, unsupported: [] });
     expect((await host.fetch(req("/anything"))).status).toBe(404);
   });
 

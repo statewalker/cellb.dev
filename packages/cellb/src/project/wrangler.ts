@@ -377,6 +377,13 @@ export interface ProjectRuntime {
   runtime: CellRuntime;
   /** Configuration entries cellb does not support yet (reported, not silently ignored). */
   unsupported: string[];
+  /**
+   * What CellB runs differently from workerd for this project, though it runs it, as workerd
+   * serve prints its warnings at startup: each flag CellB always behaves as on that the
+   * project's date leaves off (`compatibility_date: <flag> is off until <date>, but CellB
+   * behaves as with it on`). Hosts log them; unlike `unsupported`, nothing is missing.
+   */
+  warnings: string[];
 }
 
 /**
@@ -769,9 +776,11 @@ export function createProjectRuntime(
     );
   // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
   // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.
+  // A warning, not `unsupported`: the project runs, and nearly every dated project has some.
+  const warnings: string[] = [];
   if (config.compatibility_date)
     for (const off of alwaysOnFlagsOffByDate(config.compatibility_date, config.compatibility_flags))
-      unsupported.push(
+      warnings.push(
         `compatibility_date: ${off.flag} is off until ${off.from}${off.with ? ` (implied by ${off.with})` : ""}, but CellB behaves as with it on`,
       );
 
@@ -1135,7 +1144,7 @@ export function createProjectRuntime(
       now: () => (host.clock ?? systemClock).now(),
     }),
   );
-  return { runtime, unsupported };
+  return { runtime, unsupported, warnings };
 }
 
 /**

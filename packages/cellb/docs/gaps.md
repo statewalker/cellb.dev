@@ -116,11 +116,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   compatibility flags it does not honour (workerd's names; the
   [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
   a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), each flag CellB always behaves as on that the project's date leaves
-  off but a later date turns on (`compatibility_date: <flag> is off until <date>, but CellB
-  behaves as with it on`, below), and the bindings of Cloudflare's services CellB does not
+  refuses to start with), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
+  What CellB runs, but differently from workerd for the project, is in `warnings` beside it
+  (logged as `… warning: …` by browser tabs and `cellb serve`): each flag CellB always behaves
+  as on that the project's date leaves off but a later date turns on (`compatibility_date:
+  <flag> is off until <date>, but CellB behaves as with it on`, below). A host that refuses a
+  project with `unsupported` configuration still runs one with warnings.
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
   a project's `compatibility_date` and `compatibility_flags` as workerd does, and honours both
   ways the flags listed as `honoured` in the
@@ -130,7 +133,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
-  matrix says, for each, what a Worker can tell and whether a new project can. `unsupported`
+  matrix says, for each, what a Worker can tell and whether a new project can. `warnings`
   names each such flag (the matrix's `differs` as enabled, its Node.js modules under
   nodejs_compat only) that the project's date leaves off, with the first date that turns it on
   (`(implied by <flag>)` when another flag does, as nodejs_compat implies the Node.js modules):

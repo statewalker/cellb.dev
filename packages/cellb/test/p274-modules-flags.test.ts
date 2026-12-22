@@ -239,7 +239,7 @@ describe("a date CellB cannot honour", () => {
     expect(fresh.map((f) => f.flag)).not.toContain("fetch_invalid_response_type_error");
   });
 
-  it("reports them in createProjectRuntime(...).unsupported", async () => {
+  it("reports them in createProjectRuntime(...).warnings, not as unsupported", async () => {
     const p = createProjectRuntime(
       { compatibility_date: "2026-02-23", compatibility_flags: ["url_original"] },
       { default: {} },
@@ -247,10 +247,13 @@ describe("a date CellB cannot honour", () => {
     );
     try {
       expect(p.unsupported).toContain("compatibility_flags: url_original");
-      expect(p.unsupported).toContain(
+      // The project runs: a host that refuses unsupported configuration (the pack check's
+      // consumer) must not refuse every dated project.
+      expect(p.warnings).toContain(
         "compatibility_date: text_decoder_replace_surrogates is off until 2026-02-24, but CellB behaves as with it on",
       );
-      expect(p.unsupported.filter((u) => u.includes("url_standard"))).toEqual([]);
+      expect(p.unsupported.filter((u) => u.startsWith("compatibility_date:"))).toEqual([]);
+      expect(p.warnings.filter((u) => u.includes("url_standard"))).toEqual([]);
     } finally {
       await p.runtime.close();
     }
@@ -265,6 +268,7 @@ describe("a date CellB cannot honour", () => {
     );
     try {
       expect(undated.unsupported).toEqual([]);
+      expect(undated.warnings).toEqual([]);
     } finally {
       await undated.runtime.close();
     }

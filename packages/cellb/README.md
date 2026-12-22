@@ -125,6 +125,7 @@ const project = await loadProject("/apps/counter/", { data: "counter" });
 // Both
 const res = await project.fetch(new Request("http://localhost/increment?name=alpha"));
 project.unsupported; // configuration cellb does not run
+project.warnings; // what cellb runs differently from workerd (flags the date leaves off)
 await project.close();
 ```
 

@@ -108,11 +108,12 @@ export async function loadProject(
     const reader = fsReader(dir);
     const manifest = await readBuildManifest(reader);
     if (manifest) return runBuilt(await readBuiltProject(reader, manifest), host);
-    const { runtime, unsupported, config } = await loadNodeProject(dir, host);
+    const { runtime, unsupported, warnings, config } = await loadNodeProject(dir, host);
     return {
       config,
       runtime,
       unsupported,
+      warnings,
       fetch: (req) => runtime.fetch(req),
       close: () => close(runtime),
     };
@@ -124,11 +125,12 @@ export async function loadProject(
     if (manifest) return runBuilt(await readBuiltProject(reader, manifest), host);
     const tmp = await copyOut(source);
     try {
-      const { runtime, unsupported, config } = await loadNodeProject(tmp, host);
+      const { runtime, unsupported, warnings, config } = await loadNodeProject(tmp, host);
       return {
         config,
         runtime,
         unsupported,
+        warnings,
         fetch: (req) => runtime.fetch(req),
         close: () => close(runtime, () => rmSync(tmp, { recursive: true, force: true })),
       };
@@ -300,11 +302,12 @@ async function runBuilt(
     ...host,
   });
   scope.bind(project.runtime);
-  const { runtime, unsupported } = project;
+  const { runtime, unsupported, warnings } = project;
   return {
     config,
     runtime,
     unsupported,
+    warnings,
     fetch: (req) => runtime.fetch(req),
     close: () => runtime.close(),
   };
