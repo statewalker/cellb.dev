@@ -269,12 +269,26 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   workerd's takes, a `file:` URL or an absolute path (CellB's own `require` for nodejs_compat
   bundles is made before). The `require()` it makes is the host's: Node's on Node (a Node.js
   built-in's CommonJS object), the polyfills in a browser, bare names whatever
-  `nodejs_compat_v2`, the host's not-found errors. A dynamic `import()` the bundle cannot answer
-  fails with the host's error, not workerd's (`Module not found: file:///bundle/<specifier>`,
-  `No such module "<specifier>".` before 2026-11-17). Code a Worker Loader loads is not bundled
+  `nodejs_compat_v2`, the host's not-found errors. Code a Worker Loader loads is not bundled
   by workerd: each of its modules has its own `import.meta`, as on workerd, at
   `file:///bundle/<module name>` with `main` true for its main module alone, by the loaded code's
   own date and flags, on every host.
+- **A dynamic `import()` left to run time finds what workerd's finds, but for a few modules.** A
+  computed specifier resolves as in workerd serve's one module `index.js`, by the project's
+  flags, on Node, in browser bundles and on sites: the bundle itself (`./index.js`), a built-in
+  module workerd registers (the bundle's own instance of one it also imports), else workerd's
+  error (`Module not found: <URL>`, `No such module "<path>".` before 2026-11-17); code a Worker
+  Loader loads, against its own modules. A built-in workerd has and the host lacks rejects with
+  the host's error (Node's, or `<specifier> is not available in browsers`). Not routed (the
+  host's `import()` answers): the CommonJS modules of a site, a bundle for a browser realm that
+  `bundleWorkerForBrowser` did not build, and in a Node isolate an `import()` in code built with
+  `Function` of anything but the loaded modules.
+- **Code a Worker Loader loads into an isolate, or into a browser realm, has no Node.js modules.**
+  Its `import "node:path"` does not load (on workerd it does under the loaded code's
+  `nodejs_compat`): a Node isolate's bundle links the loaded modules and the `cloudflare:`
+  modules only, and a browser resolves no `node:*` import of its modules (in its isolate, or in
+  its loader's realm). Code a Node host loads into its own realm has them (`wd-loader-import-node`
+  is a `knownGap` scenario).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.

@@ -9,8 +9,9 @@ import {
 import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
-import { build, type PluginBuild } from "esbuild";
+import { type BuildOptions, build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
 import {
   analyzeModule,
@@ -18,7 +19,7 @@ import {
   IMPORT_FROM,
   type ModuleExports,
   prefixModule,
-  RESOLVE_MODULE_NAME_SOURCE,
+  routeComputedImports,
 } from "../bindings/module-registry.js";
 import {
   commonJsRequireOf,
@@ -42,8 +43,10 @@ import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
+import { BUNDLE_BUILTINS, bundleBuiltinsPlugin } from "./bundle-builtins.js";
 import * as workersClasses from "./cloudflare-workers.js";
 import { compileCompatibilityFlags } from "./compatibility-flags.js";
+import { BUNDLE_IMPORT, registeredBuiltinModules, workerdDynamicImport } from "./dynamic-import.js";
 import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
@@ -197,7 +200,11 @@ function loadedModuleTexts(
     if (name === code.mainModule && !prelude) prelude = 'import "cellb:modules"; ';
     modules[name] = prelude ? prefixModule(routed ?? text, prelude) : (routed ?? text);
   }
-  return { modules, registry: registrySource(Object.keys(texts), exports, code.mainModule) };
+  const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+  return {
+    modules,
+    registry: registrySource(Object.keys(texts), exports, code.mainModule, flags),
+  };
 }
 
 /** Serves `cellb:import-meta` (importMetaModule) to a build of `code`'s modules. */
@@ -267,20 +274,20 @@ function registrySource(
   names: string[],
   exports: Map<string, ModuleExports>,
   main: string,
+  flags: ReadonlySet<string>,
 ): string {
   const q = JSON.stringify;
   return [
+    `import { workerdDynamicImport } from ${q(ownModule(import.meta.dirname, "dynamic-import"))};`,
     `const names = new Set(${q(names)});`,
-    `const resolve = ${RESOLVE_MODULE_NAME_SOURCE};`,
     `const table = { ${names.map((n) => `${q(n)}: () => import(${q(`memory:${n}`)})`).join(", ")} };`,
     // `import("cloudflare:workers")` with a computed specifier, as on workerd: the bundle's own
     // module (its classes, and the loaded code's `env` and `exports`), not the realm's import()
     'const runtime = { "cloudflare:workers": () => import("cloudflare:workers"), "cloudflare:workflows": () => import("cloudflare:workflows") };',
-    "export const importFrom = (spec, importer) => {",
-    "  const name = resolve(String(spec), importer, names);",
-    "  if (name !== undefined) return table[name]();",
-    "  return Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec);",
-    "};",
+    // An `import()` esbuild could not link (a computed specifier, a module's whole name) as
+    // workerd answers it, by the code's own flags: its modules, the built-ins, or workerd's error
+    // (statewalker/cellb.dev#557).
+    `export const importFrom = workerdDynamicImport(new Set(${q([...flags])}), { modules: names, load: (name) => table[name](), builtin: (spec) => (Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec)) });`,
     `globalThis.__cellbLoadedModules = { main: ${q(main)}, names, exportNames: ${q(exportNamesByModule(exports))}, load: (name) => table[name]() };`,
   ].join("\n");
 }
@@ -466,7 +473,7 @@ export async function bundleWorker(
     ].join("\n"),
   );
   const memory = "modules" in entry ? entry.modules : undefined;
-  await build({
+  const options: BuildOptions = {
     entryPoints: [
       memory ? `memory:${(entry as { main: string }).main}` : (entry as { path: string }).path,
     ],
@@ -672,6 +679,8 @@ export async function bundleWorker(
               (entry as { registry?: string }).registry ??
               "export const importFrom = (s) => import(s);",
             loader: "js",
+            // It imports dynamic-import.ts by its path.
+            resolveDir: import.meta.dirname,
           }));
           // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
           // modules, or else a module that throws when it is evaluated (missingModule).
@@ -688,10 +697,67 @@ export async function bundleWorker(
       },
       moduleRulesPlugin(opts.rules),
     ],
-  });
+  };
+  await build(options);
+  // A project's bundle: an `import()` esbuild left to run time gets what workerd serve's one
+  // module gets (statewalker/cellb.dev#557).
+  if (!memory && opts.compatibilityFlags)
+    await routeBundleImports(options, out, outboundKey, opts.compatibilityFlags);
   // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
   // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
   return (await inIoContext(undefined, () => import(/* @vite-ignore */ out))) as WorkerModule;
+}
+
+/**
+ * Routes the `import()` calls esbuild left to run time (a computed specifier) in the bundle at
+ * `out` through workerd's resolution for its compiled `flags` (dynamic-import.ts): the bundle, as
+ * workerd serve's one module `index.js`, answers for itself; a built-in module workerd registers
+ * is the bundle's own instance of it (bundle-builtins.ts: the bundle built once more with them);
+ * anything else rejects with workerd's error. A bundle without such calls is left as it is.
+ */
+async function routeBundleImports(
+  options: BuildOptions,
+  out: string,
+  key: string,
+  flags: ReadonlySet<string>,
+): Promise<void> {
+  if (routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT) === undefined) return;
+  const g = globalThis as Record<string, unknown>;
+  const target = `(globalThis.__cellsBundleBuiltins ??= {})[${JSON.stringify(key)}]`;
+  await build({
+    ...options,
+    inject: [...(options.inject ?? []), BUNDLE_BUILTINS],
+    plugins: [
+      bundleBuiltinsPlugin(registeredBuiltinModules(flags), target),
+      ...(options.plugins ?? []),
+    ],
+  });
+  const routed = routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT);
+  if (routed === undefined) return;
+  g.__cellsBundleImports ??= {};
+  (g.__cellsBundleImports as Record<string, unknown>)[key] = (
+    load: (url: string) => Promise<unknown>,
+  ) => {
+    const resolve = workerdDynamicImport(flags, {
+      modules: ["index.js"],
+      load: () => load(pathToFileURL(out).href),
+      builtin: (spec) => {
+        const own = (
+          g.__cellsBundleBuiltins as Record<string, Record<string, () => Promise<unknown>>>
+        )?.[key]?.[spec];
+        return own ? own() : load(spec);
+      },
+    });
+    // `import(specifier, options)`: workerd's resolution reads the specifier alone.
+    return (specifier: unknown) => resolve(specifier);
+  };
+  writeFileSync(
+    out,
+    prefixModule(
+      routed,
+      `const ${BUNDLE_IMPORT} = globalThis.__cellsBundleImports[${JSON.stringify(key)}]((u) => import(u));\n`,
+    ),
+  );
 }
 
 /**
@@ -1042,6 +1108,8 @@ export function nodeIsolatedLoader(
               b.onLoad({ filter: /.*/, namespace: "cells-modules" }, () => ({
                 contents: registry,
                 loader: "js",
+                // It imports dynamic-import.ts by its path.
+                resolveDir: import.meta.dirname,
               }));
               // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
               // modules, or else a module that throws when it is evaluated (missingModule).

@@ -48,12 +48,13 @@ import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { workersFetch } from "../ws/workers-fetch.js";
-import { browserModuleLoader } from "./browser-modules.js";
+import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
 import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { bundleImportFrom, importModuleSource } from "./dynamic-import.js";
 import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
-import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
+import { siteBuiltinModule, siteModuleLoader, workersHostRegistry } from "./site-loader.js";
 import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import * as workersGlobals from "./workers-globals-module.js";
@@ -511,18 +512,51 @@ async function importWorkerCode(
         ? (await import("../node-compat/browser-registry.js")).nodeRegistryEntries
         : undefined,
     });
-    return config.main
-      ? await import(/* @vite-ignore */ `${code.site}modules/~/${config.main}`)
-      : { default: {} };
+    if (!config.main) return { default: {} };
+    const main = `${code.site}modules/~/${config.main}`;
+    // An `import()` left to run time in the project's modules (site.ts) as workerd serve's one
+    // module resolves it, the built-ins as the site's registry gives them (statewalker/cellb.dev#557).
+    (globals as Record<string, unknown>).importFrom = bundleImportFrom(
+      compatibilityFlagsOf(config),
+      () => import(/* @vite-ignore */ main),
+      siteBuiltinModule,
+    );
+    return await import(/* @vite-ignore */ main);
   }
   const g = globalThis as Record<string, unknown>;
   g.__cellsWorkersModule = workersModule;
   g.__cellsProjectScope = scope; // `env` and `exports` of the bundle's cloudflare:workers
-  return code.bundle
-    ? await import(
-        /* @vite-ignore */ URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }))
-      )
-    : { default: {} };
+  if (!code.bundle) return { default: {} };
+  const url = URL.createObjectURL(new Blob([code.bundle], { type: "text/javascript" }));
+  // An `import()` the bundle leaves to run time (browser-bundle.ts) as workerd serve's one module
+  // resolves it (statewalker/cellb.dev#557).
+  (globals as Record<string, unknown>).importFrom = bundleImportFrom(
+    compatibilityFlagsOf(config),
+    () => import(/* @vite-ignore */ url),
+    realmBuiltinModule,
+  );
+  return await import(/* @vite-ignore */ url);
+}
+
+/**
+ * A built-in module a bundle has no instance of, for its `import()` left to run time: this
+ * realm's (`cloudflare:workers` the project's own, as PROJECT_WORKERS_MODULE_SHIM reads it;
+ * `node:*` the polyfills installed for nodejs_compat).
+ */
+async function realmBuiltinModule(spec: string): Promise<unknown> {
+  if (spec === "cloudflare:email") return import("./cloudflare-email.js");
+  if (spec === "cloudflare:sockets") return import("./cloudflare-sockets.js");
+  if (spec === "cloudflare:workflows") return import("./cloudflare-workflows.js");
+  if (spec === "cloudflare:workers") return importModuleSource(PROJECT_WORKERS_MODULE_SHIM);
+  // Loaded after installNodeGlobals() only: the npm `util` polyfill reads `process`.
+  const nodeModules = (globalThis as unknown as Record<string, Record<string, unknown> | undefined>)
+    .__cellsNodeModules;
+  const source =
+    nodeModules?.[spec] !== undefined
+      ? (await import("./host-modules.js")).cellbHostModule(spec)
+      : undefined;
+  if (source === undefined) throw new Error(`${spec} is not available in browsers`);
+  return importModuleSource(source);
 }
 
 /**

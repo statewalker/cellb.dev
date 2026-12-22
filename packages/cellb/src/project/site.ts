@@ -2,8 +2,10 @@ import { type FilesApi, readText } from "@statewalker/webrun-files";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { newDefaultTransform, newModuleServer, type Transform } from "@statewalker/webrun-modules";
 import { SiteBuilder, type SiteHandler } from "@statewalker/webrun-site-builder";
+import { routeComputedImports } from "../bindings/module-registry.js";
 import { nativeAsyncContext } from "../core/async-context.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
+import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { TIMER_GLOBALS } from "./scheduler.js";
@@ -23,38 +25,55 @@ function loweringTransform(): Transform {
 
 const USES_IMPORT_META = /\bimport\s*\.\s*meta\b/;
 
+/** `code` with `prelude` on the line the module starts on (after a `#!` line). */
+function prefixed(code: string, prelude: string): string {
+  if (!code.startsWith("#!")) return `${prelude}${code}`;
+  const at = code.indexOf("\n") + 1;
+  return at === 0 ? `${code}\n${prelude}` : `${code.slice(0, at)}${prelude}${code.slice(at)}`;
+}
+
 /**
- * `base`, then the project's modules that read `import.meta` start by making it workerd's
- * (import-meta.ts: as the modules of a bundle, each sees the one module `workerd serve` makes of
- * the project), on the line the module starts on (after a `#!` line).
+ * `base`, then the project's modules start by making their `import.meta` workerd's, if they read
+ * it (import-meta.ts: as the modules of a bundle, each sees the one module `workerd serve` makes
+ * of the project), and send the `import()` calls left to run time (a computed specifier) to the
+ * realm's `__cellsGlobals.importFrom` (dynamic-import.ts: as that one module's, statewalker/cellb.dev#557).
  */
-function importMetaTransform(base: Transform): Transform {
+function projectModuleTransform(base: Transform): Transform {
   return {
     async transform(file, rewrite) {
       const r = await base.transform(file, rewrite);
-      if (file.format === "cjs" || !USES_IMPORT_META.test(r.code)) return r;
-      const at = r.code.startsWith("#!") ? r.code.indexOf("\n") + 1 : 0;
-      if (r.code.startsWith("#!") && at === 0) return r;
-      return { ...r, code: `${r.code.slice(0, at)}${IMPORT_META_PRELUDE}${r.code.slice(at)}` };
+      if (file.format === "cjs") return r;
+      const routed = routeComputedImports(r.code, BUNDLE_IMPORT);
+      const prelude =
+        (USES_IMPORT_META.test(r.code) ? IMPORT_META_PRELUDE : "") +
+        (routed === undefined ? "" : BUNDLE_IMPORT_PRELUDE);
+      return prelude ? { ...r, code: prefixed(routed ?? r.code, prelude) } : r;
     },
   };
 }
 
 /**
- * `base`, then the modules of loaded code `id` that read `import.meta` start by making it their
- * own (installLoadedSiteGlobals: `file:///bundle/<module>`, as workerd names a loaded Worker's
- * modules), on the line the module starts on (after a `#!` line).
+ * `base`, then the modules of loaded code `id` start by making their `import.meta` their own, if
+ * they read it (installLoadedSiteGlobals: `file:///bundle/<module>`, as workerd names a loaded
+ * Worker's modules), and send the `import()` calls left to run time to the loaded code's own
+ * resolution (installLoadedSiteGlobals, statewalker/cellb.dev#557).
  */
-function loadedImportMetaTransform(id: string, base: Transform): Transform {
+function loadedModuleTransform(id: string, base: Transform): Transform {
   return {
     async transform(file, rewrite) {
       const r = await base.transform(file, rewrite);
-      if (file.format === "cjs" || !USES_IMPORT_META.test(r.code)) return r;
-      const at = r.code.startsWith("#!") ? r.code.indexOf("\n") + 1 : 0;
-      if (r.code.startsWith("#!") && at === 0) return r;
+      if (file.format === "cjs") return r;
       const name = file.path.replace(/^\/+/, "");
-      const prelude = `globalThis.__cellsLoadedImportMetas?.[${JSON.stringify(id)}]?.(import.meta, ${JSON.stringify(name)});`;
-      return { ...r, code: `${r.code.slice(0, at)}${prelude}${r.code.slice(at)}` };
+      const routed = routeComputedImports(r.code, BUNDLE_IMPORT);
+      const q = JSON.stringify;
+      const prelude =
+        (USES_IMPORT_META.test(r.code)
+          ? `globalThis.__cellsLoadedImportMetas?.[${q(id)}]?.(import.meta, ${q(name)});`
+          : "") +
+        (routed === undefined
+          ? ""
+          : `const ${BUNDLE_IMPORT} = (s) => globalThis.__cellsLoadedImports[${q(id)}](s, ${q(name)});`);
+      return prelude ? { ...r, code: prefixed(routed ?? r.code, prelude) } : r;
     },
   };
 }
@@ -131,7 +150,7 @@ export function createProjectSite(opts: {
     target: "browser",
     provided,
     globals,
-    transform: importMetaTransform(transform ?? newDefaultTransform(true)),
+    transform: projectModuleTransform(transform ?? newDefaultTransform(true)),
   });
   // One module server per loaded Worker: its globals proxy (one per project root in
   // webrun-modules) can then bind `console` to that Worker's own console (Tail Workers).
@@ -151,7 +170,7 @@ export function createProjectSite(opts: {
         basePath: `/loaded/${encodeURIComponent(id)}/`,
         target: "browser",
         provided,
-        transform: loadedImportMetaTransform(id, transform ?? newDefaultTransform(true)),
+        transform: loadedModuleTransform(id, transform ?? newDefaultTransform(true)),
         globals: {
           ...globals,
           console: `(globalThis.${LOADED_CONSOLES}?.[${JSON.stringify(id)}] ?? globalThis.console)`,

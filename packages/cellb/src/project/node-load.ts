@@ -30,6 +30,7 @@ import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import type { CellStorage } from "../ports.js";
 import { workersFetch } from "../ws/workers-fetch.js";
+import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
 import {
   BUILD_MANIFEST,
   BUILT_WORKER,
@@ -47,6 +48,7 @@ import {
 import { assertNotHandedOver } from "./cell-files.js";
 import { REALM_NETWORK, REALM_SOCKET_FLAGS } from "./cloudflare-sockets.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { bundleImportFrom, importModuleSource } from "./dynamic-import.js";
 import { importMetaShaper } from "./import-meta.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import {
@@ -310,8 +312,17 @@ async function runBuilt(
     const tmp = mkdtempSync(join(tmpdir(), "cellb-built-"));
     const file = join(tmp, BUILT_WORKER.replace(/\.js$/, ".mjs"));
     writeFileSync(file, built.code);
+    const url = pathToFileURL(file).href;
+    // An `import()` the bundle leaves to run time (browser-bundle.ts) as workerd serve's one
+    // module resolves it (statewalker/cellb.dev#557): the bundle itself (imported again from
+    // Node's module map, the file gone), else Node's modules and the runtime's.
+    (g.__cellsGlobals as Record<string, unknown>).importFrom = bundleImportFrom(
+      compatibilityFlagsOf(config),
+      () => import(/* @vite-ignore */ url),
+      nodeBuiltinModule,
+    );
     try {
-      module = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as WorkerModule;
+      module = (await import(/* @vite-ignore */ url)) as WorkerModule;
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -367,6 +378,15 @@ function fsReader(dir: string): ProjectReader {
       return existsSync(full) ? statSync(full, { bigint: true }).mtimeNs : undefined;
     },
   };
+}
+
+/** A built-in module a built bundle has no instance of: Node's, and the runtime's own. */
+async function nodeBuiltinModule(spec: string): Promise<unknown> {
+  if (spec === "cloudflare:email") return import("./cloudflare-email.js");
+  if (spec === "cloudflare:sockets") return import("./cloudflare-sockets.js");
+  if (spec === "cloudflare:workflows") return import("./cloudflare-workflows.js");
+  if (spec === "cloudflare:workers") return importModuleSource(PROJECT_WORKERS_MODULE_SHIM);
+  return import(/* @vite-ignore */ spec);
 }
 
 /** Copies a FilesApi's files into a temporary folder (esbuild bundles from disk). */

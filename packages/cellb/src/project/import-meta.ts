@@ -19,7 +19,7 @@
 export const BUNDLE_MODULE = { url: "file:///bundle/index.js", main: true } as const;
 
 /** The bare names workerd's Node.js compatibility maps to `node:<name>` (jsg/util.c++). */
-const NODEJS_BUILTINS = new Set(
+export const NODEJS_BUILTINS: ReadonlySet<string> = new Set(
   (
     "_http_agent _http_client _http_common _http_incoming _http_outgoing _http_server " +
     "_stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap " +

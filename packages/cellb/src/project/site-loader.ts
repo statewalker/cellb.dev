@@ -8,6 +8,7 @@ import {
 } from "../bindings/worker-loader.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
+import { importValueModule, workerdDynamicImport } from "./dynamic-import.js";
 import { loadedImportMetaShaper } from "./import-meta.js";
 import { WORKERS_GLOBAL_NAMES } from "./workers-global-names.js";
 
@@ -169,6 +170,7 @@ export function putLoadedModule(
 export function installLoadedSiteGlobals(
   id: string,
   code: Pick<WorkerCode, "compatibilityDate" | "compatibilityFlags" | "mainModule">,
+  modules: { names: readonly string[]; base: string },
 ): void {
   const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
   const g = globalThis as unknown as Record<string, Record<string, unknown> | undefined>;
@@ -178,6 +180,29 @@ export function installLoadedSiteGlobals(
   });
   g.__cellsLoadedImportMetas ??= {};
   g.__cellsLoadedImportMetas[id] = loadedImportMetaShaper(flags, code.mainModule);
+  // Its `import()` left to run time (site.ts's loaded transform): its own modules, by name from
+  // the importer's, the built-ins as its static imports get them, or workerd's error
+  // (statewalker/cellb.dev#557).
+  g.__cellsLoadedImports ??= {};
+  g.__cellsLoadedImports[id] = workerdDynamicImport(flags, {
+    modules: modules.names,
+    load: (name) => import(/* @vite-ignore */ `${modules.base}${name}`),
+    builtin: siteBuiltinModule,
+  });
+}
+
+/**
+ * A built-in module for an `import()` left to run time in a site's modules, as their static
+ * imports see it: the site's registry's entry. The registry tells loaded code from the project's
+ * by the calling module (workersHostRegistry), so it is read at once, during the call.
+ */
+export function siteBuiltinModule(spec: string): Promise<unknown> {
+  const value = (
+    globalThis as unknown as { __webrunHostRegistry?: { get(k: string): unknown } }
+  ).__webrunHostRegistry?.get(spec);
+  if (value === null || typeof value !== "object")
+    return Promise.reject(new Error(`${spec} is not available in browsers`));
+  return importValueModule(value);
 }
 
 /**
@@ -193,7 +218,10 @@ export function siteModuleLoader(baseUrl: string): ModuleLoader {
       const res = await putLoadedModule(`${base}loaded-src/${dir}/${name}`, m, code);
       if (!res.ok) throw new Error(`Worker Loader: cannot store ${id}/${name}: ${res.status}`);
     }
-    installLoadedSiteGlobals(id, code);
+    installLoadedSiteGlobals(id, code, {
+      names: Object.keys(code.modules),
+      base: `${base}loaded/${dir}/~/`,
+    });
     const outbound = outboundFetch(code);
     if (outbound) {
       const g = globalThis as Record<string, unknown>;

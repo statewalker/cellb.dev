@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**138 of 142** scenarios `workerd serve` records get the same answers from CellB.
-21 more cannot be recorded by `workerd serve` (it refuses a field of their
+**140 of 144** scenarios `workerd serve` records get the same answers from CellB.
+23 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 20 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 20 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 54 | 49 | 47 | 2 | 5 |
+| Workers (stateless handlers) | 58 | 51 | 49 | 2 | 7 |
 
 ## By scenario
 
@@ -158,8 +158,12 @@ Of those, 20 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-dynamic-import` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-dynamic-import-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `wd-loader-require` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `wd-loader-meta` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `wd-loader-import` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `wd-loader-import-node` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare); differs: code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md) |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
 | Workers (stateless handlers) | `import-scripts` | alike | workerd serve |
@@ -283,7 +287,7 @@ release's date 2026-12-17); the other 98 only for an older date or a flag named 
 | `fetch_standard_url` | `fetch_legacy_url` | 2024-06-03 |  |  | on | differs (old dates, flags) | CellB: `fetch()` parses its URL with the WHATWG parser (the host's, Node's and Chromium's). workerd without the flag: its original parser. |
 | `nodejs_compat_v2` | `no_nodejs_compat_v2` | 2026-08-04 | `nodejs_compat` from 2024-09-23 |  | on | differs (old dates, flags) | Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd (except in Chromium without `isolateScript`, where it runs in the page's realm and sees the page's globals). `import.meta.resolve()` names a bare built-in `node:<name>` under this flag only, as workerd's; the `require()` of `createRequire()` takes bare names whatever the flag. |
 | `global_fetch_strictly_public` | `global_fetch_private_origin` |  |  |  | off | not-applicable | No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's. |
-| `new_module_registry` | `legacy_module_registry` | 2026-11-17 |  |  | on | **differs** (new projects too) | `import.meta` is workerd serve's by date and flag, on Node, in browser bundles and on sites (src/project/import-meta.ts, `workerdImportMeta`: the host reshapes the module's own): with the flag `main` true, `url` `file:///bundle/index.js` (workerd serve bundles a project into one module, `index.js`), `filename`, `dirname` and `resolve()` (workerd's errors; Node.js built-ins as `node:` under nodejs_compat_v2), without it an empty object with no prototype. `node:module`'s `createRequire()` takes what workerd's takes, with its errors (so `createRequire(import.meta.url)` throws without the flag; src/node-compat/module.ts, `createRequirePath`). Still the host's: a dynamic `import()` the bundle cannot answer fails with the host's error, where workerd's is `Error: Module not found: file:///bundle/<specifier>` with the flag and `Error: No such module "<specifier>".` without; the `require()` `createRequire()` makes (require_returns_default_export), whose not-found errors are the host's (workerd: `Module not found: <specifier>` with the flag, `No such module "bundle/<specifier>".` without), and which takes a `file:` URL with a query or a fragment where workerd refuses it without the flag. |
+| `new_module_registry` | `legacy_module_registry` | 2026-11-17 |  |  | on | **differs** (new projects too) | `import.meta` is workerd serve's by date and flag, on Node, in browser bundles and on sites (src/project/import-meta.ts, `workerdImportMeta`: the host reshapes the module's own): with the flag `main` true, `url` `file:///bundle/index.js` (workerd serve bundles a project into one module, `index.js`), `filename`, `dirname` and `resolve()` (workerd's errors; Node.js built-ins as `node:` under nodejs_compat_v2), without it an empty object with no prototype. `node:module`'s `createRequire()` takes what workerd's takes, with its errors (so `createRequire(import.meta.url)` throws without the flag; src/node-compat/module.ts, `createRequirePath`). A dynamic `import()` left to run time (a computed specifier) resolves as workerd's (src/project/dynamic-import.ts): with the flag by URL against `file:///bundle/index.js`, a query or fragment ignored, `Error: Module not found: <URL>` for nothing; without it by path, `Error: No such module "<path>".`; a loaded Worker's against its own modules. Still the host's: the `require()` `createRequire()` makes (require_returns_default_export), whose not-found errors are the host's (workerd: `Module not found: <specifier>` with the flag, `No such module "bundle/<specifier>".` without), and which takes a `file:` URL with a query or a fragment where workerd refuses it without the flag. |
 | `cache_option_enabled` | `cache_option_disabled` | 2024-11-11 |  |  | on | honoured | By date and flags (a project's, or a Worker Loader's code's own), as workerd's `Request` reads `cache`: before 2024-11-11 (or with `cache_option_disabled`) it refuses the field (`Error: The 'cache' field on 'RequestInitializerDict' is not implemented.`; a Request given as the init passes) and declares no `cache`; after, it takes `no-store`, `no-cache` with `cache_no_cache_enabled` (implied by `cache_option_enabled` from 2025-08-07) and `reload` with `cache_reload_enabled`, and refuses any other (`TypeError: Unsupported cache mode: <mode>`), its `cf` checked against the mode as workerd checks it. `new Request()`, the global `fetch()` and a Fetcher's `fetch(url, init)` (a service binding, a Durable Object's stub, `ctx.exports`, `env.ASSETS`) read it alike. A request with a mode is sent as workerd sends it: `Cache-Control` and `Pragma` `no-cache`, each unless it has its own (to the internet as the host's own `no-store`, which adds them in Node and Chromium alike, a browser without a CORS preflight), and the `cf` a Fetcher's far side reads with workerd's `cacheTtl`, `cacheLevel` and `cacheForceRevalidate`. One difference left (docs/gaps.md): a request Worker code receives (its fetch handler's) has a `cache` getter, `undefined`, in a project before 2024-11-11 too. Code: `src/project/compat-flags.ts#requestPolicyOf`, `src/ws/workers-fetch.ts#cacheValue`. |
 | `kv_direct_binding` |  |  |  | yes | off | not-applicable | workerd 1.20261217.1 does not read it (no code outside the flag table does): only Cloudflare's own services may |
 | `allow_custom_ports` | `ignore_custom_ports` | 2024-09-02 |  |  | on | not-applicable | Read by Cloudflare's front line (`$neededByFl`), not by workerd: no effect outside Cloudflare. |

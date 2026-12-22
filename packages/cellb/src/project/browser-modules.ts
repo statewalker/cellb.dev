@@ -2,7 +2,6 @@ import {
   declaresInModuleScope,
   IMPORT_FROM,
   prefixModule,
-  resolveModuleName,
   routeDynamicImports,
   USES_IMPORT_META,
 } from "../bindings/module-registry.js";
@@ -24,6 +23,7 @@ import { requestClassOf, workersFetch } from "../ws/workers-fetch.js";
 import * as workersModule from "./cloudflare-workers.js";
 import { requestPolicyOf } from "./compat-flags.js";
 import { compatibilityFlagsObject, compileCompatibilityFlags } from "./compatibility-flags.js";
+import { workerdDynamicImport } from "./dynamic-import.js";
 import { loadedImportMetaShaper } from "./import-meta.js";
 import { rewriteModuleSpecifiers } from "./module-specifiers.js";
 import { workerScope } from "./worker-scope.js";
@@ -132,27 +132,28 @@ export function browserModuleLoader(
       );
       consolePrelude += `const fetch = globalThis.__cellsOutbound[${JSON.stringify(key)}];\n`;
     }
-    // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) resolves
-    // against this load's modules at run time (module-registry.ts).
+    const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+    // `import()` the Blob URLs cannot link (a computed specifier, a module's whole name) as workerd
+    // resolves it, by the code's own flags (dynamic-import.ts, statewalker/cellb.dev#557): this
+    // load's modules by name from the importer's, a built-in as a static import of it links (a
+    // computed `import("cloudflare:workers")` the load's own shim), else workerd's error.
     const names = new Set(Object.keys(code.modules));
     const require = commonJsRequireOf(code);
     const importsKey = `i${Math.random().toString(36).slice(2)}`;
     const g = globalThis as Record<string, unknown>;
     g.__cellsImports ??= {};
     const imports = g.__cellsImports as Record<string, unknown>;
-    imports[importsKey] = (spec: unknown, importer: string) => {
-      const name = resolveModuleName(String(spec), importer, names);
-      // a computed `import("cloudflare:workers")`: the load's own shim, as a literal one links
-      if (name === undefined && spec === "cloudflare:workers" && shimUrl)
-        return import(/* @vite-ignore */ shimUrl);
-      return import(/* @vite-ignore */ name === undefined ? String(spec) : urlOf(name));
-    };
+    const importFrom = workerdDynamicImport(flags, {
+      modules: names,
+      load: (name) => import(/* @vite-ignore */ urlOf(name)),
+      builtin: (spec) =>
+        import(/* @vite-ignore */ spec === "cloudflare:workers" && shimUrl ? shimUrl : spec),
+    });
+    imports[importsKey] = importFrom;
     // Code built with `Function` has no module of its own: it resolves from the main module.
     if (opts.functionImports)
-      g[FUNCTION_IMPORT] = (spec: unknown) =>
-        (imports[importsKey] as (s: unknown, i: string) => Promise<unknown>)(spec, code.mainModule);
+      g[FUNCTION_IMPORT] = (spec: unknown) => importFrom(spec, code.mainModule);
     // Each module's `import.meta` its own, as on workerd: made so when the module starts.
-    const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
     // Its `Cloudflare`, by its own flags (statewalker/cellb.dev#559).
     const cloudflare = cloudflareGlobal(compatibilityFlagsObject(flags), {
       toStringTag: flags.has("set_tostring_tag"),

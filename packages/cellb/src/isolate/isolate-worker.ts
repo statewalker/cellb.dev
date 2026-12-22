@@ -91,6 +91,8 @@ Object.assign(globalThis, {
 async function ownSiteGlobals(load: {
   consoleId: string;
   mainModule: string;
+  moduleBase: string;
+  moduleNames: string[];
   compatibilityDate?: string;
   compatibilityFlags?: string[];
 }): Promise<void> {
@@ -99,7 +101,10 @@ async function ownSiteGlobals(load: {
   const registry = g.__webrunHostRegistry as { set(k: string, v: unknown): void };
   // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559): the site maps the
   // loaded modules' to these; this realm's `Cloudflare` is that one too.
-  installLoadedSiteGlobals(load.consoleId, load);
+  installLoadedSiteGlobals(load.consoleId, load, {
+    names: load.moduleNames,
+    base: load.moduleBase,
+  });
   g.Cloudflare = g.__cellsLoadedCloudflares[load.consoleId];
   if (nodeCompatGlobals(compat)) {
     (await import("../node-compat/install.js")).installNodeGlobals();

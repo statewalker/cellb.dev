@@ -7,9 +7,12 @@
 
 import { builtinModules, createRequire } from "node:module";
 import { resolve } from "node:path";
-import { type BuildOptions, build } from "esbuild";
+import { type BuildOptions, build, type Metafile } from "esbuild";
+import { prefixModule, routeComputedImports } from "../bindings/module-registry.js";
 import { NODE_POLYFILL_FILES, NODE_POLYFILL_PACKAGES } from "../node-compat/modules.js";
 import { PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
+import { BUNDLE_BUILTINS, bundleBuiltinsPlugin, staticBuiltinImports } from "./bundle-builtins.js";
+import { BUNDLE_BUILTINS_GLOBAL, BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
@@ -94,6 +97,8 @@ export async function bundleWorkerForBrowser(
       ? { supported: { "async-await": false, "async-generator": false, "for-await": false } }
       : {}),
     logLevel: "silent",
+    // Which built-in modules it imports (staticBuiltinImports).
+    metafile: true,
     // workerd's `import.meta`, for the project's flags (import-meta.ts).
     banner: { js: IMPORT_META_PRELUDE },
     define: workersGlobalDefines(),
@@ -146,14 +151,39 @@ export async function bundleWorkerForBrowser(
       moduleRulesPlugin(opts.rules),
     ],
   });
+  // An `import()` esbuild leaves to run time (a computed specifier) goes to the realm's
+  // `__cellsGlobals.importFrom` (dynamic-import.ts: as workerd serve's one module `index.js`
+  // resolves it, statewalker/cellb.dev#557), the built-in modules the bundle imports being its
+  // own instances of them (bundle-builtins.ts: the bundle built once more with them).
+  const bundle = async (esbuildLowers: boolean, post: (text: string) => string) => {
+    const o = options(esbuildLowers);
+    const first = await build(o);
+    const text = post(first.outputFiles[0].text);
+    if (routeComputedImports(text, BUNDLE_IMPORT) === undefined) return text;
+    const specs = staticBuiltinImports(
+      first.metafile as Metafile,
+      (name) => !!opts.nodeCompat && bareBuiltin.has(name),
+    );
+    const again = await build({
+      ...o,
+      inject: [...(o.inject ?? []), BUNDLE_BUILTINS],
+      plugins: [
+        bundleBuiltinsPlugin(specs, `globalThis.${BUNDLE_BUILTINS_GLOBAL}`),
+        ...(o.plugins ?? []),
+      ],
+    });
+    const lowered = post(again.outputFiles[0].text);
+    const routed = routeComputedImports(lowered, BUNDLE_IMPORT);
+    return routed === undefined ? lowered : prefixModule(routed, `${BUNDLE_IMPORT_PRELUDE}\n`);
+  };
   try {
-    return (await build(options(!!lower))).outputFiles[0].text;
+    return await bundle(!!lower, (text) => text);
   } catch (err) {
     // esbuild cannot lower a top-level await, and refuses to keep one while it lowers the rest
     // (Astro's builds have one: `await import(…)` of the live content config). Such code is
     // bundled as it is, then lowered by lowerAwait, which leaves top-level awaits native: module
     // evaluation runs in no request's context, so they carry no store anyway.
     if (!lower || !/Top-level await is not available/.test(String(err))) throw err;
-    return lowerAwait((await build(options(false))).outputFiles[0].text);
+    return await bundle(false, lowerAwait);
   }
 }

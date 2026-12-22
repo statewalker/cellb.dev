@@ -60,6 +60,45 @@ export function analyzeModule(
   return { routed: out?.text, routesImports: !!out?.imports, exports: exportsOf(ast) };
 }
 
+/** Text that may call `import()` with something other than a string literal. */
+const MAY_COMPUTE_IMPORT = /\bimport\s*\(\s*[^\s"']/;
+
+/**
+ * `source` (a bundle's output) with its `import(x)` calls whose specifier is no string literal (nor
+ * a template without substitutions) calling `callee(x)` instead: the ones a bundler leaves to run
+ * time. `undefined` when it has none.
+ */
+export function routeComputedImports(source: string, callee: string): string | undefined {
+  if (!MAY_COMPUTE_IMPORT.test(source)) return undefined;
+  let ast: any;
+  try {
+    ast = parse(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true });
+  } catch {
+    return undefined;
+  }
+  const starts: number[] = [];
+  const visit = (n: any) => {
+    if (!n || typeof n.type !== "string") return;
+    if (
+      n.type === "ImportExpression" &&
+      !(n.source.type === "Literal" && typeof n.source.value === "string") &&
+      !(n.source.type === "TemplateLiteral" && n.source.expressions.length === 0)
+    )
+      starts.push(n.start);
+    for (const key of Object.keys(n)) {
+      const v = n[key];
+      if (Array.isArray(v)) for (const c of v) visit(c);
+      else if (v && typeof v === "object" && typeof v.type === "string") visit(v);
+    }
+  };
+  visit(ast);
+  if (!starts.length) return undefined;
+  let out = source;
+  for (const at of starts.sort((a, b) => b - a))
+    out = out.slice(0, at) + callee + out.slice(at + "import".length);
+  return out;
+}
+
 /** Text that may read `import.meta`. */
 export const USES_IMPORT_META = /\bimport\s*\.\s*meta\b/;
 

@@ -19,6 +19,7 @@
  */
 import { type Node, parse } from "acorn";
 import { nodeSpecifierOf } from "../project/import-meta.js";
+import { KJ_PATH_SOURCE, kjPath } from "./kj-path.js";
 import { resolveModuleName } from "./module-registry.js";
 
 /** The parameters of the function a CommonJS module's code is the body of. */
@@ -183,37 +184,6 @@ function requireValueSource({ newRegistry, exportDefault, returnsDefault }: Requ
     "})()",
   ].join("\n");
 }
-
-/**
- * kj::Path's `eval` of `spec` from the directory `base` (its parts): the path's parts joined by
- * `/` (`.` for none), or `undefined` where kj refuses (`..` out of the root, a NUL). As source
- * too (`KJ_PATH_SOURCE`), for specifiers only known when the code runs.
- */
-export function kjPath(base: readonly string[], spec: string): string | undefined {
-  const parts = spec.startsWith("/") ? [] : [...base];
-  for (const part of spec.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (!parts.length) return undefined;
-      parts.pop();
-    } else if (part.includes("\0")) return undefined;
-    else parts.push(part);
-  }
-  return parts.join("/") || ".";
-}
-
-const KJ_PATH_SOURCE = `(base, spec) => {
-  const parts = spec.startsWith("/") ? [] : [...base];
-  for (const part of spec.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (!parts.length) return undefined;
-      parts.pop();
-    } else if (part.includes("\\0")) return undefined;
-    else parts.push(part);
-  }
-  return parts.join("/") || ".";
-}`;
 
 /** Where workerd's `require(spec)` in module `name` leads (`resolveRequire`). */
 type Resolution =

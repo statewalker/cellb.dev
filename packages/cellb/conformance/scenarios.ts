@@ -133,6 +133,9 @@ const SITE_WITH_RESOLVERS =
 const SITE_GLOBAL_OBJECT =
   "a site's modules get Workers globals by their bare names: `globalThis.navigator` is the realm's there (statewalker/cellb.dev#274)";
 
+const LOADED_NODE_MODULES =
+  'code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md)';
+
 // The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
 const DISPATCH_EXCEPTION_ROUTES = [
   "/target",
@@ -563,6 +566,16 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
     judge: "workerd-serve",
   },
+  // A computed `import()` of anything but the project's one bundled module or a built-in rejects
+  // with the registry's error, as on workerd serve (statewalker/cellb.dev#557).
+  "modules-dynamic-import": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
+  "modules-dynamic-import-legacy": {
+    steps: [{ path: "/import" }, { path: "/builtins" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",
@@ -633,6 +646,21 @@ export const scenarios: Record<string, Scenario> = {
     project: "wd-loader-modules",
     steps: ["new", "legacy", "old"].map((c) => ({ path: `/meta/${c}` })),
     judge: "workerd",
+  },
+  // A computed `import()` in a loaded Worker's modules: its modules, the built-ins and workerd's
+  // errors, by the loaded code's own date and flags (statewalker/cellb.dev#557).
+  "wd-loader-import": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import/new" }, { path: "/import/legacy" }],
+    judge: "workerd",
+  },
+  // A Node.js module of loaded code, imported statically and by a computed specifier: the same
+  // module on workerd.
+  "wd-loader-import-node": {
+    project: "wd-loader-modules",
+    steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
+    judge: "workerd",
+    knownGap: LOADED_NODE_MODULES,
   },
   "d1-details": {
     steps: [{ path: "/session" }, { path: "/refused" }, { path: "/pitr" }],

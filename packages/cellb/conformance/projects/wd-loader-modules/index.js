@@ -122,6 +122,70 @@ const metaCode = (compatibilityDate, compatibilityFlags = []) => ({
   },
 });
 
+// A loaded Worker's modules are its own (not one bundle): a computed `import()` reaches them, and
+// anything else rejects with the registry's error (statewalker/cellb.dev#557).
+const IMPORT_MAIN = `
+import { fromLib } from "./lib/other.js";
+const attempt = async (spec, from = (s) => import(s)) => {
+  try {
+    const ns = await from(spec);
+    return { keys: Object.keys(ns) };
+  } catch (e) {
+    return { error: e.name + ": " + e.message };
+  }
+};
+const builtin = async (spec, name) => {
+  try {
+    return { [name]: typeof (await import(spec))[name] };
+  } catch (e) {
+    return { error: e.name + ": " + e.message };
+  }
+};
+const SPECIFIERS = ["./lib/other.js", "lib/other.js", "/lib/other.js", "./missing.js", "../up.js", "nope",
+  "node:nope", "cloudflare:nope", "https://example.com/x.js", "file:///bundle/main.js", "", "./main.js?x",
+  "data:text/javascript,export default 1", "http://["];
+export default {
+  async fetch() {
+    const out = {};
+    for (const spec of SPECIFIERS) out[spec] = await attempt(spec);
+    out.symbol = await attempt(Symbol("x"));
+    // From a module in a folder: against its own name.
+    out.fromLib = { "./x.js": await attempt("./x.js", fromLib), "./other.js": await attempt("./other.js", fromLib) };
+    out["cloudflare:workers"] = await builtin("cloudflare:workers", "DurableObject");
+    return Response.json(out);
+  },
+};
+`;
+
+// A Node.js module, imported statically and by a computed specifier: the same module.
+const IMPORT_NODE_MAIN = `
+import { join } from "node:path";
+const computed = (spec) => [spec][0];
+export default {
+  async fetch() {
+    const ns = await import(computed("node:path"));
+    return Response.json({ static: typeof join, computed: typeof ns.join, same: ns.join === join });
+  },
+};
+`;
+
+const importNodeCode = (compatibilityDate, compatibilityFlags = []) => ({
+  compatibilityDate,
+  compatibilityFlags,
+  mainModule: "main.js",
+  modules: { "main.js": IMPORT_NODE_MAIN },
+});
+
+const importCode = (compatibilityDate, compatibilityFlags = []) => ({
+  compatibilityDate,
+  compatibilityFlags,
+  mainModule: "main.js",
+  modules: {
+    "main.js": IMPORT_MAIN,
+    "lib/other.js": "export const fromLib = (s) => import(s);",
+  },
+});
+
 const CASES = {
   // new_module_registry, nodejs_compat and require_returns_default_export by date.
   new: ["2026-12-17"],
@@ -141,7 +205,12 @@ export default {
   async fetch(request, env) {
     const [, what, name] = new URL(request.url).pathname.split("/");
     const c = CASES[name];
-    const code = { require: requireCode, meta: metaCode }[what];
+    const code = {
+      require: requireCode,
+      meta: metaCode,
+      import: importCode,
+      "import-node": importNodeCode,
+    }[what];
     if (!code || !c) return new Response("not found", { status: 404 });
     try {
       const worker = env.LOADER.get(`${what}-${name}`, () => code(...c));
