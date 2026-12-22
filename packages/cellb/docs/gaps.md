@@ -330,9 +330,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   few places runs code in another request than workerd does. A call into the Worker's own
   entrypoints (`ctx.exports`, a service binding to itself) runs in its caller's request, where
   workerd starts one; an RpcTarget sent from a stateless request is called in no known request;
-  a Worker Loader's code binds by its own flag to the request of the Worker that calls it, where
-  workerd gives each call a request of its own, and in an isolate binds nothing; an
-  `AsyncResource` made inside `als.run(undefined, …)` alone is taken as made outside every store.
+  code a Worker Loader loads into a browser realm without an isolate binds by its own flag to
+  the request of the Worker that calls it, where workerd gives each call a request of its own (in
+  an isolate, and on Node, each call is one); in a browser, code a Worker Loader is sent as
+  modules (not lowered) binds only what it binds before its first `await`, and what it calls
+  after one runs anywhere; an `AsyncResource` made inside `als.run(undefined, …)` alone is taken
+  as made outside every store.
   The other way, a `MessagePort`'s listeners run in the request that made the port, where workerd
   runs them in the request that posted the message: a function the poster bound throws there, and
   one the port's maker bound runs. Details: the functions check CellB's I/O context
@@ -382,8 +385,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `new WebSocket(url)` client socket whose listener throws is not failed (the exception is
   reported, or ends that dispatch); a WebSocket answered with a `101` is not failed as a request
   when its listener throws, and `cellb serve` closes the client's connection with 1000 where
-  workerd drops it; and code a Worker Loader loads gets the policy of the Worker whose event runs
-  it (in an isolate, reported whatever its date).
+  workerd drops it. Code a Worker Loader loads follows its own date and flags, as on workerd,
+  where it runs in an isolate and, on Node, in the project's realm; in a browser realm that runs
+  it without an isolate (no `isolateScript`) its listeners' exceptions are its loader's, at the
+  realm's global, and so are those of a Durable Object class it exports, on every host.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own

@@ -25,25 +25,61 @@ describe("P274 code a Worker Loader loads gets the Node.js modules of its own fl
   it.each([
     ["in its own thread", {}],
     ["in the project's realm", { isolatedModules: undefined }],
-  ])("%s", async (_, where) => {
-    const p = await loadNodeProject(PROJECT, {
-      openSql: nodeSqliteOpener(),
-      files: new MemFilesApi(),
-      ...where,
-    });
-    try {
-      const steps = golden("loader-node-modules");
-      for (const step of steps) {
-        const path = step.request.split(" ")[1];
-        const res = await p.runtime.fetch(new Request(`http://w${path}`));
-        expect({ request: step.request, status: res.status, body: await res.json() }).toEqual({
-          request: step.request,
-          status: step.status,
-          body: step.body,
-        });
+  ])(
+    "%s",
+    async (_, where) => {
+      const p = await loadNodeProject(PROJECT, {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+        ...where,
+      });
+      try {
+        const steps = golden("loader-node-modules");
+        for (const step of steps) {
+          const path = step.request.split(" ")[1];
+          const res = await p.runtime.fetch(new Request(`http://w${path}`));
+          expect({ request: step.request, status: res.status, body: await res.json() }).toEqual({
+            request: step.request,
+            status: step.status,
+            body: step.body,
+          });
+        }
+      } finally {
+        await p.runtime.close();
       }
-    } finally {
-      await p.runtime.close();
-    }
-  });
+      // Each route starts a loaded Worker: in a thread, an isolate of its own, built cold.
+    },
+    30_000,
+  );
+});
+
+describe("P274 code a Worker Loader loads follows its own dispatch and binding flags (#600)", () => {
+  it.each([
+    ["in its own thread", {}],
+    ["in the project's realm", { isolatedModules: undefined }],
+  ])(
+    "%s",
+    async (_, where) => {
+      const p = await loadNodeProject(PROJECT, {
+        openSql: nodeSqliteOpener(),
+        files: new MemFilesApi(),
+        ...where,
+      });
+      try {
+        for (const step of golden("loader-own-flags")) {
+          const path = step.request.split(" ")[1];
+          const res = await p.runtime.fetch(new Request(`http://w${path}`));
+          expect({ request: step.request, status: res.status, body: await res.json() }).toEqual({
+            request: step.request,
+            status: step.status,
+            body: step.body,
+          });
+        }
+      } finally {
+        await p.runtime.close();
+      }
+      // Each route starts a loaded Worker: in a thread, an isolate of its own, built cold.
+    },
+    30_000,
+  );
 });

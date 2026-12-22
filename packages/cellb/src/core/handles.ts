@@ -39,6 +39,24 @@ export const ISOLATED = Symbol.for("cellb.isolated-classes");
  */
 export const ON_ABORT = Symbol.for("cellb.on-abort");
 
+/** Runs one call into a loaded Worker as an event of its own (`setLoadedEventScope`). */
+export type LoadedEventScope = <R>(fn: () => R) => R;
+
+const eventScopes = new WeakMap<object, LoadedEventScope>();
+
+/**
+ * For a loaded Worker's module that runs in its caller's realm: how a call into it runs, as an
+ * event of the loaded Worker (its own I/O context and listener exceptions), not of its caller.
+ */
+export function setLoadedEventScope(module: object, scope: LoadedEventScope): void {
+  eventScopes.set(module, scope);
+}
+
+/** How a call into `module` runs (`setLoadedEventScope`), else as it is. */
+export function loadedEventScope(module: object): LoadedEventScope {
+  return eventScopes.get(module) ?? ((fn) => fn());
+}
+
 /** What the host tells an isolate about the facets of one root it attaches. */
 export interface IsolatedFacetOptions {
   /** The root's storage format: the facets' tables and segments follow it. */

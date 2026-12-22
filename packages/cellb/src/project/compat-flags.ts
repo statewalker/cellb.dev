@@ -59,6 +59,16 @@ export function nodeModulesOf(config: CompatConfig): "all" | "async_hooks" | "no
   return compatFlagOn(config, "nodejs_als") ? "async_hooks" : "none";
 }
 
+/**
+ * workerd's `spec_compliant_dispatch_exceptions` (on from compatibility date 2026-09-15, off with
+ * `no_spec_compliant_dispatch_exceptions`): an event listener's exception is reported and the
+ * other listeners still run (`report`), else it ends the dispatch and propagates (`propagate`;
+ * core/dispatch-exceptions.ts).
+ */
+export function dispatchExceptionPolicyOf(config: CompatConfig): "report" | "propagate" {
+  return compatFlagOn(config, "spec_compliant_dispatch_exceptions") ? "report" : "propagate";
+}
+
 /** The globals nodejs_compat_v2 adds: code without it has none of them (nodeCompatGlobals). */
 export const NODE_COMPAT_GLOBALS = [
   "process",

@@ -11,16 +11,17 @@ import {
   CellsRequest,
   CellsResponse,
   CloseEvent,
+  currentWorkerDispatch,
   requestClassOf,
   responseClassOf,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
-  AbortController as WorkersAbortController,
-  AbortSignal as WorkersAbortSignal,
+  WorkerdMessageChannel,
   WorkersHeaders,
   WorkersResponse,
   workerCaches,
+  workerEventGlobals,
   workersFetch,
 } from "../project/workers-globals-module.js";
 import type { RedirectPolicy } from "../ws/workers-fetch.js";
@@ -86,6 +87,16 @@ Object.assign(globalThis, {
 // webrun-http-streams builds this thread's requests and responses with them.
 // The realm's fetch() as serveIsolate sets it for the load (a Fetcher, blocked, or the host's).
 const realmFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+// Its EventTarget, AbortController, AbortSignal, MessageChannel and global scope's
+// addEventListener, dispatchEvent, reportError and queueMicrotask, as workerd's: listeners'
+// exceptions under the loaded code's own spec_compliant_dispatch_exceptions, reported at its
+// global scope (serveIsolate sets this realm's Worker at the load; statewalker/cellb.dev#600).
+const events = workerEventGlobals(() => currentWorkerDispatch() ?? unloaded(), {
+  MessageChannel: WorkerdMessageChannel,
+});
+function unloaded(): never {
+  throw new Error("the loaded Worker is not loaded yet");
+}
 (globalThis as Record<string, unknown>).__cellsIsolateGlobals = {
   Headers: WorkersHeaders,
   // Each read by the loaded code's own date and flags (nodeIsolatedLoader's policy): methods,
@@ -93,8 +104,7 @@ const realmFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
   requestClassOf,
   responseClassOf,
   fetchOf: (policy: RedirectPolicy) => workersFetch(realmFetch, policy),
-  AbortController: WorkersAbortController,
-  AbortSignal: WorkersAbortSignal,
+  ...events,
 };
 
 serveIsolate(

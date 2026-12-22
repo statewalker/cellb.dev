@@ -3,8 +3,15 @@
  * `importCode` is realm specific (data: URL of a bundle on Node, a site URL in browsers).
  */
 import { registerWasmModules } from "../bindings/worker-loader.js";
+import {
+  type DispatchExceptionPolicy,
+  setRealmWorkerDispatch,
+  type WorkerDispatch,
+  workerDispatch,
+} from "../core/dispatch-exceptions.js";
 import { ctxExports, entrypointStub, type HostedFacets } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
+import { inIoContext, newIoContext } from "../core/io-context.js";
 import { runInDurableObject } from "../core/namespace.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import { type CellRuntime, createCellRuntime, type WorkerModule } from "../core/runtime.js";
@@ -23,6 +30,11 @@ export function serveIsolate(
   ) => Promise<Record<string, unknown>>,
   opts: {
     patchConsole?: boolean;
+    /**
+     * The loaded Worker's global scope as an event target (a browser realm's `globalThis`), where
+     * its listeners' exceptions are reported; default, one of its own.
+     */
+    global?: EventTarget;
     /**
      * Storage for Durable Object classes run INSIDE this isolate (facets of loaded code):
      * each facet is a cell of an isolate-local runtime, with its own SQLite. `host.key` gives
@@ -140,6 +152,14 @@ export function serveIsolate(
   // The loaded code's `enhanced_error_serialization` (the load names it): how errors cross its
   // JS RPC and its facets' storage, here as in the host.
   let enhancedErrors = false;
+  // This realm's Worker, by the loaded code's own flags (the load names them): its listeners'
+  // exceptions under its spec_compliant_dispatch_exceptions, and each call an I/O context of its
+  // own binding AsyncLocalStorage functions under its bind_asynclocalstorage_snapshot_to_request,
+  // as workerd runs each call into a loaded Worker (statewalker/cellb.dev#600).
+  let dispatch: WorkerDispatch | undefined;
+  let bindsAsyncLocalStorage = false;
+  const asEvent = <R>(fn: () => R): R =>
+    inIoContext(newIoContext({ actor: false, bindsAsyncLocalStorage }), fn);
   let sql: Promise<OpenCellSql> | undefined;
   const objectRuntime = async (className: string) => {
     let rt = runtimes.get(className);
@@ -163,6 +183,8 @@ export function serveIsolate(
         vars: env, // the loaded Worker's env: plain values and host stubs
         storage: { durability, backup, ownership },
         facets: true, // rows move to this run's scope on open, as celld does for facets
+        ...(dispatch ? { dispatch } : {}),
+        bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorage,
         ctxPropsOf: (key) => facetProps.get(key),
         facetsElsewhere,
         enhancedErrors,
@@ -202,12 +224,19 @@ export function serveIsolate(
   const fetchTarget = async (t: FetchTarget, req: Request): Promise<Response> =>
     "className" in t
       ? (await facet(t.className, t.cellKey)).stub.fetch(req)
-      : exported(t.name, t.props).fetch(req);
+      : asEvent(() => exported(t.name, t.props).fetch(req));
   const handle = async (m: any) => {
     if (m.type === "load") {
       loadMsg = m;
       env = m.env; // host bindings arrive as stubs: every call goes back to the host
       enhancedErrors = !!m.enhancedErrors;
+      bindsAsyncLocalStorage = m.bindsAsyncLocalStorage === true;
+      dispatch = workerDispatch({
+        policy: (m.dispatchExceptions as DispatchExceptionPolicy | undefined) ?? "report",
+        ...(opts.global ? { global: opts.global } : {}),
+        name: "loaded Worker",
+      });
+      setRealmWorkerDispatch(dispatch);
       // Logs go to the host (Tail Workers, and the host prints them): through the global
       // console, or — where the realm has other code that logs — a console scoped to the
       // loaded modules (importCode receives the sink).
@@ -278,7 +307,7 @@ export function serveIsolate(
       }
       throw new Error(`unknown object op ${m.op}`);
     }
-    if (m.type === "call") return exported(m.name, m.props)[m.method](...m.args);
+    if (m.type === "call") return asEvent(() => exported(m.name, m.props)[m.method](...m.args));
     throw new Error(`unknown isolate message ${m.type}`);
   };
   const { call, outbound } = isolatePort(port, handle, fetchTarget);

@@ -35,3 +35,13 @@ nodejs_compat and under `nodejs_als` alone, for the project's code and for code 
 loads. On Node, nodejs_compat's `process.getBuiltinModule("node:async_hooks")` gives the module
 the Worker imports, with the same classes, as on workerd: it gave Node's own, which bound
 nothing to a request.
+
+Code a Worker Loader loads follows its own compatibility date and flags for its listeners'
+exceptions and its AsyncLocalStorage binding, as on workerd (statewalker/cellb.dev#600): under
+its own `spec_compliant_dispatch_exceptions` a listener's exception is reported at its own global
+scope (its own `error` listeners, not its loader's), and without it the exception propagates out
+of `dispatchEvent()`; each call into it is a request of its own, so under its own
+`bind_asynclocalstorage_snapshot_to_request` a function bound in one call throws in the next. It
+followed its loader's flags in the project's realm, and in an isolate reported every exception
+and bound nothing. A loaded Worker's thread on Node has workerd's `addEventListener`,
+`EventTarget`, `reportError` and the other event globals, which it lacked.

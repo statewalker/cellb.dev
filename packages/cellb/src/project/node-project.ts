@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { Worker as NodeWorker } from "node:worker_threads";
 import { build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
+import { loadedWorkerEvents } from "../bindings/loaded-worker-events.js";
 import {
   analyzeModule,
   exportNamesByModule,
@@ -36,7 +37,7 @@ import {
   workerDispatch,
   workerNextTick,
 } from "../core/dispatch-exceptions.js";
-import { ctxExports } from "../core/handles.js";
+import { ctxExports, setLoadedEventScope } from "../core/handles.js";
 import { inIoContext } from "../core/io-context.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
@@ -757,7 +758,7 @@ function asyncHooksModule(b: PluginBuild, bindToRequest: boolean, external: bool
 const HIDDEN_NODE_GLOBALS = Object.fromEntries(NODE_COMPAT_GLOBALS.map((n) => [n, "undefined"]));
 
 /** Worker Loader on Node: compiles `WorkerCode.modules` with esbuild (as celld compiles loaded code). */
-export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
+export const nodeModuleLoader: ModuleLoader = async (id, loaded, logs) => {
   const code = await compileWasmModules(loaded);
   const outbound = outboundFetch(code);
   const { modules, registry } = loadedModuleTexts(code);
@@ -771,21 +772,28 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   // Loaded code has its own compatibility date and flags (WorkerCode), not the loader's.
   const own = loadedCompat(code);
   const ws = webSocketFlagsOf(own);
-  const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
-    scope,
-    network,
-    nodeCompat: nodeCompatModules(own),
-    // nodejs_als alone: its node:async_hooks (statewalker/cellb.dev#595).
-    nodeAls: hasNodeAls(own),
-    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
-    hideNodeGlobals: !nodeCompatGlobals(own),
-    standardBinaryType: ws.standardBinaryType,
-    pedanticWpt: ws.pedanticWpt,
-    closeReasonByteLimit: ws.reasonByteLimit,
-    crossRequestPromises: handlesCrossRequestPromises(own),
-    enhancedErrors: ws.enhancedErrors,
-    requestPolicy: requestPolicyOf(own),
-  })) as Record<string, unknown>;
+  // Its listeners' exceptions, its rejections and its I/O contexts are its own, by its own flags,
+  // from its module's evaluation on, though it runs in this realm (statewalker/cellb.dev#600).
+  const events = loadedWorkerEvents(own, id);
+  const module = (await events.evaluate(() =>
+    bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
+      dispatch: events.dispatch,
+      scope,
+      network,
+      nodeCompat: nodeCompatModules(own),
+      // nodejs_als alone: its node:async_hooks (statewalker/cellb.dev#595).
+      nodeAls: hasNodeAls(own),
+      bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
+      hideNodeGlobals: !nodeCompatGlobals(own),
+      standardBinaryType: ws.standardBinaryType,
+      pedanticWpt: ws.pedanticWpt,
+      closeReasonByteLimit: ws.reasonByteLimit,
+      crossRequestPromises: handlesCrossRequestPromises(own),
+      enhancedErrors: ws.enhancedErrors,
+      requestPolicy: requestPolicyOf(own),
+    }),
+  )) as Record<string, unknown>;
+  setLoadedEventScope(module, events.event);
   scope.bind({ env, exports: ctxExports(module, env, {}, undefined, ws.enhancedErrors) });
   return module;
 };
@@ -935,22 +943,29 @@ let isolateEntry: Promise<string> | undefined;
  * workerd's Headers, Request, Response and fetch() (statewalker/cellb.dev#530), substituted for
  * the thread's own, which keep the host's bytes, and its AbortController and AbortSignal.
  */
-const ISOLATE_GLOBALS = [
-  "Headers",
-  "Request",
-  "Response",
-  "fetch",
+/** workerd's event targets and global scope functions (core/dispatch-exceptions.ts). */
+const ISOLATE_EVENT_GLOBALS = [
+  "EventTarget",
   "AbortController",
   "AbortSignal",
+  "MessageChannel",
+  "ErrorEvent",
+  "addEventListener",
+  "removeEventListener",
+  "dispatchEvent",
+  "reportError",
+  "queueMicrotask",
 ] as const;
+const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch", ...ISOLATE_EVENT_GLOBALS];
 /**
  * The module of those globals for code whose Request and fetch flags are `policy`
  * (`requestPolicyOf`, its own date and flags): its `Request`, `Response` and `fetch()` read
  * methods, cache modes (a RequestInit's `cache` refused without `cache_option_enabled`),
- * `redirect: "error"` and bodies by them, as workerd's.
+ * `redirect: "error"` and bodies by them, as workerd's; its event globals are the isolate's
+ * (node-entry.ts), whose listeners' exceptions follow its own flags.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal;`;
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), ${ISOLATE_EVENT_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")};`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],

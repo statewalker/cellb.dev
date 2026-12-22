@@ -63,6 +63,20 @@ makeGlobalsWritable();
 // (function-imports.ts; the loader binds the resolution once the code is loaded).
 routeFunctionImports();
 
+// Its EventTarget, AbortController, AbortSignal, MessageChannel and global scope's
+// addEventListener, dispatchEvent, reportError and queueMicrotask, as workerd's: listeners'
+// exceptions under the loaded code's own spec_compliant_dispatch_exceptions, reported at this
+// realm's global (serveIsolate sets its Worker at the load; statewalker/cellb.dev#600). The
+// loaded code reads them, not this realm's (whose own code keeps the browser's).
+const events = workersGlobals.workerEventGlobals(
+  () => workersGlobals.currentWorkerDispatch() ?? unloaded(),
+);
+function unloaded(): never {
+  throw new Error("the loaded Worker is not loaded yet");
+}
+// A site's modules read them from the registry, code sent as modules as bindings of its own.
+for (const [name, value] of Object.entries(events)) registry().set(name, value);
+
 // This worker is the loaded Worker's realm: its globals are the Workers ones (as on Node,
 // src/isolate/node-entry.ts). Loaded code reads them as free names (partyserver builds its
 // `new WebSocketPair()` and its 101 `Response` that way).
@@ -95,14 +109,13 @@ async function ownSiteGlobals(load: {
 }): Promise<void> {
   const compat = loadedCompat(load as unknown as WorkerCode);
   const g = globalThis as Record<string, any>;
-  const registry = g.__webrunHostRegistry as { set(k: string, v: unknown): void };
   if (nodeCompatGlobals(compat)) {
     (await import("../node-compat/install.js")).installNodeGlobals();
-    registry.set("process", g.process);
-    registry.set("Buffer", g.Buffer);
+    registry().set("process", g.process);
+    registry().set("Buffer", g.Buffer);
   } else {
-    registry.set("process", undefined);
-    registry.set("Buffer", undefined);
+    registry().set("process", undefined);
+    registry().set("Buffer", undefined);
   }
   // Its `node:*` modules (the site serves them under the project's nodejs_compat): every one
   // under its own nodejs_compat, node:async_hooks alone under nodejs_als (statewalker/cellb.dev#595).
@@ -113,7 +126,7 @@ async function ownSiteGlobals(load: {
     const all = (await import("../node-compat/browser-registry.js")).nodeRegistryEntries;
     for (const [name, entry] of Object.entries(all))
       if (name.startsWith("node:") && (nodeModules === "all" || name === "node:async_hooks"))
-        registry.set(name, entry);
+        registry().set(name, entry);
     (await import("../node-compat/async_hooks.js")).installAsyncContext();
   }
   // Without cache_option_enabled its `Request` is workerd's for its flags (requestClassOf), which
@@ -121,13 +134,18 @@ async function ownSiteGlobals(load: {
   // which a globalOutbound replaces); else the realm's, as for code sent as modules.
   const policy = requestPolicyOf(compat);
   if (policy.cacheOption === false) {
-    registry.set("Request", requestClassOf(policy));
+    registry().set("Request", requestClassOf(policy));
     g.__cellsLoadedOutbound ??= {};
     g.__cellsLoadedOutbound[load.consoleId] = workersFetch(
       (input, init) => globalThis.fetch(input, init),
       policy,
     );
   }
+}
+
+/** The registry a site's modules read (workersHostRegistry). */
+function registry(): { set(k: string, v: unknown): void } {
+  return (globalThis as Record<string, any>).__webrunHostRegistry;
 }
 
 // The global console is left alone (the dev server's client logs here too): loaded modules
@@ -160,14 +178,15 @@ serveIsolate(
     // of this realm, which is the loaded Worker's alone; without it, they are none, as on workerd.
     if (nodeCompatGlobals(loadedCompat(code)))
       (await import("../node-compat/install.js")).installNodeGlobals();
-    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, { functionImports: true })(
-      "isolate",
-      code,
-      (level, args) => logs(level, args),
-    );
+    return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, {
+      functionImports: true,
+      globals: events,
+    })("isolate", code, (level, args) => logs(level, args));
   },
   {
     patchConsole: false,
+    // Its listeners' exceptions are reported at this realm's global scope, as a browser's own.
+    global: globalThis,
     // Facets of the loaded code: SQLite on OPFS, one sahpool per loaded Worker.
     openSql: async (load: any) => {
       // sqlite3InitModule() starts fetching its wasm before it returns (Emscripten's
@@ -196,6 +215,8 @@ serveIsolate(
 // lives on, as in workerd and on Node (node-entry.ts). Left unhandled here, a browser would
 // report it again in the realm that started this worker, as that realm's own uncaught error.
 self.addEventListener("error", (e) => {
+  // One the loaded Worker reports (its listener's exception) is logged as it is reported.
+  if (!e.isTrusted) return;
   e.preventDefault();
   console.error("Uncaught", e.error ?? e.message);
 });

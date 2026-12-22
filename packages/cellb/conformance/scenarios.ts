@@ -555,6 +555,21 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/als" }, { path: "/node-compat" }],
     judge: "workerd",
   },
+  // …and its own spec_compliant_dispatch_exceptions and bind_asynclocalstorage_snapshot_to_request:
+  // its listeners' exceptions at its own global, by its date and flags, each call a request of
+  // its own (statewalker/cellb.dev#600).
+  "loader-own-flags": {
+    project: "loader-flags",
+    steps: [
+      { path: "/dispatch-report" },
+      { path: "/dispatch-early" },
+      { path: "/dispatch-flag" },
+      { path: "/caller-errors" },
+      { path: "/bind-on" },
+      { path: "/bind-off" },
+    ],
+    judge: "workerd",
+  },
   // nodejs_compat's timers whose callback throws (statewalker/cellb.dev#594): `process.nextTick`'s
   // exception reported at the global, in the microtasks' order.
   "node-timers-exceptions": { steps: [{ path: "/next-tick" }], judge: "workerd-serve" },

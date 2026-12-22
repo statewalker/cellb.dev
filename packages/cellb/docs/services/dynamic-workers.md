@@ -110,8 +110,11 @@ does not protect.
   `Request` and `fetch()` read (`cache_option_enabled`: a
   `RequestInit`'s `cache` is refused without it; the methods, `cache` modes, `redirect: "error"`
   and bodies of [Workers](workers.md); in a browser realm only without `cache_option_enabled`, its
-  `fetch()` then or with a `globalOutbound`; not on a site, [Gaps](../gaps.md))
-  and `enhanced_error_serialization` (how the errors it returns and throws cross to its caller).
+  `fetch()` then or with a `globalOutbound`; not on a site, [Gaps](../gaps.md)),
+  `enhanced_error_serialization` (how the errors it returns and throws cross to its caller),
+  `spec_compliant_dispatch_exceptions` (its listeners' exceptions reported at its own global
+  scope, or propagated) and `bind_asynclocalstorage_snapshot_to_request` (each call into it is a
+  request of its own; in a browser realm without an isolate, its loader's, [Gaps](../gaps.md)).
 - Functions, `RpcTarget`s and stubs pass by reference into and out of it (in `env`, `props`,
   arguments and results), as on workerd. celld refuses them. `stub.dup()` gives another stub of
   the same value, released on its own.

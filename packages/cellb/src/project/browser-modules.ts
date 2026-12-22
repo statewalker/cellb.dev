@@ -1,4 +1,5 @@
 import {
+  globalReadsOf,
   IMPORT_FROM,
   prefixModule,
   resolveModuleName,
@@ -75,10 +76,30 @@ export function browserModuleLoader(
      * `Function` resolves against its modules too (isolate/function-imports.ts).
      */
     functionImports?: boolean;
+    /**
+     * Globals of the loaded code that are not this realm's (an isolate's workerd event targets,
+     * core/dispatch-exceptions.ts): each module that reads one gets it as a binding of its own.
+     */
+    globals?: object;
   } = {},
 ): ModuleLoader {
   const blob = (text: string) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
   const fixedShimUrl = workersModuleShim && blob(workersModuleShim);
+  const globalNames = Object.keys(opts.globals ?? {});
+  const globalsKey = `g${Math.random().toString(36).slice(2)}`;
+  if (globalNames.length) {
+    const g = globalThis as Record<string, unknown>;
+    g.__cellsGlobals ??= {};
+    (g.__cellsGlobals as Record<string, unknown>)[globalsKey] = opts.globals;
+  }
+  // The globals module `text` reads (globalReadsOf), as bindings in front of it, on its first
+  // line so that its lines keep their numbers.
+  const globalsPrelude = (text: string) => {
+    const reads = globalNames.length ? globalReadsOf(text, globalNames) : [];
+    return reads.length
+      ? `const { ${reads.join(", ")} } = globalThis.__cellsGlobals[${JSON.stringify(globalsKey)}]; `
+      : "";
+  };
   return async (_id: string, loaded: WorkerCode, logs?: LogSink) => {
     const code = await compileWasmModules(loaded);
     const env = code.env ?? {};
@@ -244,7 +265,7 @@ export function browserModuleLoader(
         return undefined;
       });
       const url = URL.createObjectURL(
-        new Blob([consolePrelude + text], { type: "text/javascript" }),
+        new Blob([consolePrelude + globalsPrelude(text) + text], { type: "text/javascript" }),
       );
       urls.set(name, url);
       making.pop();
