@@ -99,7 +99,7 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * The objects' storage format: workerd's or celld's, deprecated (its ids and tables; with a
    * bucket, its cluster layout). A Node `bucket` (a CellStorage) carries its own. Default: the
    * one the data (`data`, a browser's bucket) is in already: data CellB kept in celld's format
-   * (CellB 0.29's default) stays in it, with a deprecation warning through `log`, until it can
+   * (CellB 0.30's default) stays in it, with a deprecation warning through `log`, until it can
    * be converted (statewalker/cellb.dev#326); `format: "celld"` keeps it without the warning.
    * Else `CELLB_STORAGE_FORMAT` (Node), else workerd's.
    */

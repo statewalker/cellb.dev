@@ -1060,7 +1060,7 @@ export function createProjectRuntime(
       const bucket = r2.bucket_name;
       const movers = r2Movers;
       const log = host.log ?? console.warn;
-      // Its calls wait while the store's listing finds objects of CellB 0.29's to move in.
+      // Its calls wait while the store's listing finds objects of CellB 0.30's to move in.
       const engine = movingR2(clusterR2(r2Cluster.services), async () => {
         if (!movers || !(await holdsCelldR2(r2Cluster.objects, bucket))) return;
         await moveCelldCells("R2 bucket", [bucket], log, (b) => ({

@@ -36,5 +36,5 @@ for loaded code: without it, `new Request()` and the global `fetch()` refuse a R
 Request given as the init passes.
 
 Stored values keep workerd's encodings (V8's error tag, workerd's host tags 10 and 24), which
-CellB 0.29 already reads: nothing is migrated, and an older CellB still reads what this one
+CellB 0.30 already reads: nothing is migrated, and an older CellB still reads what this one
 stores (it drops a legacy error's `cause`).

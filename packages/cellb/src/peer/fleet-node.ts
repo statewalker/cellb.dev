@@ -91,7 +91,7 @@ export interface FleetNodeOptions {
   clusterKey?: string;
   /**
    * The node's own messages: the deprecation warning of a celld fleet (default console.warn), and
-   * the project host's diagnostics, such as what stays behind of the data CellB 0.29 left in the
+   * the project host's diagnostics, such as what stays behind of the data CellB 0.30 left in the
    * bucket (default stderr).
    */
   log?: (message: string) => void;

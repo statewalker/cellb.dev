@@ -1,5 +1,16 @@
 # @statewalker/cellb
 
+## 0.30.0
+
+### Minor Changes
+
+- 7ab9010: Workflows run workerd's own engine (`/workerd/workflows.js` from workerd 1.20261207.1, vendored unchanged) in place of celld's, wired as `workerd serve` wires a wrangler project's `workflows`, and answer as `workerd serve` does: retries with workerd's default backoff, durations, rollbacks, `sensitive` outputs, stream results, `subscribe()`, `limits.steps` and `default_retention`. Worker code can import `NonRetryableError` from `cloudflare:workflows`. An instance's state is now workerd's records: instances started by an earlier cellb, or by celld, are not continued, and instances no longer move between celld and cellb. Before upgrading, let running or sleeping instances finish, or terminate them; to roll back, return to the previous `@statewalker/cellb`, which does not read instances started by this one ([Upgrading](https://github.com/statewalker/cellb.dev/blob/main/packages/cellb/docs/services/workflows.md#upgrading-from-an-earlier-cellb)). A Durable Object namespace can give its objects a `ctx.props` and an `env` of their own, and `ctx.abort(reason)` fails the calling event with an `Error` whose message is the reason.
+
+### Patch Changes
+
+- 080ac8a: Loaded code (Worker Loader) that imports `cloudflare:workers` by a computed specifier (`await import(name)`) gets its own module, with the `env` its `WorkerCode` gave, as on workerd: on Node (in the Worker's realm and in an isolate, `cloudflare:workflows` too) and in the browser. It failed with Node's "Received protocol 'cloudflare:'" before.
+- c5ad03b: A facet aborted with `ctx.facets.abort()` and asked for again with a new class now runs the new class over the same storage, as workerd does, for local and isolated (loaded) classes alike; stubs from before the abort fail. In the browser, a loaded worker's module that imports a bare specifier (`@scope/pkg`, or `part.js` from a sibling module) now links to the module of that name in its modules map.
+
 ## 0.29.0
 
 ### Minor Changes

@@ -41,7 +41,7 @@ does. The sources live in the [cellb.dev monorepo](https://github.com/statewalke
 takes a wrangler project folder and bundles its `main` with esbuild as it loads it. `data` is where
 the cells are stored: a directory in Node (created if missing), an OPFS name in a browser. Leave it
 out to keep everything in memory. New data is stored in workerd's format. Data already there keeps
-its format: what CellB 0.29 or earlier stored by default is in celld's format, which is deprecated,
+its format: what CellB 0.30 or earlier stored by default is in celld's format, which is deprecated,
 so it stays in it and CellB warns once (`format: "celld"` keeps it without the warning). See
 [Storage formats](/compatibility/workerd-format/#choosing-one).
 
