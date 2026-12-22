@@ -60,14 +60,24 @@ export function withHeaders<R extends Request>(req: R, extra: HeadersInit): R {
 }
 
 /**
- * Copies `Upgrade`, `Sec-WebSocket-*` and `Cookie` from `from` onto a rebuilt request (no-op if
- * none): a browser drops them from every `new Request()`.
+ * The other names a browser drops from every `new Request()` that Workers set and read: `Cookie`,
+ * and the framing a Fetcher sends a body with (`Content-Length`, `Transfer-Encoding`: workerd
+ * keeps the ones a Worker gives, workers-fetch.ts).
+ */
+const CARRIED = ["cookie", "content-length", "transfer-encoding"];
+
+/**
+ * Copies `Upgrade`, `Sec-WebSocket-*`, `Cookie`, `Content-Length` and `Transfer-Encoding` from
+ * `from` onto a rebuilt request (no-op if none): a browser drops them from every `new Request()`.
  */
 export function carryWebSocketHeaders<R extends Request>(from: Headers, to: R): R {
   const upgrade = hostGet(from, "upgrade");
-  const cookie = hostGet(from, "cookie");
-  if (cookie !== null && hostGet(to.headers, "cookie") !== cookie)
-    withHeaders(to, [["cookie", cookie]]);
+  const carried: [string, string][] = [];
+  for (const name of CARRIED) {
+    const value = hostGet(from, name);
+    if (value !== null && hostGet(to.headers, name) !== value) carried.push([name, value]);
+  }
+  if (carried.length > 0) withHeaders(to, carried);
   if (!upgrade) return to;
   const extra: [string, string][] = [];
   for (const [k, v] of byteEntries(from))

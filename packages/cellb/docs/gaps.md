@@ -299,8 +299,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   the class. Details: the global is workerd's, built over the host's: its prototype is the
   server-side socket's (`serializeAttachment`, `deserializeAttachment`), it has the
   `READY_STATE_*` statics, and `instanceof` covers both ends of a `WebSocketPair` and client
-  sockets. The `Request` global carries `Upgrade` and `Sec-WebSocket-*` into copies of a request,
-  which a browser's `new Request()` drops.
+  sockets. The `Request` global carries `Upgrade`, `Sec-WebSocket-*`, `Cookie`,
+  `Content-Length` and `Transfer-Encoding` into copies of a request, which a browser's
+  `new Request()` drops.
 - **workerd's Worker Loader test `inheritGlobalOutbound` is not run.** Nothing to do:
   `WorkerCode.globalOutbound` works (`null` blocks `fetch`, a Fetcher redirects it, in the
   project's realm and in an isolate). Details: the test needs the test Worker's own

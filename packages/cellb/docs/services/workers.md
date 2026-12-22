@@ -93,10 +93,14 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   reason; aborted while it waits, while a redirect's body drains, between two hops or while the
   answer's body is read, it rejects with workerd's copy of the reason (an Error made from it as jsg
   makes one, `retryable` when the signal aborted without a reason or timed out) and follows no
-  further. A header whose value is empty is dropped, both ways, where kj drops it (the names
+  further. In a browser too: Worker code's `text()`, `json()`, `arrayBuffer()`, `bytes()`,
+  `blob()` and `formData()` reject with the error of a body stream that fails, as workerd's do,
+  where Chromium's give `TypeError: Failed to fetch`. A header whose value is empty is dropped,
+  both ways, where kj drops it (the names
   workerd indexes: `content-type`, `authorization`, `accept`…). A body goes with `content-length`
   when its length is known (bytes, text, a Blob, a Response's body made from them) and with
-  `transfer-encoding: chunked` otherwise, unless it gives either. A URL's credentials
+  `transfer-encoding: chunked` otherwise, unless it gives either (in a browser too, whose
+  `new Request()` drops both names: the `Request` global carries them). A URL's credentials
   (`http://user:pass@host/`) stay in the request's `url` and the answer's, and are not sent; the
   global `fetch()` does not send them either. `AbortController` and `AbortSignal` give workerd's
   reasons: `AbortError: The operation was aborted` when none is given, `TimeoutError: The

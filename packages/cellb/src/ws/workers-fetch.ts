@@ -8,6 +8,7 @@
  * ASCII alone.
  */
 
+import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
 import {
   byteEntries,
@@ -646,6 +647,11 @@ Object.defineProperty(WorkersResponse.prototype, "webSocket", {
   get: () => null,
   configurable: true,
 });
+
+// Reading a body that fails rejects with the stream's error, as workerd's does (a browser's
+// `TypeError: Failed to fetch` otherwise).
+bodyErrorsAsWorkerd(WorkersResponse.prototype);
+bodyErrorsAsWorkerd(WorkersRequest.prototype);
 
 /**
  * `req` as workerd's Request to Worker code, without a copy: its prototype becomes
@@ -1378,7 +1384,10 @@ function unframed(
   const req = new CellsRequest(input as RequestInfo, init);
   const headers = new HostHeaders(hostRequestHeaders.call(req));
   headers.delete("transfer-encoding");
-  return [withCf(new CellsRequest(req, { headers }), (init as { cf?: unknown } | undefined)?.cf), undefined];
+  return [
+    withCf(new CellsRequest(req, { headers }), (init as { cf?: unknown } | undefined)?.cf),
+    undefined,
+  ];
 }
 
 /**
