@@ -14,6 +14,8 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
+| `blob-mime-type-legacy` | `workerd serve` | Without `blob_standard_mime_type` (before 2024-06-03, or with `blob_legacy_mime_type`) a body's Blob has its `Content-Type` as it is on workerd; CellB parses it whatever the project's flags (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
+| `blob-string-parts` | `workerd serve` | workerd keeps a lone surrogate in a Blob's string part as WTF-8 (`ED A0 80`) until `blob_string_parts_usvstring`; CellB's Blob is the host's, which makes it U+FFFD (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
 | `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
@@ -491,6 +493,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`fetch_redirect_error`, `strip_authorization_on_cross_origin_redirect`); a Fetcher the loader
   passes to the loaded code (in its `env`) is the loader's in CellB, and follows the loader
   project's. CellB knows no calling project when a Fetcher is called.
+- **A body's Blob has workerd's parsed type whatever the project's flags.** `blob()` of a
+  `Request` or a `Response` gives the type workerd's gives with `blob_standard_mime_type` (on from
+  2024-06-03): the `Content-Type` parsed and serialized as workerd's MimeType does, its parameter
+  values in their case (`text/plain;charset=UTF-8`), where the host's Blob lower-cases it whole.
+  The type is a property of the Blob's own where the host's would differ, so a Blob made from it
+  (`new Response(blob)`, `structuredClone(blob)`) has the host's. Without the flag workerd gives
+  the `Content-Type` as it is, for every body the Worker reads; CellB parses it in every project:
+  the requests and responses a Worker receives are a new project's, whose flags they read
+  (`blob-mime-type-legacy`, pinned).
+- **A Blob's string parts are converted as USVString.** Worker code's `Blob` and `File` are the
+  host's, which make a lone surrogate U+FFFD (`EF BF BD`), as workerd does with
+  `blob_string_parts_usvstring` (on from 2027-01-26); before it workerd keeps it as WTF-8
+  (`ED A0 80`; `blob-string-parts`, pinned). Classes of CellB's own would convert it as workerd
+  does, but would not be the class of the Blobs a body's `blob()`, `slice()` or
+  `structuredClone()` makes (`blob.constructor === Blob`).
 - **`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`.** workerd knows the length
   of the stream a Blob makes and sends it with its `content-length`, as it sends a body of bytes,
   text or a Blob, or a Response's body made from one, which CellB frames the same way. The stream

@@ -582,6 +582,22 @@ export const scenarios: Record<string, Scenario> = {
   "compat-process-version": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-early": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-v1": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // A body's Blob type by blob_standard_mime_type, and a Blob's string parts by
+  // blob_string_parts_usvstring (statewalker/cellb.dev#591).
+  "blob-mime-type": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "blob-mime-type-legacy": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "without blob_standard_mime_type workerd gives a body's Blob its `Content-Type` as it is; CellB parses it whatever the project's flags (workerd-serve-differs.ts, docs/gaps.md)",
+  },
+  "blob-string-parts": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a lone surrogate in a Blob's string part becomes U+FFFD (EF BF BD), as the host's Blob converts it, where workerd keeps it as WTF-8 (ED A0 80) until blob_string_parts_usvstring (workerd-serve-differs.ts, docs/gaps.md)",
+  },
+  "blob-string-parts-usv": { steps: [{ path: "/" }], judge: "workerd-serve" },
   // workerd's global timers: node:timers' `Timeout` under enable_nodejs_global_timers (implied by
   // nodejs_compat from 2026-02-10), numbers without it (statewalker/cellb.dev#582).
   "global-timers": { steps: [{ path: "/" }], judge: "workerd-serve" },

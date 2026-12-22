@@ -1,0 +1,7 @@
+{
+  // blob_legacy_mime_type: a body's Blob has its Content-Type as it is (statewalker/cellb.dev#591).
+  "name": "blob-mime-type-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["blob_legacy_mime_type"]
+}

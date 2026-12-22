@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**156 of 161** scenarios `workerd serve` records get the same answers from CellB.
+**158 of 165** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 19 | 19 | 19 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 63 | 60 | 57 | 3 | 3 |
+| Workers (stateless handlers) | 67 | 64 | 59 | 5 | 3 |
 
 ## By scenario
 
@@ -166,6 +166,10 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `blob-mime-type` | alike | workerd serve |
+| Workers (stateless handlers) | `blob-mime-type-legacy` | differs: without blob_standard_mime_type (before 2024-06-03, or with blob_legacy_mime_type) workerd gives a body's Blob its `Content-Type` as it is, for every body the Worker reads; CellB parses it whatever the project's flags: the requests and responses Worker code receives are a new project's, whose flags it would read (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `blob-string-parts` | differs: workerd keeps a lone surrogate in a Blob's string part as WTF-8 (ED A0 80) until blob_string_parts_usvstring (2027-01-26); CellB's Blob is the host's, which converts it as USVString (EF BF BD): a Blob class of CellB's own would not be the class of the Blobs a body's `blob()`, `slice()` or `structuredClone()` make (`blob.constructor === Blob`) (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `blob-string-parts-usv` | alike | workerd serve |
 | Workers (stateless handlers) | `global-timers` | alike | workerd serve |
 | Workers (stateless handlers) | `global-timers-numbers` | alike | workerd serve |
 | Workers (stateless handlers) | `global-timers-promisify` | alike | workerd serve; Chromium: In a browser, `node:util` is the npm util package, whose `promisify.custom` is a symbol of its own, not `Symbol.for('nodejs.util.promisify.custom')`: `util.promisify(setTimeout)` calls node:timers' `setTimeout` with a callback last, which refuses its first argument (docs/gaps.md) |
@@ -243,8 +247,8 @@ kept in `conformance/compat-flags.ts`:
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
 | differs | 116 | a Worker can tell CellB from workerd |
 
-Of the 116 that differ, **20** differ for a new project (no flags, the
-release's date 2026-12-17); the other 96 only for an older date or a flag named in
+Of the 116 that differ, **19** differ for a new project (no flags, the
+release's date 2026-12-17); the other 97 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
 | Flag | Off by | On from | Implied by | Experimental | New project | CellB | Notes |
@@ -296,7 +300,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `unwrap_custom_thenables` | `no_unwrap_custom_thenables` | 2024-04-01 |  |  | on | differs (old dates, flags) | A thenable is awaited as the language awaits it wherever CellB awaits a Worker's value; workerd without the flag does not unwrap custom thenables its APIs receive. |
 | `rpc` | `no_rpc` | 2024-04-03 |  |  | on | differs (old dates, flags) | Service bindings and Durable Object stubs always take RPC calls; workerd without the flag gives them `fetch()` alone. |
 | `internal_stream_byob_return_view` | `internal_stream_byob_return_undefined` | 2024-05-13 |  |  | on | differs (old dates, flags) | CellB: a BYOB read at the end gives `done` with an empty view (`Uint8Array(0)`) (the host's, Node's and Chromium's). workerd without the flag: `value` is `undefined`. |
-| `blob_standard_mime_type` | `blob_legacy_mime_type` | 2024-06-03 |  |  | on | **differs** (new projects too) | A `Blob`'s `type` is the host's, lower-cased whole (`text/plain;charset=utf-8`): neither workerd's parsed MIME type (`text/plain;charset=UTF-8`, with the flag) nor the type as given (without it). |
+| `blob_standard_mime_type` | `blob_legacy_mime_type` | 2024-06-03 |  |  | on | differs (old dates, flags) | CellB: a body's Blob (`blob()` of a Request or a Response) has workerd's type with the flag, its `Content-Type` parsed and serialized as workerd's MimeType does (`text/plain;charset=UTF-8`; `src/ws/blob-type.ts`), whatever the project's date and flags. workerd without the flag: the `Content-Type` as it is (`TEXT/Plain; Charset=UTF-8`), for every body the Worker reads. The Blob constructor lower-cases its `type` in both (docs/gaps.md). |
 | `fetch_standard_url` | `fetch_legacy_url` | 2024-06-03 |  |  | on | differs (old dates, flags) | CellB: `fetch()` parses its URL with the WHATWG parser (the host's, Node's and Chromium's). workerd without the flag: its original parser. |
 | `nodejs_compat_v2` | `no_nodejs_compat_v2` | 2026-08-04 | `nodejs_compat` from 2024-09-23 |  | on | differs (old dates, flags) | Read with `nodejs_compat` (`hasNodeCompat`, by date and flag), but CellB gives its additions under plain `nodejs_compat` too: built-ins by their bare names, and the `Buffer` and `process` globals; and on Node Worker code sees Node's own `Buffer` and `process` even without either flag. A Worker Loader's code follows it by its own date and flags (`nodeCompatGlobals`): without it, `process`, `Buffer`, `global`, `setImmediate` and `clearImmediate` are no globals of the loaded code, as on workerd (except in Chromium without `isolateScript`, where it runs in the page's realm and sees the page's globals). `import.meta.resolve()` names a bare built-in `node:<name>` under this flag only, as workerd's; the `require()` of `createRequire()` takes bare names whatever the flag. |
 | `global_fetch_strictly_public` | `global_fetch_private_origin` |  |  |  | off | not-applicable | No effect in workerd (its configuration's `globalOutbound` decides); CellB's `fetch()` reaches public addresses only by default (core/network.ts), as workerd's. |
@@ -462,7 +466,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `webcrypto_ed25519_spec_verify` | `no_webcrypto_ed25519_spec_verify` | 2027-01-12 |  |  | off | **differs** (new projects too) | Ed25519 `verify()` of a signature that is not 64 bytes gives false (the host's); workerd without the flag rejects (`DOMException: Invalid Ed25519 signature length`). |
 | `internal_new_http_client` |  |  |  | yes | off | not-applicable | `internalNewHttpClient()` of `cloudflare:sockets` is not in CellB. |
 | `import_defer` |  |  |  | yes | off | not-applicable | Deferred module evaluation is not in CellB (its bundler refuses `import defer`). |
-| `blob_string_parts_usvstring` | `blob_string_parts_wtf8` | 2027-01-26 |  |  | off | **differs** (new projects too) | CellB: a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD) (the host's, Node's and Chromium's). workerd without the flag: a lone surrogate is kept as WTF-8 (`ED A0 80`). |
+| `blob_string_parts_usvstring` | `blob_string_parts_wtf8` | 2027-01-26 |  |  | off | **differs** (new projects too) | CellB: a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD; docs/gaps.md) (the host's, Node's and Chromium's). workerd without the flag: a lone surrogate is kept as WTF-8 (`ED A0 80`). |
 | `node_events_args_standard` | `node_events_args_legacy` | 2027-01-12 |  |  | off | differs (old dates, flags) | On Node `node:events` is Node's own (it checks, as with the flag); in Chromium it is npm `events`, which does not check (as without it). |
 | `node_assert_loose_equality` | `no_node_assert_loose_equality` | 2027-01-26 |  |  | off | **differs** (new projects too) | CellB: `node:assert`'s `equal()` and `deepEqual()` are loose (Node's own; npm `assert` in Chromium) (the host's, Node's and Chromium's). workerd without the flag: they are strict. |
 | `zlib_string_utf8_standard` | `zlib_string_utf8_legacy` | 2027-01-19 |  |  | off | differs (old dates, flags) | On Node `node:zlib` is Node's own (UTF-8, as with the flag); in Chromium it is what CellB's browser bundler resolves. |

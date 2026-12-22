@@ -9,6 +9,7 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
+import { blobTypeAsWorkerd } from "./blob-type.js";
 import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
@@ -1007,6 +1008,10 @@ Object.defineProperty(WorkersResponse.prototype, "webSocket", {
 // `TypeError: Failed to fetch` otherwise).
 bodyErrorsAsWorkerd(WorkersResponse.prototype);
 bodyErrorsAsWorkerd(WorkersRequest.prototype);
+// A body's Blob has the type workerd's has (blob_standard_mime_type), not the host's lower-cased
+// one (statewalker/cellb.dev#591).
+blobTypeAsWorkerd(WorkersResponse.prototype);
+blobTypeAsWorkerd(WorkersRequest.prototype);
 
 /**
  * `req` as workerd's Request to Worker code, without a copy: its prototype becomes

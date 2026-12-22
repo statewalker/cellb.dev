@@ -29,6 +29,9 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
   errors for a callback that is no function, the delays past 2³¹−1 ms and
   `util.promisify(setTimeout)` follow the same mode, and `globalThis.setTimeout` is
   `setTimeout`. The timers still wait for the input gate, and log what their callback throws.
+- A body's Blob (`blob()` of a `Request` or a `Response`) has workerd's type: the
+  `Content-Type` parsed and serialized as workerd's MimeType does, its parameter values in their
+  case (`text/plain;charset=UTF-8` for a string body, which was `text/plain;charset=utf-8`).
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".

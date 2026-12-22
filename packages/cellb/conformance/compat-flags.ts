@@ -421,9 +421,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "a BYOB read at the end gives `done` with an empty view (`Uint8Array(0)`)",
     "`value` is `undefined`",
   ),
-  blob_standard_mime_type: differs(
-    true,
-    "A `Blob`'s `type` is the host's, lower-cased whole (`text/plain;charset=utf-8`): neither workerd's parsed MIME type (`text/plain;charset=UTF-8`, with the flag) nor the type as given (without it).",
+  blob_standard_mime_type: differsAs(
+    "enabled",
+    "CellB: a body's Blob (`blob()` of a Request or a Response) has workerd's type with the flag, its `Content-Type` parsed and serialized as workerd's MimeType does (`text/plain;charset=UTF-8`; `src/ws/blob-type.ts`), whatever the project's date and flags. workerd without the flag: the `Content-Type` as it is (`TEXT/Plain; Charset=UTF-8`), for every body the Worker reads. The Blob constructor lower-cases its `type` in both (docs/gaps.md).",
   ),
   fetch_standard_url: standard(
     "`fetch()` parses its URL with the WHATWG parser",
@@ -907,7 +907,7 @@ export const STATUS: Record<string, FlagStatus> = {
     "Deferred module evaluation is not in CellB (its bundler refuses `import defer`).",
   ),
   blob_string_parts_usvstring: standard(
-    "a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD)",
+    "a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD; docs/gaps.md)",
     "a lone surrogate is kept as WTF-8 (`ED A0 80`)",
   ),
   node_events_args_standard: differs(
