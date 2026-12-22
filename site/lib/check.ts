@@ -33,6 +33,12 @@ const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
   "console-levels": {
     console: [/^error line %d of %s 2 two$/, /^\{desk: a desk, drawers: /, /^the object errs$/],
   },
+  // loader-own-flags' loaded Worker throws from an event listener on purpose: with its own
+  // spec_compliant_dispatch_exceptions it is reported as the Worker's uncaught exception, as on
+  // workerd (statewalker/cellb.dev#600), under the loaded Worker's label, which has a space.
+  "loader-own-flags": {
+    console: [/^\[cellb\] loaded Worker: Uncaught Error: listener boom/],
+  },
   "wd-worker-loader-gaps": {
     console: [/aborted its isolate/, /^Exception loading sqlite3 module/],
     pageError: [/^self-destruct$/],
