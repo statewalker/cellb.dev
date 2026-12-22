@@ -63,7 +63,9 @@ copy's. `conformance/record-compat-flags.ts` records which flags `workerd serve`
 set of dates and flags (`conformance/workerd-compat-flags-compiled.json`), and
 `test/p274-compat-flags.test.ts` compiles each the same way. The `compat-*` scenarios run the
 flags CellB honours both ways (a project of the pinned release's date, the same with each flag
-off, an older date, and that date with the flags named) under `workerd serve`'s judgement.
+off, an older date, and that date with the flags named) under `workerd serve`'s judgement, and
+what a Worker sees of its own flags (`compat-cloudflare-flags*`: `Cloudflare.compatibilityFlags`)
+and of its modules (`compat-import-meta*`: `import.meta` either side of `new_module_registry`).
 
 ### Storage formats
 
@@ -93,9 +95,26 @@ passes them by reference, and so does CellB:
 | `workers-module` | exports `RpcStub`, `RpcPromise`, `RpcProperty`, `ServiceStub`, `restore` and `tracing` from `cloudflare:workers`; `ctx.exports.<Class>` is a namespace for a migrated class with no binding |
 
 workerd also takes `data` modules in a loaded Worker (`wd-worker-loader`'s `moduleTypes`), where
-celld refuses them, drops an error's own properties across an entrypoint call (`isolation-api`),
-where celld keeps them, and carries a cancel reason back to a stream's origin across RPC
-(`wd-js-rpc-streams-cancel-reason-*`), where celld cuts the stream first.
+celld refuses them, drops an error's own properties across an entrypoint call without
+`enhanced_error_serialization` (`isolation-api`), where celld keeps them, and carries a cancel
+reason back to a stream's origin across RPC (`wd-js-rpc-streams-cancel-reason-enhanced`; without
+the flag, `-legacy`, the generic release error), where celld cuts the stream first.
+
+### Errors as workerd serializes them
+
+workerd writes an error in one of two ways, chosen by the writing Worker's compatibility settings:
+`enhanced_error_serialization` (on from 2026-04-21, off again with `legacy_error_serialization`)
+or V8's own error encoding. The scenarios `error-serialization` (dated 2026-01-01: legacy),
+`-dated` (2026-12-01: enhanced), `-enhanced` (2026-01-01 with the flag) and `-legacy` (2026-12-01
+with the other flag) share one Worker and are judged by `workerd serve`. Each makes every kind of
+error (`TypeError` to `SuppressedError`, a custom name, one a prototype names, a cause, own
+properties, a `DOMException`, a `WebAssembly.CompileError`, and thrown non-errors) and reports, field
+by field, what arrives across `structuredClone()`, JS RPC (results, arguments and what is thrown,
+through `ctx.exports`, a Durable Object stub and an `RpcTarget` each of them returns), what a
+`fetch()` handler of each throws, Durable Object storage, a WebSocket's attachment and a queue
+message (JSON and V8). The two
+`error-serialization-workflows` scenarios do the same through a Workflow: workerd's engine is a
+Worker of its own dated 2026-01-01, so its side is legacy whatever the project says.
 
 Static assets (`static-assets`, `assets-api`, `assets-force`, `assets-drop`, `assets-routing`) and R2 (`r2-api`,
 `r2-details`) are judged by `workerd serve` (`judge: "workerd-serve"`), ETags included. An

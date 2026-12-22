@@ -5,9 +5,11 @@ import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
 import { loadedModuleShim, resolveModuleName } from "../bindings/module-registry.js";
 import {
+  CachelessWorkersRequest,
   CellsRequest,
   CellsResponse,
   CloseEvent,
+  cachelessFetch,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
@@ -72,12 +74,16 @@ Object.assign(globalThis, {
 // here (nodeIsolatedLoader injects them): header values and status texts of any text
 // (statewalker/cellb.dev#530). The realm's own globals above keep the host's bytes, since
 // webrun-http-streams builds this thread's requests and responses with them.
+const isolateFetch = workersFetch((input, init) => globalThis.fetch(input, init));
 (globalThis as Record<string, unknown>).__cellsIsolateGlobals = {
   Headers: WorkersHeaders,
   Request: WorkersRequest,
+  // Without cache_option_enabled (the loaded code's own date and flags): no RequestInit `cache`.
+  cachelessRequest: CachelessWorkersRequest,
   Response: WorkersResponse,
   // The realm's fetch() as serveIsolate sets it for the load (a Fetcher, blocked, or the host's).
-  fetch: workersFetch((input, init) => globalThis.fetch(input, init)),
+  fetch: isolateFetch,
+  cachelessFetch: cachelessFetch(isolateFetch),
 };
 
 serveIsolate(

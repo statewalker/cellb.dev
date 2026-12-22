@@ -32,6 +32,7 @@ import {
   combinedFormat,
   storedFormatOf,
 } from "../core/storage-format.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
@@ -44,6 +45,7 @@ import { workersFetch } from "../ws/workers-fetch.js";
 import { browserModuleLoader } from "./browser-modules.js";
 import { REALM_NETWORK } from "./cloudflare-sockets.js";
 import * as workersModule from "./cloudflare-workers.js";
+import { importMetaShaper } from "./import-meta.js";
 import type { ServiceResolver } from "./service-bindings.js";
 import { siteModuleLoader, workersHostRegistry } from "./site-loader.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
@@ -51,7 +53,11 @@ import * as workersGlobals from "./workers-globals-module.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bundlesNodePolyfills,
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   createProjectRuntime,
+  enhancedErrorSerialization,
+  fetchGlobalOf,
   handlesCrossRequestPromises,
   loadProjectBindings,
   loadTimeEnv,
@@ -59,6 +65,7 @@ import {
   populatesProcessEnv,
   processEnvOf,
   redirectsOf,
+  requestGlobalOf,
   type WranglerConfig,
   webSocketFlagsOf,
 } from "./wrangler.js";
@@ -427,10 +434,11 @@ async function importWorkerCode(
   const globals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
-    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`.
-    Request: redirectsOf(config).redirectError
-      ? workersGlobals.RedirectErrorWorkersRequest
-      : workersGlobals.WorkersRequest,
+    // workerd's Request, taking `redirect: "error"` under `fetch_redirect_error`; without
+    // cache_option_enabled, a RequestInit's `cache` is refused (workerd's http.c++).
+    Request: requestGlobalOf(workersGlobals, config),
+    // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
+    structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
     Response: webSocketFlagsOf(config).pedanticWpt
       ? workersGlobals.PedanticWorkersResponse
       : workersGlobals.WorkersResponse,
@@ -448,7 +456,12 @@ async function importWorkerCode(
       : undefined,
     // workerd's navigator (workers-navigator.ts), whose beacons go through the internet service.
     ...navigatorGlobals(navigatorFlagsOf(config), beaconSender(internet.fetch, scope.waitUntil)),
+    // The project's own `Cloudflare`, and its modules' `import.meta`, for its compiled flags.
+    Cloudflare: cloudflareGlobalOf(compatibilityFlagsOf(config)),
+    importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
+  // Code outside the project's that reads the realm's `Cloudflare` sees the project's.
+  setRealmCloudflare(globals.Cloudflare);
   // cloudflare:sockets' connect() of this realm's Worker code.
   (globalThis as Record<symbol, unknown>)[REALM_NETWORK] = internet.network;
   // The bundle's injected globals read them, and a site's `scheduler` (SCHEDULER_EXPRESSION) its
@@ -497,7 +510,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   // Worker code's internet service: public addresses only unless the host opens more.
   const network = workerNetwork(opts.network);
   // With workerd's headers and responses (statewalker/cellb.dev#530).
-  const workerFetch = workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config));
+  const workerFetch = fetchGlobalOf(
+    workersFetch(guardedFetch(hostFetch, network), redirectsOf(opts.config)),
+    opts.config,
+  );
   const module = await importWorkerCode(opts.config, opts.code, scope, {
     network,
     fetch: workerFetch,

@@ -1,0 +1,9 @@
+{
+  // The new module registry named on an old date, with nodejs_compat but not nodejs_compat_v2
+  // (which nodejs_compat implies from 2024-09-23 only): `import.meta.resolve` takes "fs" as any
+  // bare name (statewalker/cellb.dev#274).
+  "name": "compat-import-meta-early",
+  "main": "index.js",
+  "compatibility_date": "2022-01-01",
+  "compatibility_flags": ["new_module_registry", "nodejs_compat"]
+}

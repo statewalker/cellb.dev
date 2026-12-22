@@ -1,6 +1,7 @@
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-workflows.mjs)
 import { workflowsEngine } from "../../vendor/workerd-workflows/workflows.js";
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "../core/durable-object.js";
+import { stubWithModes } from "../core/rpc-stub.js";
 import { WrappedBinding } from "../miniflare-compat/shims/workerd-internal.js";
 
 /**
@@ -57,11 +58,14 @@ export function refusal(w: WorkflowConfig, script: string): string | undefined {
 // ---- Errors across RPC ------------------------------------------------------------------
 // Each of the engine's boundaries is an RPC in workerd (the Worker and the engine's binding, the
 // binding and an instance, an instance and the Workflow's `run()`, its steps and their
-// callbacks). An error thrown across one keeps its type only if it is one of JavaScript's own;
-// any other becomes an `Error` whose message is `<name>: <message>`: a `WorkflowFatalError`
-// reaches the Workflow as `Error: WorkflowFatalError: …`, and the engine recognises a
-// `NonRetryableError` by its message. cellb keeps errors as they are within one realm, so the
-// boundaries do it here.
+// callbacks), and each side writes what crosses in its own Worker's error serialization: the
+// engine is a bundled Worker dated 2026-01-01, so legacy whatever the project's flags; the
+// Workflow's `run()` and its step callbacks write theirs in the project's
+// (`enhanced_error_serialization`). An error the engine throws keeps its type only if it is one
+// of JavaScript's own; any other becomes an `Error` whose message is `<name>: <message>`: a
+// `WorkflowFatalError` reaches the Workflow as `Error: WorkflowFatalError: …`, and the engine
+// recognises a `NonRetryableError` by its name or its message. cellb keeps errors as they are
+// within one realm, so the boundaries do it here.
 
 const OWN_TYPES = new Set([
   "Error",
@@ -107,47 +111,52 @@ function tunneled<T extends object>(stub: T): T {
   });
 }
 
-/** A function the Workflow gave a step (a callback, a rollback, a delay), as the engine calls it. */
-const callback = (f: unknown) =>
-  typeof f === "function" ? (...args: unknown[]) => call(() => f(...args)) : f;
-
-/** A step's `do()` arguments, their functions as the engine calls them. */
-function doArgs(args: unknown[]): unknown[] {
-  return args.map((a) => {
-    if (typeof a === "function") return callback(a);
-    if (typeof a !== "object" || a === null) return a;
-    const o = a as { rollback?: unknown; retries?: { delay?: unknown } };
-    let out: Record<string, unknown> = { ...o };
-    if (typeof o.rollback === "function") out.rollback = callback(o.rollback);
-    if (typeof o.retries?.delay === "function")
-      out = { ...out, retries: { ...o.retries, delay: callback(o.retries.delay) } };
-    return out;
-  });
-}
-
-/** The engine's `step`, as the Workflow's `run()` calls it. */
-function stepAcross(step: Record<string, (...a: unknown[]) => unknown>): RpcTarget {
-  return new (class Step extends RpcTarget {
+/**
+ * The engine's `step`, as the Workflow's `run()` holds it: a stub from the Workflow (`enhanced`
+ * writes the arguments; the callbacks it passes are stubs of its own, whose results and errors
+ * it writes) to the engine's instance, whose legacy mode writes the results and what its methods
+ * throw. Those errors carry the instance's `durableObjectId` in either mode, as workerd marks the
+ * errors of every RpcTarget a Durable Object sent (worker-rpc.c++, `JsRpcTargetBase`).
+ */
+function stepAcross(
+  step: Record<string, (...a: unknown[]) => unknown>,
+  enhanced: boolean,
+  durableObjectId: string | undefined,
+): unknown {
+  const target = new (class Step extends RpcTarget {
     do(...args: unknown[]) {
-      return call(() => step.do(...doArgs(args)));
+      return step.do(...args);
     }
     sleep(name: unknown, duration: unknown) {
-      return call(() => step.sleep(name, duration));
+      return step.sleep(name, duration);
     }
     sleepUntil(name: unknown, timestamp: unknown) {
-      return call(() => step.sleepUntil(name, timestamp));
+      return step.sleepUntil(name, timestamp);
     }
     waitForEvent(name: unknown, options: unknown) {
-      return call(() => step.waitForEvent(name, options));
+      return step.waitForEvent(name, options);
     }
   })();
+  return stubWithModes(target, { args: enhanced, results: false }, durableObjectId);
 }
 
-/** `ctx.props.workflowClass`: the Workflow's entrypoint, as the engine calls it. */
-export function workflowClassAcross(stub: { run(event: unknown, step: unknown): unknown }) {
+/**
+ * `ctx.props.workflowClass`: the Workflow's entrypoint, as the engine calls it. `stub` is the
+ * class's stub with the engine writing the arguments (legacy) and the Workflow its results and
+ * what `run()` throws (`enhancedErrors`); `objectId` names the instance's object, whose id
+ * marks the errors its `step` throws.
+ */
+export function workflowClassAcross(
+  stub: { run(event: unknown, step: unknown): unknown },
+  opts: { enhancedErrors?: boolean; objectId?: (instanceId: string) => string | undefined } = {},
+) {
+  const enhanced = !!opts.enhancedErrors;
   return {
-    run: (event: unknown, step: Record<string, (...a: unknown[]) => unknown>) =>
-      call(() => stub.run(event, stepAcross(step))),
+    run: (event: { instanceId?: unknown }, step: Record<string, (...a: unknown[]) => unknown>) => {
+      const id =
+        typeof event?.instanceId === "string" ? opts.objectId?.(event.instanceId) : undefined;
+      return stub.run(event, stepAcross(step, enhanced, id));
+    },
   };
 }
 

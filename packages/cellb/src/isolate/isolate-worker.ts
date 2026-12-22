@@ -3,11 +3,13 @@
 
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { sahpoolOpener } from "../adapters/wasm-sqlite.js";
+import { loadedCompat } from "../bindings/worker-loader.js";
 import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "../project/browser-modules.js";
 import * as emailModule from "../project/cloudflare-email.js";
 import * as socketsModule from "../project/cloudflare-sockets.js";
 import * as workersModule from "../project/cloudflare-workers.js";
 import * as workflowsModule from "../project/cloudflare-workflows.js";
+import { nodeCompatGlobals } from "../project/compat-flags.js";
 import { workersHostRegistry } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
@@ -25,6 +27,9 @@ const hostChannel: PortLike = {
   addEventListener: self.addEventListener.bind(self) as PortLike["addEventListener"],
   removeEventListener: self.removeEventListener.bind(self) as PortLike["removeEventListener"],
 };
+// This realm's own fetch, taken before a loaded Worker's globalOutbound replaces the global one
+// (isolate.ts): SQLite's wasm comes from this site, not through the loaded code's outbound.
+const realmFetch = globalThis.fetch;
 
 (globalThis as Record<string, unknown>).__cellsWorkersModule = workersModule;
 // The loaded Worker's own `env` and `exports` (serveIsolate binds the realm's scope to them).
@@ -65,6 +70,7 @@ Object.assign(globalThis, {
   CloseEvent: workersGlobals.CloseEvent,
   WebSocketPair: workersGlobals.WebSocketPair,
   WebSocketRequestResponsePair: workersGlobals.WebSocketRequestResponsePair,
+  DOMException: workersGlobals.DOMException,
 });
 
 // The global console is left alone (the dev server's client logs here too): loaded modules
@@ -86,9 +92,19 @@ serveIsolate(
       g.__cellsLoadedConsoles[load.consoleId] = own;
       return (await import(/* @vite-ignore */ load.url)) as Record<string, unknown>;
     }
+    const code = {
+      mainModule: load.mainModule,
+      modules: load.modules,
+      compatibilityDate: load.compatibilityDate,
+      compatibilityFlags: load.compatibilityFlags,
+    };
+    // nodejs_compat_v2 (the loaded code's own date and flags): `process` and `Buffer` are globals
+    // of this realm, which is the loaded Worker's alone; without it, they are none, as on workerd.
+    if (nodeCompatGlobals(loadedCompat(code)))
+      (await import("../node-compat/install.js")).installNodeGlobals();
     return browserModuleLoader(PROJECT_WORKERS_MODULE_SHIM, { functionImports: true })(
       "isolate",
-      { mainModule: load.mainModule, modules: load.modules },
+      code,
       (level, args) => logs(level, args),
     );
   },
@@ -96,7 +112,17 @@ serveIsolate(
     patchConsole: false,
     // Facets of the loaded code: SQLite on OPFS, one sahpool per loaded Worker.
     openSql: async (load: any) => {
-      const sqlite3 = await (sqlite3InitModule as any)({ print() {}, printErr() {} });
+      // sqlite3InitModule() starts fetching its wasm before it returns (Emscripten's
+      // instantiateAsync): for that call alone, the global fetch is this realm's own.
+      const global = globalThis.fetch;
+      let init: Promise<any>;
+      globalThis.fetch = realmFetch;
+      try {
+        init = (sqlite3InitModule as any)({ print() {}, printErr() {} });
+      } finally {
+        globalThis.fetch = global;
+      }
+      const sqlite3 = await init;
       const root = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle;
       const exists = (n: string) =>
         root.getDirectoryHandle(`.${n}`).then(

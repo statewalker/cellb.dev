@@ -13,8 +13,6 @@ from its judge's recording, workerd's, and turns red when it stops differing
 |---|---|---|
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
-| `wd-worker-loader-gaps` | workerd (Miniflare) | Exports of workerd's Worker Loader test CellB does not pass: `compatDateFlags` (CellB ignores `WorkerCode.compatibilityFlags`) and `facets` (the props of `getDurableObjectClass(name, { props })`). |
-| `wd-js-rpc-streams-cancel-reason-legacy` | workerd (Miniflare) | Without `enhanced_error_serialization`, workerd gives a stream's origin the generic release error (`ReadableStream sent over RPC was canceled or released by the remote execution context.`) when the receiver cancels it; CellB passes the receiver's reason on ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -69,6 +67,27 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 
 ## Other gaps
 
+- **Errors cross as the Worker's compatibility settings choose, with a few exceptions.** CellB
+  follows `enhanced_error_serialization` (on from 2026-04-21; `legacy_error_serialization` turns
+  it off) wherever workerd serializes an error: JS RPC (results, arguments, what a callee throws,
+  an RpcTarget's calls), what a stub's `fetch()` rejects with, `structuredClone()`, Durable
+  Object storage, queue messages, WebSocket
+  attachments, Workflows and the cancel reason of a stream sent over RPC
+  ([Conformance](conformance.md#errors-as-workerd-serializes-them)). What still differs:
+  - A stub made with `new RpcStub(target)` in Worker code passes what its target throws as it is
+    (no `remote`, no copy): CellB does not know which Worker made it. A function or an
+    `RpcTarget` that reaches a Worker through a call is tunneled as on workerd.
+  - Errors sent to a Worker of another fragment, or to an object on another node, travel as
+    cells-http encodes them, whatever the flag.
+  - A loaded Worker's own `structuredClone()` and `WebSocketPair` attachments serialize errors
+    legacy, whatever its `WorkerCode.compatibilityFlags` say (they are its isolate's, or the
+    page's in a browser without `isolateScript`); its RPC follows them.
+  - In Chromium, a loaded Worker run in the page's own realm (no `isolateScript`) gets the
+    browser's `DOMException`, which has no stack, so none crosses with it. The project's code, and
+    a loaded Worker in its isolate, get CellB's, which captures one as workerd's does.
+  - An `RpcTarget` that a `WorkerEntrypoint` returns to a Durable Object's call marks its errors
+    with that object's `durableObjectId`: CellB runs the entrypoint in its caller's context.
+  - DOMExceptions an older workerd stored under its former tags (7 and 8) are not read.
 - **Hibernation does not wait for timers or requests started outside an event.** An idle object is
   evicted 10 s after its last event (`hibernateAfterMs`), as workerd evicts it, unless an event is
   in flight, a response body is still streaming or a standard WebSocket is open. CellB does not
@@ -95,9 +114,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([Browser Run](services/browser-run.md)), queue
   consumers without a `queue()` handler, cron triggers without a `scheduled()` handler, the
   compatibility flags it does not honour (workerd's names; the
-  [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each)
-  and a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), and the bindings of Cloudflare's services CellB does not
+  [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
+  a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
+  refuses to start with), each flag CellB always behaves as on that the project's date leaves
+  off but a later date turns on (`compatibility_date: <flag> is off until <date>, but CellB
+  behaves as with it on`, below), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
@@ -109,9 +130,18 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
-  matrix says, for each, what a Worker can tell and whether a new project can. Code loaded by a
-  Worker Loader gets the project-wide behaviour whatever its own `compatibilityFlags`
-  ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+  matrix says, for each, what a Worker can tell and whether a new project can. `unsupported`
+  names each such flag (the matrix's `differs` as enabled, its Node.js modules under
+  nodejs_compat only) that the project's date leaves off, with the first date that turns it on
+  (`(implied by <flag>)` when another flag does, as nodejs_compat implies the Node.js modules):
+  about a dozen for a project dated 2026-01-01, and three for a new one (2026-12-17), from flags
+  dated after the release. A flag no date turns on (an experimental one, or one workerd has not
+  dated yet) is not named: it differs for every project; nor is a project without a date
+  (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
+  `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
+  `cache_option_enabled` and `enhanced_error_serialization`
+  ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
+  others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
   (`createProjectSite`) get the Workers globals by their bare names, so `navigator` is workerd's
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
@@ -198,9 +228,32 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   cannot connect to the specified address"), and any other `connect()` throws ("cloudflare:sockets
   is not supported by cellb"): CellB opens no raw TCP sockets from Worker code. The in-browser
   `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
-- **`Cloudflare.compatibilityFlags` is per realm, not per project.** It is true for each flag a
-  project running in the realm enabled, so projects that share a realm (a fragment host, a
-  browser shard) see the union of their flags; unknown names are undefined, as on workerd.
+- **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
+  `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,
+  `[object Cloudflare]` from 2024-09-26, `set_tostring_tag`) whose `compatibilityFlags` is
+  workerd's object (every enable flag of workerd's schema, experimental ones too, in its field
+  order, `true` or `false` as the project's date and flags compile, frozen, with no prototype),
+  so a new project reads `nodejs_compat: true` without naming it. A bundle gives the project's
+  to its code by name and as `globalThis.Cloudflare` and `self.Cloudflare`, and a site's modules
+  get it by name, as for `navigator`; but where projects share a realm (a fragment host, a
+  browser shard, an in-browser site), code reading the realm's `globalThis.Cloudflare` outside a
+  bundle sees the last-loaded project's. Code a Worker Loader loads gets the realm's, not one of
+  its own `compatibilityFlags` ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+- **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
+  one module, `index.js`, so CellB gives every module of a project what that module sees: from
+  2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`
+  `/bundle/index.js`, `dirname` `/bundle` and workerd's `resolve()` (against that URL; a bare
+  Node.js built-in as `node:<name>` under nodejs_compat_v2; workerd's errors), before it an empty
+  object with no prototype, on Node, in browser bundles and on sites (each host reshapes the
+  module's own `import.meta`). So a library reading the file it was loaded from through
+  `import.meta` finds `/bundle`, and before 2026-11-17 `createRequire(import.meta.url)` throws
+  workerd's `ERR_INVALID_ARG_VALUE` TypeError: `node:module`'s `createRequire()` takes what
+  workerd's takes, a `file:` URL or an absolute path (CellB's own `require` for nodejs_compat
+  bundles is made before). The `require()` it makes is the host's: Node's on Node (a Node.js
+  built-in's CommonJS object), the polyfills in a browser, bare names whatever
+  `nodejs_compat_v2`, the host's not-found errors. A dynamic `import()` the bundle cannot answer
+  fails with the host's error, not workerd's (`Module not found: file:///bundle/<specifier>`,
+  `No such module "<specifier>".` before 2026-11-17).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.

@@ -1,5 +1,6 @@
 import {
   type LogSink,
+  loadedEnhancedErrors,
   type ModuleLoader,
   outboundFetch,
   type WorkerCode,
@@ -168,6 +169,8 @@ export function isolatedModuleLoader(opts: {
       ...(opts.dataDir !== undefined ? { dataDir: opts.dataDir } : {}),
       env,
       outbound,
+      // How errors cross the loaded code's own JS RPC (its compatibility date and flags).
+      enhancedErrors: loadedEnhancedErrors(code),
     });
     const facade = (name: string) =>
       new Proxy(
@@ -214,6 +217,9 @@ export function isolatedModuleLoader(opts: {
           idName,
           format: options?.format,
           removesFacets: options?.removesFacets,
+          // Cross as any call's arguments do: stubs and class handles by reference.
+          props: options?.props,
+          hosted: options?.hosted,
         }),
     });
     // Registered after the load: an isolate that ended while its code was evaluated is forgotten
