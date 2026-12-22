@@ -293,7 +293,6 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     drainMs: o.drainMs,
     // A request a client sent as the node leaves is answered (statewalker/cellb.dev#222).
     lingerMs: LINGER_MS,
-    keepAliveTimeout: 65_000,
   });
   let closing: Promise<void> | undefined;
   return {

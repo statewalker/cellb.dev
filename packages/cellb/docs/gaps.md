@@ -172,17 +172,43 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a fetched answer
   the origin sent encoded (`Content-Encoding: gzip`) goes encoded again, chunked, where workerd
   sends the bytes it received with their length (Node's `fetch()` decodes them and keeps no way to
-  the bytes; [cellb.dev#544](https://github.com/statewalker/cellb.dev/issues/544)); an encoded
-  `text/event-stream` is not flushed after each write, as workerd's is (the host's
-  CompressionStream has no flush); a FormData body is the host's multipart text, with another
-  boundary. An idle kept-alive connection closes after 5 s (65 s on a celld-format node), where
-  workerd's closes after 15 s; requests a client pipelines after one asking for an upgrade other
-  than a WebSocket's (`Upgrade: h2c`) in the same packet go unanswered (Node's parser drops them;
-  no client sends them, as the connection might change protocols). A celld-format node that
-  leaves keeps its idle connections 500 ms, so that a request already on its way is answered
-  ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
-  them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
-  workerd waits for its connections as long as they take.
+  the bytes; [cellb.dev#544](https://github.com/statewalker/cellb.dev/issues/544)); a FormData
+  body is the host's multipart text, with another boundary. Requests a client pipelines after one
+  asking for an upgrade other than a WebSocket's (`Upgrade: h2c`) in the same packet go unanswered
+  (Node's parser drops them; no client sends them, as the connection might change protocols). A
+  celld-format node that leaves keeps its idle connections 500 ms, so that a request already on
+  its way is answered ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222));
+  workerd's drain closes them at once, as a workerd-format node does. Its drain is bounded by
+  `drainMs` (5 s), where workerd waits for its connections as long as they take.
+- **A WebSocket refuses what kj-http refuses only on `cellb serve`.** As on workerd, a socket a
+  `101` answer gives takes messages of up to 32 MiB from the network (128 MiB with
+  `increase_websocket_message_size`): a frame that goes past the limit is closed 1009
+  (`Message is too large: <frame> > <room left>`) and fails the Worker's end with workerd's
+  `error` event, as are the other frames kj-http refuses by their header, with its reasons. Still
+  different: a `new WebSocket(url)` client socket takes messages of any size (workerd: the same
+  limit and `error` event); a socket to a Durable Object another node owns takes 32 MiB whatever
+  the owner's flag (the front node's end has the default); and `ws` refuses some frames kj-http
+  takes, closing 1002 with no reason and failing the end with its own description (`MASK must be
+  set`): an unmasked client frame, a close frame of one byte or with a code `ws` deems invalid
+  (1004 to 1006, 1015 to 2999, from 5000), and, at their header where kj-http refuses them once
+  their payload came, a reserved opcode and RSV1 on a data frame.
+- **A request's work is torn down only when its client goes away, and only its timers and
+  subrequests.** When the client goes away before the answer is complete, CellB stops waiting for
+  the handler and, once the event's `waitUntil()` work is done, cancels its subrequests (a Durable
+  Object's or a service's request among them) and clears its timers, as workerd tears down the
+  request's IoContext ([#547](https://github.com/statewalker/cellb.dev/issues/547)). workerd also
+  tears it down once a complete answer went out and the `waitUntil()` work is done, so a timer or
+  a subrequest left pending outside `waitUntil()` after the answer never runs there; in CellB it
+  runs on. workerd runs none of the event's code after the teardown, and closes what it opened,
+  while CellB stops only those two (`fetch()` and Fetcher calls, timers): the body of a Fetcher
+  call that already answered is not stopped by the teardown, where workerd's read never settles;
+  a `connect()` socket or a `new WebSocket()` it opened stays open; and a call through another
+  binding (KV, R2, D1, a queue, an RPC method of a Durable Object or a service) is not cancelled,
+  and what the code waiting on it does then still happens, but for the subrequests and timers it
+  starts. A Durable Object another node owns is not told that its caller went away. In a browser this holds where CellB
+  can tell the event's context (`core/io-context.ts`); only a streamed answer's timer is checked
+  there (`e2e-browser/request-signal.spec.ts`). `request.signal` also aborts when the runtime closes, which workerd has no counterpart
+  of.
 - **`fetch()` to the network with `encodeResponseBody: "manual"` reads the answer decoded.** On
   workerd its body is the bytes the origin sent, still in their `Content-Encoding`, and a server
   sends them on as they came. Node's and the browser's `fetch()` decode them and keep no way to
@@ -190,11 +216,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   Fetcher (a service binding, `ctx.exports`, a Durable Object's stub) the answer is the bytes the
   far side sends, as on workerd
   ([cellb.dev#608](https://github.com/statewalker/cellb.dev/issues/608)).
-- **The client going away aborts the request's signal, and stops nothing else.** With
-  `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
-  workerd also cancels the request's own work then (its subrequests and timers outside
-  `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
-  also aborts when the runtime closes, which workerd has no counterpart of. A request a Durable
+- **A request's signal follows its Worker's flags only within the project.** A request a Durable
   Object, an entrypoint of `ctx.exports` or a service binding to the project's own entrypoint
   receives gets the signal of its Worker's flags, as on workerd. One another project's entrypoint
   receives (a fragment host's service binding) gets CellB's defaults (`enable_request_signal` on,
@@ -206,9 +228,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   [w3c/ServiceWorker#1544](https://github.com/w3c/ServiceWorker/issues/1544)), so a handler still
   working on it is not told, where workerd aborts the signal (`e2e-browser/request-signal.spec.ts`
   pins it; [cellb.dev#550](https://github.com/statewalker/cellb.dev/issues/550)).
-- **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
-  not tied to the event that called it, since nothing in CellB cancels an event's work after its
-  response.
+- **`waitUntil` of `cloudflare:workers` also runs in the runtime's background** until `drain()`.
+  Called in a stateless event it counts toward that event (its teardown waits for it, as
+  `ctx.waitUntil()` does), but since nothing in CellB tears an event down after a complete answer,
+  it is otherwise not tied to the event that called it.
 - **`node:crypto` in a browser has no signature checks.** `createPublicKey` returns a `KeyObject`
   (type and DER/PEM export), but `verify` and `createVerify` throw, because a synchronous check
   would need a pure-JS implementation. `node:module`'s `require` serves only the built-ins CellB polyfills.
@@ -383,7 +406,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   Function` builds from source. In a page whose policy forbids that, CellB makes the module's code
   the body of a strict-mode function: a module strict mode cannot parse (`with`, an octal literal)
   throws `EvalError` saying so, and one relying on sloppy mode at run time behaves as in strict
-  mode ([browser-host.md](browser-host.md)).
+  mode ([browser-host.md](browser-host.md)): assigning to the namespace `require()` gives for an
+  ES module throws `TypeError: Cannot assign to property`, where workerd leaves it unchanged
+  (`wd-loader-require` on cellb.dev's example pages, whose policy is the site kit's). A module
+  worker has no other way to run sloppy-mode code: `importScripts` exists only in classic
+  workers, and `import()` of a Blob URL is always strict.
 - **A class that extends the `WebSocket` global gets a host socket, not an instance of itself.**
   `new WebSocket(url)` returns the host's own client socket. Wrap the socket instead of extending
   the class. Details: the global is workerd's, built over the host's: its prototype is the

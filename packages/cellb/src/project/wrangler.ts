@@ -1457,7 +1457,7 @@ export const redirectsOf = (config: WranglerConfig): RedirectPolicy => requestPo
  * `pedantic_wpt` (`non_pedantic_wpt` turns it off), `websocket_close_reason_byte_limit` (on
  * from 2026-03-03, `no_websocket_close_reason_byte_limit` turns it off) and
  * `web_socket_auto_reply_to_close` (on from 2026-04-07, `web_socket_manual_reply_to_close` turns
- * it off).
+ * it off) and `increase_websocket_message_size` (experimental: by flag only).
  */
 export function webSocketFlagsOf(config: WranglerConfig): {
   standardBinaryType: boolean;
@@ -1465,6 +1465,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
   reasonByteLimit: boolean;
   autoReplyToClose: boolean;
   enhancedErrors: boolean;
+  largeMessages: boolean;
 } {
   return {
     standardBinaryType: compatibilityFlagOn(config, "websocket_standard_binary_type"),
@@ -1472,6 +1473,7 @@ export function webSocketFlagsOf(config: WranglerConfig): {
     reasonByteLimit: compatibilityFlagOn(config, "websocket_close_reason_byte_limit"),
     autoReplyToClose: compatibilityFlagOn(config, "web_socket_auto_reply_to_close"),
     enhancedErrors: enhancedErrorSerialization(config),
+    largeMessages: compatibilityFlagOn(config, "increase_websocket_message_size"),
   };
 }
 

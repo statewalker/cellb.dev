@@ -66,6 +66,13 @@ export interface Scenario {
    */
   bundleGap?: string;
   /**
+   * A difference only where the realm a Worker Loader's code runs in has a Content Security
+   * Policy without 'unsafe-eval', as cellb.dev's example pages (the site kit's policy): CommonJS
+   * runs there in strict mode (docs/gaps.md). Expected to fail there and in
+   * e2e-browser/celld-projects.spec.ts's run under that policy; judged as usual elsewhere.
+   */
+  cspGap?: string;
+  /**
    * Whose recording cellb must match: the real `workerd serve`'s (`golden-workerd-serve/`,
    * record-workerd-serve.ts), or, for a project `workerd serve` cannot run (Worker Loaders,
    * service bindings), workerd's through Miniflare (`golden-workerd/`, record-workerd.ts). Without
@@ -707,6 +714,10 @@ export const scenarios: Record<string, Scenario> = {
       path: `/require/${c}`,
     })),
     judge: "workerd",
+    // Assigning to the namespace `require()` gives for an ES module without a default export
+    // throws in strict mode, where workerd's sloppy-mode CommonJS ignores it.
+    cspGap:
+      "a loaded CommonJS module runs in strict mode under a Content Security Policy without 'unsafe-eval' (cellb.dev's own), so assigning to the namespace `require()` gives for an ES module throws `TypeError: Cannot assign to property`, where workerd's sloppy-mode module leaves it unchanged",
   },
   // A loaded Worker's own `Cloudflare` global and each of its modules' own `import.meta`, by the
   // loaded code's date and flags, not its loader's (statewalker/cellb.dev#559).

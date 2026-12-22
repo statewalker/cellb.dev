@@ -20,11 +20,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { type AddressInfo, connect, createServer as netServer } from "node:net";
+import { type AddressInfo, connect, createServer as netServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
 import { WebSocket } from "ws";
 import { memoryObjectStore } from "../src/index.js";
@@ -86,6 +86,8 @@ let canceled = 0;
 let entered = 0;
 let release;
 let released = new Promise((r) => (release = r));
+// What the Worker's end of each /ws-limit socket saw (statewalker/cellb.dev#580), by id.
+const limits = new Map();
 
 /** A body still being written when the handler returns. */
 function streamed(text, ms = 20) {
@@ -361,6 +363,26 @@ async function route(url, req, env) {
       return new Response(null, { headers: { "content-encoding": "gzip" } });
     case "/gz-stream":
       return new Response(streamed("hello, streamed\\n"), { headers: { "content-encoding": "gzip" } });
+    case "/events": {
+      // An event, an empty write, another event, 500 ms apart, in the coding and type asked
+      // (statewalker/cellb.dev#573).
+      const { readable, writable } = new TransformStream();
+      const w = writable.getWriter();
+      (async () => {
+        await w.write(new TextEncoder().encode("data: one\\n\\n"));
+        await later(500);
+        await w.write(new Uint8Array(0));
+        await later(500);
+        await w.write(new TextEncoder().encode("data: two\\n\\n"));
+        await later(500);
+        await w.close();
+      })();
+      const headers = {
+        "content-encoding": url.searchParams.get("enc"),
+        "content-type": url.searchParams.get("type"),
+      };
+      return new Response(readable, { headers });
+    }
     case "/gz-manual": {
       const gzipped = await new Response(
         new Blob(["hello, manual\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
@@ -388,6 +410,46 @@ async function route(url, req, env) {
       headers.append("set-cookie", "b=2");
       return new Response(null, { status: 101, webSocket: client, headers });
     }
+    case "/ws-latin1": {
+      // A 101 whose headers hold text beyond ASCII, which workerd sends as its UTF-8 bytes
+      // (statewalker/cellb.dev#576).
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      server.addEventListener("message", (e) => server.send(\`echo \${e.data}\`));
+      const headers = {
+        "x-euro": "\\u20ac",
+        "x-mixed": "\\u00e9\\u20ac",
+        "x-name": "caf\\u00e9",
+        "x-two": "\\u00ff\\u0080",
+      };
+      return new Response(null, { status: 101, webSocket: client, headers });
+    }
+    case "/ws-limit": {
+      // A socket fed from the network, for messages too large for it (statewalker/cellb.dev#580):
+      // its events, read by a request to /ws-limit-seen.
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      const seen = [];
+      limits.set(url.searchParams.get("id"), seen);
+      const size = (d) => (typeof d === "string" ? d.length : (d.byteLength ?? d.size));
+      server.addEventListener("message", (e) => {
+        seen.push(\`message \${size(e.data)}\`);
+        server.send(\`got \${size(e.data)}\`);
+      });
+      server.addEventListener("error", (e) => {
+        seen.push(\`error \${e.message} | \${e.error?.message} | \${server.readyState}\`);
+        try {
+          server.send("after");
+          seen.push("sent after");
+        } catch (err) {
+          seen.push(\`send threw \${err}\`);
+        }
+      });
+      server.addEventListener("close", (e) => seen.push(\`close \${e.code} \${e.reason} \${e.wasClean}\`));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    case "/ws-limit-seen":
+      return Response.json(limits.get(url.searchParams.get("id")) ?? null);
     case "/ws-403":
       return new Response("forbidden\\n", {
         status: 403,
@@ -443,7 +505,10 @@ const WRANGLER = {
 };
 
 /** The same Worker for `workerd serve`, which may reach the test's origin on 127.0.0.1. */
-const capnp = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
+const capnp = (
+  port: number,
+  flags: string[] = [],
+) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "main", worker = .mainWorker),
@@ -455,6 +520,7 @@ const config :Workerd.Config = (
 const mainWorker :Workerd.Worker = (
   modules = [ (name = "index.js", esModule = embed "index.js") ],
   compatibilityDate = "2026-01-01",
+  compatibilityFlags = [${flags.map((f) => JSON.stringify(f)).join(", ")}],
   globalOutbound = "net",
   cacheApiOutbound = "cache",
   bindings = [ (name = "OBJ", durableObjectNamespace = "Obj"), (name = "LOADER", workerLoader = ()) ],
@@ -468,11 +534,15 @@ afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
 
-function project(): string {
+/** The project, with compatibility flags of its own (`flags`). */
+function project(flags: string[] = []): string {
   const dir = mkdtempSync(join(tmpdir(), "p535-"));
   temps.push(dir);
   writeFileSync(join(dir, "index.js"), WORKER);
-  writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(WRANGLER));
+  writeFileSync(
+    join(dir, "wrangler.jsonc"),
+    JSON.stringify(flags.length ? { ...WRANGLER, compatibility_flags: flags } : WRANGLER),
+  );
   return dir;
 }
 
@@ -484,14 +554,15 @@ const freePort = () =>
     });
   });
 
-async function startWorkerd(): Promise<{
+/** `workerd serve` on the project; with `flags`, experimental ones allowed (`--experimental`). */
+async function startWorkerd(flags: string[] = []): Promise<{
   port: number;
   drain(): Promise<void>;
   close(): Promise<void>;
 }> {
-  const dir = project();
+  const dir = project(flags);
   const port = await freePort();
-  writeFileSync(join(dir, "config.capnp"), capnp(port));
+  writeFileSync(join(dir, "config.capnp"), capnp(port, flags));
   // The Cache API's directory (workerd's `cache` service, experimental).
   mkdirSync(join(dir, "cache"));
   const proc: ChildProcess = spawn(bin, ["serve", "--experimental", "config.capnp"], {
@@ -1614,6 +1685,618 @@ describe("P546 a Worker's 101, as workerd serve writes it", () => {
             ["connection: Upgrade", accept, "upgrade: websocket"],
           ],
         ]);
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+  // A header value beyond ASCII goes as the UTF-8 bytes of its text, once, as in any other answer
+  // (it went encoded twice), after the handshake's own headers in kj-hyper's order
+  // (statewalker/cellb.dev#576).
+  it.each(targets)(
+    "%s: the head of a 101 whose headers go beyond ASCII",
+    async (_, start) => {
+      const target = await start();
+      try {
+        // The head, then the echo of a text message beyond ASCII: the frames after the head go
+        // as before.
+        const [head, echo] = await new Promise<[string, string]>((resolve) => {
+          const socket = connect(target.port, "127.0.0.1", () =>
+            socket.write(
+              `GET /ws-latin1 HTTP/1.1\r\nHost: wire\r\n${WEBSOCKET.map((h) => `${h}\r\n`).join("")}\r\n`,
+            ),
+          );
+          let got = Buffer.alloc(0);
+          let sent = false;
+          socket.on("data", (b: Buffer) => {
+            got = Buffer.concat([got, b]);
+            const end = got.indexOf("\r\n\r\n");
+            if (end < 0) return;
+            if (!sent) {
+              sent = true;
+              const text = Buffer.from("caf\u00e9 \u20ac", "utf8");
+              const mask = Buffer.from([1, 2, 3, 4]);
+              const masked = text.map((x, i) => x ^ mask[i % 4]);
+              socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | text.length]), mask, masked]));
+            }
+            const frame = got.subarray(end + 4);
+            if (frame.length < 2 || frame.length < 2 + frame[1]) return;
+            socket.destroy();
+            resolve([
+              got.subarray(0, end + 4).toString("latin1"),
+              frame.subarray(0, 2 + frame[1]).toString("latin1"),
+            ]);
+          });
+        });
+        const utf8 = (text: string) => Buffer.from(text, "utf8").toString("latin1");
+        expect(echo).toBe(`\u0081\u000e${utf8("echo caf\u00e9 \u20ac")}`);
+        expect(head).toBe(
+          utf8(
+            [
+              "HTTP/1.1 101 Switching Protocols",
+              "Connection: Upgrade",
+              "Upgrade: websocket",
+              "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+              "x-euro: \u20ac",
+              "x-mixed: \u00e9\u20ac",
+              "x-name: caf\u00e9",
+              "x-two: \u00ff\u0080",
+              "",
+              "",
+            ].join("\r\n"),
+          ),
+        );
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
+describe("P573 an encoded event stream is flushed after each write, as workerd serve's", () => {
+  // workerd's Response::send: a body it encodes whose Content-Type is `text/event-stream`
+  // (`MimeType::extract`: the last valid type of the list, any case, any parameters) goes through
+  // its compressor with a flush after each write (`FlushCompressionAfterWrite`: Z_SYNC_FLUSH,
+  // BROTLI_OPERATION_FLUSH), each output of kj's compressor a chunk of its own; any other is
+  // flushed only at its end (statewalker/cellb.dev#573).
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  /**
+   * The chunks of one answer (in hex, the terminator as ""), by the 500 ms step of the Worker's
+   * writes they came in, counted from the head.
+   */
+  const steps = (port: number, enc: string, type: string) =>
+    new Promise<string[][]>((resolve, reject) => {
+      const path = `/events?enc=${enc}&type=${encodeURIComponent(type)}`;
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(`GET ${path} HTTP/1.1\r\nHost: wire\r\n\r\n`),
+      );
+      const seen: string[][] = [[], [], [], []];
+      let buf = Buffer.alloc(0);
+      let headAt: number | undefined;
+      socket.on("error", reject);
+      socket.on("data", (b: Buffer) => {
+        buf = Buffer.concat([buf, b]);
+        if (headAt === undefined) {
+          const end = buf.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          headAt = Date.now();
+          buf = buf.subarray(end + 4);
+        }
+        for (;;) {
+          const crlf = buf.indexOf("\r\n");
+          if (crlf < 0) return;
+          const size = Number.parseInt(buf.subarray(0, crlf).toString(), 16);
+          if (buf.length < crlf + 4 + size) return;
+          const step = Math.min(3, Math.floor((Date.now() - headAt + 250) / 500));
+          seen[step].push(buf.subarray(crlf + 2, crlf + 2 + size).toString("hex"));
+          buf = buf.subarray(crlf + 4 + size);
+          if (size === 0) {
+            socket.destroy();
+            return resolve(seen);
+          }
+        }
+      });
+    });
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        const kinds: [string, string][] = [
+          ["gzip", "text/event-stream"],
+          ["br", "text/event-stream"],
+          ["gzip", "Text/Event-Stream; charset=utf-8"],
+          ["gzip", "text/plain, text/event-stream"],
+          ["gzip", "text/event-stream, */*"],
+          ["gzip", "text/event-stream, text/plain"],
+          ["br", "text/plain"],
+        ];
+        const seen = await Promise.all(kinds.map(([enc, type]) => steps(target.port, enc, type)));
+        const gzipFlushed = [
+          ["1f8b0800000000000003", "4a492c49b452c8cf4be5e202000000ffff"],
+          ["000000ffff"],
+          ["4a01334bcaf3b9b800000000ffff"],
+          ["0300a20d4a3f16000000", ""],
+        ];
+        expect(
+          Object.fromEntries(kinds.map(([enc, type], i) => [`${enc} ${type}`, seen[i]])),
+        ).toEqual({
+          "gzip text/event-stream": gzipFlushed,
+          "br text/event-stream": [
+            ["050580646174613a206f6e650a0a"],
+            [],
+            ["500000405ae18dee4e11a24a04b66000"],
+            ["03", ""],
+          ],
+          "gzip Text/Event-Stream; charset=utf-8": gzipFlushed,
+          "gzip text/plain, text/event-stream": gzipFlushed,
+          "gzip text/event-stream, */*": gzipFlushed,
+          "gzip text/event-stream, text/plain": [
+            ["1f8b0800000000000003"],
+            [],
+            [],
+            ["4b492c49b452c8cf4be5e24a01334bcaf3b9b800a20d4a3f16000000", ""],
+          ],
+          "br text/plain": [
+            [],
+            [],
+            [],
+            ["850a80646174613a206f6e650a0a646174613a2074776f0a0a03", ""],
+          ],
+        });
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
+describe("P580 a message from the network too large for its socket, as workerd serve", () => {
+  // workerd's read loop takes at most 32 MiB in a message a socket fed from the network
+  // receives (`WEBSOCKET_MAX_MESSAGE_SIZE`; 128 MiB with `increase_websocket_message_size`), its
+  // earlier fragments counted: kj-http refuses the frame whose header goes past that with close
+  // 1009 `Message is too large: <frame> > <room left>` and ends the connection, and the Worker's
+  // end gets an `error` event, CLOSED, never a `close` event; what it sends then is dropped.
+  const MiB = 1 << 20;
+  const LARGE = ["increase_websocket_message_size"];
+  const fleet =
+    (format: "workerd" | "celld", flags: string[]) =>
+    async (): Promise<{ port: number; close(): Promise<unknown> }> => {
+      const node = await startFleetNode({
+        dir: project(flags),
+        store: memoryObjectStore(),
+        node: "a".repeat(32),
+        listen: "127.0.0.1:0",
+        clusterKey: "k".repeat(64),
+        format,
+      });
+      return { port: Number(new URL(node.url).port), close: () => node.close() };
+    };
+  const targets = (
+    flags: string[],
+  ): [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>][] => [
+    ["workerd serve (the judge)", true, () => startWorkerd(flags)],
+    ["cellb serve, workerd format", false, fleet("workerd", flags)],
+    ["cellb serve, celld format", false, fleet("celld", flags)],
+  ];
+
+  /** A client's frame (masked, its key zero) announcing `length` bytes, with `payload`. */
+  const frame = (fin: boolean, opcode: number, length: number, payload = Buffer.alloc(0)) => {
+    const first = (fin ? 0x80 : 0) | opcode;
+    let head: Buffer;
+    if (length < 126) head = Buffer.from([first, 0x80 | length]);
+    else if (length < 65536) {
+      head = Buffer.from([first, 0x80 | 126, 0, 0]);
+      head.writeUInt16BE(length, 2);
+    } else {
+      head = Buffer.alloc(10);
+      head[0] = first;
+      head[1] = 0x80 | 127;
+      head.writeBigUInt64BE(BigInt(length), 2);
+    }
+    return Buffer.concat([head, Buffer.alloc(4), payload]);
+  };
+
+  /** The client connections to close once their test is done (a close the Worker sees). */
+  const open = new Set<Socket>();
+  afterEach(() => {
+    for (const s of open) s.destroy();
+    open.clear();
+  });
+
+  /**
+   * Opens a WebSocket to /ws-limit, sends `frames` once the 101 came, and reads the server's
+   * frames (`close <code> <reason>`, `text <text>`) until it ends the connection, or `done`
+   * holds of them (the connection then stays open until the test is done).
+   */
+  const talk = (port: number, id: string, frames: Buffer[], done: (got: string[]) => boolean) =>
+    new Promise<{ frames: string[]; ended: boolean }>((resolve, reject) => {
+      const socket = connect(port, "127.0.0.1", () =>
+        socket.write(
+          `GET /ws-limit?id=${id} HTTP/1.1\r\nHost: wire\r\n${WEBSOCKET.map((h) => `${h}\r\n`).join("")}\r\n`,
+        ),
+      );
+      open.add(socket);
+      const got: string[] = [];
+      let buf = Buffer.alloc(0);
+      let upgraded = false;
+      const finish = (ended: boolean) => {
+        clearTimeout(timer);
+        if (ended) socket.destroy();
+        resolve({ frames: [...got], ended });
+      };
+      const timer = setTimeout(() => finish(false), 20_000);
+      // A connection the server resets while the test still writes ends it too.
+      socket.on("error", () => finish(true));
+      socket.on("end", () => finish(true));
+      socket.on("data", (b: Buffer) => {
+        buf = Buffer.concat([buf, b]);
+        if (!upgraded) {
+          const end = buf.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          const line = buf.subarray(0, buf.indexOf("\r\n")).toString("latin1");
+          if (line !== "HTTP/1.1 101 Switching Protocols") return reject(new Error(line));
+          upgraded = true;
+          buf = buf.subarray(end + 4);
+          for (const f of frames) socket.write(f);
+        }
+        while (buf.length >= 2) {
+          let length = buf[1] & 0x7f;
+          let at = 2;
+          if (length === 126) [length, at] = [buf.readUInt16BE(2), 4];
+          else if (length === 127) [length, at] = [Number(buf.readBigUInt64BE(2)), 10];
+          if (buf.length < at + length) return;
+          const payload = buf.subarray(at, at + length);
+          const op = buf[0] & 0x0f;
+          got.push(
+            op === 8
+              ? `close ${payload.readUInt16BE(0)} ${payload.subarray(2).toString()}`
+              : `${op === 1 ? "text" : `op ${op}`} ${payload.toString()}`,
+          );
+          buf = buf.subarray(at + length);
+        }
+        if (done(got)) finish(false);
+      });
+    });
+
+  /** What the Worker's end saw: read once it saw something, and again a while later. */
+  const seen = async (port: number, id: string, until: (s: string[]) => boolean) => {
+    const read = async () =>
+      ((await (await fetch(`http://127.0.0.1:${port}/ws-limit-seen?id=${id}`)).json()) ??
+        []) as string[];
+    for (let i = 0; i < 100 && !until(await read()); i++)
+      await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 500));
+    return read();
+  };
+
+  const error = (description: string, code = 1009) => {
+    const message = `WebSocket protocol error; protocolError.statusCode = ${code}; protocolError.description = ${description}`;
+    return `error Uncaught Error: ${message} | ${message} | 3`;
+  };
+  const failed = (s: string[]) => s.some((e) => e.startsWith("error") || e.startsWith("close"));
+  const zeros = (n: number) => Buffer.alloc(n);
+
+  it.each(targets([]))(
+    "%s: past 32 MiB, in one frame or in fragments; 32 MiB is taken",
+    async (name, _, start) => {
+      const target = await start();
+      try {
+        const id = (kind: string) => `${kind}-${name.replace(/\W+/g, "-")}`;
+        // A frame announcing 32 MiB and one byte: refused at its header.
+        const one = await talk(target.port, id("one"), [frame(true, 2, 32 * MiB + 1)], () => false);
+        expect(one).toEqual({
+          frames: ["close 1009 Message is too large: 33554433 > 33554432"],
+          ended: true,
+        });
+        expect(await seen(target.port, id("one"), failed)).toEqual([
+          error("Message is too large: 33554433 > 33554432"),
+          "sent after",
+        ]);
+        // Two fragments of 12 MiB leave 8 MiB: a third of 12 MiB is refused.
+        const fragments = await talk(
+          target.port,
+          id("fragments"),
+          [
+            frame(false, 2, 12 * MiB, zeros(12 * MiB)),
+            frame(false, 0, 12 * MiB, zeros(12 * MiB)),
+            frame(true, 0, 12 * MiB),
+          ],
+          () => false,
+        );
+        expect(fragments).toEqual({
+          frames: ["close 1009 Message is too large: 12582912 > 8388608"],
+          ended: true,
+        });
+        expect(await seen(target.port, id("fragments"), failed)).toEqual([
+          error("Message is too large: 12582912 > 8388608"),
+          "sent after",
+        ]);
+        // 32 MiB exactly, as text: delivered.
+        const exact = await talk(
+          target.port,
+          id("exact"),
+          [frame(true, 1, 32 * MiB, Buffer.alloc(32 * MiB, "a"))],
+          (got) => got.length > 0,
+        );
+        expect(exact).toEqual({ frames: ["text got 33554432"], ended: false });
+        expect(await seen(target.port, id("exact"), (s) => s.length > 0)).toEqual([
+          "message 33554432",
+        ]);
+      } finally {
+        await target.close();
+      }
+    },
+    120_000,
+  );
+
+  it.each(targets(LARGE))(
+    "%s: with increase_websocket_message_size, past 128 MiB; 32 MiB and one byte is taken",
+    async (name, _, start) => {
+      const target = await start();
+      try {
+        const id = (kind: string) => `${kind}-large-${name.replace(/\W+/g, "-")}`;
+        const one = await talk(
+          target.port,
+          id("one"),
+          [frame(true, 2, 128 * MiB + 1)],
+          () => false,
+        );
+        expect(one).toEqual({
+          frames: ["close 1009 Message is too large: 134217729 > 134217728"],
+          ended: true,
+        });
+        expect(await seen(target.port, id("one"), failed)).toEqual([
+          error("Message is too large: 134217729 > 134217728"),
+          "sent after",
+        ]);
+        const taken = await talk(
+          target.port,
+          id("taken"),
+          [frame(true, 2, 32 * MiB + 1, zeros(32 * MiB + 1))],
+          (got) => got.length > 0,
+        );
+        expect(taken).toEqual({ frames: ["text got 33554433"], ended: false });
+        expect(await seen(target.port, id("taken"), (s) => s.length > 0)).toEqual([
+          "message 33554433",
+        ]);
+      } finally {
+        await target.close();
+      }
+    },
+    120_000,
+  );
+
+  // The frames kj-http refuses by their header, whatever their size, fail the Worker's end as
+  // well, with kj-http's close reason; the messages before such a frame reach the Worker first,
+  // and the node goes on serving (one such frame took the whole node down). kj-http takes text
+  // that is not UTF-8 (the Worker gets it with U+FFFD) and an unmasked client frame, which `ws`
+  // refuses, with its own description and no close reason (docs/gaps.md).
+  it.each(targets([]))(
+    "%s: a frame refused for another reason, and text that is not UTF-8",
+    async (name, judge, start) => {
+      const target = await start();
+      try {
+        const id = (kind: string) => `${kind}-${name.replace(/\W+/g, "-")}`;
+        const utf8 = await talk(
+          target.port,
+          id("utf8"),
+          [frame(true, 1, 2, Buffer.from([0xc3, 0x28]))],
+          (got) => got.length > 0,
+        );
+        expect(utf8).toEqual({ frames: ["text got 2"], ended: false });
+        expect(await seen(target.port, id("utf8"), (s) => s.length > 0)).toEqual(["message 2"]);
+        const hi = Buffer.from("hi");
+        const refusedByHeader: [string, Buffer[], number, string][] = [
+          [
+            "rsv2",
+            [Buffer.from([0xa2, 0x80, 0, 0, 0, 0])],
+            1002,
+            "Received frame had RSV bits 2 or 3 set",
+          ],
+          [
+            "rsv1-ping",
+            [Buffer.from([0xc9, 0x80, 0, 0, 0, 0])],
+            1002,
+            "Received frame had RSV1 set on a control or continuation frame",
+          ],
+          [
+            "long-ping",
+            [frame(true, 9, 126, zeros(126))],
+            1002,
+            "Received control frame with payload larger than 125 bytes",
+          ],
+          ["continuation", [frame(true, 0, 2, hi)], 1002, "Unexpected continuation frame"],
+          [
+            "missing",
+            [frame(false, 1, 2, hi), frame(true, 1, 2, hi)],
+            1002,
+            "Missing continuation frame",
+          ],
+          ["fragmented-ping", [frame(false, 9, 0)], 1002, "Received fragmented control frame"],
+          // A control frame is counted against the room its message has left.
+          [
+            "ping-past-room",
+            [frame(false, 2, 32 * MiB - 10, zeros(32 * MiB - 10)), frame(true, 9, 20, zeros(20))],
+            1009,
+            "Message is too large: 20 > 10",
+          ],
+        ];
+        for (const [kind, frames, code, description] of refusedByHeader) {
+          const refused = await talk(target.port, id(kind), frames, () => false);
+          expect(refused, kind).toEqual({ frames: [`close ${code} ${description}`], ended: true });
+          expect(await seen(target.port, id(kind), failed), kind).toEqual([
+            error(description, code),
+            "sent after",
+          ]);
+        }
+        // A message, then a refused frame, in one write: the message reaches the Worker first.
+        const after = await talk(
+          target.port,
+          id("after"),
+          [Buffer.concat([frame(true, 1, 2, hi), Buffer.from([0xa2, 0x80, 0, 0, 0, 0])])],
+          () => false,
+        );
+        expect(after.ended).toBe(true);
+        expect(after.frames.filter((f) => f.startsWith("close"))).toEqual([
+          "close 1002 Received frame had RSV bits 2 or 3 set",
+        ]);
+        expect(await seen(target.port, id("after"), failed)).toEqual([
+          "message 2",
+          error("Received frame had RSV bits 2 or 3 set", 1002),
+          "sent after",
+        ]);
+        const unmasked = await talk(
+          target.port,
+          id("unmasked"),
+          [Buffer.from([0x81, 0x02, 0x68, 0x69])],
+          (got) => got.some((f) => f.startsWith("text")),
+        );
+        expect(unmasked).toEqual(
+          judge
+            ? { frames: ["text got 2"], ended: false }
+            : { frames: ["close 1002 "], ended: true },
+        );
+        expect(await seen(target.port, id("unmasked"), (s) => s.length > 0)).toEqual(
+          judge ? ["message 2"] : [error("MASK must be set", 1002), "sent after"],
+        );
+        // Still serving.
+        expect(await (await fetch(`http://127.0.0.1:${target.port}/text`)).text()).toBe("hello\n");
+      } finally {
+        await target.close();
+      }
+    },
+    120_000,
+  );
+});
+
+describe("P575 a connection waits 15 s for a request's head, as workerd serve's", () => {
+  // kj-hyper's `header_read_timeout`: from the moment a connection waits for a head (its start,
+  // or the end of the answer before) the head has 15 s to come whole, the bytes of an unfinished
+  // one not counting; then the connection closes, saying nothing (statewalker/cellb.dev#575).
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  const GET = "GET /text HTTP/1.1\r\nHost: wire\r\n\r\n";
+  /** One connection: what it writes when (ms after connecting), what came back, when it closed. */
+  const watch = (port: number, writes: [number, string][], forMs: number) =>
+    new Promise<{ chunks: [number, string][]; closed?: number }>((resolve) => {
+      const chunks: [number, string][] = [];
+      const socket = connect(port, "127.0.0.1");
+      let start = 0;
+      let mine = false;
+      socket.on("connect", () => {
+        start = Date.now();
+        for (const [at, text] of writes)
+          setTimeout(() => !socket.destroyed && socket.write(text), at);
+      });
+      socket.on("data", (b: Buffer) => chunks.push([Date.now() - start, b.toString("latin1")]));
+      socket.on("error", () => {});
+      socket.on("close", () => resolve(mine ? { chunks } : { chunks, closed: Date.now() - start }));
+      setTimeout(() => {
+        mine = true;
+        socket.destroy();
+      }, forMs);
+    });
+  /** The status lines that came back, and when the connection closed after `from` (if it did). */
+  const outcome = (seen: { chunks: [number, string][]; closed?: number }, from: number) => {
+    const text = seen.chunks.map(([, t]) => t).join("");
+    const after = seen.closed === undefined ? undefined : seen.closed - from;
+    return {
+      answers: text.match(/^HTTP\/1\.1 \d+ [^\r]*/gm) ?? [],
+      closed:
+        after === undefined
+          ? "open"
+          : after >= 14_000 && after <= 16_500
+            ? "after 15 s"
+            : `after ${after} ms`,
+    };
+  };
+  const answeredAt = (seen: { chunks: [number, string][] }) => seen.chunks.at(-1)?.[0] ?? 0;
+  it.concurrent.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        const [again, idle, silent, partial, dripping] = await Promise.all([
+          // The next request 10 s after an answer is answered on the same connection.
+          watch(
+            target.port,
+            [
+              [0, GET],
+              [10_000, GET],
+            ],
+            12_000,
+          ),
+          // An idle connection, after an answer.
+          watch(target.port, [[0, GET]], 20_000),
+          // A connection that sends nothing.
+          watch(target.port, [], 20_000),
+          // A head that never ends.
+          watch(target.port, [[0, "GET /text HTTP/1.1\r\nHost: w"]], 20_000),
+          // A head whose bytes keep coming, but not its end.
+          watch(
+            target.port,
+            [
+              [0, "GET /text HT"],
+              [5_000, "TP/1.1\r\n"],
+              [10_000, "Host: w"],
+            ],
+            20_000,
+          ),
+        ]);
+        expect({
+          again: outcome(again, 0),
+          idle: outcome(idle, answeredAt(idle)),
+          silent: outcome(silent, 0),
+          partial: outcome(partial, 0),
+          dripping: outcome(dripping, 0),
+        }).toEqual({
+          again: { answers: ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"], closed: "open" },
+          idle: { answers: ["HTTP/1.1 200 OK"], closed: "after 15 s" },
+          silent: { answers: [], closed: "after 15 s" },
+          partial: { answers: [], closed: "after 15 s" },
+          dripping: { answers: [], closed: "after 15 s" },
+        });
       } finally {
         await target.close();
       }
