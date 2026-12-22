@@ -213,3 +213,67 @@ export default {
     }
   }, 30_000);
 });
+
+// A timer callback that throws (statewalker/cellb.dev#594). workerd runs it in IoContext::run,
+// which logs the exception as uncaught and goes on (an interval is rescheduled); CellB passed it
+// to the host's timer, and Node made it an uncaught exception of the host process, which ends a
+// host that handles none.
+const TIMERS = `
+import { DurableObject } from "cloudflare:workers";
+const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+export class Timers extends DurableObject {
+  async run() {
+    setTimeout(() => { throw new Error("object timer"); }, 0);
+    await settle(30);
+    return "object answered";
+  }
+}
+export default {
+  async fetch(request, env) {
+    setTimeout(() => { throw new Error("timer"); }, 0);
+    let ticks = 0;
+    const interval = setInterval(() => { ticks++; throw new Error("interval"); }, 5);
+    await settle(60);
+    clearInterval(interval);
+    const object = await env.TIMERS.getByName("a").run();
+    return Response.json({ answered: true, intervalKeptTicking: ticks > 1, object });
+  },
+};`;
+
+describe("P274 a timer callback's exception is the Worker's, not the host process's (#594)", () => {
+  it("is logged as uncaught; the request answers, an interval goes on, in an object too", async () => {
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const dir = mkdtempSync(join(tmpdir(), "timer-exceptions-"));
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "timers",
+        main: "index.js",
+        compatibility_date: "2026-12-17",
+        durable_objects: { bindings: [{ name: "TIMERS", class_name: "Timers" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["Timers"] }],
+      }),
+    );
+    writeFileSync(join(dir, "index.js"), TIMERS);
+    const { runtime } = await loadNodeProject(dir, {
+      openSql: nodeSqliteOpener(),
+      files: new MemFilesApi(),
+    });
+    try {
+      const { value, uncaught } = await uncaughtDuring(async () =>
+        (await runtime.fetch(new Request("http://t/"))).json(),
+      );
+      expect(uncaught).toEqual([]);
+      expect(value).toEqual({
+        answered: true,
+        intervalKeptTicking: true,
+        object: "object answered",
+      });
+      const lines = stderr.mock.calls.map(([s]) => String(s));
+      for (const name of ["timer", "interval", "object timer"])
+        expect(lines.some((l) => l.includes(`: Uncaught Error: ${name}\n`))).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
+});

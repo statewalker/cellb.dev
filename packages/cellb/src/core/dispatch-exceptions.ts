@@ -259,6 +259,15 @@ function hostDispatch(): WorkerDispatch {
   return fallback;
 }
 
+/**
+ * An exception of Worker code that no listener and no caller takes (a timer callback's): logged
+ * as that Worker's uncaught exception (`currentWorkerDispatch`'s, else on the host's log), as
+ * workerd's IoContext::run logs it and goes on (statewalker/cellb.dev#594).
+ */
+export function logWorkerUncaught(error: unknown): void {
+  (currentWorkerDispatch() ?? hostDispatch()).logUncaught(error);
+}
+
 function dispatchOf(target: object): WorkerDispatch {
   return owners.get(target) ?? currentWorkerDispatch() ?? hostDispatch();
 }

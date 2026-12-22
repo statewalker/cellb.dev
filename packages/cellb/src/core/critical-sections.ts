@@ -1,4 +1,5 @@
 import { asyncSlot, syncSlot } from "./async-context.js";
+import { logWorkerUncaught } from "./dispatch-exceptions.js";
 import { currentStorage, type DurableObjectStorage } from "./storage.js";
 
 /** The innermost blockConcurrencyWhile() section the running code belongs to (Node, AsyncContext). */
@@ -293,18 +294,37 @@ const realClearTimeout = (h?: Handle) => globalThis.clearTimeout(h);
 const realClearInterval = (h?: Handle) => globalThis.clearInterval(h);
 
 /**
+ * A timer callback of Worker code: what it throws is the Worker's uncaught exception, logged
+ * (statewalker/cellb.dev#594). workerd runs the callback in IoContext::run, which logs a
+ * JavaScript exception and goes on, an interval rescheduled; the host's timer would make it an
+ * uncaught exception of the host process, which ends a Node host that handles none. A handler
+ * that is no function (a string) is the host's to refuse.
+ */
+function caught(handler: unknown): TimerHandler {
+  if (typeof handler !== "function") return handler as TimerHandler;
+  return (...args: unknown[]) => {
+    try {
+      handler(...args);
+    } catch (error) {
+      logWorkerUncaught(error);
+    }
+  };
+}
+
+/**
  * workerd's `setTimeout`: in a Durable Object, a callback set outside its open
  * blockConcurrencyWhile() sections fires once they have ended (statewalker/cellb.dev#518).
  */
 export function gatedSetTimeout(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetTimeout(handler as TimerHandler, ms, ...args);
+  if (!sections || !from) return realSetTimeout(caught(handler), ms, ...args);
   const state = { cleared: false };
+  const run = caught(handler);
   const handle = realSetTimeout(() => {
     cleared.delete(handle);
     sections.deliver(from, () => {
-      if (!state.cleared) (handler as TimerHandler)(...args);
+      if (!state.cleared) run(...args);
     });
   }, ms);
   cleared.set(handle, state);
@@ -326,15 +346,16 @@ if ((globalThis.setTimeout as unknown as Record<symbol, unknown>)[PROMISIFY])
 export function gatedSetInterval(handler: unknown, ms?: number, ...args: unknown[]): Handle {
   const from = typeof handler === "function" ? origin() : undefined;
   const sections = from?.sections;
-  if (!sections || !from) return realSetInterval(handler as TimerHandler, ms, ...args);
+  if (!sections || !from) return realSetInterval(caught(handler), ms, ...args);
   const state = { cleared: false };
+  const run = caught(handler);
   let pending = false;
   const handle = realSetInterval(() => {
     if (pending) return;
     pending = true;
     sections.deliver(from, () => {
       pending = false;
-      if (!state.cleared) (handler as TimerHandler)(...args);
+      if (!state.cleared) run(...args);
     });
   }, ms);
   cleared.set(handle, state);
