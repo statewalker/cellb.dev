@@ -70,17 +70,100 @@ async function far(req, side) {
     case "/creds":
       return Response.json({ side, url: req.url, authorization: req.headers.get("authorization") });
     case "/gz-manual": {
-      // Bytes already gzipped, sent as they are.
+      // Bytes already gzipped, sent as they are; `x-gz-length` says how many.
       const gzipped = await new Response(
         new Blob([`hello from ${side}\n`]).stream().pipeThrough(new CompressionStream("gzip")),
       ).arrayBuffer();
       return new Response(gzipped, {
         encodeBody: "manual",
-        headers: { "content-encoding": "gzip" },
+        headers: { "content-encoding": "gzip", "x-gz-length": String(gzipped.byteLength) },
       });
     }
+    case "/gz-auto":
+      // Text the far side's server compresses on its way (`encodeBody: "automatic"`).
+      return new Response(`hello from ${side}, compressed on the way\n`, {
+        headers: { "content-encoding": "gzip" },
+      });
   }
   return new Response(`no route ${url.pathname}`, { status: 404 });
+}
+
+/**
+ * Answers asked for as they are sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608):
+ * the bytes the far side sends, still encoded (whether they are gzip, what they decode to, and
+ * for a manual answer whether they are the far side's own), and which requests ask so: an init's
+ * member, a Request as the init, a clone; not a request made from one as its input (workerd's
+ * constructor does not copy it from there), so not `fetch(request)`. Then the values workerd's
+ * dictionary refuses, checked after its `cf` and before the method and redirect mode.
+ */
+async function asSentAnswers(send) {
+  const describe = (e) => `${e?.constructor?.name}: ${e?.message}`;
+  const seen = async (call) => {
+    try {
+      const r = await call();
+      if (r.body === null) return { body: null, encoding: r.headers.get("content-encoding") };
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      const gzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+      const made = r.headers.get("x-gz-length");
+      return {
+        encoding: r.headers.get("content-encoding"),
+        gzip,
+        text: gzip
+          ? await new Response(
+              new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+            ).text()
+          : new TextDecoder().decode(bytes),
+        ...(made === null ? {} : { asMade: bytes.length === Number(made) }),
+      };
+    } catch (e) {
+      return describe(e);
+    }
+  };
+  const manual = { encodeResponseBody: "manual" };
+  const request = () => new Request("http://x/gz-auto", manual);
+  const out = {};
+  out.manualAnswer = await seen(() => send("http://x/gz-manual", manual));
+  out.compressedOnTheWay = await seen(() => send("http://x/gz-auto", manual));
+  out.automatic = await seen(() => send("http://x/gz-auto", { encodeResponseBody: "automatic" }));
+  out.byDefault = await seen(() => send("http://x/gz-auto"));
+  out.requestAsInit = await seen(() => send("http://x/gz-auto", request()));
+  out.cloneAsInit = await seen(() => send("http://x/gz-auto", request().clone()));
+  out.requestAsInput = await seen(() => send(request()));
+  out.copyOfInput = await seen(() => send(new Request(request(), { headers: { "x-a": "1" } })));
+  out.inputThenInit = await seen(() => send(new Request("http://x/gz-auto"), manual));
+  out.head = await seen(() => send("http://x/gz-auto", { ...manual, method: "HEAD" }));
+  const values = {
+    foo: "foo",
+    upperCase: "Manual",
+    empty: "",
+    null: null,
+    number: 1,
+    symbol: Symbol("s"),
+    object: { toString: () => "manual" },
+  };
+  out.values = {};
+  for (const [name, value] of Object.entries(values))
+    try {
+      new Request("http://x/", { encodeResponseBody: value });
+      out.values[name] = "taken";
+    } catch (e) {
+      out.values[name] = describe(e);
+    }
+  const order = {
+    cf: { cf: { cacheControl: "no-store", cacheTtl: 5 } },
+    method: { method: "not a method" },
+    redirect: { redirect: "nowhere" },
+  };
+  out.order = {};
+  for (const [name, init] of Object.entries(order))
+    try {
+      new Request("http://x/", { ...init, encodeResponseBody: "foo" });
+      out.order[name] = "taken";
+    } catch (e) {
+      out.order[name] = describe(e);
+    }
+  out.fetchRefused = await seen(() => send("http://x/gz-auto", { encodeResponseBody: "foo" }));
+  return out;
 }
 
 /**
@@ -529,6 +612,8 @@ export default {
       case "/case/encoded-pass":
         // The answer itself, which the server sends on.
         return send("http://x/gz-manual");
+      case "/case/as-sent":
+        return Response.json(await asSentAnswers(send));
     }
     return far(req, "default");
   },

@@ -241,6 +241,11 @@ async function route(url, req, env) {
       return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
         new Request("http://o" + url.searchParams.get("p"), req),
       );
+    case "/object-as-sent":
+      // A Durable Object's answer asked for as it is sent (statewalker/cellb.dev#608).
+      return env.OBJ.getByName("a").fetch("http://o" + url.searchParams.get("p"), {
+        encodeResponseBody: "manual",
+      });
     case "/object-read": {
       // A Durable Object's answer read through its stub, as text.
       const r = await env.OBJ.getByName("a").fetch(new Request("http://o" + url.searchParams.get("p")));
@@ -1285,6 +1290,28 @@ describe("P544 a body goes encoded as its Content-Encoding says, as workerd serv
         status: "200 OK",
         framing: "length",
         headers: ["content-length: 14", plain + ";charset=UTF-8"],
+        body: "hello, manual\n",
+      },
+    ],
+    // Asked for as it is sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608): the
+    // caller's answer is the bytes as the far side sent them, which its server sends as they are.
+    [
+      "gzip, asked for as it is sent through a Durable Object's stub",
+      ["GET", "/object-as-sent?p=/gz"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual, asked for as it is sent through a Durable Object's stub",
+      ["GET", "/object-as-sent?p=/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
         body: "hello, manual\n",
       },
     ],

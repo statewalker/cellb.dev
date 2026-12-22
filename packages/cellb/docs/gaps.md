@@ -179,6 +179,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
   them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
   workerd waits for its connections as long as they take.
+- **`fetch()` to the network with `encodeResponseBody: "manual"` reads the answer decoded.** On
+  workerd its body is the bytes the origin sent, still in their `Content-Encoding`, and a server
+  sends them on as they came. Node's and the browser's `fetch()` decode them and keep no way to
+  the bytes they received, so CellB's answer reads decoded, as with `"automatic"`. Through a
+  Fetcher (a service binding, `ctx.exports`, a Durable Object's stub) the answer is the bytes the
+  far side sends, as on workerd
+  ([cellb.dev#608](https://github.com/statewalker/cellb.dev/issues/608)).
 - **The client going away aborts the request's signal, and stops nothing else.** With
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside

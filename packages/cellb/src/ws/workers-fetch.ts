@@ -9,7 +9,7 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
-import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
+import { bodyCodingOf, decodedOnRead, encodedSourceOf, encodedStream } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
 import {
@@ -484,13 +484,26 @@ interface CheckedInit {
   cache?: RequestCache;
   /** Its `cf`, as given. */
   cf?: object;
+  /** Its `encodeResponseBody`, checked (workerd's `responseBodyEncoding`). */
+  encodeResponseBody?: "automatic" | "manual";
+}
+
+/**
+ * An init's `encodeResponseBody` as workerd's dictionary takes it (a string, `"automatic"` or
+ * `"manual"`), else workerd's TypeError.
+ */
+function encodeResponseBodyValue(value: unknown): "automatic" | "manual" {
+  const text = `${value}`;
+  if (text === "automatic" || text === "manual") return text;
+  throw new TypeError(`encodeResponseBody: unexpected value: ${text}`);
 }
 
 /**
  * `init` as workerd's Request reads it under the project's flags (`policy`), and as the host's
  * Request takes it. workerd checks the dictionary first (`RequestInitializerDict::validate`): its
- * `cache` (`cacheValue`), then its `cf` against it (`checkCf`); then its constructor reads the
- * method (`methodValue`: the host gets workerd's name for it), the headers and the redirect mode.
+ * `cache` (`cacheValue`), then its `cf` against it (`checkCf`), then its `encodeResponseBody`
+ * (`encodeResponseBodyValue`); then its constructor reads the method (`methodValue`: the host gets
+ * workerd's name for it), the headers and the redirect mode.
  * The host gets the headers as the bytes a host Request holds, in a host Headers (Worker code
  * wrote them as text: a record, pairs, or a Headers of these classes, which gives text), the
  * `redirect` spelled as workerd's (`redirectValue`), and no `cache`. An object that is not a plain
@@ -519,6 +532,11 @@ export function hostRequestInit(
   const givenCf = request ? undefined : (init as { cf?: unknown }).cf;
   const cf = givenCf !== null && typeof givenCf === "object" ? givenCf : undefined;
   checkCf(cf, givenCache !== undefined);
+  const givenEncoding = request
+    ? undefined
+    : (init as { encodeResponseBody?: unknown }).encodeResponseBody;
+  const encodeResponseBody =
+    givenEncoding === undefined ? undefined : encodeResponseBodyValue(givenEncoding);
   const givenMethod = request ? undefined : init.method;
   const method =
     givenMethod === undefined
@@ -532,7 +550,11 @@ export function hostRequestInit(
     : given === undefined
       ? undefined
       : redirectValue(given, policy.redirectError === true);
-  const checked = { ...(cache && { cache }), ...(cf && { cf }) };
+  const checked = {
+    ...(cache && { cache }),
+    ...(cf && { cf }),
+    ...(encodeResponseBody && { encodeResponseBody }),
+  };
   // The host reads a Request's members through its getters: `redirect` gives Worker code's mode,
   // `cache` workerd's.
   const same = request
@@ -589,7 +611,21 @@ interface RequestTraits {
   rewinds: boolean;
   cache?: RequestCache;
   cf?: object;
+  /** `encodeResponseBody: "manual"`: its answer's body is the bytes as they are sent. */
+  manual: boolean;
 }
+
+/**
+ * Requests made with `encodeResponseBody: "manual"` (workerd's `responseBodyEncoding` MANUAL), or
+ * with a Request that was as their init, or cloned from one: a fetch of one gives the answer's
+ * bytes as the far side sends them, still encoded as its `Content-Encoding` says, and a server
+ * sends them on as they are. A request made from one as its input is not (workerd's constructor
+ * does not copy it from there), so neither is `fetch(request)`'s.
+ */
+const manualResponses = new WeakSet<Request>();
+
+/** Whether a fetch of `req` gives its answer's bytes as they are sent (`manualResponses`). */
+export const takesResponseBodyAsSent = (req: Request): boolean => manualResponses.has(req);
 
 /**
  * The URLs Worker code reads on requests whose URL holds credentials, which workerd's Request
@@ -631,13 +667,20 @@ function requestTraits(
   const fromCache = from && cacheModes.get(from);
   const fromCf = from && cfOf(from);
   if (init === undefined || init === null || typeof init !== "object")
-    return { mode: fromMode(), rewinds: fromRewinds(), cache: fromCache, cf: fromCf };
+    return {
+      mode: fromMode(),
+      rewinds: fromRewinds(),
+      cache: fromCache,
+      cf: fromCf,
+      manual: false,
+    };
   if (init instanceof HostRequest)
     return {
       mode: redirectModeOf(init),
       rewinds: init.body === null || rewindable.has(init),
       cache: cacheModes.get(init),
       cf: cfOf(init),
+      manual: manualResponses.has(init),
     };
   const body = checked.host?.body;
   return {
@@ -645,6 +688,7 @@ function requestTraits(
     rewinds: body === undefined ? fromRewinds() : !streamed(body),
     cache: checked.cache ?? fromCache,
     cf: checked.cf ?? fromCf,
+    manual: checked.encodeResponseBody === "manual",
   };
 }
 
@@ -688,7 +732,11 @@ export function subrequestOf(
 ): WorkersRequest {
   const drop = signalFor(input, init, true) === null;
   const req = new Self(input, init);
-  return drop ? new Self(req, { signal: null }) : req;
+  if (!drop) return req;
+  // workerd clears the signal of the request itself (`clearSignalIfIgnoredForSubrequest`).
+  const sent = new Self(req, { signal: null });
+  if (manualResponses.has(req)) manualResponses.add(sent);
+  return sent;
 }
 
 /**
@@ -708,7 +756,7 @@ export class WorkersRequest extends CellsRequest {
   constructor(input: RequestInfo | URL, init?: RequestInit) {
     const policy = (new.target as typeof WorkersRequest | undefined)?.policy ?? {};
     const checked = hostRequestInit(init, policy);
-    const { mode, rewinds, cache, cf } = requestTraits(input, init, checked);
+    const { mode, rewinds, cache, cf, manual } = requestTraits(input, init, checked);
     // Copied before the host takes the input's body: a failed copy leaves the input usable.
     const cfCopy = cf && jsonCopy(cf);
     const credentialed = credentialedUrl(input);
@@ -729,6 +777,7 @@ export class WorkersRequest extends CellsRequest {
     if (cache !== undefined) cacheModes.set(this, cache);
     if (cfCopy !== undefined) cfs.set(this, cfCopy);
     if (credentialed !== undefined) credentialedUrls.set(this, credentialed);
+    if (manual) manualResponses.add(this);
   }
 
   override get headers(): Headers {
@@ -777,6 +826,7 @@ export class WorkersRequest extends CellsRequest {
     if (cache !== undefined) cacheModes.set(copy, cache);
     const cf = cfOf(this);
     if (cf !== undefined) cfs.set(copy, jsonCopy(cf));
+    if (manualResponses.has(this)) manualResponses.add(copy);
     // workerd's clone keeps the guard of the headers it copies, and the signal.
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
     if (Object.getOwnPropertyDescriptor(this, "signal")) {
@@ -1376,7 +1426,8 @@ const withoutFragment = (url: string): string => {
  * and its headers are immutable to Worker code, without the empty values kj does not keep
  * (`crossingHeaders`). Its body moves to it, unless it answers a HEAD request (`method`), and
  * reading it fails once the caller's `signal` aborts (`abortableBody`); a WebSocket handshake is
- * handed over as it is.
+ * handed over as it is. `asSent`: the caller asked for the body as it is sent
+ * (`encodeResponseBody: "manual"`).
  */
 export function crossedResponse(
   res: Response,
@@ -1384,6 +1435,7 @@ export function crossedResponse(
   redirected = false,
   method?: string,
   signal?: AbortSignal,
+  asSent = false,
 ): Response {
   // A body from elsewhere, which workerd's server writes once the caller's handler is done.
   noteProxiedBody(res.body);
@@ -1397,20 +1449,28 @@ export function crossedResponse(
   const head = method?.toUpperCase() === "HEAD" && res.body !== null;
   if (head) discard(res.body as ReadableStream);
   const sent = head ? null : res.body;
-  const body = sent && signal ? abortableBody(sent, signal) : sent;
-  // An answer sent as it is (`encodeBody: "manual"`) in a coding workerd knows: the caller reads it
-  // decoded, as workerd's makeHttpResponse reads the bytes the other side sent, and a server sends
-  // the bytes on as they came (body-codings.ts; statewalker/cellb.dev#574).
-  const coding =
-    body && manualBodies.has(res)
-      ? bodyCodingOf(hostGet(res.headers, "content-encoding"))
-      : undefined;
-  const out = new CellsResponse(body && coding ? decodedOnRead(body, coding) : body, {
+  // A body in a coding workerd knows (`Content-Encoding: gzip` or `br`) goes as the far side sends
+  // it: its bytes if it was made with `encodeBody: "manual"`, or if it is a body read decoded whose
+  // bytes came in that coding (`encodedSourceOf`), else compressed. The caller reads it decoded, as
+  // workerd's makeHttpResponse reads what the other side sent, and a server sends the bytes on as
+  // they came (body-codings.ts; statewalker/cellb.dev#574); a caller that asked for it as it is
+  // sent (`encodeResponseBody: "manual"`) reads those bytes, and its answer is sent on as it is
+  // (statewalker/cellb.dev#608).
+  const coding = sent ? bodyCodingOf(hostGet(res.headers, "content-encoding")) : undefined;
+  const manual = manualBodies.has(res);
+  const onWire =
+    sent && coding && asSent && !manual
+      ? (encodedSourceOf(sent, coding) ?? encodedStream(sent, coding))
+      : sent;
+  const body = onWire && signal ? abortableBody(onWire, signal) : onWire;
+  const received = body && coding && manual && !asSent ? decodedOnRead(body, coding) : body;
+  const out = new CellsResponse(received, {
     status: res.status,
     statusText,
     headers: crossingHeaders(res.headers),
   });
-  if (coding) noteProxiedBody(out.body);
+  noteProxiedBody(out.body);
+  if (asSent) manualBodies.add(out);
   if (statusText !== bytes) statusTexts.set(out, text);
   if (text === "") emptyStatusTexts.add(out);
   if (url !== undefined)
@@ -1799,6 +1859,8 @@ export async function fetchThrough(
   // The first request is a subrequest: a signal a subrequest does not take stays behind
   // (ws/request-signal.ts).
   let req: Request = subrequestOf(input as RequestInfo, init, Self);
+  // `encodeResponseBody: "manual"`: the answer's bytes as the far side sends them.
+  const asSent = manualResponses.has(req);
   // workerd checks it before the call: aborted, the call rejects with its very reason.
   const signal: AbortSignal | undefined = req.signal;
   if (signal?.aborted) throw signal.reason;
@@ -1827,7 +1889,7 @@ export async function fetchThrough(
     const res = await whileWaiting(send(sent), signal);
     const status = res.status;
     const answer = () => {
-      const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal);
+      const out = crossedResponse(res, urls.at(-1), urls.length > 1, req.method, signal, asSent);
       fetcherAnswers.add(out);
       return out;
     };

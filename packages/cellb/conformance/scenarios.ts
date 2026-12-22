@@ -994,7 +994,13 @@ export const scenarios: Record<string, Scenario> = {
   "fetcher-encoded": {
     project: "fetcher-crossing",
     steps: ["hop", "default", "object"].flatMap((via) =>
-      [`/case/encoded?via=${via}`, `/case/encoded-pass?via=${via}`].map((path) => ({ path })),
+      [
+        `/case/encoded?via=${via}`,
+        `/case/encoded-pass?via=${via}`,
+        // Asked for as it is sent (`encodeResponseBody: "manual"`, statewalker/cellb.dev#608);
+        // such an answer sent on is P544's (test/p535-fleet-node-wire.test.ts).
+        `/case/as-sent?via=${via}`,
+      ].map((path) => ({ path })),
     ),
     headers: ["content-encoding"],
     judge: "workerd-serve",

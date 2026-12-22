@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { encoded, encodedSourceOf } from "../ws/body-codings.js";
+import { encodedSourceOf, encodedStream } from "../ws/body-codings.js";
 import { bodyLength, closesConnection, proxiedBody, WHOLE } from "../ws/body-length.js";
 import { byteEntries } from "../ws/fetch-text.js";
 import { clientDisconnected } from "../ws/request-signal.js";
@@ -219,7 +219,7 @@ export async function sendAnswer(
     discard(body, req.socket);
     return;
   }
-  await pump(encoding ? encodedBody(body, encoding) : body, res, length);
+  await pump(encoding ? encodedStream(body, encoding) : body, res, length);
 }
 
 /**
@@ -230,38 +230,6 @@ export async function sendAnswer(
 function encodingOf(fields: [string, string][]): "gzip" | "br" | undefined {
   const value = fields.find(([k]) => k === "content-encoding")?.[1];
   return value === "gzip" || value === "br" ? value : undefined;
-}
-
-/**
- * `body` compressed as workerd's server compresses it (the Cache API's encoder); cancelling it
- * cancels the body, and a chunk that is not bytes fails it.
- */
-function encodedBody(body: ReadableStream, encoding: "gzip" | "br"): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  const out = encoded(
-    {
-      async next() {
-        const r = await reader.read();
-        return r.done ? { done: true, value: undefined } : { done: false, value: bytesOf(r.value) };
-      },
-      async return() {
-        await reader.cancel().catch(() => {});
-        return { done: true, value: undefined };
-      },
-    },
-    encoding,
-  );
-  return new ReadableStream<Uint8Array>({
-    async pull(ctl) {
-      const r = await out.next();
-      if (r.done) ctl.close();
-      else ctl.enqueue(r.value);
-    },
-    cancel(reason) {
-      void reader.cancel(reason).catch(() => {});
-      void out.return(undefined).catch(() => {});
-    },
-  });
 }
 
 /**
