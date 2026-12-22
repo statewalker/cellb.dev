@@ -18,7 +18,7 @@ import {
 import { httpEndpoint, postVia, type Send } from "../transport/cells-link.js";
 import { v8Codec, v8CodecWith } from "../v8/codec.js";
 import { closingAnswer } from "../ws/body-length.js";
-import { CellsResponse, type CfWebSocket, takeClientPort } from "../ws/server.js";
+import { CellsResponse, type CfWebSocket, dropWebSocketsOf, takeClientPort } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
@@ -429,9 +429,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const background = new Set<Promise<unknown>>();
   // Events start in the context the runtime was made in, not their caller's (Cloudflare).
   // …and in a scope that keeps the Worker's unhandled rejections its own (Node).
+  const dispatch = opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" });
   const rejections = rejectionScope(
     opts.onUnhandledRejection ?? reportToStderr(opts.scriptName ?? "worker"),
-    opts.dispatch ?? workerDispatch({ name: opts.scriptName ?? "worker" }),
+    dispatch,
   );
   const root = asyncRoot();
   const eventsRoot: AsyncRoot = (fn) => root(() => rejections(fn));
@@ -1014,6 +1015,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           break;
       }
       cellsClosed = true;
+      // The WebSockets the Worker's code made end, whatever state their close handshake is in
+      // (a half-open one whose object never replies, say): their clients see the connection
+      // drop, as workerd closes its connections when it shuts down, and nothing holds on to
+      // their ports (statewalker/cellb.dev#579).
+      dropWebSocketsOf(dispatch);
       // A node stop destroys its containers (celld does the same): after the grace period, as
       // work in flight may still use them; none starts once closing began.
       const containersDestroyed = Promise.allSettled(

@@ -76,6 +76,11 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
     listeners still get the message and a `close` listener's exception is only reported;
     without it the first exception ends the dispatch, and one from a `close` listener is
     followed by an `error` event.
+- A runtime that closes drops the WebSockets its Worker's code accepted, or made and handed
+  over unaccepted, whatever state their close handshake is in (half-open after the client's
+  close, say), as workerd closes its connections when it shuts down: their clients see close 1006
+  (`WebSocket disconnected without sending Close frame.`, not clean), and nothing keeps the
+  process alive.
 - A stub's `fetch()` answered with a WebSocket to a request without `Upgrade: websocket` rejects
   with workerd's TypeError.
 - `new WebSocket(url)` is the host's client socket answering as workerd's: `binaryType` takes
