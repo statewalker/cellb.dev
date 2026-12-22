@@ -685,7 +685,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   enable_nodejs_global_timers: differs(
     true,
-    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag.",
+    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it.",
   ),
   streams_no_default_auto_allocate_chunk_size: differsAs(
     "enabled",
@@ -827,12 +827,12 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   temporal: differs(
     true,
-    "Node.js 22 and 24 have no `Temporal`, and CellB adds none; in Chromium Worker code gets Chromium's (158 has it) whatever the date.",
+    "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
   ),
   python_zstd_snapshot: PYTHON,
   nodejs_process_version_24: differs(
     true,
-    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release); CellB's browser `process` says `v22.0.0`. workerd reports its latest Node.js 24 release with the flag (with nodejs_compat and process v2), 22 without.",
+    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
