@@ -212,9 +212,13 @@ function registrySource(
     `const names = new Set(${q(names)});`,
     `const resolve = ${RESOLVE_MODULE_NAME_SOURCE};`,
     `const table = { ${names.map((n) => `${q(n)}: () => import(${q(`memory:${n}`)})`).join(", ")} };`,
+    // `import("cloudflare:workers")` with a computed specifier, as on workerd: the bundle's own
+    // module (its classes, and the loaded code's `env` and `exports`), not the realm's import()
+    'const runtime = { "cloudflare:workers": () => import("cloudflare:workers"), "cloudflare:workflows": () => import("cloudflare:workflows") };',
     "export const importFrom = (spec, importer) => {",
     "  const name = resolve(String(spec), importer, names);",
-    "  return name === undefined ? import(spec) : table[name]();",
+    "  if (name !== undefined) return table[name]();",
+    "  return Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec);",
     "};",
     `globalThis.__cellbLoadedModules = { main: ${q(main)}, names, exportNames: ${q(exportNamesByModule(exports))}, load: (name) => table[name]() };`,
   ].join("\n");

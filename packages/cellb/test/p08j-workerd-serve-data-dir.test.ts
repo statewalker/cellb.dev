@@ -418,6 +418,31 @@ describe.skipIf(!esbuild)("P08j facets deleted as workerd serve deletes them", (
   }, 60_000);
 });
 
+// A facet aborted, then deleted: CellB keeps an aborted facet's host for its next class (#500),
+// so the delete closes it before the facet's files go, as workerd serve removes them.
+const ABORTED_FACETS_WORKER = FACETS_WORKER.replace(
+  `    await this.ctx.storage.put("seen", true);`,
+  `    if (op === "abort") {
+      this.ctx.facets.abort(name, new Error("stop"));
+      return Response.json("aborted");
+    }
+    await this.ctx.storage.put("seen", true);`,
+);
+
+describe.skipIf(!esbuild)("P08j a facet aborted, then deleted", () => {
+  it("its files and its facets' go, as workerd serve's; its next get() starts afresh", async () => {
+    const project = () => writeProject(FACETS_CONFIG, ABORTED_FACETS_WORKER);
+    const { workerd } = await compare(project, [
+      "/bump/a/b",
+      "/bump/a/b",
+      "/abort/a",
+      "/delete/a",
+      "/bump/a",
+    ]);
+    expect(workerd).toEqual(["1", "2", '"aborted"', '"deleted"', "1"]);
+  }, 60_000);
+});
+
 describe.skipIf(!esbuild)("P08j CellB's data directory with every kind of storage", () => {
   it("the same files where workerd serve keeps them; byte for byte but what is random", async () => {
     const wd = temp("p08j-workerd-");
