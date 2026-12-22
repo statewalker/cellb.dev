@@ -10,6 +10,9 @@ export const differs: Record<string, string> = {
   // statewalker/cellb.dev#339: holding these resolvers would take replacing Worker code's `Promise`.
   "do-cross-request-promises-executor":
     "new Promise(executor)'s and a Promise subclass's resolvers, called from another request, settle at once: CellB keeps Worker code's Promise the realm's own, whose identity code relies on (p.constructor === Promise), so it cannot hold them as workerd holds their reactions (docs/gaps.md)",
+  // statewalker/cellb.dev#531: names no host's Headers can hold.
+  "headers-text-names":
+    "workerd's Headers take a name above U+007F, or an empty one (one of code points up to U+00FF held as one byte each, which iterating reads back as UTF-8: `\u00e9` as U+FFFD); CellB's are built over the host's, which refuse any name that is not a token (`TypeError: Invalid header name.`), and so do Node's HTTP server and fetch() (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
   // statewalker/cellb.dev#274: a method kj knows that the Fetch standard forbids.
   "request-flags-trace":

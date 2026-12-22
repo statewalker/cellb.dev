@@ -851,6 +851,14 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["x-text", "x-latin1", "x-tokyo", "x-in"],
     judge: "workerd-serve",
   },
+  // Header names above U+007F, and the empty one, which workerd takes (statewalker/cellb.dev#531).
+  "headers-text-names": {
+    project: "headers-text",
+    steps: [{ path: "/wide-names" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`): CellB's Headers are built over the host's, which holds no such name (docs/gaps.md)",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {

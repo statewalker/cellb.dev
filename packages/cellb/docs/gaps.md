@@ -13,6 +13,7 @@ from its judge's recording, workerd's, and turns red when it stops differing
 |---|---|---|
 | `wd-sql-default` | `workerd serve` | workerd's SQLite is patched to pass JSON subtypes through subqueries and limits compound `SELECT`s to five terms, which `node:sqlite` cannot do (also pinned in `conformance/workerd-serve-differs.ts`). |
 | `do-cross-request-promises-executor` | `workerd serve` | `new Promise(executor)`'s resolvers, called from another request, settle at once: Worker code's `Promise` stays the realm's (statewalker/cellb.dev#339; see the input lock below). |
+| `headers-text-names` | `workerd serve` | workerd's `Headers` take a name above U+007F, or an empty one; CellB's are built over the host's, which refuse any name that is not a token (also pinned in `conformance/workerd-serve-differs.ts`; see the header entry below). |
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
@@ -369,7 +370,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   ([cellb.dev#530](https://github.com/statewalker/cellb.dev/issues/530); the conformance project
   `headers-text`). Where CellB differs:
   - A header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`),
-    where workerd takes it: no host's `Headers` can hold one.
+    where workerd takes it (the scenario `headers-text-names`): its `get`, `has`, `set` and
+    `delete` find it, its entries sort by its bytes, and it crosses a Fetcher; a name of code
+    points up to U+00FF is held as one byte each, which iterating reads back as UTF-8 (`é` as
+    U+FFFD, `aé` as `a` and U+FFFD), any other as its UTF-8 (`€` stays). No host's `Headers` can
+    hold such a name, nor can Node's HTTP server or `fetch()` send one: holding it would take a
+    `Headers` of CellB's own, carried by every copy that reads a host's bytes.
   - A DEL in a status text stays in what Worker code reads, but the reason phrase sent drops it;
     and a header value holding a control character Headers take (U+0001 to U+001F but a tab, LF
     or CR, and DEL) fails the response where it leaves on Node: Node's HTTP server and an
