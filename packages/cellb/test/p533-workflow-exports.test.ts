@@ -120,7 +120,11 @@ export default {
         files: new MemFilesApi(),
       });
       try {
-        return { unsupported, seen: await (await runtime.fetch(new Request("http://w/"))).json() };
+        return {
+          // What the date leaves off that CellB always gives is not this test's.
+          unsupported: unsupported.filter((u) => !u.startsWith("compatibility_date:")),
+          seen: await (await runtime.fetch(new Request("http://w/"))).json(),
+        };
       } finally {
         await runtime.close();
       }
@@ -165,7 +169,10 @@ export default {
       }),
     ).toEqual({
       unsupported: ['workflows: "flow" has two different settings'],
-      seen: [["default", "Flow"], ["A", "B"]],
+      seen: [
+        ["default", "Flow"],
+        ["A", "B"],
+      ],
     });
   }, 30_000);
 });
