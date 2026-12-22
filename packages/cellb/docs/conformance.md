@@ -66,6 +66,9 @@ flags CellB honours both ways (a project of the pinned release's date, the same 
 off, an older date, and that date with the flags named) under `workerd serve`'s judgement, and
 what a Worker sees of its own flags (`compat-cloudflare-flags*`: `Cloudflare.compatibilityFlags`)
 and of its modules (`compat-import-meta*`: `import.meta` either side of `new_module_registry`).
+Flags with scenarios of their own run the same four ways: `ws-auto-reply*`
+(`web_socket_auto_reply_to_close`), `socket-protocol*` (`udp_ingress`) and `import-scripts*`
+(`no_global_importscripts`).
 
 ### Storage formats
 
