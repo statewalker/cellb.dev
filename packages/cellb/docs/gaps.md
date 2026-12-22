@@ -140,7 +140,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   dated yet) is not named: it differs for every project; nor is a project without a date
   (`workerd serve` refuses one). Code loaded by a Worker Loader (but a site's) follows its own
   `compatibilityDate` and `compatibilityFlags` for `nodejs_compat`, `nodejs_compat_v2`,
-  `cache_option_enabled` and `enhanced_error_serialization`
+  `enhanced_error_serialization` and the flags its `Request` and `fetch()` read (methods, `cache`,
+  `redirect: "error"`, bodies: `requestPolicyOf`; in a browser realm its `Request` is workerd's only
+  without `cache_option_enabled`, its `fetch()` only then or with a `globalOutbound`)
   ([Dynamic Workers](services/dynamic-workers.md)), and gets the project-wide behaviour for the
   others ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
 - **On an in-browser site, `globalThis.navigator` is the browser's.** A site's modules
@@ -343,6 +345,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In a project dated before 2024-11-11 (without `cache_option_enabled`), a request Worker code
     makes declares no `cache`, as on workerd, but one it receives (its fetch handler's, a Durable
     Object's) has the getter, giving `undefined`: `"cache" in request` is true.
+  - A body's values are read as the host reads a stream's chunks, whatever the date: from an
+    iterable (`fetch_iterable_type_support`) or a stream, an ArrayBuffer or a typed array other
+    than a Uint8Array (a DataView too), which workerd reads as its bytes, is refused by the
+    host's reader (Node: `TypeError: Received non-Uint8Array chunk`); a string is refused in the
+    host's words where workerd, reading the body, says `TypeError: This ReadableStream did not
+    return bytes.`, and, sending it, sends the string's UTF-8.
+  - In Chromium, the global `fetch()` streams a request body (a stream, or an iterable read as
+    one) only over HTTP/2; over HTTP/1.1 the browser refuses it, where workerd sends it chunked.
+    A Fetcher's (`ctx.exports`, a binding, a stub) takes it in any browser.
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that

@@ -163,7 +163,11 @@ project), `request-flags-off` (the same date with `no_upper_case_all_http_method
 2024 date with each flag named): the methods taken and refused, the `cache` modes, `request.cache`
 and the `cf` a request keeps, and what a Fetcher's far side reads of a request with a cache mode
 (its headers and `cf`). `request-flags-trace` is pinned (`TRACE`, which the host's `Request`
-refuses). What these cannot record, the global `fetch()` to a server, is in
+refuses). `request-bodies` (a new project), `request-bodies-off` (`no_fetch_iterable_type_support`),
+`request-bodies-2025` and `request-bodies-early-on` (a 2024 date with `fetch_iterable_type_support`
+alone) record how a `Response` and a `Request` read a body of each kind (generators, Arrays, Sets,
+iterators, objects with their own `toString`), what a Fetcher's far side receives, and a redirect
+of such a request. What these cannot record, the global `fetch()` to a server, is in
 `test/p274-request-flags.test.ts` and, in a tab, `e2e-browser/request-flags.spec.ts`.
 
 `worker-api-texts` is judged by `workerd serve` as well

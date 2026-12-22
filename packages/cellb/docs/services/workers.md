@@ -99,8 +99,14 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   which adds them, a browser without a CORS preflight), and through a Fetcher with the `cf`
   workerd makes of it (`cacheTtl`, `cacheLevel`, `cacheForceRevalidate`; `cacheControl` too before
   2026-11-17, `cache_option_preserves_cache_control`). The global `fetch()` refuses a redirect
-  under `redirect: "error"` with workerd's error. The `request-flags` projects check this
-  against workerd.
+  under `redirect: "error"` with workerd's error. From 2026-02-19 (`fetch_iterable_type_support`)
+  a body that is an iterable or an async iterable (an Array, a Set, a generator), not a string, a
+  buffer, a stream, a Blob, FormData or URLSearchParams, is a stream of its values, read one
+  `next()` at a time, with no `Content-Type`; from 2026-01-15 with it
+  (`fetch_iterable_type_support_override_adjustment`) a sync iterable that is not an Array and has
+  a `toString` or `Symbol.toPrimitive` of its own is its text. Before, any such object is its
+  text (`[object AsyncGenerator]`, `a,b`). A stream body needs no `duplex`. The `request-flags`
+  and `request-bodies` projects check this against workerd.
 
 ## The compatibility date and flags
 
@@ -128,9 +134,11 @@ from a date), and gives these flags both ways:
   (custom names and own properties kept), else V8's
   ([Conformance](../conformance.md#errors-as-workerd-serializes-them)).
 - `cache_option_enabled` (from 2024-11-11): a `RequestInit` may give `cache`; without it
-  `new Request()` and the global `fetch()` refuse the field (`The 'cache' field on
-  'RequestInitializerDict' is not implemented.`), as the `cache-option` projects check against
-  workerd. A Fetcher's `fetch(url, init)` (a binding, a stub) still takes it.
+  `new Request()`, the global `fetch()` and a Fetcher's `fetch(url, init)` (a binding, a stub,
+  `ctx.exports`) refuse the field (`The 'cache' field on 'RequestInitializerDict' is not
+  implemented.`), as the `cache-option` and `request-flags-early` projects check against workerd.
+  It and the other flags of a `Request` (above) are read from one policy
+  (`requestPolicyOf`): the project's, or a Worker Loader's code's own.
 
 `createProjectRuntime(...).unsupported` reports a flag named both ways (workerd refuses to start)
 and a named flag CellB does not act on (`KNOWN_COMPATIBILITY_FLAGS` lists those it does). The
