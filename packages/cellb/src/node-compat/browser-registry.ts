@@ -1,3 +1,4 @@
+/// <reference path="./shims.d.ts" />
 // nodejs_compat for the in-browser module server: the polyfill modules as registry entries
 // (imported here so the browser bundler includes them in the worker that runs Worker code).
 // An entry is the module's default export, carrying its named exports as properties: the
