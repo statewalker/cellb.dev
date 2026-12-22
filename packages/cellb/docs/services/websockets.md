@@ -61,9 +61,13 @@ workerd's version, built on top of the host's class. Its prototype carries `seri
     and sent in order with the sends around it;
   - `onopen`, `onmessage`, `onclose` and `onerror` are event handlers: `null` by default, `null`
     when given a non-object, and the handler runs where it was first set among the listeners;
-  - `accept({ allowHalfOpen: true })` does not reply to the peer's close: the end stays CLOSING
-    after its `close` event until its own `close()` (otherwise the reply is automatic, as with
-    `web_socket_auto_reply_to_close`);
+  - an end replies to the peer's close by itself, and is CLOSED in its `close` event, under
+    `web_socket_auto_reply_to_close` (on from compatibility date 2026-04-07); without it the end
+    is half-open: CLOSING in its `close` event, still able to send, and its own `close()` is the
+    reply. `accept({ allowHalfOpen })` picks either mode whatever the date. A hibernatable socket
+    (`ctx.acceptWebSocket()`) never replies by itself, whatever the date: `webSocketClose()`
+    sees it CLOSING, and its `close()` is the reply. The `ws-auto-reply*` projects check four
+    configurations against `workerd serve`.
   - a `message` listener that throws fails its end, as workerd's read loop does: an `error`
     event carries the exception (`Uncaught Error: …`), the end is CLOSED without a `close`
     event, the peer's end closes with 1006 (`WebSocket disconnected without sending Close
@@ -101,6 +105,11 @@ tests (`wd-websocket-*`), on Node and in Chromium.
 - **A request that lost its `Upgrade` header on the way** is answered as a plain request
   (typically with `426 Upgrade Required`). A link that rebuilds requests must keep `Upgrade`
   ([Architecture](../architecture.md#what-breaks)).
+- **No message is too large.** workerd refuses a message of more than 32 MiB (128 MiB with
+  `increase_websocket_message_size`) that a socket receives from the network: the sender gets
+  close 1009 `Message is too large: <n> > 33554432`, the Worker's end an `error` event and a
+  `close` 1006. CellB's sockets take any size; a WebSocketPair's ends, and the sockets between a
+  Worker and its Durable Objects, have no limit on workerd either.
 - **A client socket to a loopback or private address opens** (`new WebSocket("ws://127.0.0.1/")`).
   `workerd serve` with a wrangler configuration connects only to public addresses
   ([Gaps](../gaps.md)).

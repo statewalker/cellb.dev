@@ -110,6 +110,12 @@ export class CfWebSocket extends ServerWebSocket {
   #peerClosed = false;
   /** The close codes and reasons `close()` takes: the project's flags (`webSocketPairClass`). */
   closeRules: CloseRules = DEFAULT_CLOSE_RULES;
+  /**
+   * The project's `web_socket_auto_reply_to_close` (`webSocketPairClass`; on by date from
+   * 2026-04-07): whether an end that `accept()` gives no `allowHalfOpen` replies to a close frame
+   * by itself. Without it the end is half-open, as workerd's are without the flag.
+   */
+  autoReplyToClose = true;
   /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
   enhancedErrors = false;
 
@@ -137,13 +143,16 @@ export class CfWebSocket extends ServerWebSocket {
   hibernatable = false;
 
   /**
-   * `accept({ allowHalfOpen: true })`: a close frame from the peer is not echoed. The end stays
-   * CLOSING after its `close` event, and its own `close()` then sends the reply (workerd's
-   * half-open mode; without it the reply is automatic, as `web_socket_auto_reply_to_close`).
+   * workerd's half-open mode, `accept({ allowHalfOpen: true })`: a close frame from the peer is
+   * not echoed. The end is CLOSING in its `close` event and may still send; its own `close()` then
+   * sends the reply. Without `allowHalfOpen` (JSG's truthiness of any other value) the end replies
+   * by itself and is CLOSED in its `close` event: as `web_socket_auto_reply_to_close` says
+   * (`autoReplyToClose`), which picks half-open when off.
    */
-  override accept(options?: { allowHalfOpen?: boolean }): void {
+  override accept(options?: { allowHalfOpen?: unknown }): void {
     if (this.accepted) return;
-    this.#halfOpen = options?.allowHalfOpen === true;
+    const halfOpen = options?.allowHalfOpen;
+    this.#halfOpen = halfOpen === undefined ? !this.autoReplyToClose : !!halfOpen;
     try {
       super.accept();
     } catch {
@@ -180,7 +189,9 @@ export class CfWebSocket extends ServerWebSocket {
             : byteSize(String(data));
       return;
     }
-    if (this.readyState !== 1 || this.#closeQueued)
+    // Half-open, an end that has the peer's close but has not replied may still send (workerd
+    // refuses only once this end's own close is queued).
+    if ((this.readyState !== 1 && !this.#peerClosed) || this.#closeQueued)
       throw new TypeError("Can't call WebSocket send() after close().");
     if (!this.accepted) throw new TypeError(NOT_ACCEPTED);
     if (typeof Blob !== "undefined" && data instanceof Blob) {
@@ -211,19 +222,18 @@ export class CfWebSocket extends ServerWebSocket {
     if (!this.accepted && this.readyState === 1) throw new TypeError(NOT_ACCEPTED);
     this.#closeCalled = true;
     if (this.#peerClosed && this.readyState === 2) {
-      // Half-open: the peer's close event was dispatched; this is the reply, and the end is done.
-      this.#peerClosed = false;
-      this._post({ t: "c", code: code ?? 1005, reason: reason ?? "" });
+      // Half-open: the peer's close event was dispatched; this is the reply, and the end is done
+      // (CLOSED at once, as workerd's), after the Blobs still being read.
       this._state = 3;
-      this._onClosed();
-      const port = this._port;
-      if (port) {
-        port.onmessage = null;
-        try {
-          port.close();
-        } catch {}
+      if (!this.#chain) {
+        this.#reply(code, reason);
+        return;
       }
-      this._wakeDrainWaiters();
+      this.#closeQueued = true;
+      this.#enqueue(async () => {
+        this.#closeQueued = false;
+        this.#reply(code, reason);
+      });
       return;
     }
     if (!this.#chain || this.readyState !== 1) {
@@ -236,6 +246,21 @@ export class CfWebSocket extends ServerWebSocket {
       this.#closeQueued = false;
       super.close(code, reason);
     });
+  }
+
+  /** The half-open end's reply to the peer's close frame; its port is released after it. */
+  #reply(code: number | undefined, reason: string | undefined): void {
+    this.#peerClosed = false;
+    this._post({ t: "c", code: code ?? 1005, reason: reason ?? "" });
+    this._onClosed();
+    const port = this._port;
+    if (port) {
+      port.onmessage = null;
+      try {
+        port.close();
+      } catch {}
+    }
+    this._wakeDrainWaiters();
   }
 
   protected override _onCloseFrame(code: number, reason: string): void {
@@ -320,6 +345,16 @@ export class CfWebSocket extends ServerWebSocket {
     const event = new ErrorEventClass("error", { message: uncaughtMessage(error), error });
     const r = this.#inOwnIoContext(() => dispatchInternally(this, () => this.dispatchEvent(event)));
     if (r.error && r.policy === "propagate") workerDispatchOf(this).logUncaught(r.error.value);
+  }
+
+  /** Half-open, after the peer's close: still sent (the peer, closing, still dispatches them). */
+  protected override _sendData(data: string | ArrayBuffer, reserved = false): void {
+    if (!this.#peerClosed) {
+      super._sendData(data, reserved);
+      return;
+    }
+    if (!reserved) this._reserve(byteSize(data));
+    this._post({ t: "m", d: data });
   }
 
   #enqueue(task: () => Promise<void>): void {
@@ -689,6 +724,8 @@ export class StandardWebSocketPair extends WebSocketPair {
 export interface WebSocketPairFlags extends CloseRules {
   /** `websocket_standard_binary_type`. */
   standardBinaryType: boolean;
+  /** `web_socket_auto_reply_to_close` (`CfWebSocket.autoReplyToClose`); on when not given. */
+  autoReplyToClose?: boolean;
   /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
   enhancedErrors?: boolean;
 }
@@ -705,8 +742,9 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
     pedanticWpt: flags.pedanticWpt,
     reasonByteLimit: flags.reasonByteLimit,
   };
+  const autoReply = flags.autoReplyToClose !== false;
   const enhanced = !!flags.enhancedErrors;
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${enhanced}`;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -715,6 +753,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         super();
         this[0].closeRules = rules;
         this[1].closeRules = rules;
+        this[0].autoReplyToClose = autoReply;
+        this[1].autoReplyToClose = autoReply;
         this[0].enhancedErrors = enhanced;
         this[1].enhancedErrors = enhanced;
       }

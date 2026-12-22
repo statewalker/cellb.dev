@@ -1,0 +1,6 @@
+{
+  // A new project: no_global_importscripts is on by date (2024-03-04).
+  "name": "import-scripts",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

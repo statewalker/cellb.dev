@@ -1,0 +1,35 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "has": false,
+        "own": [],
+        "proto": [
+          "close",
+          "closed",
+          "constructor",
+          "opened",
+          "readable",
+          "secureTransport",
+          "startTls",
+          "upgraded",
+          "writable"
+        ],
+        "ctor": "Socket",
+        "secureTransport": "off",
+        "upgraded": false,
+        "opened": {
+          "name": "Error",
+          "message": "proxy request failed, cannot connect to the specified address"
+        },
+        "udp": null,
+        "tcp": null,
+        "sctp": null
+      }
+    }
+  ]
+}

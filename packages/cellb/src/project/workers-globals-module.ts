@@ -58,3 +58,4 @@ export {
 // Not bundled into each Worker: there `globalThis.MessageChannel` is the Worker's own global
 // (workersGlobalDefines), the guarded class built over this one.
 export { WorkerdMessageChannel } from "./workerd-message-channel.js";
+export { unimplementedImportScripts } from "./workers-import-scripts.js";

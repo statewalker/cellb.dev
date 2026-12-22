@@ -1,0 +1,125 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /default",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client accept: ok",
+        "server after close() readyState=2",
+        "client close 4000 \"bye\" wasClean=true readyState=3",
+        "server close 4000 \"bye\" wasClean=true readyState=3",
+        "settled client=3 server=3",
+        "client send: TypeError: Can't call WebSocket send() after close().",
+        "client close: ok",
+        "client after close() readyState=3",
+        "final client=3 server=3",
+        "client send again: TypeError: Can't call WebSocket send() after close()."
+      ]
+    },
+    {
+      "request": "GET /half-open",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client accept: ok",
+        "server after close() readyState=2",
+        "client close 4000 \"bye\" wasClean=true readyState=2",
+        "settled client=2 server=2",
+        "client send: ok",
+        "server message late readyState=2",
+        "client close: ok",
+        "client after close() readyState=3",
+        "server close 4001 \"reply\" wasClean=true readyState=3",
+        "final client=3 server=3",
+        "client send again: TypeError: Can't call WebSocket send() after close()."
+      ]
+    },
+    {
+      "request": "GET /no-half-open",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client accept: ok",
+        "server after close() readyState=2",
+        "client close 4000 \"bye\" wasClean=true readyState=3",
+        "server close 4000 \"bye\" wasClean=true readyState=3",
+        "settled client=3 server=3",
+        "client send: TypeError: Can't call WebSocket send() after close().",
+        "client close: ok",
+        "client after close() readyState=3",
+        "final client=3 server=3",
+        "client send again: TypeError: Can't call WebSocket send() after close()."
+      ]
+    },
+    {
+      "request": "GET /no-code",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client accept: ok",
+        "server after close() readyState=2",
+        "client close 1005 \"\" wasClean=true readyState=3",
+        "server close 1005 \"\" wasClean=true readyState=3",
+        "settled client=3 server=3",
+        "client send: TypeError: Can't call WebSocket send() after close().",
+        "client close: ok",
+        "client after close() readyState=3",
+        "final client=3 server=3",
+        "client send again: TypeError: Can't call WebSocket send() after close()."
+      ]
+    },
+    {
+      "request": "GET /reply-in-listener",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client accept: ok",
+        "server after close() readyState=2",
+        "client close 4000 \"bye\" wasClean=true readyState=3",
+        "listener send: TypeError: Can't call WebSocket send() after close().",
+        "listener close: ok",
+        "listener after close() readyState=3",
+        "server close 4000 \"bye\" wasClean=true readyState=3",
+        "settled client=3 server=3",
+        "client send: TypeError: Can't call WebSocket send() after close().",
+        "client close: ok",
+        "client after close() readyState=3",
+        "final client=3 server=3",
+        "client send again: TypeError: Can't call WebSocket send() after close()."
+      ]
+    },
+    {
+      "request": "GET /options",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "none": 3,
+        "empty": 3,
+        "undefined": 3,
+        "null": 3,
+        "one": 2,
+        "zero": 3,
+        "string": 2,
+        "emptyString": 3
+      }
+    },
+    {
+      "request": "GET /hibernatable",
+      "status": 200,
+      "contentType": "application/json",
+      "body": ["client readyState=2", "webSocketClose 4000 \"bye\" wasClean=true readyState=2"]
+    },
+    {
+      "request": "GET /hibernatable-reply",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        "client close 4002 \"from handler\" wasClean=true readyState=3",
+        "client readyState=3",
+        "webSocketClose 4000 \"reply\" wasClean=true readyState=2"
+      ]
+    }
+  ]
+}

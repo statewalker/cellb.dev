@@ -1,0 +1,6 @@
+{
+  // A new project: udp_ingress is on by date (2026-12-16).
+  "name": "socket-protocol",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

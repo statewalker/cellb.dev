@@ -20,6 +20,7 @@ import {
   standardBinaryType,
   workerDispatch,
 } from "cellb:compat";
+import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
   CachelessRedirectErrorWorkersRequest,
   CachelessWorkersRequest,
@@ -33,6 +34,7 @@ import {
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
   structuredCloneFor,
+  unimplementedImportScripts,
   WorkerdMessageChannel,
   WorkersRequest,
   WorkersResponse,
@@ -42,6 +44,11 @@ import {
   workerEventGlobals,
   workersWebSocketWithin,
 } from "cellb:ws";
+
+import type { WorkerGlobalsFlags } from "./worker-globals-flags.js";
+
+/** The bundle's flags for the globals below ("cellb:globals-flags", worker-globals-flags.ts). */
+const globalsFlags = globalsFlagsAny as WorkerGlobalsFlags;
 
 export {
   Cache,
@@ -96,12 +103,14 @@ export const WebSocket = network
 
 /**
  * The project's `websocket_standard_binary_type`, `pedantic_wpt` and
- * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle).
+ * `websocket_close_reason_byte_limit` flags ("cellb:compat", one per bundle), and its
+ * `web_socket_auto_reply_to_close` ("cellb:globals-flags").
  */
 export const WebSocketPair = webSocketPairClass({
   standardBinaryType,
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
+  autoReplyToClose: globalsFlags.autoReplyToClose,
   enhancedErrors,
 });
 
@@ -116,7 +125,12 @@ export const structuredClone = structuredCloneFor(enhancedErrors);
  * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
  * `enable_navigator_language` flags ("cellb:compat", one per bundle).
  */
-export const __cellbWritableGlobals = { navigator, Navigator };
+export const __cellbWritableGlobals = {
+  navigator,
+  Navigator,
+  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
+  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
+};
 
 /**
  * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its
