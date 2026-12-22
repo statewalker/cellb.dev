@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { s3ObjectStore } from "../src/index.js";
 import { freePorts } from "../test/free-port.js";
+import { untilReady } from "../test/process-ready.js";
 
 // A hybrid cluster (statewalker/cellb.dev#208): celld fleet nodes and `cellb serve` nodes on ONE
 // bucket of a local RustFS, under concurrent load through every node. They must behave as one
@@ -47,10 +48,14 @@ async function spawnNode(
   let log = "";
   p.stdout!.on("data", (d) => (log += d));
   p.stderr!.on("data", (d) => (log += d));
-  for (let i = 0; i < 300 && !ready.test(log) && p.exitCode === null; i++) await sleep(100);
-  if (!ready.test(log)) {
+  const why = await untilReady(
+    p,
+    () => log,
+    () => ready.test(log),
+  );
+  if (why) {
     p.kill("SIGKILL");
-    throw new Error(`${name} did not start:\n${log.slice(-2000)}`);
+    throw new Error(`${name} did not start (${why}):\n${log.slice(-2000)}`);
   }
   return { kind, name, p, base, log: () => log };
 }
