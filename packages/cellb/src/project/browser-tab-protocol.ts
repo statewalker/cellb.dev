@@ -38,6 +38,8 @@ export interface TabShardInit {
   /** The objects' storage format in every shard (`joinProjectShards`' `format`). */
   format?: "celld" | "workerd";
   filesDir: string;
+  /** The Cache API's cache, every shard's in every tab (`browserProjectRuntime`'s `cacheDir`). */
+  cacheDir?: string;
 }
 
 /**

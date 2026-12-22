@@ -355,8 +355,10 @@ one `ltx` storage, each runtime instance keeps its own databases apart, as `__ce
 (and `…/cron`). A single runtime instance keeps the plain `__cellb/alarms`, so its stored data stays
 where it was. KV's values over 64 KiB are kept beside the cells too, below `services/kv/` of the
 store's FilesApi, where every shard reads them (`e2e-browser/shards-kv.spec.ts`); a shard's own
-files (`<name>-files-<shard>`) still keep its R2 objects, cache entries and Miniflare blobs, which
-another shard does not read ([Gaps](gaps.md)).
+files (`<name>-files-<shard>`) still keep its R2 objects and Miniflare blobs, which another shard
+does not read ([Gaps](gaps.md)). The Cache API's cache is every shard's and tab's, in or out of a
+bucket: the OPFS directory `<name>-cache` (`browserProjectRuntime`'s `cacheDir`), each entry used
+under its Web Lock (`e2e-browser/shards-cache.spec.ts`).
 
 #### A project at the origin's root: `root`
 

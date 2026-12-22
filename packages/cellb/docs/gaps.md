@@ -446,9 +446,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   restart. A CellB node of a cluster (`cellb serve --bucket`, a browser host over a bucket) keeps
   a cache of its own, as a single `workerd serve` does, in its data directory when it has one, so
   a match served by another node misses, and a node with a data directory keeps its entries
-  across a restart. A browser's shards and tabs each keep their own too (the threads of
-  `startProjectShards` share the main thread's, as a multithreaded workerd's threads share its
-  coordinator's).
+  across a restart. (The threads of `startProjectShards` share the main thread's cache, as a
+  multithreaded workerd's threads share its coordinator's, and a browser's shards and tabs one
+  OPFS directory.)
 - **A browser's shards and tabs on one LTX store do not share R2's objects.** A multithreaded
   `workerd serve` keeps one local `bucket` service for its threads, and the threads of Node's
   `startProjectShards` share the main thread's store. In a browser, each shard or tab keeps R2's

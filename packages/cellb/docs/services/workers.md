@@ -99,8 +99,14 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   `files`' `cache/`, else `<data>/cache/`, else memory), which answers every thread over a port,
   as a multithreaded workerd keeps its cache services on its coordinator thread; the caches the
   threads of CellB 0.30 kept (`<data>/s<i>/files/cache/`) move into it when the project starts.
-  Each node of a cluster and each shard or tab in a browser keeps a cache of its own: what one
-  stored, a request that another one serves does not match ([Gaps](../gaps.md)).
+  So do a browser's shards and tabs (`startProjectShards`, `joinProjectShards`): one cache in the
+  OPFS directory `<name>-cache`, which each runtime uses under the entries' Web Locks (shared to
+  match one, exclusive to put or delete it), a match reading its head and body from one version
+  of the entry's file, so a put replacing an entry waits until a body being read is read, as
+  workerd's open file keeps reading a record renamed over; the entries a shard kept before
+  (`<name>-files-<shard>/cache/`) move in when it starts. Each node of a cluster keeps a cache of
+  its own: what one stored, a request that another one serves does not match
+  ([Gaps](../gaps.md)).
   - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
     `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
     `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call),

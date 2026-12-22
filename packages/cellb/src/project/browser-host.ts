@@ -1,3 +1,4 @@
+import type { FilesApi } from "@statewalker/webrun-files";
 import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { installLtxVfs } from "../adapters/ltx-vfs.js";
 import { opfsPoolFileNames } from "../adapters/opfs-pool-names.js";
@@ -10,6 +11,12 @@ import {
 } from "../adapters/wasm-sqlite.js";
 import type { AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
+import {
+  adoptCacheEntries,
+  CacheDirectory,
+  type CacheService,
+} from "../bindings/cache-directory.js";
+import { opfsCacheOpener, webCacheLocks } from "../bindings/cache-locks.js";
 import { moveDiskBlobs } from "../bindings/disk-blobs.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import { celldBucket } from "../bucket/celld-cells.js";
@@ -224,6 +231,13 @@ export interface BrowserProjectOptions {
   shardPools?: string[];
   /** OPFS directory for the project's FilesApi (Workers' fs-like bindings, R2 without bucket). */
   filesDir: string;
+  /**
+   * The OPFS directory of the Cache API's cache, which every runtime of the project uses at once
+   * (its shards and tabs: one cache, as `workerd serve` keeps one per Worker for all its
+   * threads), each entry reached under its Web Lock. The entries the runtime kept in `filesDir`
+   * move in when it starts. Without it, the runtime's own cache, in `filesDir`'s `cache/`.
+   */
+  cacheDir?: string;
   assetFiles?: AssetFiles;
   bucket?: BrowserBucket;
   /**
@@ -286,6 +300,25 @@ function bucketName(b: BrowserBucket): string {
  * the OPFS pool holds (with `shardPools`, the one every shard's pool holds together), else
  * `CELLB_STORAGE_FORMAT`, else workerd's (core/storage-format.ts).
  */
+/**
+ * The Cache API's cache the runtimes of a project share in a browser: the OPFS directory `dir`,
+ * each entry under its Web Lock and read from one version of its file (bindings/cache-locks.ts).
+ * The entries a runtime kept in its own files (`own`'s `cache/`) move in first, each under its
+ * lock, written beside its place and moved into it before it leaves `own`: one already there
+ * stays.
+ */
+async function sharedBrowserCache(
+  root: FileSystemDirectoryHandle,
+  dir: string,
+  own: FilesApi,
+): Promise<CacheService> {
+  const handle = await root.getDirectoryHandle(dir, { create: true });
+  const files = new BrowserFilesApi({ rootHandle: handle });
+  const lock = webCacheLocks(`cellb:cache:${dir}`);
+  if (await own.exists("/cache")) await adoptCacheEntries(own, "/cache", files, "", lock);
+  return new CacheDirectory(files, { root: "", lock, open: opfsCacheOpener(handle) });
+}
+
 async function browserFormatOf(
   opts: BrowserProjectOptions,
   store: ObjectStore | undefined,
@@ -634,6 +667,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const ltxObjects = (openSql as { objects?: ObjectStore }).objects;
   const servicesBucket = ltxObjects && { store: ltxObjects, prefix: "services/" };
   if (servicesBucket) await moveDiskBlobs(files, "/kv/blobs", servicesBucket, "kv", opts.log);
+  // One Cache API cache for the project's shards and tabs (statewalker/cellb.dev#565).
+  const cache = opts.cacheDir ? await sharedBrowserCache(root, opts.cacheDir, files) : undefined;
   const cluster =
     shared && "advertise" in shared && opts.bucket?.cluster
       ? browserClusterNode(shared as unknown as WorkerdCluster, {
@@ -666,6 +701,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
       : undefined,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
     ...(servicesBucket && { servicesBucket }),
+    ...(cache && { sharedServices: { cache } }),
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
