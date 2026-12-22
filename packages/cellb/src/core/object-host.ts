@@ -13,7 +13,7 @@ import type {
 import type { Attributes } from "../telemetry/otlp.js";
 import type { InvocationEvent, SpanContext, Telemetry } from "../telemetry/tracer.js";
 import { carryBodyLength } from "../ws/body-length.js";
-import { ignoreForSubrequests } from "../ws/request-signal.js";
+import { ignoreForSubrequests, markNeverAborts } from "../ws/request-signal.js";
 import { type RedirectPolicy, receivedRequest, WorkersResponse } from "../ws/workers-fetch.js";
 import type { AsyncRoot } from "./async-context.js";
 import { type CellSeed, type CellSeedState, IMPORT_TABLE, type SeedFn } from "./cell-seed.js";
@@ -75,6 +75,9 @@ export function closingWith(
     const merged = guardWorkerSignal(
       AbortSignal.any(keepOwn && before ? [before, closing] : [closing]),
     );
+    // Without the request's own (no `enable_request_signal`), workerd's incoming request holds a
+    // signal that never aborts, which a copy does not take (ws/request-signal.ts).
+    if (!keepOwn) markNeverAborts(merged);
     return ignore ? ignoreForSubrequests(merged) : merged;
   };
   let merged: AbortSignal | undefined;
@@ -93,6 +96,7 @@ export function closingWith(
     const r = new Request(req, { signal: merge(req.signal) });
     guardWorkerSignal(r.signal);
     if (ignore) ignoreForSubrequests(r.signal);
+    if (!keepOwn) markNeverAborts(r.signal);
     for (const k of ["cf", "headers"]) {
       const d = Object.getOwnPropertyDescriptor(req, k);
       if (d) Object.defineProperty(r, k, d);

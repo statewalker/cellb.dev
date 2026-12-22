@@ -858,6 +858,14 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["x-text", "x-latin1", "x-tokyo", "x-in"],
     judge: "workerd-serve",
   },
+  // Header names above U+007F, and the empty one, which workerd takes (statewalker/cellb.dev#531).
+  "headers-text-names": {
+    project: "headers-text",
+    steps: [{ path: "/wide-names" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`): CellB's Headers are built over the host's, which holds no such name (docs/gaps.md)",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {
@@ -915,6 +923,19 @@ export const scenarios: Record<string, Scenario> = {
   "cache-api-encoding": {
     project: "cache-api",
     steps: [{ path: "/encoding" }, { path: "/limits" }],
+    judge: "workerd-serve",
+  },
+  // A body's stream put as workerd's pump reads it: a string as its UTF-8, a value neither bytes
+  // nor text failing the put (statewalker/cellb.dev#589).
+  "cache-api-chunks": {
+    project: "cache-api",
+    steps: [{ path: "/chunks" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate is stored as its WTF-8 (statewalker/cellb.dev#568).
+  "cache-api-text-bytes": {
+    project: "cache-api",
+    steps: [{ path: "/text-bytes" }],
     judge: "workerd-serve",
   },
   // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
@@ -1006,13 +1027,17 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["content-encoding"],
     judge: "workerd-serve",
   },
-  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.
+  // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`
+  // (statewalker/cellb.dev#604): a Blob's, a File's, a slice's, one a body read, an empty one's.
   "fetcher-crossing-lengths": {
     project: "fetcher-crossing",
-    steps: [{ path: "/case/lengths?via=hop&body=blobStream" }],
+    steps: [
+      ...["blobStream", "fileStream", "sliceStream", "readBlobStream", "emptyBlobStream"].map(
+        (body) => ({ path: `/case/lengths?via=hop&body=${body}` }),
+      ),
+      { path: "/case/lengths?via=object&body=blobStream" },
+    ],
     judge: "workerd-serve",
-    knownGap:
-      "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   },
   // workerd's Request by the project's date and flags (statewalker/cellb.dev#274): the methods it
   // takes, its `cache` modes, its `cf`, and what a Fetcher sends for them (the headers a cache
@@ -1035,6 +1060,53 @@ export const scenarios: Record<string, Scenario> = {
       {
         project: `request-flags${variant}`,
         steps: [{ path: "/bodies" }],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A Request's and a Response's `cf`: the dictionary's type checks, the copy kept and the copies
+  // made of it; a Fetcher's answer has none (statewalker/cellb.dev#567).
+  "request-cf": {
+    project: "request-flags",
+    steps: [{ path: "/cf-kinds" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate, which workerd's Body holds as WTF-8 (the surrogate as its
+  // own three bytes), with a text's content type; copies, clones and a Fetcher keep the bytes
+  // (statewalker/cellb.dev#568).
+  "request-text-bytes": {
+    project: "request-flags",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
+  // The values of a body's stream as workerd takes them: read by the Body methods as bytes if they
+  // are buffers, refused otherwise; sent through a Fetcher and on the wire, a string as its UTF-8,
+  // a value neither bytes nor text failing the body (statewalker/cellb.dev#589).
+  "request-chunks": {
+    project: "request-flags",
+    steps: [
+      { path: "/chunks" },
+      ...["strings", "buffers"].map((k) => ({ path: `/chunks-answer?k=${k}` })),
+    ],
+    judge: "workerd-serve",
+  },
+  // A view of a SharedArrayBuffer as a body's value, read and sent as its bytes.
+  "request-chunks-shared": {
+    project: "request-flags",
+    steps: [{ path: "/chunks?kinds=shared" }, { path: "/chunks-answer?k=shared" }],
+    judge: "workerd-serve",
+    browserGap:
+      "the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer",
+  },
+  // A Request's `signal` is the one it was given, which copies and clones keep; an incoming
+  // request's too, by date (enable_request_signal, on from 2026-11-17), as workerd's Request holds
+  // it (statewalker/cellb.dev#610).
+  ...Object.fromEntries(
+    ["", "-2025"].map((variant) => [
+      `request-signals${variant}`,
+      {
+        project: `request-flags${variant}`,
+        steps: [{ path: "/signal" }],
         judge: "workerd-serve",
       } satisfies Scenario,
     ]),

@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**138 of 142** scenarios `workerd serve` records get the same answers from CellB.
+**147 of 151** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 52 | 49 | 47 | 2 | 3 |
+| Workers (stateless handlers) | 61 | 58 | 56 | 2 | 3 |
 
 ## By scenario
 
@@ -178,10 +178,13 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `error-serialization-workflows` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-workflows-enhanced` | alike | workerd serve |
 | Workers (stateless handlers) | `headers-text` | alike | workerd serve |
+| Workers (stateless handlers) | `headers-text-names` | differs: workerd's Headers take a name above U+007F, or an empty one (one of code points up to U+00FF held as one byte each, which iterating reads back as UTF-8: `é` as U+FFFD); CellB's are built over the host's, which refuse any name that is not a token (`TypeError: Invalid header name.`), and so do Node's HTTP server and fetch() (docs/gaps.md) | workerd serve |
 | Workers (stateless handlers) | `worker-api-texts` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-expiry` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-encoding` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-chunks` | alike | workerd serve |
+| Workers (stateless handlers) | `cache-api-text-bytes` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-gzip-empty` | alike | workerd serve |
 | Workers (stateless handlers) | `cache-api-brotli` | alike | workerd serve; Chromium: Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md) |
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
@@ -191,7 +194,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |
-| Workers (stateless handlers) | `fetcher-crossing-lengths` | differs: `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `fetcher-crossing-lengths` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-off` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-2025-09` | alike | workerd serve |
@@ -202,6 +205,12 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `request-bodies-off` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-bodies-early-on` | alike | workerd serve |
+| Workers (stateless handlers) | `request-cf` | alike | workerd serve |
+| Workers (stateless handlers) | `request-text-bytes` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks` | alike | workerd serve |
+| Workers (stateless handlers) | `request-chunks-shared` | alike | workerd serve; Chromium: the browser specs' pages are not cross-origin isolated, so they have no SharedArrayBuffer |
+| Workers (stateless handlers) | `request-signals` | alike | workerd serve |
+| Workers (stateless handlers) | `request-signals-2025` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `request-flags-trace` | differs: workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request | workerd serve |
 

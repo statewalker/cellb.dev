@@ -138,6 +138,8 @@ async function route(url, req, env) {
       );
     case "/blob":
       return new Response(new Blob(["blob\\n"]));
+    case "/blob-stream":
+      return new Response(new Blob(["bstream\\n"]).stream());
     case "/form":
       return new Response(new URLSearchParams("a=1&b=2"));
     case "/s404":
@@ -741,6 +743,8 @@ function cases(): Case[] {
       headOnly("content-length: 7", "content-type: application/json"),
     ),
     ...answerKinds("/blob", length(5, "blob\n"), headOnly("content-length: 5")),
+    // A Blob's stream knows its length, as workerd's (statewalker/cellb.dev#604).
+    ...answerKinds("/blob-stream", length(8, "bstream\n"), headOnly("content-length: 8")),
     ...answerKinds("/form", length(7, "a=1&b=2", form), headOnly("content-length: 7", form)),
     ...answerKinds(
       "/s404",

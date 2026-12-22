@@ -379,11 +379,16 @@ async function lengths(send, which) {
   const bodies = {
     blobStream: () => new Blob(["blob"]).stream(),
     responseBody: () => new Response("xyz").body,
+    // Every Blob's stream knows its length: a File's, a slice's, one a body read, an empty one's.
+    fileStream: () => new File(["file"], "f.txt").stream(),
+    sliceStream: () => new Blob(["abcdef"]).slice(1, 4).stream(),
+    readBlobStream: async () => (await new Response("read").blob()).stream(),
+    emptyBlobStream: () => new Blob([]).stream(),
   };
   const out = {};
   for (const [name, body] of Object.entries(bodies))
     if (!which || which === name)
-      out[name] = await settled(json(send("http://x/frame", { method: "POST", body: body() })));
+      out[name] = await settled(json(send("http://x/frame", { method: "POST", body: await body() })));
   return out;
 }
 

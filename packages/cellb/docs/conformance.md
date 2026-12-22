@@ -165,8 +165,8 @@ the hop limit, `Location`s, `url` and `redirected`, the `redirect` modes) and
 crosses a Fetcher is judged by `workerd serve` too: `fetcher-crossing` (the request's
 `AbortSignal` before and during the call, the reasons a waiting call rejects with, empty header
 values, a body's framing, credentials in a URL, `AbortSignal`'s own reasons),
-`fetcher-crossing-lengths` (`blob.stream()`'s length, pinned:
-[Gaps](gaps.md)) and `fetcher-encoded` (an answer made with `encodeBody: "manual"`, read decoded
+`fetcher-crossing-lengths` (the length of a Blob's stream:
+[cellb.dev#604](https://github.com/statewalker/cellb.dev/issues/604)) and `fetcher-encoded` (an answer made with `encodeBody: "manual"`, read decoded
 and sent on as it came: [cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574));
 by Miniflare, `fetcher-encoded-services` (the same through service bindings) and
 `fetcher-encoded-loader` (from a loaded Worker's isolate, pinned in Chromium: [Gaps](gaps.md)).

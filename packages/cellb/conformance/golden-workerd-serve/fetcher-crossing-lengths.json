@@ -16,6 +16,86 @@
           }
         }
       }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=fileStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "fileStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "4",
+            "te": null,
+            "length": 4
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=sliceStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "sliceStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "3",
+            "te": null,
+            "length": 3
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=readBlobStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "readBlobStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "4",
+            "te": null,
+            "length": 4
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=hop&body=emptyBlobStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "emptyBlobStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "0",
+            "te": null,
+            "length": 0
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /case/lengths?via=object&body=blobStream",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "blobStream": {
+          "ok": {
+            "method": "POST",
+            "nullBody": false,
+            "cl": "4",
+            "te": null,
+            "length": 4
+          }
+        }
+      }
     }
   ]
 }
