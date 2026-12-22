@@ -69,8 +69,8 @@ writes: see [Getting started](/getting-started/#load-a-project).
 
 ## Matches workerd
 
-`workerd serve` records answers for 142 scenarios, and CellB matches 138 of them. 4 scenarios are
-known differences, listed on [Known gaps](/compatibility/gaps/). All 161 recorded scenarios are
+`workerd serve` records answers for 156 scenarios, and CellB matches 152 of them. 4 scenarios are
+known differences, listed on [Known gaps](/compatibility/gaps/). All 175 recorded scenarios are
 replayed in Node on every pull request and in Chromium; the per-feature table, with a runnable page
 for each check, is on [Compatibility](/compatibility/).
 

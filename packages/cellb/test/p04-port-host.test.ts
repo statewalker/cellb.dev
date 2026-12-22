@@ -16,7 +16,7 @@ import {
   serveRuntime,
 } from "../src/index.js";
 import { nodeSqliteOpener } from "../src/node.js";
-import { worker } from "./fixtures.js";
+import { ticksStream, worker } from "./fixtures.js";
 
 const newRuntime = () =>
   createCellRuntime({
@@ -78,19 +78,38 @@ describe("P04b cells behind a MessagePort (webrun-rpc + webrun-http-streams)", (
 
   it("streams response bodies chunk by chunk (SSE from a Durable Object)", async () => {
     const { remote, close } = await setup();
-    const res = await remote.env.COUNTER.getByName("s").fetch("http://x/ticks");
-    expect(res.headers.get("content-type")).toBe("text/event-stream");
-    const t0 = Date.now();
-    const arrivals: number[] = [];
-    let text = "";
-    for await (const chunk of res.body as any) {
-      arrivals.push(Date.now() - t0);
-      text += new TextDecoder().decode(chunk);
+    // The producer holds its last event until this reader has the first (or 10 s have passed,
+    // so that a body buffered to its end still arrives, too late): chunk by chunk is an order of
+    // events, which no load can change, where their spacing in time is not.
+    let firstRead!: () => void;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    ticksStream.written = 0;
+    ticksStream.holdLast = Promise.race([
+      new Promise<void>((r) => (firstRead = r)),
+      new Promise((r) => (giveUp = setTimeout(r, 10_000))),
+    ]);
+    try {
+      const res = await remote.env.COUNTER.getByName("s").fetch("http://x/ticks");
+      expect(res.headers.get("content-type")).toBe("text/event-stream");
+      // As on a loaded machine: the reader falls behind the producer for a while.
+      const stall = Date.now() + 50;
+      while (Date.now() < stall);
+      // How many events the producer had written when each chunk arrived.
+      const writtenAtArrival: number[] = [];
+      let text = "";
+      for await (const chunk of res.body as any) {
+        writtenAtArrival.push(ticksStream.written);
+        text += new TextDecoder().decode(chunk);
+        firstRead();
+      }
+      expect(text).toBe("data: 0\n\ndata: 1\n\ndata: 2\n\n");
+      // the first event arrived before the producer wrote the last one: not buffered to the end
+      expect(writtenAtArrival[0]).toBeLessThan(3);
+    } finally {
+      clearTimeout(giveUp);
+      ticksStream.holdLast = undefined;
+      await close();
     }
-    expect(text).toBe("data: 0\n\ndata: 1\n\ndata: 2\n\n");
-    expect(arrivals.length).toBeGreaterThanOrEqual(3); // not buffered into one chunk
-    expect(arrivals.at(-1)! - arrivals[0]).toBeGreaterThanOrEqual(40);
-    await close();
   });
 
   it("the DO sees the original URL (scheme, host, query) and no control headers", async () => {

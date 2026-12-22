@@ -5,6 +5,7 @@
 import {
   clientDisconnected,
   ignoreForSubrequests,
+  markNeverAborts,
   type RequestSignalFlags,
 } from "../ws/request-signal.js";
 import { guardWorkerSignal } from "./dispatch-exceptions.js";
@@ -67,6 +68,9 @@ export function closingWith(
   const merge = (before: AbortSignal | undefined) => {
     const kept = keepOwn && before ? (called ? disconnectedBy(before) : before) : undefined;
     const merged = guardWorkerSignal(AbortSignal.any(kept ? [kept, closing] : [closing]));
+    // Without the request's own (no `enable_request_signal`), workerd's incoming request holds a
+    // signal that never aborts, which a copy does not take (ws/request-signal.ts).
+    if (!keepOwn) markNeverAborts(merged);
     return ignore ? ignoreForSubrequests(merged) : merged;
   };
   let merged: AbortSignal | undefined;
@@ -85,6 +89,7 @@ export function closingWith(
     const r = new Request(req, { signal: merge(req.signal) });
     guardWorkerSignal(r.signal);
     if (ignore) ignoreForSubrequests(r.signal);
+    if (!keepOwn) markNeverAborts(r.signal);
     for (const k of ["cf", "headers"]) {
       const d = Object.getOwnPropertyDescriptor(req, k);
       if (d) Object.defineProperty(r, k, d);

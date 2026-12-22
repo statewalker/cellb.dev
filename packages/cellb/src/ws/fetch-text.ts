@@ -71,6 +71,20 @@ const isWellFormed = (s: string): boolean =>
   (s as { isWellFormed?(): boolean }).isWellFormed?.() ??
   !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s);
 
+/**
+ * The bytes workerd's Body holds for `text` (jsg's `kj::String`: V8's UTF-8 without replacement),
+ * where they differ from the host's: a text with a lone surrogate, which workerd writes as its own
+ * three bytes (WTF-8: ED A0 80 for U+D800) and the host as U+FFFD. `undefined` for a well-formed
+ * text, whose UTF-8 is the host's too.
+ */
+export function wtf8Bytes(text: string): Uint8Array | undefined {
+  if (isWellFormed(text)) return undefined;
+  const bytes = generalizedUtf8(text);
+  const out = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = bytes.charCodeAt(i);
+  return out;
+}
+
 /** The UTF-8 of `text` as a byte string, one character per byte: how a host's Headers hold it. */
 export function utf8Bytes(text: string): string {
   if (!NON_ASCII.test(text)) return text;

@@ -91,4 +91,25 @@ describe("P07k a facet aborted and got again runs the new class over the same da
       await loaded.close();
     }
   }, 60_000);
+
+  // statewalker/cellb.dev#563: loaded code switches its facet between a class of the host's
+  // realm (it runs in the host) and its own (it runs in the isolate): the realm the facet ran in
+  // before lets its database go, so one host holds it, and after a delete either realm starts it
+  // on a new database
+  it("loaded code moving a facet between the host's class and its own: one database", async () => {
+    const data = mkdtempSync(join(tmpdir(), "facet-realms-"));
+    const loaded = await loadProject(join(__dirname, "fixtures/loaded-facet-realms"), { data });
+    const on = async (q: string) => (await loaded.fetch(new Request(`http://x/?on=${q}`))).json();
+    try {
+      expect(await on("host")).toEqual(["host"]);
+      expect(await on("own")).toEqual(["host", "own"]);
+      expect(await on("host")).toEqual(["host", "own", "host"]);
+      expect(await on("own")).toEqual(["host", "own", "host", "own"]);
+      expect(await on("drop")).toEqual([]);
+      expect(await on("host")).toEqual(["host"]);
+      expect(await on("own")).toEqual(["host", "own"]);
+    } finally {
+      await loaded.close();
+    }
+  }, 60_000);
 });

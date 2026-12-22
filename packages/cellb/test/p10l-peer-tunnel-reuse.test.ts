@@ -8,11 +8,19 @@ import { celldPeers, nodeSqliteOpener, startCelldPeerServer } from "../src/node.
 // halved a cellb cluster's throughput when its nodes routed to each other (bench/cluster-bench.mjs,
 // statewalker/cellb.dev#208). Both sides: cellb's client reuses tunnels, and its server keeps
 // them open for celld's.
+
+/**
+ * The test's hold on Counter.twoStep, between its two writes: told when the first is done, the
+ * event waits for `secondStep` before the second.
+ */
+const twoStepGate: { firstDone?: () => void; secondStep?: Promise<unknown> } = {};
+
 class Counter extends DurableObject {
-  /** Writes, waits, writes again: still running when its node closes, it fails half done. */
-  async twoStep(ms: number) {
+  /** Writes, waits until told, writes again: still running when its node closes, it fails half done. */
+  async twoStep() {
     this.inc();
-    await new Promise((r) => setTimeout(r, ms));
+    twoStepGate.firstDone?.();
+    await twoStepGate.secondStep;
     return this.inc();
   }
   async slow(ms: number) {
@@ -142,15 +150,25 @@ describe("P10l peer tunnels are reused", () => {
     await bucket_owner3.advertise(peer.addr);
     const cellKey = `Counter/${(owner.env.C as any).idFromName("z").toString()}`;
     const ep = (await celldPeers({ store, node: "caller3" }).endpoint("owner3", cellKey, "z"))!;
+    // The event writes once, then waits until its owner has closed: half done whatever the
+    // machine's load does to timers (a 100 ms wait for a 400 ms step was not, when both timers
+    // fired late together: the step then finished within the close's grace period).
+    const halfDone = new Promise<void>((r) => (twoStepGate.firstDone = r));
+    let ownerClosed!: () => void;
+    twoStepGate.secondStep = new Promise<void>((r) => (ownerClosed = r));
     try {
-      const running = ep.call("twoStep", [400]).catch((e: any) => e);
-      await new Promise((r) => setTimeout(r, 100));
+      const running = ep.call("twoStep", []).catch((e: any) => e);
+      const early = running.then((r) => `twoStep ended before it was half done: ${r}`);
+      expect(await Promise.race([halfDone.then(() => "half done"), early])).toBe("half done");
       await owner.close(); // the event is half done when its database closes
+      ownerClosed();
       const err = (await running) as Error;
       expect(err).toBeInstanceOf(Error);
       expect(err).not.toBeInstanceOf(CellOwnedElsewhereError);
       expect(String(err.message)).not.toMatch(/owned by another node/);
     } finally {
+      ownerClosed();
+      twoStepGate.firstDone = twoStepGate.secondStep = undefined;
       await peer.close();
       await owner.close();
     }

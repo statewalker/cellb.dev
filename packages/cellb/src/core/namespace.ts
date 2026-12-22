@@ -12,10 +12,11 @@ import {
   hostRequest,
   type RedirectPolicy,
 } from "../ws/workers-fetch.js";
-import { cross, crossedError, getStubPrototype, rpcCall, STUB } from "./handles.js";
+import { cross, crossedError, Fetcher, rpcCall, SERVICE_STUB, STUB } from "./handles.js";
 import { type DurableObjectId, idFromName, newUniqueId, validateId } from "./id.js";
 import { BrokenObjectError, type ObjectHost } from "./object-host.js";
 import { setRunInObject } from "./persistent-stub.js";
+import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
 import { runAsObject } from "./storage.js";
 
@@ -32,42 +33,63 @@ export interface ObjectEndpoint {
 /**
  * An in-process object. `ready` (for a cell not open yet): a promise its first events await
  * before the host opens the cell's database (its store is making room), or undefined.
+ *
+ * The factory is one stub's: as workerd binds a stub to the instance its first call reaches, the
+ * stub keeps that instance, and once the instance was reset (`ObjectHost.reset`) every call
+ * through the stub fails as the reset did (never `remote`); only a new stub reaches the object's
+ * next instance. An instance closed for another reason (the runtime's, an open that failed) is
+ * replaced by the next one as before.
  */
 export function localEndpoint(
   host: () => ObjectHost,
   ready?: () => Promise<void> | undefined,
   enhancedErrors = false,
 ): () => ObjectEndpoint {
+  let bound: ObjectHost | undefined;
+  const reach = (): Reached => {
+    if (bound?.reset) return { h: bound, broken: true };
+    bound = host();
+    return { h: bound, broken: false };
+  };
   return () => {
     const wait = ready?.();
-    if (!wait) return endpointOf(host());
+    if (!wait) return endpointOf(reach());
     return {
       ready: wait,
       get local() {
-        return host();
+        return reach().h;
       },
       fetch: async (req) => {
         await wait;
-        return endpointOf(host()).fetch(req);
+        return endpointOf(reach()).fetch(req);
       },
       call: async (method, args) => {
         // the arguments as they are now, as for an open cell
         const copied = cross(args, undefined, undefined, enhancedErrors);
         await wait;
-        return deliverCall(host(), method, copied);
+        return deliverCall(reach(), method, copied);
       },
     };
   };
 }
 
-function endpointOf(h: ObjectHost): ObjectEndpoint {
+/** The instance a stub's call goes to, and whether the stub is broken already (localEndpoint). */
+interface Reached {
+  h: ObjectHost;
+  broken: boolean;
+}
+
+function endpointOf(reached: Reached): ObjectEndpoint {
+  const { h } = reached;
   return {
     local: h,
     fetch: (req) => {
       // The caller's span, before the event starts in the object's own async context.
       const parent = currentSpanContext();
-      return byCodeError(
-        h,
+      return resetError(
+        reached,
+        // workerd marks it `remote` when the fetch reached the object: not a broken stub's
+        !reached.broken,
         h.deliver(async (obj) => {
           if (typeof obj.fetch !== "function")
             throw failedIn(h, new Error("Handler does not export a fetch() function."));
@@ -99,14 +121,16 @@ function endpointOf(h: ObjectHost): ObjectEndpoint {
       );
     },
     call: async (method, args) =>
-      deliverCall(h, method, cross(args, undefined, undefined, h.enhancedErrors)),
+      deliverCall(reached, method, cross(args, undefined, undefined, h.enhancedErrors)),
   };
 }
 
-async function deliverCall(h: ObjectHost, method: string, copied: unknown[]): Promise<unknown> {
+async function deliverCall(reached: Reached, method: string, copied: unknown[]): Promise<unknown> {
+  const { h } = reached;
   const parent = currentSpanContext();
-  const r = await byCodeError(
-    h,
+  const r = await resetError(
+    reached,
+    false,
     h.deliver((obj) => {
       const m = obj[method];
       if (typeof m !== "function")
@@ -147,13 +171,16 @@ function failedIn(h: ObjectHost, e: unknown): unknown {
 }
 
 /**
- * An object its own code broke (its blockConcurrencyWhile() callback threw) fails its callers
- * with that error, as workerd's reset object does. workerd names no `durableObjectId` for a
- * broken input gate (jsg's `maybeAddDurableObjectId`).
+ * An object its own code reset (its blockConcurrencyWhile() callback or its constructor threw,
+ * it called ctx.abort()) fails its callers with what broke it, as workerd's does: in the object's
+ * mode, marked `durableObjectReset` (and `remote` for a fetch() that reached the object), with no
+ * `durableObjectId` (jsg's `maybeAddDurableObjectId` adds none to a `broken.` exception). Every
+ * event in flight or queued fails so, and so do later calls through a stub that reached it.
  */
-function byCodeError<T>(h: ObjectHost, p: Promise<T>): Promise<T> {
+function resetError<T>(reached: Reached, remote: boolean, p: Promise<T>): Promise<T> {
   return p.catch((e) => {
-    throw e instanceof BrokenObjectError && e.byCode ? crossedError(e.cause, h.enhancedErrors) : e;
+    if (!(e instanceof BrokenObjectError && e.byCode)) throw e;
+    throw crossedError(e.cause, reached.h.enhancedErrors, { remote, durableObjectReset: true });
   });
 }
 
@@ -275,6 +302,22 @@ export class DurableObjectNamespace {
     return createStub(id, this.#endpoint(id), this.#redirects);
   }
 }
+// Worker code reads it as workerd's `DurableObjectNamespace` (api/actor.h).
+resourceType(DurableObjectNamespace, "DurableObjectNamespace");
+
+/**
+ * workerd's `DurableObject` stub type (api/actor.h, not `cloudflare:workers`' base class): not
+ * constructible, a `Fetcher` (`ServiceStub`) below. A stub inherits from its prototype.
+ */
+const DurableObjectStubType = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  DurableObject: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { prototype: object };
+Object.setPrototypeOf(DurableObjectStubType.prototype, Fetcher.prototype);
+resourceType(DurableObjectStubType, "DurableObject");
+Object.defineProperty(DurableObjectStubType.prototype, SERVICE_STUB, { value: true });
 
 /** A stub of one Durable Object: `fetch` and its RPC methods, as `namespace.get(id)` returns it. */
 export type DurableObjectStub = {
@@ -310,9 +353,11 @@ function createStub(
   endpoint: () => ObjectEndpoint,
   redirects?: RedirectPolicy,
 ): DurableObjectStub {
-  const target = { id, name: id.name };
-  // Only id and name are own enumerable keys, as in workerd and celld: Object.keys(stub) is
-  // [id, name], and two stubs of one object are deep-equal.
+  // A `DurableObject` of workerd's: only name and id are own enumerable keys, read-only, as
+  // workerd's (Object.keys(stub) is [name, id]), and two stubs of one object are deep-equal.
+  const target = Object.create(DurableObjectStubType.prototype) as Record<PropertyKey, unknown>;
+  Object.defineProperty(target, "name", { value: id.name, enumerable: true, configurable: true });
+  Object.defineProperty(target, "id", { value: id, enumerable: true, configurable: true });
   Object.defineProperty(target, kEndpoint, { value: endpoint });
   Object.defineProperty(target, STUB, { value: true });
   // Its `fetch` under the flags of the code that calls it (`redirects`, its holder's, or loaded
@@ -341,9 +386,8 @@ function createStub(
   };
   Object.defineProperty(target, FETCH_UNDER, { value: fetchUnder });
   Object.defineProperty(target, "fetch", { value: fetchUnder(redirects) });
+  // Its prototype is the target's: a `ServiceStub`, by which capnweb passes it on.
   const stub = new Proxy(target, {
-    // workerd's RpcStub.prototype, by which capnweb passes the stub on (core/handles.ts).
-    getPrototypeOf: () => getStubPrototype(),
     get(t, prop, recv) {
       if (prop in t) return Reflect.get(t, prop, recv);
       if (prop === "then" || typeof prop === "symbol") return undefined;

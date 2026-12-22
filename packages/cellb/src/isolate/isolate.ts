@@ -84,6 +84,10 @@ export function serveIsolate(
       const { hosted, key } = hostedOf(parentKey);
       return hosted.delete(key, name);
     },
+    close(parentKey, name) {
+      const { hosted, key } = hostedOf(parentKey);
+      return hosted.close(key, name);
+    },
   };
   // The format of the root the facets were first attached under: their tables and the segments
   // of their own facets follow it.

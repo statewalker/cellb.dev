@@ -1,16 +1,25 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { resourceType } from "./resource-type.js";
 
 /** 64-hex-char object id. idFromName is SYNCHRONOUS (as on CF), hence noble instead of crypto.subtle. */
 export class DurableObjectId {
   readonly #hex: string;
-  readonly name?: string;
+  /** None: cellb has no jurisdictions (namespace.ts refuses them). */
+  declare readonly jurisdiction?: string;
+  declare readonly name?: string;
   constructor(hex: string, name?: string) {
     if (!/^[0-9a-f]{64}$/.test(hex))
       throw new TypeError("Invalid Durable Object ID: must be 64 hex digits");
     this.#hex = hex;
-    if (name !== undefined) this.name = name;
+    // Own, enumerable and read-only, `jurisdiction` first, as workerd's (api/actor.h).
+    Object.defineProperty(this, "jurisdiction", {
+      value: undefined,
+      enumerable: true,
+      configurable: true,
+    });
+    Object.defineProperty(this, "name", { value: name, enumerable: true, configurable: true });
   }
   toString(): string {
     return this.#hex;
@@ -19,6 +28,8 @@ export class DurableObjectId {
     return other.toString() === this.#hex;
   }
 }
+// Worker code reads it as workerd's `DurableObjectId` (api/actor.h).
+resourceType(DurableObjectId, "DurableObjectId");
 
 /**
  * Ids as celld derives them (engine_api.rs), so one name reaches the same object id on

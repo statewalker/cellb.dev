@@ -1,0 +1,40 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /levels",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "levels"
+    },
+    {
+      "request": "GET /lines",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "lines"
+    },
+    {
+      "request": "GET /object",
+      "status": 200,
+      "contentType": "text/plain;charset=UTF-8",
+      "body": "desk"
+    }
+  ],
+  "logs": [
+    "  desk: 'a desk',",
+    "  drawers: [ 1, 2, 3 ],",
+    "  note: 'a note long enough to print the object over several lines'",
+    "debug line",
+    "error line 2 of two",
+    "first line",
+    "info line",
+    "log line",
+    "second line",
+    "the object errs",
+    "the object logs",
+    "the object warns { id: 'desk' }",
+    "warn line 1 true",
+    "{",
+    "}"
+  ]
+}

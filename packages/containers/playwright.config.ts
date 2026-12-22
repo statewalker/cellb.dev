@@ -11,7 +11,6 @@ const proxy = process.env.HTTPS_PROXY
 export default defineConfig({
   testDir: "e2e-browser",
   timeout: 180_000,
-  globalSetup: "./e2e-browser/global-setup.ts",
   use: { baseURL: `http://localhost:${port}` },
   projects: [
     {
@@ -24,7 +23,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `vite --config e2e-browser/vite.config.ts --port ${port} --strictPort`,
+      // The built projects first: Vite lists its public directory when it starts and learns of
+      // later files from its watcher, which can lose one rewritten under it (reported changed,
+      // then removed 100 ms later), and Vite then answers its index.html for that file.
+      command: `node e2e-browser/build-projects.ts && vite --config e2e-browser/vite.config.ts --port ${port} --strictPort`,
       url: `http://localhost:${port}/`,
       reuseExistingServer: false,
     },

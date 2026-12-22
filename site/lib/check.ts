@@ -29,6 +29,10 @@ const EXPECTED: Record<string, { console?: RegExp[]; pageError?: RegExp[] }> = {
     console: [/aborted its isolate/, /^Uncaught Error: self-destruct/],
     pageError: [/^self-destruct$/],
   },
+  // console-levels writes at each level on purpose, its errors among them (statewalker/cellb.dev#537).
+  "console-levels": {
+    console: [/^error line %d of %s 2 two$/, /^\{desk: a desk, drawers: /, /^the object errs$/],
+  },
   "wd-worker-loader-gaps": {
     console: [/aborted its isolate/, /^Exception loading sqlite3 module/],
     pageError: [/^self-destruct$/],

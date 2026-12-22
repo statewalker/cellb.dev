@@ -1,0 +1,128 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /wide-names",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "latin1": {
+          "construct": {
+            "ok": [[[98], "w"], [[65533], "v"]]
+          },
+          "found": {
+            "ok": ["v", true]
+          },
+          "append": {
+            "ok": [[[122], "1"], [[65533], "v, v2"]]
+          },
+          "set": {
+            "ok": [[[65533], "v2"]]
+          },
+          "deleted": {
+            "ok": []
+          },
+          "get": {
+            "ok": null
+          },
+          "response": {
+            "ok": [
+              [
+                [99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101],
+                "text/plain;charset=UTF-8"
+              ],
+              [[65533], "v"]
+            ]
+          }
+        },
+        "mixed": {
+          "construct": {
+            "ok": [[[97, 65533], "v"], [[98], "w"]]
+          },
+          "found": {
+            "ok": ["v", true]
+          },
+          "append": {
+            "ok": [[[97, 65533], "v, v2"], [[122], "1"]]
+          },
+          "set": {
+            "ok": [[[97, 65533], "v2"]]
+          },
+          "deleted": {
+            "ok": []
+          },
+          "get": {
+            "ok": null
+          },
+          "response": {
+            "ok": [
+              [[97, 65533], "v"],
+              [
+                [99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101],
+                "text/plain;charset=UTF-8"
+              ]
+            ]
+          }
+        },
+        "wide": {
+          "construct": {
+            "ok": [[[98], "w"], [[8364], "v"]]
+          },
+          "found": {
+            "ok": ["v", true]
+          },
+          "append": {
+            "ok": [[[122], "1"], [[8364], "v, v2"]]
+          },
+          "set": {
+            "ok": [[[8364], "v2"]]
+          },
+          "deleted": {
+            "ok": []
+          },
+          "get": {
+            "ok": null
+          },
+          "response": {
+            "ok": [
+              [
+                [99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101],
+                "text/plain;charset=UTF-8"
+              ],
+              [[8364], "v"]
+            ]
+          }
+        },
+        "empty": {
+          "construct": {
+            "ok": [[[], "v"], [[98], "w"]]
+          },
+          "found": {
+            "ok": ["v", true]
+          },
+          "append": {
+            "ok": [[[], "v, v2"], [[122], "1"]]
+          },
+          "set": {
+            "ok": [[[], "v2"]]
+          },
+          "deleted": {
+            "ok": []
+          },
+          "get": {
+            "ok": null
+          },
+          "response": {
+            "ok": [
+              [[], "v"],
+              [
+                [99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101],
+                "text/plain;charset=UTF-8"
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

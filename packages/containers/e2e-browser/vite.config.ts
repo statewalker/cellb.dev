@@ -28,6 +28,7 @@ export default defineConfig({
     // off nothing reloads, and a worker that already imported the old chunks fails its next
     // import (504 Outdated Optimize Dep) and never answers: the first test to start a CellB
     // project on a cold cache hung (capabilities.spec.ts, "a Durable Object starts its container").
+    // test/e2e-dependencies.test.ts fails when one is missing.
     include: [
       ...[
         "assert",
@@ -38,6 +39,7 @@ export default defineConfig({
         "acorn",
         "capnp-es",
         "@noble/hashes/hmac.js",
+        "@noble/hashes/legacy.js",
         "@noble/hashes/sha2.js",
         "@noble/hashes/utils.js",
         "@statewalker/webrun-files-browser",

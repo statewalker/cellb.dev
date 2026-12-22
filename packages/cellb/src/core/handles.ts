@@ -15,8 +15,15 @@ import {
   isWorkerEntrypoint,
   isWorkflowEntrypoint,
 } from "./durable-object.js";
-import { isDomException, isNativeError, rpcError, thrownAcrossRpc } from "./error-serialization.js";
+import {
+  isDomException,
+  isNativeError,
+  rpcError,
+  type ThrownAcrossRpcOptions,
+  thrownAcrossRpc,
+} from "./error-serialization.js";
 import type { StorageFormat } from "./object-tables.js";
+import { resourceType } from "./resource-type.js";
 import type { DurableObjectState } from "./state.js";
 
 export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
@@ -77,6 +84,11 @@ export interface HostedFacets {
   fetch(parentKey: string, name: string, cls: ClassHandle, req: Request): Promise<Response>;
   abort(parentKey: string, name: string, reason?: unknown): Promise<void>;
   delete(parentKey: string, name: string): Promise<void>;
+  /**
+   * The facet's next class runs in the caller's realm: its instance here goes and its database
+   * closes (after an abort's settling), so the caller's realm opens it alone.
+   */
+  close(parentKey: string, name: string): Promise<void>;
 }
 
 /** A Durable Object class that runs in an isolate: its instances and storage live there. */
@@ -275,8 +287,30 @@ export type Pipe = (path: string[], args: unknown[]) => unknown;
 export const RPC_PROMISE = Symbol.for("cellb.rpc-promise");
 /** Carried by a stub's method property (workerd's `instanceof RpcProperty`). */
 export const RPC_PROPERTY = Symbol.for("cellb.rpc-property");
-/** Answered `true` by a service binding's stub (workerd's `instanceof ServiceStub`). */
+/**
+ * Answered `true` by a service binding's stub and a Durable Object's (workerd's `instanceof
+ * ServiceStub`: both are `Fetcher`s).
+ */
 export const SERVICE_STUB = Symbol.for("cellb.service-stub");
+
+/**
+ * workerd's `Fetcher` (api/http.h), `ServiceStub` of `cloudflare:workers`: not constructible, and
+ * `instanceof` answers for what is one of cellb's (`SERVICE_STUB`). A Durable Object's stub
+ * inherits from its prototype (core/namespace.ts), as workerd's `DurableObject` stub type does.
+ */
+export const Fetcher = Object.values({
+  // biome-ignore lint/complexity/useArrowFunction: a constructor, which `new` must reach
+  Fetcher: function (): never {
+    throw new TypeError("Illegal constructor");
+  },
+})[0] as unknown as { new (): never; prototype: object };
+resourceType(Fetcher, "Fetcher");
+Object.defineProperty(Fetcher, Symbol.hasInstance, {
+  value: (v: unknown): boolean =>
+    v != null &&
+    (typeof v === "object" || typeof v === "function") &&
+    (v as Record<symbol, unknown>)[SERVICE_STUB] === true,
+});
 
 /**
  * workerd's RpcPromise: what a call on a stub returns. It is awaited as a promise, and used
@@ -394,7 +428,7 @@ function inRealm(v: object, enhanced = false, receiver = enhanced): unknown {
 export function crossedError(
   e: unknown,
   enhanced = false,
-  extra?: { durableObjectId?: string; inEveryMode?: boolean },
+  extra?: ThrownAcrossRpcOptions,
 ): unknown {
   return thrownAcrossRpc(e, enhanced, (x) => cross(x, undefined, undefined, enhanced), extra);
 }

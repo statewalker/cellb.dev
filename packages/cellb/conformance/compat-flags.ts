@@ -463,7 +463,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   set_tostring_tag: differsAs(
     "enabled",
-    "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
+    "CellB: API objects have their `Symbol.toStringTag` (`[object Headers]`; the host's, Node's and Chromium's), and so do the bindings (`[object KvNamespace]`, `[object DurableObject]`; src/core/resource-type.ts), but for `Cloudflare`, which follows the flag (src/core/workerd-extensions.ts, `cloudflareGlobal`). workerd without the flag: `[object Object]`.",
   ),
   upper_case_all_http_methods: honoured(
     ["src/project/compat-flags.ts#requestPolicyOf", "src/ws/workers-fetch.ts#methodValue"],
@@ -548,7 +548,7 @@ export const STATUS: Record<string, FlagStatus> = {
       "src/peer/workerd-http.ts#withClientSignal",
       "src/ws/request-signal.ts#disconnectsWith",
     ],
-    "By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the ServiceWorker's transport gives up on the page's request. As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of.",
+    "By date (on from 2026-11-17) and flags (`disable_request_signal`): an incoming request's `signal` aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done: on `cellb serve`, when the connection is reset (a FIN is a half-close, as workerd's server reads it); in the browser host, when the page gives up on an answer the Worker streams (Chromium tells a ServiceWorker nothing of a request the page gives up on before its answer starts, so a handler still working on one is not told: docs/gaps.md). As on workerd, the handler is done once it threw, or answered with no body, bytes or another server's body, and not while the Worker streams its body itself. Without the flag it does not abort so. Either way it also aborts when CellB's runtime closes, which workerd has no counterpart of.",
   ),
   connect_pass_through: notApplicable("Outbound Workers (`globalOutbound`) are not in CellB."),
   nonclass_entrypoint_reuses_ctx_across_invocations: differsAs(

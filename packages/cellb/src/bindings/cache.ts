@@ -22,6 +22,7 @@
  * service (a Worker Loader's) gets workerd's `No Cache was configured`.
  */
 
+import { isWorkerStream, sentBody } from "../ws/body-chunks.js";
 import { bodyCodingOf, bytesOf, decodedOnRead, encoded } from "../ws/body-codings.js";
 import { bodyLength, noteBodyLength, noteProxiedBody, WHOLE } from "../ws/body-length.js";
 import {
@@ -338,7 +339,11 @@ function put(
         "Body has already been used. It can only be used once. Use tee() first if you need to read it twice.",
       );
     if (res.body?.locked) throw new TypeError("The ReadableStream has been locked to a reader.");
-    body = res.body?.getReader();
+    // A stream Worker code gave, as workerd's pump reads it: a string as its UTF-8, a value that
+    // is no bytes nor text failing the put (ws/body-chunks.ts).
+    body = (
+      isWorkerStream(res.body) ? sentBody(res.body as ReadableStream, "error") : res.body
+    )?.getReader();
     first = body?.read();
     first?.catch(() => {});
   } catch (e) {

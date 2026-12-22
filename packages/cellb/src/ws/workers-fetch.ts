@@ -9,6 +9,7 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
+import { handedOn, isWorkerStream, markWorkerStream, sentBody } from "./body-chunks.js";
 import { bodyCodingOf, decodedOnRead, encodedSourceOf, encodedStream } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import {
@@ -36,8 +37,16 @@ import {
   utf8Bytes,
   utf8Text,
   WorkersHeaders,
+  wtf8Bytes,
 } from "./fetch-text.js";
-import { ignoreForSubrequests, signalFor, takesIgnoredSignal } from "./request-signal.js";
+import {
+  ignoredForSubrequests,
+  ignoreForSubrequests,
+  markNeverAborts,
+  neverAborts,
+  signalFor,
+  takesIgnoredSignal,
+} from "./request-signal.js";
 import { CellsResponse, type CfWebSocket } from "./server.js";
 import { CellsRequest } from "./upgrade.js";
 import { followsSignal, tunneledAbort } from "./workers-abort.js";
@@ -240,6 +249,24 @@ const cfOf = (req: Request): object | undefined => {
 
 /** A JSON copy of `value` (workerd's `jsonClone`), as a new object Worker code may change. */
 const jsonCopy = (value: object): object => JSON.parse(JSON.stringify(value)) as object;
+
+/**
+ * A dictionary's `cf` as workerd reads it (`jsg::V8Ref<v8::Object>`): any object, an Array or a
+ * function too (whose JSON copy then fails), else a TypeError naming the dictionary (`dict`).
+ */
+function cfMember(value: unknown, dict: string): object | undefined {
+  if (value === undefined) return undefined;
+  if ((typeof value === "object" && value !== null) || typeof value === "function") return value;
+  throw new TypeError(
+    `Incorrect type for the 'cf' field on '${dict}': the provided value is not of type 'Object'.`,
+  );
+}
+
+/**
+ * The `cf` of responses Worker code made with one (workerd's `Response::getCf`): a JSON copy of
+ * their init's, or of the response they were made from. A Fetcher's answer has none.
+ */
+const responseCfs = new WeakMap<Response, object>();
 
 /** `value` and everything it holds frozen (workerd freezes the `cf` it parses for a request). */
 function deepFreeze<T>(value: T): T {
@@ -464,22 +491,73 @@ function iterableStream(iterator: Iterator<unknown> | AsyncIterator<unknown>): R
 }
 
 /**
+ * Bodies made of a text with a lone surrogate (`textBody`): the bytes workerd writes for it, which
+ * a body of text has the content type of (`text/plain;charset=UTF-8`, `withTextType`).
+ */
+const wtf8Texts = new WeakSet<Uint8Array>();
+
+/**
+ * A text body as workerd's Body holds it (jsg's `kj::String`): the text itself, for the host,
+ * unless it holds a lone surrogate, which workerd writes as WTF-8 (`61 ed a0 80 62` for
+ * "a\ud800b") and the host as U+FFFD: then those bytes (statewalker/cellb.dev#568).
+ */
+function textBody(text: string): string | Uint8Array {
+  const bytes = wtf8Bytes(text);
+  if (!bytes) return text;
+  wtf8Texts.add(bytes);
+  return bytes;
+}
+
+/**
+ * The content type of a body of text (`text/plain;charset=UTF-8`) added to `headers` (a host's,
+ * which the body's request or response holds) unless they hold one, as the host adds it for a
+ * text: for a body `bodyValue` made of a text's bytes (`wtf8Texts`).
+ */
+function typedAsText(body: unknown, headers: Headers): void {
+  if (!(body instanceof Uint8Array) || !wtf8Texts.has(body)) return;
+  if (!hostHas.call(headers, "content-type"))
+    hostSet.call(headers, "content-type", "text/plain;charset=UTF-8");
+}
+
+/**
+ * `init` (a host's, of a text body made of its bytes: `text`) as the host's fetch takes it, with
+ * the text's content type in the headers it sends (`typedAsText`): its own, else those of the
+ * request it copies (`from`), as the host's Request takes them.
+ */
+function textTypedInit(
+  init: RequestInit | undefined,
+  text: Uint8Array | undefined,
+  from: Request | undefined,
+): RequestInit | undefined {
+  if (!text || !init) return init;
+  const given = init.headers ?? from?.headers;
+  const headers = given instanceof HostHeaders ? copyHostHeaders(given) : new HostHeaders(given);
+  typedAsText(text, headers);
+  return { ...init, headers };
+}
+
+/**
  * A body as workerd's Request and Response read it under the project's flags (`policy`), for the
  * host: under `fetch_iterable_type_support` an iterable or async iterable is a stream of its
  * values (`bodyIterator`, `iterableStream`); an object the host would read as an async iterable
- * (Node does) and workerd does not is its text. Anything else is the host's to read as workerd
- * reads it: a string, a buffer, a stream, a Blob, FormData or URLSearchParams as it is, another
- * value as its text (Arrays included, without the flag).
+ * (Node does) and workerd does not is its text. A text is the host's as it is, unless workerd's
+ * bytes for it differ (`textBody`). Anything else is the host's to read as workerd reads it: a
+ * buffer, a stream, a Blob, FormData or URLSearchParams as it is, another value as its text
+ * (Arrays included, without the flag).
  */
 export function bodyValue(body: unknown, policy: RedirectPolicy = {}): unknown {
+  if (typeof body === "string") return textBody(body);
   if (body === null || (typeof body !== "object" && typeof body !== "function")) return body;
-  if (hostBody(body) || isStringObject(body)) return body;
+  // A stream's values are Worker code's, which workerd reads as it reads them (body-chunks.ts).
+  if (hostBody(body)) return body instanceof ReadableStream ? markWorkerStream(body) : body;
+  // Its text, read once here as the host would read it (ToString).
+  if (isStringObject(body)) return textBody(String(body));
   const asyncMethod = (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
   if (policy.iterableBodies !== false) {
     const iterator = bodyIterator(body, asyncMethod, policy.iterableOverride !== false);
-    if (iterator) return iterableStream(iterator);
+    if (iterator) return markWorkerStream(iterableStream(iterator));
   }
-  return asyncMethod === undefined || asyncMethod === null ? body : String(body);
+  return textBody(String(body));
 }
 
 /** A RequestInit read as workerd's Request reads it. */
@@ -490,6 +568,8 @@ interface CheckedInit {
   cache?: RequestCache;
   /** Its `cf`, as given. */
   cf?: object;
+  /** The bytes of its text body, which the host takes without a text's content type (`textBody`). */
+  text?: Uint8Array;
   /** Its `encodeResponseBody`, checked (workerd's `responseBodyEncoding`). */
   encodeResponseBody?: "automatic" | "manual";
 }
@@ -533,10 +613,13 @@ export function hostRequestInit(
   const body = givenBody === undefined ? undefined : (bodyValue(givenBody, policy) as BodyInit);
   const duplex =
     body instanceof ReadableStream && (init as { duplex?: unknown }).duplex === undefined;
+  // Its type checked as the dictionary is read, before `validate()` checks its `cache`.
+  const cf = cfMember(
+    request ? undefined : (init as { cf?: unknown }).cf,
+    "RequestInitializerDict",
+  );
   const givenCache = request ? undefined : init.cache;
   const cache = givenCache === undefined ? undefined : cacheValue(givenCache, policy);
-  const givenCf = request ? undefined : (init as { cf?: unknown }).cf;
-  const cf = givenCf !== null && typeof givenCf === "object" ? givenCf : undefined;
   checkCf(cf, givenCache !== undefined);
   const givenEncoding = request
     ? undefined
@@ -556,10 +639,12 @@ export function hostRequestInit(
     : given === undefined
       ? undefined
       : redirectValue(given, policy.redirectError === true);
+  const text = body instanceof Uint8Array && wtf8Texts.has(body) ? body : undefined;
   const checked = {
     ...(cache && { cache }),
     ...(cf && { cf }),
     ...(encodeResponseBody && { encodeResponseBody }),
+    ...(text && { text }),
   };
   // The host reads a Request's members through its getters: `redirect` gives Worker code's mode,
   // `cache` workerd's.
@@ -726,6 +811,41 @@ function withSignal(
 }
 
 /**
+ * The signal workerd's Request holds (its `signal`, or its `thisSignal`) where it is not the host
+ * Request's own: the one its init gave, or the one it took from the request it copies.
+ */
+const heldSignals = new WeakMap<Request, AbortSignal>();
+
+/**
+ * The signal workerd's `Request::getSignal()` gives for `req`, which a copy, a clone and a request
+ * given `req` as its init take: the one it holds, or an incoming request's own (ws/request-signal.ts),
+ * unless that is one that never aborts (`thisSignal`), which none of them takes.
+ */
+function realSignalOf(req: Request): AbortSignal | undefined {
+  const held =
+    heldSignals.get(req) ??
+    (Object.getOwnPropertyDescriptor(req, "signal") ? req.signal : undefined);
+  return held && !neverAborts(held) ? held : undefined;
+}
+
+/**
+ * The signal a request made from `input` and `init` holds, as workerd's Request constructor takes
+ * it: the init's, `null` dropping the input's; a Request given as the init replaces it with its
+ * own `getSignal()`; else the input's `getSignal()`. None: the request's own, which never aborts.
+ */
+function heldSignalOf(
+  input: RequestInfo | URL,
+  init: RequestInit | null | undefined,
+): AbortSignal | undefined {
+  if (init !== null && typeof init === "object") {
+    if (init instanceof HostRequest) return realSignalOf(init);
+    const given = init.signal;
+    if (given !== undefined) return given ?? undefined;
+  }
+  return input instanceof HostRequest ? realSignalOf(input) : undefined;
+}
+
+/**
  * The request Worker code sends with a stub's `fetch(input, init)` (a Durable Object's, a
  * service's) or its global `fetch()`: workerd's Request of the project's class (`Self`), read by
  * its flags, without a signal a subrequest does not take (ws/request-signal.ts), as workerd's
@@ -766,7 +886,19 @@ export class WorkersRequest extends CellsRequest {
     // Copied before the host takes the input's body: a failed copy leaves the input usable.
     const cfCopy = cf && jsonCopy(cf);
     const credentialed = credentialedUrl(input);
-    const sentInit = withSignal(checked.host, signalFor(input, checked.host, false));
+    const held = heldSignalOf(input, init);
+    // A copy of a request with a Worker stream, whose values it hands on (`handedOn`); a used or
+    // locked one is refused as the host refuses it.
+    const carries =
+      input instanceof HostRequest &&
+      checked.host?.body === undefined &&
+      isWorkerStream(input.body) &&
+      !input.bodyUsed &&
+      !(input.body as ReadableStream).locked;
+    const hostInit = carries
+      ? { ...checked.host, body: handedOn(input.body as ReadableStream), duplex: "half" }
+      : checked.host;
+    const sentInit = withSignal(hostInit, signalFor(input, hostInit, false));
     super(
       credentialed !== undefined && !(input instanceof HostRequest)
         ? withoutCredentials(credentialed)
@@ -778,6 +910,11 @@ export class WorkersRequest extends CellsRequest {
     const given = (sentInit as { signal?: AbortSignal | null } | undefined)?.signal;
     const source = given !== undefined ? given : input instanceof HostRequest ? input.signal : null;
     if (source) followsSignal(super.signal, source);
+    typedAsText(checked.text, super.headers);
+    if (carries) markWorkerStream(super.body);
+    // workerd's Request holds the signal given (statewalker/cellb.dev#610), else its own.
+    if (held) heldSignals.set(this, held);
+    else markNeverAborts(super.signal);
     if (mode !== hostRedirect.call(this)) redirectModes.set(this, mode);
     if (rewinds && this.body !== null) rewindable.add(this);
     if (cache !== undefined) cacheModes.set(this, cache);
@@ -795,9 +932,12 @@ export class WorkersRequest extends CellsRequest {
     return credentialedUrls.get(this) ?? super.url;
   }
 
-  /** Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts). */
+  /**
+   * workerd's: the very signal it was given, or took from the request it copies; else its own,
+   * which never aborts. Its listeners' exceptions are the Worker's (core/dispatch-exceptions.ts).
+   */
   override get signal(): AbortSignal {
-    return guardWorkerSignal(super.signal);
+    return guardWorkerSignal(heldSignals.get(this) ?? super.signal);
   }
 
   /** workerd's: "follow", "manual" (an incoming request's), or "error". */
@@ -819,7 +959,13 @@ export class WorkersRequest extends CellsRequest {
   }
 
   override clone(): Request {
+    const given = isWorkerStream(super.body);
     const copy = super.clone();
+    // Both tee'd branches (this request's body is one now) hold the values Worker code gave.
+    if (given) {
+      markWorkerStream(super.body);
+      markWorkerStream(copy.body);
+    }
     // The copy is of the same class (the project's), as workerd's.
     Object.setPrototypeOf(copy, Object.getPrototypeOf(this));
     presentRequest(copy);
@@ -833,12 +979,20 @@ export class WorkersRequest extends CellsRequest {
     const cf = cfOf(this);
     if (cf !== undefined) cfs.set(copy, jsonCopy(cf));
     if (manualResponses.has(this)) manualResponses.add(copy);
-    // workerd's clone keeps the guard of the headers it copies, and the signal.
+    // workerd's clone keeps the guard of the headers it copies, and the signal it holds unless
+    // that is one that never aborts (`getSignal()`).
     if (isImmutableHeaders(this.headers)) immutableHeaders(copy.headers);
-    if (Object.getOwnPropertyDescriptor(this, "signal")) {
-      const signal = this.signal;
-      Object.defineProperty(copy, "signal", { configurable: true, get: () => signal });
-    }
+    const real = realSignalOf(this);
+    if (real) heldSignals.set(copy, real);
+    else if (Object.getOwnPropertyDescriptor(this, "signal")) {
+      // An incoming request's that workerd's clone does not take (no enable_request_signal): the
+      // clone's own follows it, as it aborts when the runtime closes (ws/request-signal.ts).
+      const own = this.signal;
+      const follower = guardWorkerSignal(markNeverAborts(AbortSignal.any([own])));
+      followsSignal(follower, own);
+      if (ignoredForSubrequests(own)) ignoreForSubrequests(follower);
+      heldSignals.set(copy, follower);
+    } else markNeverAborts(copy.signal);
     return copy;
   }
 }
@@ -877,11 +1031,13 @@ export function withManualEncoding<R extends Response>(res: R): R {
 function hostResponseInit(
   init: WorkersResponseInit | Response | null | undefined,
   pedantic: boolean,
-): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean } {
+): { init: WorkersResponseInit; text?: string; empty?: boolean; manual?: boolean; cf?: object } {
   if (init === undefined || init === null) return { init: {} };
   if (init instanceof HostResponse) {
     const text = statusTexts.get(init);
+    const from = responseCfs.get(init);
     return {
+      cf: from && jsonCopy(from),
       init: {
         status: init.status,
         statusText: statusBytesOf(init),
@@ -893,6 +1049,9 @@ function hostResponseInit(
       manual: manualBodies.has(init),
     };
   }
+  // Its `cf` read with the dictionary, and copied before the status and its text are checked.
+  const givenCf = cfMember((init as { cf?: unknown }).cf, "InitializerDict");
+  const cf = givenCf && jsonCopy(givenCf);
   const given = init.statusText;
   const bytes = given === undefined ? undefined : utf8Bytes(checkStatusText(`${given}`, pedantic));
   const statusText = bytes === undefined ? undefined : hostReasonBytes(bytes);
@@ -913,6 +1072,7 @@ function hostResponseInit(
     text: statusText === bytes ? undefined : utf8Text(bytes as string),
     empty: bytes === "",
     manual,
+    cf,
   };
 }
 
@@ -934,12 +1094,18 @@ export class WorkersResponse extends CellsResponse {
     const taken = bodyValue(body, Self?.policy) as BodyInit | null | undefined;
     const host = hostResponseInit(init, Self?.pedanticStatusText === true);
     super(taken, host.init);
+    typedAsText(taken, super.headers);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
     if (host.manual) manualBodies.add(this);
-    // A browser's response keeps its headers as its own (CellsResponse): they present text too.
+    if (host.cf !== undefined) responseCfs.set(this, host.cf);
+    // A browser's response keeps its headers as its own (CellsResponse): they present text too,
+    // and hold a text's type.
     const own = Object.getOwnPropertyDescriptor(this, "headers");
-    if (own?.value) presentHeaders(own.value as Headers);
+    if (own?.value) {
+      typedAsText(taken, own.value as Headers);
+      presentHeaders(own.value as Headers);
+    }
   }
 
   override get headers(): Headers {
@@ -950,6 +1116,11 @@ export class WorkersResponse extends CellsResponse {
     return statusTextOf(this);
   }
 
+  /** workerd's: the `cf` the response was made with (a copy), none unless it was made with one. */
+  get cf(): object | undefined {
+    return responseCfs.get(this);
+  }
+
   override clone(): Response {
     if ((this as { webSocket?: unknown }).webSocket)
       throw new TypeError("Cannot clone a response to a WebSocket handshake.");
@@ -958,11 +1129,17 @@ export class WorkersResponse extends CellsResponse {
     // Both tee'd branches (this response's body is one now) hold what the body held.
     carryBodyLength(body, this.body);
     carryBodyLength(body, copy.body);
+    if (isWorkerStream(body)) {
+      markWorkerStream(this.body);
+      markWorkerStream(copy.body);
+    }
     Object.setPrototypeOf(copy, Object.getPrototypeOf(this));
     const text = statusTexts.get(this);
     if (text !== undefined) statusTexts.set(copy, text);
     if (emptyStatusTexts.has(this)) emptyStatusTexts.add(copy);
     if (manualBodies.has(this)) manualBodies.add(copy);
+    const cf = responseCfs.get(this);
+    if (cf !== undefined) responseCfs.set(copy, jsonCopy(cf));
     for (const k of ["headers", "cf", "url", "redirected"]) {
       const d = Object.getOwnPropertyDescriptor(this, k);
       if (!d) continue;
@@ -994,6 +1171,7 @@ export class WorkersResponse extends CellsResponse {
           ...(hasStatusText(from) ? { statusText: statusTextOf(from) } : {}),
           webSocket: (from as { webSocket?: CfWebSocket | null }).webSocket ?? null,
           encodeBody: manualBodies.has(from) ? "manual" : "automatic",
+          cf: responseCfs.get(from),
         }
       : init;
     return new Self(json ?? "undefined", { ...dict, headers });
@@ -1150,7 +1328,8 @@ export function hostResponse(res: Response): Response {
   if (
     !statusTexts.has(res) &&
     !(presented && nonAscii(hostStatusText.call(res))) &&
-    !textBeyondAscii(res.headers)
+    !textBeyondAscii(res.headers) &&
+    !isWorkerStream(res.body)
   )
     return res;
   return hostCopy(res, statusBytesOf(res));
@@ -1163,7 +1342,7 @@ export function hostResponse(res: Response): Response {
 function hostCopy(res: Response, statusText: string): Response {
   if (res.bodyUsed || res.body?.locked) return res;
   const webSocket = (res as { webSocket?: CfWebSocket | null }).webSocket ?? null;
-  const out = new CellsResponse(webSocket ? null : res.body, {
+  const out = new CellsResponse(webSocket ? null : sentValues(res.body), {
     status: res.status,
     statusText,
     headers: copyHostHeaders(res.headers),
@@ -1420,6 +1599,21 @@ function abortableBody(
   return out;
 }
 
+/**
+ * A body as workerd sends it (a Fetcher's answer, one that leaves the Worker): a stream Worker
+ * code gave as its values' bytes, failing where workerd's pump fails (`sentBody`), holding what it
+ * held; any other body as it is.
+ */
+function sentValues(
+  body: ReadableStream | null,
+  onFailure: "error" | "end" = "error",
+): ReadableStream | null {
+  if (!body || !isWorkerStream(body)) return body;
+  const out = sentBody(body, onFailure);
+  carryBodyLength(body, out);
+  return out;
+}
+
 /** The answers of Fetchers (`fetchThrough`): a URL and a redirect of their own, as workerd's. */
 const fetcherAnswers = new WeakSet<Response>();
 
@@ -1509,7 +1703,6 @@ export function crossedResponse(
   // to its end and dropped, as workerd's server discards it.
   const head = method?.toUpperCase() === "HEAD" && res.body !== null;
   if (head) discard(res.body as ReadableStream);
-  const sent = head ? null : res.body;
   // A body in a coding workerd knows (`Content-Encoding: gzip` or `br`) goes as the far side sends
   // it: its bytes if it was made with `encodeBody: "manual"`, or if it is a body read decoded whose
   // bytes came in that coding (`encodedSourceOf`), else compressed. The caller reads it decoded, as
@@ -1517,12 +1710,13 @@ export function crossedResponse(
   // they came (body-codings.ts; statewalker/cellb.dev#574); a caller that asked for it as it is
   // sent (`encodeResponseBody: "manual"`) reads those bytes, and its answer is sent on as it is
   // (statewalker/cellb.dev#608).
-  const coding = sent ? bodyCodingOf(hostGet(res.headers, "content-encoding")) : undefined;
+  const given = head ? null : res.body;
+  const coding = given ? bodyCodingOf(hostGet(res.headers, "content-encoding")) : undefined;
   const manual = manualBodies.has(res);
-  const onWire =
-    sent && coding && asSent && !manual
-      ? (encodedSourceOf(sent, coding) ?? encodedStream(sent, coding))
-      : sent;
+  const recodes = given !== null && coding !== undefined && asSent === true && !manual;
+  const source = recodes ? encodedSourceOf(given, coding) : undefined;
+  const sent = source ?? sentValues(given);
+  const onWire = sent && recodes && !source ? encodedStream(sent, coding) : sent;
   if (!onWire) over?.();
   const body = onWire && signal ? abortableBody(onWire, signal, over) : onWire;
   const received = body && coding && manual && !asSent ? decodedOnRead(body, coding) : body;
@@ -1578,6 +1772,7 @@ function crossedInPlace(res: Response, text: string, url?: string, redirected = 
       configurable: true,
     });
   if (Object.getOwnPropertyDescriptor(res, "cf")?.configurable) delete (res as { cf?: unknown }).cf;
+  responseCfs.delete(res);
   Object.defineProperty(res, "headers", {
     value: immutableHeaders(presentHeaders(copyHostHeaders(res.headers))),
     enumerable: true,
@@ -1616,7 +1811,12 @@ export function rpcCopy<T extends Request | Response>(v: T): T {
 export function hostRequest(req: Request): Request {
   const headers = req.headers;
   if (!textBeyondAscii(headers)) return req;
-  const out = new CellsRequest(req, { headers: copyHostHeaders(headers) });
+  // A Worker stream's values handed on as they are (`handedOn`).
+  const given = isWorkerStream(req.body) && !req.bodyUsed && !(req.body as ReadableStream).locked;
+  const out = new CellsRequest(req, {
+    headers: copyHostHeaders(headers),
+    ...(given && { body: handedOn(req.body as ReadableStream), duplex: "half" }),
+  } as RequestInit);
   for (const k of ["cf", "signal"]) {
     const d = Object.getOwnPropertyDescriptor(req, k);
     if (d) Object.defineProperty(out, k, d);
@@ -1967,7 +2167,9 @@ export async function fetchThrough(
   if (hasBody && rewindable.has(req)) {
     bytes = await req.arrayBuffer();
     req = new Self(req, { body: bytes });
-  }
+  } else if (hasBody && isWorkerStream(req.body))
+    // Its values as workerd's pump sends them, the far side reading to where one fails.
+    req = new Self(req, { body: sentValues(req.body, "end") });
   let headers = copyHostHeaders(req.headers);
   for (;;) {
     // Aborted once the call began: as workerd's wait fails (its own check comes first only).
@@ -2053,6 +2255,30 @@ function hostFetchInit(
   return { ...init, redirect: mode };
 }
 
+/**
+ * `input` and `init` as the host's fetch takes them, a body Worker code gave as a stream (the
+ * init's, else the request's) sent as workerd's pump sends its values (`sentBody`): the host's own
+ * fetch takes a Uint8Array alone.
+ */
+function sendingValues(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): [RequestInfo | URL, RequestInit | undefined] {
+  const own = init?.body;
+  const body = own !== undefined ? own : input instanceof HostRequest ? input.body : null;
+  if (!(body instanceof ReadableStream) || !isWorkerStream(body)) return [input, init];
+  const extra: Record<string, unknown> = { body: sentValues(body), duplex: "half" };
+  if (init === undefined) return [input, extra as RequestInit];
+  const proto = Object.getPrototypeOf(init);
+  if (proto === Object.prototype || proto === null) return [input, { ...init, ...extra }];
+  const dict: Record<string, unknown> = {};
+  for (const k of REQUEST_INIT) {
+    const v = (init as Record<string, unknown>)[k];
+    if (v !== undefined) dict[k] = v;
+  }
+  return [input, Object.assign(dict, extra) as RequestInit];
+}
+
 /** The headers the host's own fetch sends for `req` (not the ones Worker code reads). */
 const hostRequestHeaders = Object.getOwnPropertyDescriptor(HostRequest.prototype, "headers")
   ?.get as (this: Request) => Headers;
@@ -2123,14 +2349,16 @@ export function workersFetch(
     const credentialed = credentialedUrl(input);
     let res: Response;
     if (cache === undefined && mode !== "error") {
-      const host = hostFetchInit(from, mode, checked.host);
+      const host = textTypedInit(hostFetchInit(from, mode, checked.host), checked.text, from);
       const sent = from
         ? hostRequest(from)
         : credentialed === undefined
           ? input
           : withoutCredentials(credentialed);
       const sentInit = withSignal(host, signalFor(input, host, true));
-      res = await (nested ? base(sent, sentInit) : base(...unframed(sent, sentInit)));
+      res = await (nested
+        ? base(sent, sentInit)
+        : base(...unframed(...sendingValues(sent, sentInit))));
     } else {
       // workerd's Request, as its fetch() sends it: without a signal a subrequest does not take.
       const req = subrequestOf(input as RequestInfo, init, Self);
@@ -2141,7 +2369,9 @@ export function workersFetch(
       if (mode === "error") hostInit.redirect = "manual";
       res = nested
         ? await base(req, hostInit)
-        : await base(...unframed(hostRequest(req), hostFetchInit(req, mode, hostInit)));
+        : await base(
+            ...unframed(...sendingValues(hostRequest(req), hostFetchInit(req, mode, hostInit))),
+          );
       if (
         mode === "error" &&
         (REDIRECT_STATUSES.has(res.status) || res.type === "opaqueredirect")

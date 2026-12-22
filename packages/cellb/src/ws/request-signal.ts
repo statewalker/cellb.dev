@@ -38,6 +38,25 @@ export interface RequestSignalFlags {
   passthrough?: boolean;
 }
 
+const NEVER = Symbol.for("cellb.neverAbortingSignals");
+const neverRealm = globalThis as { [NEVER]?: WeakSet<AbortSignal> };
+if (!neverRealm[NEVER]) neverRealm[NEVER] = new WeakSet();
+const never = neverRealm[NEVER];
+
+/**
+ * Marks `signal` as a request's own that workerd's Request holds as never aborting (its
+ * `thisSignal`, `AbortSignal::Flag::NEVER_ABORTS`): the signal of a request made without one, and
+ * an incoming request's without `enable_request_signal`. A copy or a clone of the request does not
+ * take it (`Request::getSignal()` gives none), though a request given it in its init holds it.
+ */
+export function markNeverAborts<S extends AbortSignal>(signal: S): S {
+  never.add(signal);
+  return signal;
+}
+
+/** Whether `signal` is one a request holds as never aborting (`markNeverAborts`). */
+export const neverAborts = (signal: AbortSignal): boolean => never.has(signal);
+
 /** workerd's reason for the abort when the client goes away (`DOMAbortError`, DISCONNECTED). */
 export const clientDisconnected = (): DOMException =>
   new DOMException("The client has disconnected", "AbortError");
