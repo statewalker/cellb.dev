@@ -25,6 +25,7 @@ import {
   asyncStub,
   type ClassHandle,
   cross,
+  crossedError,
   type DurableObjectClass,
   type HostedFacets,
   type IsolatedClass,
@@ -36,7 +37,7 @@ import { type ObjectTables, objectTables, type StorageFormat } from "./object-ta
 import { persistentStub, RESTORE, restoreVia, runRestore } from "./persistent-stub.js";
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
-import { DurableObjectStorage, SyncKvStorage, setObjectIdOf } from "./storage.js";
+import { DurableObjectStorage, runAsObject, SyncKvStorage, setObjectIdOf } from "./storage.js";
 
 /** How `closingWith` merges a request's signal. */
 export interface ClosingOptions {
@@ -196,6 +197,20 @@ export class ObjectHost {
   #reset = false;
   /** The events running now, each by its caller's reject: a reset fails them at once. */
   readonly #running = new Set<(e: unknown) => void>();
+  /** What reset a facet's instances, in order: the stubs that reached one keep failing so. */
+  readonly #resetCauses: unknown[] = [];
+  /** A facet's own code reset it (its `ctx.facets` forgets it, so a new stub starts it again). */
+  onReset?: () => void;
+
+  /** How many times a facet's own code reset it: its instance since then is the next one. */
+  get resets(): number {
+    return this.#resetCauses.length;
+  }
+
+  /** What reset a facet's instance that came after `n` resets. */
+  resetCause(n: number): unknown {
+    return this.#resetCauses[n];
+  }
 
   /**
    * Reset, as workerd resets an object (its `broken.` exceptions): its own code broke it, or a
@@ -223,11 +238,14 @@ export class ObjectHost {
     for (const fail of [...this.#running]) fail(failed);
     for (const run of this.#queue.splice(0)) run();
     if (this.#opts.facet) {
+      // workerd erases a broken facet (monitorOnBroken): its host serves the next instance
+      this.#resetCauses.push(e);
       this.broken = false;
       this.#reset = false;
       this.#brokenCause = undefined;
       this.#instance = undefined;
       this.#hibernated = true;
+      this.onReset?.();
     }
   }
 
@@ -1151,8 +1169,11 @@ const droppedBodies =
  * class (or class handle) returned by the callback; the name alone selects the database.
  */
 interface FacetTarget {
-  call(method: string, args: unknown[]): Promise<unknown>;
+  /** `started`: the facet had started when the stub made the call (see local). */
+  call(method: string, args: unknown[], started?: boolean): Promise<unknown>;
   fetch(req: Request): Promise<Response>;
+  /** The host of a facet of this realm's class: a stub binds to its instance (get). */
+  host?: ObjectHost;
   restart(): void | Promise<void>;
   delete(): Promise<void>;
   /** Ends the facet for good, its database closed (a facet whose files a delete removes). */
@@ -1189,6 +1210,8 @@ function createFacets(
     facetsElsewhere?: HostedFacets;
     /** The compatibility flags a facet stub's `fetch` follows redirects under. */
     redirects?: RedirectPolicy;
+    /** The parent's Worker's `enhanced_error_serialization`: a facet stub's arguments' mode. */
+    enhancedErrors?: boolean;
   },
   spawn: (
     name: string,
@@ -1227,31 +1250,79 @@ function createFacets(
     last.set(name, target);
     return target;
   };
-  // A facet its own code reset fails its calls with what broke it.
-  const unbroken = (e: unknown) => {
-    throw e instanceof BrokenObjectError && e.byCode ? e.cause : e;
+  // The facets started (their start settled): a call reaches one at once, as workerd's does.
+  const started = new WeakSet<Promise<FacetTarget>>();
+  /**
+   * A facet of this realm's class, reached as workerd reaches one: a Durable Object stub over JS
+   * RPC (statewalker/cellb.dev#551). What its method throws crosses in its Worker's mode, marked
+   * `remote` and with the object's `durableObjectId` (in workerd, the root's: a facet's actor's),
+   * which an enhanced copy carries; a call that reaches the facet started also gets the id on the
+   * exception itself, in either mode (the caller's: the parent's, see thrownAcrossRpc), as does a
+   * method it lacks. What its fetch() throws crosses marked `remote`, without the id. A facet its
+   * own code reset fails the calls with what broke it, as a Durable Object (namespace.ts).
+   */
+  const local = (h: ObjectHost): FacetTarget => {
+    const id = parent.id.toString();
+    const reset =
+      (remote: boolean) =>
+      (e: unknown): never => {
+        if (!(e instanceof BrokenObjectError && e.byCode)) throw e;
+        throw crossedError(e.cause, h.enhancedErrors, { remote, durableObjectReset: true });
+      };
+    return {
+      host: h,
+      call: (method, args, started) => {
+        const detailId = started ? id : undefined;
+        return h
+          .deliver(async (obj) => {
+            const fn = obj[method];
+            if (typeof fn !== "function")
+              throw crossedError(
+                new TypeError(`The RPC receiver does not implement the method "${method}".`),
+                h.enhancedErrors,
+                { detailId },
+              );
+            try {
+              return await Reflect.apply(fn, obj, args);
+            } catch (e) {
+              throw crossedError(e, h.enhancedErrors, { durableObjectId: id, detailId });
+            }
+          })
+          .then(
+            // what the result sends by reference belongs to the facet, as workerd serializes it
+            // there (a function's or an RpcTarget's calls run in the facet)
+            (r) =>
+              runAsObject(h.state.storage, () => cross(r, undefined, undefined, h.enhancedErrors)),
+            reset(false),
+          );
+      },
+      fetch: (req) =>
+        h
+          .deliver(async (obj) => {
+            if (typeof obj.fetch !== "function")
+              throw crossedError(
+                new Error("Handler does not export a fetch() function."),
+                h.enhancedErrors,
+              );
+            try {
+              return await obj.fetch(receivedRequest(closingWith(req, h.closing)));
+            } catch (e) {
+              throw crossedError(e, h.enhancedErrors);
+            }
+          })
+          // workerd marks it `remote` when the fetch reached the facet
+          .catch(reset(true)),
+      restart: () => h.restart(),
+      delete: async () => {
+        await h.deliver((_o, state) => state.storage.deleteAll());
+        h.restart();
+      },
+      end: async () => {
+        await h.close();
+        parent.forget?.(h);
+      },
+    };
   };
-  const local = (h: ObjectHost): FacetTarget => ({
-    call: (method, args) =>
-      h
-        .deliver((obj) => {
-          const fn = obj[method];
-          if (typeof fn !== "function") throw new TypeError(`${method} is not a function`);
-          return fn.apply(obj, args);
-        })
-        .catch(unbroken),
-    fetch: (req) =>
-      h.deliver((obj) => obj.fetch(receivedRequest(closingWith(req, h.closing)))).catch(unbroken),
-    restart: () => h.restart(),
-    delete: async () => {
-      await h.deliver((_o, state) => state.storage.deleteAll());
-      h.restart();
-    },
-    end: async () => {
-      await h.close();
-      parent.forget?.(h);
-    },
-  });
   /**
    * The facets that an isolated facet (`root`), or one of its own, starts from this realm's
    * classes: they run here, beneath it (its key in this realm), as its own facets would.
@@ -1437,7 +1508,19 @@ function createFacets(
         hosts.set(name, h);
         return remember(name, local(h));
       })();
-      p.catch(() => running.delete(name));
+      const self = p;
+      self.then(
+        (t) => {
+          started.add(self);
+          // a facet its own code reset is forgotten: a new stub's call starts it again (its
+          // start may give another class), as workerd's monitorOnBroken erases it
+          if (t.host)
+            t.host.onReset = () => {
+              if (running.get(name) === self) running.delete(name);
+            };
+        },
+        () => running.delete(name),
+      );
       running.set(name, p);
     }
     return p;
@@ -1451,11 +1534,33 @@ function createFacets(
         const g = generation.get(name);
         if (g && g.n !== gen) throw g.reason;
       };
+      // The instance of this realm's class the stub's first call reached (workerd's stub of a
+      // facet holds it): once its code reset it, the stub's calls fail with what broke it, and a
+      // new stub (or one not used yet) reaches the next instance.
+      let bound: { h: ObjectHost; resets: number } | undefined;
+      const reach = async () => {
+        live();
+        if (bound && bound.h.resets !== bound.resets)
+          throw crossedError(bound.h.resetCause(bound.resets), bound.h.enhancedErrors, {
+            remote: false,
+            durableObjectReset: true,
+          });
+        const p = targetOf(name, start);
+        const now = started.has(p);
+        const target = await p;
+        if (!bound && target.host) bound = { h: target.host, resets: target.host.resets };
+        return { target, started: now };
+      };
       return asyncStub(
-        async (method, args) => (live(), await targetOf(name, start)).call(method, args),
-        async (req) => (live(), await targetOf(name, start)).fetch(req),
+        async (method, args) => {
+          const { target, started } = await reach();
+          return target.call(method, args, started);
+        },
+        async (req) => (await reach()).target.fetch(req),
         false,
         parent.redirects,
+        // arguments in the caller's mode, results in the facet's: one Worker's, as its class is
+        parent.enhancedErrors,
       );
     },
     abort(name: string, reason?: unknown) {

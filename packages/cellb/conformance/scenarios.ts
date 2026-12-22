@@ -656,6 +656,17 @@ export const scenarios: Record<string, Scenario> = {
       } satisfies Scenario,
     ]),
   ),
+  // A facet's stub over JS RPC: what it throws and returns, a method it lacks, and a facet that
+  // resets (statewalker/cellb.dev#551), in each error serialization mode.
+  ...Object.fromEntries(
+    ["", "-legacy"].map((variant) => [
+      `facet-rpc${variant}`,
+      {
+        steps: ["/errors", "/results", "/reset"].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   "kv-details": { judge: "workerd-serve", steps: [{ path: "/" }] },
   "storage-details": {
     steps: [{ path: "/kv" }, { path: "/sql" }, { path: "/txn" }, { path: "/alarms" }],

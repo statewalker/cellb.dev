@@ -273,6 +273,11 @@ export function rpcError(
  * the object sent (`inEveryMode`), also as the exception's detail, which marks whatever error the
  * caller gets.
  *
+ * workerd also attaches the id of the Durable Object whose code makes a JS RPC call to the
+ * exception itself when the callee's event starts in that code (`detailId`): a facet's started
+ * already, which its parent's call reaches at once (getCurrentDurableObjectId() is the caller's
+ * then); the caller sets it after `remote`, in either mode.
+ *
  * An object that was reset (`durableObjectReset`: its blockConcurrencyWhile() callback or its
  * constructor threw, its code called abort()) fails its callers with what broke it, marked as
  * workerd's `addAdditionalInfo` marks a `broken.` exception, after `remote`; such an error is
@@ -292,6 +297,11 @@ export function thrownAcrossRpc(
     if (extra.durableObjectReset)
       Object.defineProperty(e, "durableObjectReset", { ...own, value: true });
   };
+  // in place when the copy has it already
+  const detail = (e: object) => {
+    if (extra.detailId !== undefined)
+      Object.defineProperty(e, "durableObjectId", { ...own, value: extra.detailId });
+  };
   if (
     enhanced &&
     thrown !== null &&
@@ -309,6 +319,7 @@ export function thrownAcrossRpc(
       // caller's addition.
       if (id !== undefined) Object.defineProperty(copy, "durableObjectId", { ...own, value: id });
       mark(copy);
+      detail(copy);
       return copy;
     }
   }
@@ -316,6 +327,7 @@ export function thrownAcrossRpc(
   mark(e);
   if (id !== undefined && extra.inEveryMode)
     Object.defineProperty(e, "durableObjectId", { ...own, value: id });
+  detail(e);
   return e;
 }
 
@@ -329,6 +341,8 @@ export interface ThrownAcrossRpcOptions {
   remote?: boolean;
   /** The object was reset: the error is marked `durableObjectReset`. */
   durableObjectReset?: boolean;
+  /** The calling object's id, attached to the exception (see thrownAcrossRpc). */
+  detailId?: string;
 }
 
 /** V8's description of a thrown value (`kj::str(handle)`: NoSideEffectsToString). */

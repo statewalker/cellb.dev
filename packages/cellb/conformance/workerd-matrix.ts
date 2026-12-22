@@ -47,7 +47,7 @@ const FEATURES: [feature: string, claims: (name: string, s: Scenario) => boolean
     "WebSockets, hibernation",
     (n) => n.startsWith("ws") || n.startsWith("wd-websocket") || n === "wsecho",
   ],
-  ["Durable Object facets", (n) => n.startsWith("facets")],
+  ["Durable Object facets", (n) => n.startsWith("facets") || n.startsWith("facet-rpc")],
   [
     "Dynamic Workers (Worker Loader)",
     (n) =>
