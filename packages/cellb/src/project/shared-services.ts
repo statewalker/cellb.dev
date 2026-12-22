@@ -122,8 +122,11 @@ async function cacheCall(cache: CacheService, entry: string, req: Request): Prom
       );
       return new Response(null, { status });
     }
-    case "DELETE":
-      return new Response((await cache.purge(entry)) ? "1" : "0");
+    case "DELETE": {
+      // "" for an outcome the cache does not know.
+      const had = await cache.purge(entry);
+      return new Response(had === undefined ? "" : had ? "1" : "0");
+    }
   }
   return new Response("method", { status: 405 });
 }
@@ -230,7 +233,9 @@ export function sharedServicesOver(send: Send): Required<SharedServices> {
             duplex: "half",
           } as RequestInit),
         );
-        if (r.status === 204 || r.status === 400 || r.status === 413) {
+        // A 500 the cache answered (an outcome it does not know), not a failure of the call.
+        const unknown = r.status === 500 && !r.headers.get("x-cellb-error");
+        if (r.status === 204 || r.status === 400 || r.status === 413 || unknown) {
           await r.body?.cancel();
           return r.status;
         }
@@ -239,7 +244,8 @@ export function sharedServicesOver(send: Send): Required<SharedServices> {
       async purge(entry) {
         const r = await send(new Request(cacheUrl(entry), { method: "DELETE" }));
         if (r.status !== 200) throw await failed(r);
-        return (await r.text()) === "1";
+        const had = await r.text();
+        return had === "" ? undefined : had === "1";
       },
     },
   };

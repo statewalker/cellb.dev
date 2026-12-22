@@ -105,6 +105,8 @@ export async function runProject(job: {
         format?: "celld" | "workerd";
         /** With workerd's format: a live node of the cluster, through the page's relay. */
         cluster?: { key: string; bridge: string };
+        /** The node's lease (default 3 s); a cluster's nodes share one. */
+        leaseTtlMs?: number;
       }
     | { opfs: string; node: string; format?: "celld" | "workerd" }
     | { idb: string; node: string; format?: "celld" | "workerd" };
@@ -162,7 +164,7 @@ export async function runProject(job: {
                   secretAccessKey: b.secretAccessKey,
                 },
                 node: b.node,
-                leaseTtlMs: 3_000,
+                leaseTtlMs: b.leaseTtlMs ?? 3_000,
                 format: b.format,
                 cluster: b.cluster,
               },

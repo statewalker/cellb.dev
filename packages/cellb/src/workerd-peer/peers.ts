@@ -105,6 +105,12 @@ export type DialPeer = (o: {
   key: string;
 }) => Promise<RpcConnection>;
 
+/**
+ * A service of this node that peers reach (workerd's `resolve_peer_cache`): answers a request,
+ * `from` the cluster node that sent it on (its `forwardedBy`), if one did.
+ */
+export type PeerService = (from: string | undefined, request: Request) => Promise<Response>;
+
 /** The runtime's `peers` in a cluster with workerd instances. */
 export function workerdPeers(
   bucket: WorkerdCluster,
@@ -112,6 +118,13 @@ export function workerdPeers(
 ): NonNullable<import("../core/runtime.js").CellRuntimeOptions["peers"]> & {
   /** Ends the sessions to peers. */
   close(): void;
+  /**
+   * Sends `request` to service `service` of node `node` at `address`, as one this node forwards
+   * (workerd's `ClusterNode::peer_service`: `WorkerdDebugPort.getEntrypoint`, then `startEvent`
+   * naming this node as `forwardedBy`, over the session to the node); the answer's head comes
+   * as it arrives. Fails as the session does.
+   */
+  serviceFetch(node: string, address: string, service: string, request: Request): Promise<Response>;
 } {
   const service = o.scriptName ?? "worker";
   /** One session per peer instance, dropped when it closes. */
@@ -157,6 +170,21 @@ export function workerdPeers(
     close() {
       for (const c of [...conns]) c.close();
       sessions.clear();
+    },
+    async serviceFetch(node, address, name, request) {
+      const port = await session(node, address);
+      const http = port
+        .getEntrypoint((p) => {
+          p.service = name;
+        })
+        .getEntrypoint()
+        .startEvent((p) => {
+          p.forwardedBy = bucket.node;
+        })
+        .getDispatcher()
+        .getHttpService()
+        .getHttp();
+      return fetchVia(http, request);
     },
     async ownerOf(cellKey) {
       return (await bucket.locate(cellKey))?.node;
@@ -318,9 +346,50 @@ export function jsRpcSessionServer(call: JsRpcTarget$Server$Target["call"]): {
  */
 export function workerdDebugPort(
   runtime: CellRuntime,
-  o: { scriptName?: string } = {},
+  o: {
+    scriptName?: string;
+    /**
+     * The services peers reach by name (`getEntrypoint`): a cluster's cache services, as
+     * workerd's `resolve_peer_cache` serves those alone.
+     */
+    services?: (name: string) => PeerService | undefined;
+  } = {},
 ): () => Client {
   const service = o.scriptName;
+  /** The bootstrap of service `serve` for one request: only HTTP, as a cache service answers. */
+  const entrypoint = (serve: PeerService) =>
+    new WorkerdBootstrap$Client(
+      new WorkerdBootstrap$Server({
+        async startEvent(p, results) {
+          // Only a peer names itself (workerd's `forwardedBy`); empty is none.
+          const from = p.forwardedBy || undefined;
+          const unsupported = notImplemented("A cache service's events other than HTTP");
+          results.dispatcher = new EventDispatcher$Client(
+            new EventDispatcher$Server({
+              async getHttpService(_q, r) {
+                r.http = new HttpService$Client(httpService((req) => serve(from, req)));
+              },
+              jsRpcSession: unsupported,
+              runAlarm: unsupported,
+              sendTraces: unsupported,
+              prewarm: async () => {},
+              runScheduled: unsupported,
+              obsolete5: unsupported,
+              obsolete6: unsupported,
+              obsolete7: unsupported,
+              queue: unsupported,
+              tailStreamSession: unsupported,
+              abandonAlarm: unsupported,
+              restoreService: unsupported,
+              restoreRpcStub: unsupported,
+              udpConnect: unsupported,
+              onHibernate: unsupported,
+              openUdp: unsupported,
+            }),
+          );
+        },
+      }),
+    );
   const actor = (className: string, actorId: string, actorName: string | undefined) => {
     const cellKey = `${className}/${actorId}`;
     return new WorkerdBootstrap$Client(
@@ -442,6 +511,11 @@ export function workerdDebugPort(
           : params.actorName;
         results.actor = actor(storage, params.actorId, name);
       },
-      getEntrypoint: notImplemented("getEntrypoint (deployments)"),
+      async getEntrypoint(params, results) {
+        // As workerd's `resolve_peer_cache`: a clustered cache service of this node, by name.
+        const serve = o.services?.(params.service);
+        if (!serve) throw new RpcError(`jsg.Error: no clustered cache "${params.service}"`);
+        results.entrypoint = entrypoint(serve);
+      },
     }) as unknown as Client;
 }

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import workerdBinary from "workerd";
-import { browserClusterNode, s3ObjectStore, workerdBucket } from "../src/index.js";
+import { browserClusterNode, clusterCache, s3ObjectStore, workerdBucket } from "../src/index.js";
 import {
   attachClusterBridge,
   loadNodeProject,
@@ -214,6 +214,8 @@ export async function cellb(
   const peers = clusterKey
     ? (relayed?.peers ?? workerdPeers(bucket, { key: clusterKey, scriptName }))
     : undefined;
+  // In a live cluster, the cluster's one Cache API cache, as a fleet node has it.
+  const cache = peers && clusterCache(bucket, peers, { scriptName, leaseTtlMs });
   const { runtime } = await loadNodeProject(dir, {
     openSql: nodeSqliteOpener(mkdtempSync(join(tmpdir(), "p11o-cb-")), { pageCapture: true }),
     files: new MemFilesApi(),
@@ -221,12 +223,14 @@ export async function cellb(
     wakePollMs,
     // In a live cluster with workerd: reach workerd's objects, and serve ours to it.
     peers,
+    ...(cache && { sharedServices: { cache: cache.service } }),
   });
+  const services = cache?.services;
   const port = !clusterKey
     ? undefined
     : relayed
-      ? await relayed.serve(runtime)
-      : await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName });
+      ? await relayed.serve(runtime, { services })
+      : await startWorkerdClusterPort(runtime, bucket, { key: clusterKey, scriptName, services });
   return {
     bucket,
     runtime,
@@ -238,7 +242,9 @@ export async function cellb(
     },
     /** A clean stop: final snapshots, objects released, the node record removed. */
     stop: async () => {
+      await cache?.leave();
       await runtime.close();
+      cache?.close();
       await port?.close();
       peers?.close();
       await relayed?.close();
@@ -249,6 +255,7 @@ export async function cellb(
      * stay claimed by a node that is no longer live.
      */
     crash: async () => {
+      cache?.close();
       await bucket.flush();
       await bucket.close();
     },

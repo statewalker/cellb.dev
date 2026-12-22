@@ -1,0 +1,131 @@
+{
+  "source": "workerd v1.20261217.1 src/workerd/server/cluster/logic/cache-test.rs's Sim, run with the oracle_dump test of test/fixtures/cache-cluster/oracle-dump.rs",
+  "seeds": [
+    {
+      "seed": 0,
+      "ops": 6876,
+      "digest": "7931fdab9e2ff1f1",
+      "remoteHits": 243,
+      "joined": 1002,
+      "cutShort": 67
+    },
+    {
+      "seed": 1,
+      "ops": 6865,
+      "digest": "7eaaa3ca0e756fc7",
+      "remoteHits": 336,
+      "joined": 1020,
+      "cutShort": 95
+    },
+    {
+      "seed": 2,
+      "ops": 6815,
+      "digest": "399c6bc8ae9b7beb",
+      "remoteHits": 395,
+      "joined": 856,
+      "cutShort": 51
+    },
+    {
+      "seed": 3,
+      "ops": 6849,
+      "digest": "a1a64b87b74651dc",
+      "remoteHits": 6,
+      "joined": 811,
+      "cutShort": 69
+    },
+    {
+      "seed": 4,
+      "ops": 6866,
+      "digest": "6e846c163f6539ba",
+      "remoteHits": 346,
+      "joined": 1218,
+      "cutShort": 64
+    },
+    {
+      "seed": 5,
+      "ops": 6829,
+      "digest": "e52bab31c8a49062",
+      "remoteHits": 404,
+      "joined": 978,
+      "cutShort": 99
+    },
+    {
+      "seed": 6,
+      "ops": 6830,
+      "digest": "a55b9bc0651ddb21",
+      "remoteHits": 164,
+      "joined": 1179,
+      "cutShort": 85
+    },
+    {
+      "seed": 7,
+      "ops": 6927,
+      "digest": "7ac45809c65cc776",
+      "remoteHits": 261,
+      "joined": 1046,
+      "cutShort": 55
+    },
+    {
+      "seed": 8,
+      "ops": 6841,
+      "digest": "bab242b9f335fcf1",
+      "remoteHits": 356,
+      "joined": 899,
+      "cutShort": 52
+    },
+    {
+      "seed": 9,
+      "ops": 6890,
+      "digest": "c8efd76eef56783b",
+      "remoteHits": 303,
+      "joined": 937,
+      "cutShort": 64
+    },
+    {
+      "seed": 10,
+      "ops": 6746,
+      "digest": "e3f2f86ce0b84aa5",
+      "remoteHits": 315,
+      "joined": 1104,
+      "cutShort": 54
+    },
+    {
+      "seed": 11,
+      "ops": 6719,
+      "digest": "421b0239ca2a4667",
+      "remoteHits": 436,
+      "joined": 997,
+      "cutShort": 47
+    }
+  ],
+  "weights": [
+    ["a", "n0.0", "11934878038517616038"],
+    ["a", "n1.0", "11664524703938218714"],
+    ["a", "x", "5011361070677431692"],
+    ["a", "0123456789abcdef0123456789abcdef", "10984194202060325129"],
+    ["b", "n0.0", "2069900998757498367"],
+    ["b", "n1.0", "567513986649637095"],
+    ["b", "x", "14127536905747396719"],
+    ["b", "0123456789abcdef0123456789abcdef", "9195587245839188458"],
+    ["", "n0.0", "6314636943555142041"],
+    ["", "n1.0", "12868103935362003560"],
+    ["", "x", "6802234337285868033"],
+    ["", "0123456789abcdef0123456789abcdef", "6179956471913612269"],
+    ["k0", "n0.0", "17963432560440013569"],
+    ["k0", "n1.0", "9246038530625406933"],
+    ["k0", "x", "2876651786062187248"],
+    ["k0", "0123456789abcdef0123456789abcdef", "13681116241079689666"],
+    ["default/0f", "n0.0", "1733938895596112193"],
+    ["default/0f", "n1.0", "1125895765579531190"],
+    ["default/0f", "x", "12464700480465077519"],
+    ["default/0f", "0123456789abcdef0123456789abcdef", "17839066698362837894"],
+    ["https://example.com/x", "n0.0", "5033791789099415236"],
+    ["https://example.com/x", "n1.0", "12598823688476064153"],
+    ["https://example.com/x", "x", "7109391316304738264"],
+    ["https://example.com/x", "0123456789abcdef0123456789abcdef", "13257019219673575253"],
+    ["\u65e5\u672c", "n0.0", "13745875611914126157"],
+    ["\u65e5\u672c", "n1.0", "15648084644305840848"],
+    ["\u65e5\u672c", "x", "10765228826535521073"],
+    ["\u65e5\u672c", "0123456789abcdef0123456789abcdef", "10726638480732559361"]
+  ]
+}

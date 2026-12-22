@@ -58,8 +58,20 @@ async function eventually<T>(f: () => Promise<T>, seconds = 30): Promise<T> {
   throw last;
 }
 
-/** A CellB node in a fresh tab: its runtime lives in the tab's worker until the test ends. */
-async function tabNode(page: Page, prefix: string, key: string, name: string, where: string) {
+/**
+ * A CellB node in a fresh tab: its runtime lives in the tab's worker until the test ends. Its
+ * lease is `leaseTtlMs` (3 s by default): in a cluster with workerd, workerd's 20 s, as every
+ * node of a cluster has one lease (the cluster cache's times follow it, as workerd's
+ * `unsafeTimeDivisor` divides both).
+ */
+async function tabNode(
+  page: Page,
+  prefix: string,
+  key: string,
+  name: string,
+  where: string,
+  leaseTtlMs?: number,
+) {
   await page.goto("/projects/");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
   const origin = new URL(page.url()).origin;
@@ -76,6 +88,7 @@ async function tabNode(page: Page, prefix: string, key: string, name: string, wh
       node: hex(16),
       format: "workerd",
       cluster: { key, bridge: `${origin}/cluster` },
+      leaseTtlMs,
     },
   });
   expect(started.ok, started.error).toBe(true);
@@ -135,6 +148,33 @@ async function callEverywhere(
     }
 }
 
+/**
+ * What any node stores in the Cache API, every node finds, replaced and deleted alike: one cache
+ * across the cluster, each key held by one node (statewalker/cellb.dev#564).
+ */
+async function shareOneCache(nodes: Record<string, Node>) {
+  const names = Object.keys(nodes);
+  const keys = Array.from({ length: 16 }, (_, i) => `k${i}`);
+  const by = (i: number) => names[i % names.length];
+  // Until every node serves its keys (25 s after it registered) and every view has every node.
+  await eventually(async () => {
+    for (const k of keys) await nodes[names[0]].get(`/cache?k=${k}&v=probe`);
+    for (const n of names)
+      for (const k of keys) {
+        const got = await nodes[n].get(`/cache?k=${k}`);
+        if (got !== "hit probe") throw new Error(`${n} ${k}: ${got}`);
+      }
+  }, 90);
+  for (const [i, k] of keys.entries()) await nodes[by(i)].get(`/cache?k=${k}&v=${k}-${by(i)}`);
+  for (const n of names)
+    for (const [i, k] of keys.entries())
+      expect(await nodes[n].get(`/cache?k=${k}`), `${k} on ${n}`).toBe(`hit ${k}-${by(i)}`);
+  for (const [i, k] of keys.entries())
+    expect(await nodes[by(i + 1)].get(`/cache?k=${k}&delete`)).toBe("true");
+  for (const n of names)
+    for (const k of keys) expect(await nodes[n].get(`/cache?k=${k}`), `${k} on ${n}`).toBe("miss");
+}
+
 test.describe("CellB in Chromium tabs, CellB on Node and workerd call each other's objects", () => {
   test.beforeEach(async () => {
     const up =
@@ -169,12 +209,13 @@ test.describe("CellB in Chromium tabs, CellB on Node and workerd call each other
     const c = await cellb(dir, prefix, 20_000, 30_000, key, { scriptName: "cluster-calls" });
     const where = { w: "workerd", c: "cellb-node", b: "chromium-tab-1", d: "chromium-tab-2" };
     try {
-      const b = await tabNode(page, prefix, key, "b", where.b);
-      const d = await tabNode(await context.newPage(), prefix, key, "d", where.d);
+      const b = await tabNode(page, prefix, key, "b", where.b, 20_000);
+      const d = await tabNode(await context.newPage(), prefix, key, "d", where.d, 20_000);
       try {
         await w.get(`/place?path=w&where=${where.w}`);
         await c.get(`/place?path=c&where=${where.c}`);
         await callEverywhere({ w, c, b, d }, where, (n) => (n === "w" ? "workerd" : "cellb"));
+        await shareOneCache({ w, c, b, d });
       } finally {
         await d.stop();
         await b.stop();

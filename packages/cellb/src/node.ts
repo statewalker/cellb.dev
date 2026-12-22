@@ -61,4 +61,4 @@ export {
   serveClusterRelay,
 } from "./workerd-peer/node-bridge.js";
 export { startWorkerdClusterPort, workerdPeers } from "./workerd-peer/node-peers.js";
-export { type WorkerdCluster, workerdDebugPort } from "./workerd-peer/peers.js";
+export { type PeerService, type WorkerdCluster, workerdDebugPort } from "./workerd-peer/peers.js";

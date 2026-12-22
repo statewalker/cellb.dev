@@ -214,6 +214,12 @@ export function recordHead(expires: bigint, head: ResponseHead): Uint8Array {
   return stringBytes(`${out}\r\n`);
 }
 
+/** Whether the record whose first bytes are `start` (24 do) is fresh at `now` (workerd's `fresh`). */
+export function recordFresh(start: Uint8Array, now: bigint): boolean {
+  const e = expiry(start.subarray(0, 24));
+  return e !== undefined && e > now;
+}
+
 /** A record's expiry, from its first line. */
 function expiry(record: Uint8Array): bigint | undefined {
   const newline = record.indexOf(10);
@@ -638,12 +644,36 @@ function once(release: () => void): () => void {
  */
 export interface CacheService {
   get(key: string, request?: CacheMatchRequest): Promise<CacheAnswer | undefined>;
+  /** 204 stored, 400 refused, 413 not stored, 500 an outcome that is unknown (which `put` ignores). */
   put(
     key: string,
     payload: AsyncIterable<Uint8Array>,
     authorization?: boolean,
-  ): Promise<204 | 400 | 413>;
-  purge(key: string): Promise<boolean>;
+  ): Promise<204 | 400 | 413 | 500>;
+  /** Whether a fresh entry was there; undefined for an outcome that is unknown (`delete` fails). */
+  purge(key: string): Promise<boolean | undefined>;
+}
+
+/**
+ * Where records live, apart from what they mean (workerd's `Store`, services/cache.rs): in place
+ * of a directory, the cluster's one cache across its nodes (cache-cluster.ts). A record is the
+ * bytes of an entry's file, and a key an `entryName`. `undefined` is an outcome that is unknown, as
+ * a remote store's can be.
+ */
+export interface CacheStore {
+  /** The record of `key`, if there is one. */
+  get(key: string): Promise<CacheFile | undefined>;
+  /**
+   * Writes `record`, a record of `key`, aside: a draft that `put` may store (one it does not is
+   * dropped with its last reference). Fails as `record` fails.
+   */
+  draft(key: string, record: AsyncIterable<Uint8Array>): Promise<CacheFile>;
+  /** Makes `draft` the record of `key`: whether it was stored. */
+  put(key: string, draft: CacheFile): Promise<boolean | undefined>;
+  /** Deletes the record of `key`: whether there was one fresh at `now` (ms since the epoch). */
+  delete(key: string, now: bigint): Promise<boolean | undefined>;
+  /** Drops a record of `key` found expired or corrupt. Not a write: what any reader may do. */
+  expire(key: string): Promise<void>;
 }
 
 /**
@@ -692,28 +722,52 @@ export async function adoptCacheEntries(
   return moved;
 }
 
-/** A cache service over a directory of `files` (`root`, `/cache` by default). */
+/**
+ * A cache service over a directory of `files` (`root`, `/cache` by default), or over another
+ * `store` of its records (workerd's `cache` service over its `Store`; `files` then unused).
+ */
 export class CacheDirectory implements CacheService {
-  readonly #files: FilesApi;
+  readonly #dir: FilesApi | undefined;
   readonly #root: string;
   readonly #now: () => number;
   readonly #lock: CacheEntryLock | undefined;
   readonly #open: CacheFileOpener;
+  readonly #store: CacheStore | undefined;
 
   /**
    * `lock`: the entries' locks, where several runtimes use the directory at once; `open`: how an
    * entry's file is opened for a match (by default, as `files` reads it: a head and a body read
-   * apart, each from the file as it is then).
+   * apart, each from the file as it is then); `store`: where the records live, in place of the
+   * directory (`files`, `root`, `lock` and `open` then unused).
    */
   constructor(
-    files: FilesApi,
-    opts: { root?: string; now?: () => number; lock?: CacheEntryLock; open?: CacheFileOpener } = {},
+    files: FilesApi | undefined,
+    opts: {
+      root?: string;
+      now?: () => number;
+      lock?: CacheEntryLock;
+      open?: CacheFileOpener;
+      store?: CacheStore;
+    } = {},
   ) {
-    this.#files = files;
+    this.#dir = files;
     this.#root = (opts.root ?? "/cache").replace(/\/+$/, "");
     this.#now = opts.now ?? Date.now;
-    this.#lock = opts.lock;
-    this.#open = opts.open ?? filesApiOpener(files);
+    this.#lock = opts.store ? undefined : opts.lock;
+    this.#open =
+      opts.open ??
+      (files
+        ? filesApiOpener(files)
+        : async () => {
+            throw new Error("the cache has no directory");
+          });
+    this.#store = opts.store;
+  }
+
+  /** The directory's files (a cache over a store has none, nor one a host gave no files). */
+  get #files(): FilesApi {
+    if (!this.#dir) throw new Error("the cache has no directory");
+    return this.#dir;
   }
 
   /** Runs `fn` under the entry's exclusive lock (at once, without locks). */
@@ -742,7 +796,11 @@ export class CacheDirectory implements CacheService {
    */
   async #load(key: string, now: bigint): Promise<LoadedEntry | "stale" | undefined> {
     const file = await this.#open(this.#path(key));
-    if (!file) return undefined;
+    return file && this.#loadFile(file, now);
+  }
+
+  /** The entry a record holds, if it is fresh at `now` (workerd's `load`). */
+  async #loadFile(file: CacheFile, now: bigint): Promise<LoadedEntry | "stale"> {
     const it = file.read(0, file.size)[Symbol.asyncIterator]();
     let read: Awaited<ReturnType<typeof readHead>>;
     try {
@@ -807,12 +865,22 @@ export class CacheDirectory implements CacheService {
   /** A match of the entry of `key` (`entryName`): its answer, or undefined for a miss. */
   async get(key: string, request: CacheMatchRequest = {}): Promise<CacheAnswer | undefined> {
     const now = this.#nowMs();
-    const release = this.#lock ? once(await this.#lock(key, "shared")) : undefined;
+    const store = this.#store;
     let entry: LoadedEntry | "stale" | undefined;
-    try {
-      entry = await this.#load(key, now);
-    } finally {
-      release?.();
+    if (store) {
+      const file = await store.get(key);
+      entry = file && (await this.#loadFile(file, now));
+      if (entry === "stale") {
+        await store.expire(key);
+        return undefined;
+      }
+    } else {
+      const release = this.#lock ? once(await this.#lock(key, "shared")) : undefined;
+      try {
+        entry = await this.#load(key, now);
+      } finally {
+        release?.();
+      }
     }
     if (entry === "stale") {
       await this.#removeStale(key, now);
@@ -907,7 +975,7 @@ export class CacheDirectory implements CacheService {
     key: string,
     payload: AsyncIterable<Uint8Array>,
     authorization = false,
-  ): Promise<204 | 400 | 413> {
+  ): Promise<204 | 400 | 413 | 500> {
     const it = payload[Symbol.asyncIterator]();
     // As workerd reads a payload's head in 64 KiB chunks, up to just past MAX_HEAD.
     const read = await readHead(it, MAX_HEAD);
@@ -931,8 +999,10 @@ export class CacheDirectory implements CacheService {
       await drain(it);
       return 413;
     }
+    const store = this.#store;
     if (ttl === 0n) {
       await drain(it);
+      if (store) return (await store.delete(key, now)) === undefined ? 500 : 204;
       await this.#exclusive(key, () => this.#delete(key, now));
       return 204;
     }
@@ -943,12 +1013,8 @@ export class CacheDirectory implements CacheService {
       await drain(it);
       return 400;
     }
-    const path = this.#path(key);
-    const slash = path.lastIndexOf("/");
-    const draft = `${path.slice(0, slash + 1)}.${path.slice(slash + 1)}.${processId}.${drafts.nonce++}.tmp`;
     let size = rest.length;
     let tooLarge = false;
-    const files = this.#files;
     async function* written(): AsyncGenerator<Uint8Array> {
       yield record;
       if (rest.length) yield rest;
@@ -963,6 +1029,24 @@ export class CacheDirectory implements CacheService {
         yield chunk;
       }
     }
+    const mismatched = () => length !== undefined && (length === null || length !== BigInt(size));
+    if (store) {
+      let spooled: CacheFile;
+      try {
+        spooled = await store.draft(key, written());
+      } catch (e) {
+        if (!tooLarge) throw e;
+        await drain(it);
+        return 413;
+      }
+      if (mismatched()) return 400;
+      const stored = await store.put(key, spooled);
+      return stored === true ? 204 : stored === false ? 413 : 500;
+    }
+    const files = this.#files;
+    const path = this.#path(key);
+    const slash = path.lastIndexOf("/");
+    const draft = `${path.slice(0, slash + 1)}.${path.slice(slash + 1)}.${processId}.${drafts.nonce++}.tmp`;
     try {
       await files.write(draft, written());
     } catch (e) {
@@ -974,7 +1058,7 @@ export class CacheDirectory implements CacheService {
       }
       throw e;
     }
-    if (length !== undefined && (length === null || length !== BigInt(size))) {
+    if (mismatched()) {
       await files.remove(draft).catch(() => {});
       return 400;
     }
@@ -1001,8 +1085,12 @@ export class CacheDirectory implements CacheService {
     return removed && fresh;
   }
 
-  /** A delete of the entry of `key` (`entryName`): whether a fresh one was there. */
-  purge(key: string): Promise<boolean> {
+  /**
+   * A delete of the entry of `key` (`entryName`): whether a fresh one was there, without reading
+   * it first (a read may miss where the entry lives); undefined for an outcome that is unknown.
+   */
+  purge(key: string): Promise<boolean | undefined> {
+    if (this.#store) return this.#store.delete(key, this.#nowMs());
     return this.#exclusive(key, () => this.#delete(key, this.#nowMs()));
   }
 }

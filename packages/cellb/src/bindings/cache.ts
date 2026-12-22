@@ -258,7 +258,11 @@ async function remove(
   const entry = entryOf(request, state.namespace);
   const service = serviceOf(state.backend);
   checkedUrl(request.url);
-  return service.purge(entry());
+  const had = await service.purge(entry());
+  // An outcome the service does not know (a cluster's cache: its 500), as api/cache.c++ takes
+  // a PURGE answered neither 200 nor 404.
+  if (had === undefined) throw new Error("Unable to delete cached response.");
+  return had;
 }
 
 /** Connection headers kj's `serializeResponse` does not write as the response's own. */

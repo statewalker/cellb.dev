@@ -27,6 +27,7 @@ import {
   type TelemetrySettings,
   telemetryFromEnvironment,
 } from "../telemetry/index.js";
+import { clusterCache } from "../workerd-peer/cluster-cache.js";
 import { startWorkerdClusterPort, workerdPeers } from "../workerd-peer/node-peers.js";
 import { celldPeers, startCelldPeerServer } from "./celld-peer.js";
 import { createLogFollower } from "./log-follower.js";
@@ -343,6 +344,9 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     localCopies: o.data ? sqliteObjectStore(join(o.data, "__cellb-copies.sqlite")) : undefined,
   });
   const peers = workerdPeers(bucket, { key: o.clusterKey, scriptName });
+  // The Cache API's one cache across the cluster, as workerd's `<script>-cache` in a cluster:
+  // nothing kept across a restart (statewalker/cellb.dev#564).
+  const cache = clusterCache(bucket, peers, { scriptName, leaseTtlMs: o.leaseTtlMs });
   const otel = nodeTelemetry(o, node, store);
   const project = await loadNodeProject(o.dir, {
     telemetry: otel?.telemetry,
@@ -356,6 +360,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    sharedServices: { cache: cache.service },
     ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
@@ -367,6 +372,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     port: peerPort,
     advertise: o.advertise,
     scriptName,
+    services: cache.services,
   });
   const [host, port] = hostPort(o.listen ?? "127.0.0.1:8080", "--listen");
   const served = await startPublicListener({
@@ -387,10 +393,15 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     warnings: project.warnings ?? [],
     close: () =>
       (closing ??= (async () => {
+        // The cache stops serving its keys; the node stays in the cluster until the leases it
+        // granted on them ran out (workerd's `leave_wait_ms`).
+        const left = cache.leave();
         await served.close();
         await flushTelemetry(otel);
+        await left;
         // releases every owned object while the cluster port still answers (moved)
         await runtime.close();
+        cache.close();
         await cluster.close();
         peers.close();
         await closeTelemetry(otel);

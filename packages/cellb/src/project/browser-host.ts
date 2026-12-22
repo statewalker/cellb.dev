@@ -54,6 +54,7 @@ import { installAsyncContext } from "../node-compat/async_hooks.js";
 import { installNodeGlobals } from "../node-compat/install.js";
 import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
+import { type ClusterCacheBucket, clusterCache } from "../workerd-peer/cluster-cache.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
 import type { ClusterTransport } from "../workerd-peer/relay.js";
 import { workersFetch } from "../ws/workers-fetch.js";
@@ -676,6 +677,15 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           scriptName: opts.config.name ?? "worker",
         })
       : undefined;
+  // In a workerd cluster, the cluster's one cache, as workerd's in a cluster
+  // (statewalker/cellb.dev#564): nothing kept across a reload.
+  const clustered =
+    cluster &&
+    clusterCache(shared as unknown as ClusterCacheBucket, cluster.peers, {
+      scriptName: opts.config.name ?? "worker",
+      leaseTtlMs: opts.bucket?.leaseTtlMs,
+    });
+  const cacheService = clustered?.service ?? cache;
   const { runtime, unsupported, warnings } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
     closeGraceMs: opts.closeGraceMs,
@@ -701,7 +711,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
       : undefined,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
     ...(servicesBucket && { servicesBucket }),
-    ...(cache && { sharedServices: { cache } }),
+    ...(cacheService && { sharedServices: { cache: cacheService } }),
     route: opts.route,
     services: opts.services,
     ai: opts.ai,
@@ -711,7 +721,9 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     dispatch,
   });
   scope.bind(runtime);
-  const serving = cluster ? await cluster.serve(runtime) : undefined;
+  const serving = cluster
+    ? await cluster.serve(runtime, { services: clustered?.services })
+    : undefined;
   return {
     runtime,
     unsupported,
@@ -721,7 +733,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     exportCells: async (): Promise<[string, Uint8Array][]> =>
       (openSql as { exportFiles?: () => [string, Uint8Array][] }).exportFiles?.() ?? [],
     close: async () => {
+      // The cache stops serving its keys, and waits out the leases it granted on them.
+      await clustered?.leave();
       await runtime.close();
+      clustered?.close();
       serving?.close();
       await cluster?.close(); // its sessions and the relay's pipe
       openSql.release(); // the pool's files, for the next worker that opens it
