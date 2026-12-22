@@ -351,8 +351,10 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   - In a browser, code a Worker Loader loads from Blob URLs (a runtime without a site) keeps the
     browser's own `Headers`, `Request`, `Response` and `fetch`, which hold one byte per character
     and refuse a character above U+00FF; so does code a Node isolate builds with `Function` or
-    `eval`. A project's own code, code loaded through a site, and on Node code a Worker Loader
-    loads, have workerd's.
+    `eval`. Such code's `Response` takes no `encodeBody` either: an answer it makes with
+    `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
+    (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
+    site, and on Node code a Worker Loader loads, have workerd's.
 - **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
   On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a
@@ -386,6 +388,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
   date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
   that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
+- **A loaded Worker's answer crosses its isolate's port without its length.** On workerd an answer
+  a Worker Loader's entrypoint returns keeps its `Content-Length`, and one made with
+  `encodeBody: "manual"` its encoded bytes, which the caller's server sends on as they came.
+  CellB's isolate port carries a body as a stream of unknown length, decoded inside the isolate:
+  the caller reads the same text, but `cellb serve` sends such an answer on with
+  `transfer-encoding: chunked`, and compresses a `Content-Encoding: gzip` or `br` body again
+  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574);
+  `fetcher-encoded-loader` checks the text).
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
@@ -417,11 +427,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `CompressionStream` and `DecompressionStream` take only gzip, deflate and deflate-raw, and CellB
   bundles no Brotli codec, so in a browser the body is stored as given, with its own
   `Content-Length` (`cache-api-brotli`, pinned). gzip is compressed as on workerd everywhere.
-- **In Chromium, reading a body whose stream fails rejects with `TypeError: Failed to fetch`.**
-  On workerd, and in Node, `text()`, `arrayBuffer()` and `json()` reject with the stream's own
-  error: a cached `Content-Encoding: gzip` body of no bytes gives `Gzip compressed stream ended
-  prematurely.` (`cache-api-gzip-empty`, pinned). Chromium's body methods report any failure of
-  the stream as their own `TypeError: Failed to fetch`.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set

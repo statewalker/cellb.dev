@@ -32,22 +32,6 @@
       "status": 200,
       "contentType": null,
       "body": "hello from hop\n"
-    },
-    {
-      "request": "GET /encoded?via=loader",
-      "status": 200,
-      "contentType": "application/json",
-      "body": {
-        "status": 200,
-        "encoding": "gzip",
-        "text": "hello from loader\n"
-      }
-    },
-    {
-      "request": "GET /encoded-pass?via=loader",
-      "status": 200,
-      "contentType": null,
-      "body": "hello from loader\n"
     }
   ]
 }

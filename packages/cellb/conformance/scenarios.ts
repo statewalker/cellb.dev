@@ -871,8 +871,6 @@ export const scenarios: Record<string, Scenario> = {
     project: "cache-api",
     steps: [{ path: "/encoding-empty" }],
     judge: "workerd-serve",
-    browserGap:
-      "Chromium's Response.text() rejects with its own `TypeError: Failed to fetch` when the body's stream errors, where workerd rejects with the stream's error (`Gzip compressed stream ended prematurely.`) (docs/gaps.md)",
   },
   // A body put with `Content-Encoding: br` is stored compressed with Brotli.
   "cache-api-brotli": {
@@ -902,16 +900,24 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["location"],
     judge: "workerd",
   },
-  // An answer made with `encodeBody: "manual"` through a service binding and from a loaded Worker's
-  // isolate: read decoded, sent on as it came (statewalker/cellb.dev#574).
+  // An answer made with `encodeBody: "manual"` through a service binding: read decoded, sent on as
+  // it came (statewalker/cellb.dev#574).
   "fetcher-encoded-services": {
     project: "fetcher-redirects-services",
     // (Not its `content-encoding`: Miniflare's entry Worker compresses a JSON answer, as
     // Cloudflare's edge does; the JSON says which encoding the Worker read.)
-    steps: ["self", "hop", "loader"].flatMap((via) =>
+    steps: ["self", "hop"].flatMap((via) =>
       [`/encoded?via=${via}`, `/encoded-pass?via=${via}`].map((path) => ({ path })),
     ),
     judge: "workerd",
+  },
+  // The same from a loaded Worker's isolate.
+  "fetcher-encoded-loader": {
+    project: "fetcher-redirects-services",
+    steps: [{ path: "/encoded?via=loader" }, { path: "/encoded-pass?via=loader" }],
+    judge: "workerd",
+    browserGap:
+      "In a browser, code a Worker Loader loads from Blob URLs reads the realm's own `Response`, which does not take `encodeBody`: its gzip bytes go as an automatic body, which the caller reads as those bytes, as workerd reads such a body (docs/gaps.md)",
   },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {

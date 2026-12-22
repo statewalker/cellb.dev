@@ -47,7 +47,10 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   connection (before the head if it failed first); a body whose client goes away is cancelled.
   A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
   unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
-  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)).
+  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)). A Fetcher's
+  answer made so on the far side, which the Worker returns unread, goes with its bytes as they
+  came and their `Content-Length`, as workerd's pump passes them through
+  ([#574](https://github.com/statewalker/cellb.dev/issues/574)).
   A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
   chose, or none) among them, where CellB used to pick the first the client offered.
   A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
@@ -156,7 +159,10 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   (`http://user:pass@host/`) stay in the request's `url` and the answer's, and are not sent; the
   global `fetch()` does not send them either. `AbortController` and `AbortSignal` give workerd's
   reasons: `AbortError: The operation was aborted` when none is given, `TimeoutError: The
-  operation was aborted due to timeout` for `AbortSignal.timeout()`.
+  operation was aborted due to timeout` for `AbortSignal.timeout()`. An answer the far side made
+  with `encodeBody: "manual"` and a `Content-Encoding` of `gzip` or `br` is read decoded, as
+  workerd's caller reads it, and sent on as it came (above; the `fetcher-encoded` project,
+  [#574](https://github.com/statewalker/cellb.dev/issues/574)).
 - A `Request` reads its method and `cache` as workerd's, by the project's compatibility date and
   flags ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)). A method kj does
   not know is refused, `CONNECT` in any case (`TypeError: Invalid HTTP method string: <method>`);
