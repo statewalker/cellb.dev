@@ -576,6 +576,19 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/import" }, { path: "/builtins" }],
     judge: "workerd-serve",
   },
+  // An async generator's object, values and AsyncLocalStorage store, where a browser bundle
+  // lowers `await` (statewalker/cellb.dev#587).
+  "modules-async-generators": {
+    steps: [{ path: "/shape" }, { path: "/values" }],
+    judge: "workerd-serve",
+  },
+  "modules-async-generators-als": {
+    project: "modules-async-generators",
+    steps: [{ path: "/als" }],
+    judge: "workerd-serve",
+    siteGap:
+      "an in-browser site keeps its async generators native: after an `await` in one, its body sees no AsyncLocalStorage store (docs/gaps.md)",
+  },
   "modules-create-require": {
     steps: [{ path: "/create" }, { path: "/require" }, { path: "/bases" }, { path: "/top-level" }],
     judge: "workerd-serve",

@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**143 of 147** scenarios `workerd serve` records get the same answers from CellB.
+**145 of 149** scenarios `workerd serve` records get the same answers from CellB.
 23 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 61 | 54 | 52 | 2 | 7 |
+| Workers (stateless handlers) | 63 | 56 | 54 | 2 | 7 |
 
 ## By scenario
 
@@ -160,6 +160,8 @@ Of those, 22 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-dynamic-import` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-dynamic-import-legacy` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-async-generators` | alike | workerd serve |
+| Workers (stateless handlers) | `modules-async-generators-als` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-legacy` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-create-require-namespace` | alike | workerd serve |

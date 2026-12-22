@@ -22,6 +22,7 @@ import { BUNDLE_IMPORT, BUNDLE_IMPORT_PRELUDE } from "./dynamic-import.js";
 import { IMPORT_META_PRELUDE } from "./import-meta.js";
 import { lowerAwait } from "./lower-await.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
+import { nativeAsyncGenerators } from "./native-async-generators.js";
 import { ownModule } from "./own-module.js";
 import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
 import {
@@ -193,7 +194,8 @@ export async function bundleWorkerForBrowser(
     return (requires && publishBundleExports(out)) || out;
   };
   try {
-    return await bundle(!!lower, (text) => text);
+    // Its lowered async generators' objects as workerd's (native-async-generators.ts).
+    return await bundle(!!lower, nativeAsyncGenerators);
   } catch (err) {
     // esbuild cannot lower a top-level await, and refuses to keep one while it lowers the rest
     // (Astro's builds have one: `await import(…)` of the live content config). Such code is

@@ -1,0 +1,20 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /als",
+      "status": 200,
+      "contentType": "application/json",
+      "body": [
+        ["start", "outer"],
+        ["after await", "outer"],
+        ["got", 1, "outer"],
+        ["finally", "outer"],
+        ["made", "outer"],
+        ["start", "next"],
+        ["after await", "next"],
+        ["finally", "outer"]
+      ]
+    }
+  ]
+}

@@ -308,11 +308,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   into one. On Node, every other path is the host's real file system.
   Other Node.js modules without a browser polyfill (`node:child_process`, `node:readline`, …) load
   as stubs whose exports throw when called, as wrangler's nodejs_compat stubs do on Cloudflare.
-- **`AsyncLocalStorage` in a browser loses its store in a few places.** After an `await` in an
-  async generator, in a site's async function that uses `super` or `new.target`, or at top level,
-  code runs with no store; so do event listeners (`addEventListener`, MessagePort `onmessage`, on
-  Node too) and the callbacks of a custom thenable (an object with its own `then`, which is why
-  workerd's `wd-als` test fails in a browser). Read the store before such points and pass it on.
+- **`AsyncLocalStorage` in a browser loses its store in a few places.** After an `await` in a
+  site's async generator or in a site's async function that uses `super` or `new.target`, or at
+  top level, code runs with no store; so do event listeners (`addEventListener`, MessagePort
+  `onmessage`, on Node too) and the callbacks of a custom thenable (an object with its own `then`,
+  which is why workerd's `wd-als` test fails in a browser). Read the store before such points and pass it on.
   Details: the `node:async_hooks` polyfill carries stores through `Promise.prototype.then`, timers
   and `queueMicrotask`, and with nodejs_compat `await` is lowered to generators
   (`bundleWorkerForBrowser` with esbuild, `createProjectSite` with `lowerAwait`), so most code
@@ -334,13 +334,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   one the port's maker bound runs. Details: the functions check CellB's I/O context
   (`core/io-context.ts`), which follows async context (Node's `AsyncLocalStorage`, a browser's
   AsyncContext, else the `node:async_hooks` polyfill's frames).
-- **In a browser bundle, a nodejs_compat project's async generators are plain objects.** To carry
-  AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser` has esbuild lower them,
-  and esbuild's lowered generator is an object of its own: `Object.prototype.toString` and `String()`
-  give `[object Object]` where workerd gives `[object AsyncGenerator]`, so one given as a body read
-  as text (`no_fetch_iterable_type_support`) is `[object Object]`. Read as a stream, as a new
-  project reads it, it is the same everywhere. A site (`createProjectSite`) and Node keep them
-  native (pinned in `e2e-browser/request-flags.spec.ts`).
+- **In a browser bundle, a nodejs_compat project's async generator functions are plain
+  functions.** To carry AsyncLocalStorage stores through their awaits, `bundleWorkerForBrowser`
+  (and `bundleCompiler`) has esbuild lower them. Their objects are AsyncGenerators, as on workerd
+  (`[object AsyncGenerator]`, `AsyncGenerator.prototype`'s methods), but the function is a plain
+  one (`Object.prototype.toString` gives `[object Function]`, `String()` its lowered source), and
+  its objects' prototype is one that every lowered generator's objects share, not the function's
+  `prototype` (`gen instanceof g` is false). In such a realm `AsyncGenerator.prototype`'s `next`,
+  `return` and `throw` are CellB's (they run a lowered generator's body, and are the native ones
+  for any other). A site (`createProjectSite`) and Node keep them native.
 - **An object's events start in the async context the runtime was made in.** The callee (and its
   constructor) does not see the caller's `AsyncLocalStorage` stores, as on Cloudflare, but it does
   see the stores that were current when `createCellRuntime` ran, where Cloudflare has none. A host
