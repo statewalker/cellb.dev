@@ -48,8 +48,9 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
   unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
   `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)). A Fetcher's
-  answer made so on the far side, which the Worker returns unread, goes with its bytes as they
-  came and their `Content-Length`, as workerd's pump passes them through
+  answer made so on the far side (a Worker Loader's code's too, from its isolate, and a Response
+  such code returns from an RPC method), which the Worker returns unread, goes with its bytes as
+  they came and their `Content-Length`, as workerd's pump passes them through
   ([#574](https://github.com/statewalker/cellb.dev/issues/574)).
   A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
   chose, or none) among them, where CellB used to pick the first the client offered.

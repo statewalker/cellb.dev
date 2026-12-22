@@ -20,9 +20,11 @@ import {
   STUB,
 } from "../core/handles.js";
 import { withUrl } from "../core/request-body.js";
+import { bodyCodingOf, decodedOnRead, encodedSourceOf } from "../ws/body-codings.js";
 import { bodyLength, noteBodyLength } from "../ws/body-length.js";
 import {
   byteEntries,
+  hostGet,
   immutableHeaders,
   isImmutableHeaders,
   presentHeaders,
@@ -31,6 +33,7 @@ import type { Frame } from "../ws/frames.js";
 import { CellsResponse, CfWebSocket, takeClientEnd } from "../ws/server.js";
 import { carryWebSocketHeaders } from "../ws/upgrade.js";
 import {
+  encodesBodyManually,
   hasStatusText,
   hostRedirectOf,
   hostRequest,
@@ -41,6 +44,7 @@ import {
   presentResponse,
   presentSentResponse,
   redirectModeOf,
+  withManualEncoding,
   withRedirectMode,
   withStatusText,
 } from "../ws/workers-fetch.js";
@@ -123,7 +127,7 @@ export async function hostPort(
   const fetch: Fetch = (target, req) =>
     isUpgrade(req)
       ? upgradeOver(mux, { kind: "upgrade", target }, req)
-      : fetchOver(mux, { kind: "fetch", target }, req);
+      : fetchOver(mux, { kind: "fetch", target }, req, true);
   // Closing the multiplexer rejects every call in flight, and every later one, with `reason`.
   return { call, fetch, close: (reason) => mux.close(reason) };
 }
@@ -170,7 +174,7 @@ export function isolatePort(
   });
   return {
     call: (msg) => calls!(msg),
-    outbound: (req) => fetchOver(mux, { kind: "outbound" }, req),
+    outbound: (req) => fetchOver(mux, { kind: "outbound" }, req, false),
   };
 }
 
@@ -179,21 +183,101 @@ export function isolatePort(
  * and so does the redirect mode Worker code reads (statewalker/cellb.dev#532).
  * The wire carries the bytes the host holds; Worker code reads the answer as workerd's Response
  * (statewalker/cellb.dev#530), its status text the reason phrase it was sent with, an empty one
- * too (statewalker/cellb.dev#274).
+ * too (statewalker/cellb.dev#274), and its body as `fromPort` reads it (`asSent`: as the far side
+ * sent it, for the host, whose stub reads it as its caller's).
  */
-async function fetchOver(mux: PortMux, meta: object, req: Request): Promise<Response> {
+async function fetchOver(
+  mux: PortMux,
+  meta: object,
+  req: Request,
+  asSent: boolean,
+): Promise<Response> {
   const sent = hostRequest(req);
   return presentSentResponse(
-    await fetchOverDuplex(
-      (input) =>
-        (async function* () {
-          yield* duplexOverPort(
-            await mux.openPort({ ...meta, url: sent.url, redirect: redirectModeOf(req) }),
-          )(input);
-        })(),
-      sent,
+    fromPort(
+      await fetchOverDuplex(
+        (input) =>
+          (async function* () {
+            yield* duplexOverPort(
+              await mux.openPort({ ...meta, url: sent.url, redirect: redirectModeOf(req) }),
+            )(input);
+          })(),
+        sent,
+      ),
+      asSent,
     ),
   );
+}
+
+/**
+ * The header in which an answer tells the other side of a fetch port what its body is (`toPort`):
+ * `length=<n>` where its length is known, `coded` when its bytes are encoded as its
+ * `Content-Encoding` says. A Worker's own header whose name starts so crosses under the name
+ * prefixed with `x-cellb-body-`, given back on the other side (`fromPort`).
+ */
+const BODY_HEADER = "x-cellb-body";
+
+/**
+ * `res` as it goes over a fetch port: its body's length where known, and the bytes of a body in a
+ * coding workerd knows that was made with `encodeBody: "manual"`, or came in that coding and was
+ * not read (`encodedSourceOf`), as they are (`BODY_HEADER`). On workerd such an answer keeps its
+ * length and its encoded bytes as it crosses, and a server sends it on as it came
+ * (statewalker/cellb.dev#574); the other side's `fromPort` reads it so.
+ */
+function toPort(res: Response): Response {
+  const body = res.body;
+  const entries = byteEntries(res.headers);
+  const own = entries.some(([name]) => name.startsWith(BODY_HEADER));
+  if ((!body && !own) || res.bodyUsed || body?.locked || res.status < 200 || res.status > 599)
+    return res;
+  const coding = body ? bodyCodingOf(hostGet(res.headers, "content-encoding")) : undefined;
+  const coded =
+    body && coding ? (encodesBodyManually(res) ? body : encodedSourceOf(body, coding)) : undefined;
+  const sent = coded ?? body;
+  const length = sent ? knownLength(sent).length : undefined;
+  const said = [
+    ...(length === undefined ? [] : [`length=${length}`]),
+    ...(coded ? ["coded"] : []),
+  ].join(";");
+  if (!said && !own) return res;
+  const headers = new NativeHeaders();
+  for (const [name, value] of entries)
+    headers.append(name.startsWith(BODY_HEADER) ? `${BODY_HEADER}-${name}` : name, value);
+  if (said) headers.set(BODY_HEADER, said);
+  return new NativeResponse(sent, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
+ * An answer from a fetch port, read as `toPort` sent it: its body's length noted (body-length.ts),
+ * its Worker's own headers under their names, and coded bytes read as the side that receives them
+ * reads them: `asSent`, as the far side's answer made with `encodeBody: "manual"` (the host's stub
+ * then reads it as its caller's, `crossedResponse`), else read decoded, with the bytes as they
+ * came for a server that sends them on (an isolate's `fetch()` through its globalOutbound,
+ * `decodedOnRead`).
+ */
+function fromPort(res: Response, asSent: boolean): Response {
+  const said = res.headers.get(BODY_HEADER);
+  const escaped = byteEntries(res.headers).filter(([name]) => name.startsWith(`${BODY_HEADER}-`));
+  if (said === null && !escaped.length) return res;
+  res.headers.delete(BODY_HEADER);
+  for (const [name] of escaped) res.headers.delete(name);
+  for (const [name, value] of escaped)
+    res.headers.append(name.slice(BODY_HEADER.length + 1), value);
+  const body = res.body;
+  if (!body || said === null) return res;
+  const parts = said.split(";");
+  const length = Number(parts.find((p) => p.startsWith("length="))?.slice("length=".length));
+  if (Number.isSafeInteger(length)) noteBodyLength(body, length);
+  const coding = parts.includes("coded")
+    ? bodyCodingOf(hostGet(res.headers, "content-encoding"))
+    : undefined;
+  if (!coding) return res;
+  if (asSent) return withManualEncoding(res);
+  return new NativeResponse(decodedOnRead(body, coding), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
 }
 
 /**
@@ -219,7 +303,7 @@ function serveFetch(
           // ("manual"), so its stubs hand a redirect back to the caller's, which follows it
           // (statewalker/cellb.dev#532).
           .then((r) => fetch(withRedirectMode(presentRequest(r), redirect)))
-          .then(hostResponse)
+          .then((r) => toPort(hostResponse(r)))
           .catch(throwOwn),
       { includeErrorStack },
     ),
@@ -463,6 +547,9 @@ function toWire(v: unknown, bodies: Bodies): unknown {
       headers: [...res.headers],
       body: res.body ? bodies.add(res.body) : null,
       ...(res.body ? knownLength(res.body) : {}),
+      // Made with `encodeBody: "manual"`, which workerd's serialization keeps
+      // (statewalker/cellb.dev#574).
+      ...(encodesBodyManually(res) ? { manual: true } : {}),
       ...(fetched ? { url: v.url, redirected: v.redirected, immutable: true } : {}),
     };
   }
@@ -581,6 +668,7 @@ function fromWire(v: any, mux: PortMux, release: (id: number) => void): unknown 
           configurable: true,
         });
       presentResponse(res);
+      if (v.manual) withManualEncoding(res);
       if (v.immutable) immutableHeaders(res.headers);
       return v.emptyStatusText ? withStatusText(res, "") : res;
     }

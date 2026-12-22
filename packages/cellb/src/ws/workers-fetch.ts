@@ -860,6 +860,16 @@ const manualBodies = new WeakSet<Response>();
 export const encodesBodyManually = (res: Response): boolean => manualBodies.has(res);
 
 /**
+ * `res`, whose body holds bytes already encoded as its `Content-Encoding` says, as a Response
+ * made with `encodeBody: "manual"`: an answer another realm made so, rebuilt on this side
+ * (isolate/protocol.ts).
+ */
+export function withManualEncoding<R extends Response>(res: R): R {
+  manualBodies.add(res);
+  return res;
+}
+
+/**
  * A ResponseInit (or a Response, whose status, status text, headers and WebSocket workerd
  * copies) as the host's: the status text checked as workerd checks it, and with the headers as
  * the bytes the host holds. `text` is the status text the host's bytes cannot give back.

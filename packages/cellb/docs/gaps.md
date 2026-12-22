@@ -426,14 +426,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
   date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
   that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
-- **A loaded Worker's answer crosses its isolate's port without its length.** On workerd an answer
-  a Worker Loader's entrypoint returns keeps its `Content-Length`, and one made with
-  `encodeBody: "manual"` its encoded bytes, which the caller's server sends on as they came.
-  CellB's isolate port carries a body as a stream of unknown length, decoded inside the isolate:
-  the caller reads the same text, but `cellb serve` sends such an answer on with
-  `transfer-encoding: chunked`, and compresses a `Content-Encoding: gzip` or `br` body again
-  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574);
-  `fetcher-encoded-loader` checks the text).
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that

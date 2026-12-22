@@ -114,7 +114,12 @@ does not protect.
   the same value, released on its own.
 - `Request`, `Response`, `Headers` and `ReadableStream` values cross in arguments and results, as
   on workerd. A body streams across when the receiver reads it, over a port of its own; one the
-  receiver cancels, or drops and is collected, is cancelled on the side that sent it.
+  receiver cancels, or drops and is collected, is cancelled on the side that sent it. An answer
+  keeps the length of its body where it is known, so a server sends it with its
+  `Content-Length`, and one made with `encodeBody: "manual"` its encoded bytes, as on workerd:
+  its caller reads a `fetch()` answer decoded and a Response an RPC method returns as those
+  bytes, and a server sends either on as they are
+  ([cellb.dev#574](https://github.com/statewalker/cellb.dev/issues/574)).
 - `abortIsolate(reason)` of `cloudflare:workers` ends its isolate, as on workerd: the call rejects
   with `internal error; reference = …`, so do the calls in flight, and the next `get()` of the
   same id loads the code again. In a loaded Worker that runs in the project's realm (a browser
