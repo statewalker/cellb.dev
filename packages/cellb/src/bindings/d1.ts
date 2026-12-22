@@ -21,6 +21,7 @@ import { d1Engine } from "../../vendor/workerd-d1/d1.js";
 import { DurableObject, WorkerEntrypoint } from "../core/durable-object.js";
 import { entrypointStub } from "../core/handles.js";
 import { splitSqlStatements } from "../core/sql-split.js";
+import { withShadowTablesWritable } from "../core/sql-storage.js";
 import type { DurableObjectState } from "../core/state.js";
 import { makeD1Binding } from "../miniflare-compat/vendored.js";
 
@@ -283,30 +284,34 @@ async function moveIn(
   }
   const { schema, rows: copied } = tables;
   try {
-    ctx.storage.transactionSync(() => {
-      // Each table, virtual ones creating their shadow tables (which come after them), before any
-      // row is written: a virtual table is first read by the proof, after its shadow tables hold
-      // the old rows.
-      const exists = (name: string) =>
-        sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", name).toArray()
-          .length > 0;
-      const made = new Set<string>();
-      for (const o of schema)
-        if (o.type === "table" && !exists(o.name)) {
-          sql.exec(o.sql);
-          made.add(o.name);
+    // Copying a virtual table's shadow tables writes them, which SQLite's defensive mode (on in
+    // Node 24's node:sqlite, as in workerd for Worker code) refuses.
+    withShadowTablesWritable(ctx.storage.sql, () =>
+      ctx.storage.transactionSync(() => {
+        // Each table, virtual ones creating their shadow tables (which come after them), before any
+        // row is written: a virtual table is first read by the proof, after its shadow tables hold
+        // the old rows.
+        const exists = (name: string) =>
+          sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", name).toArray()
+            .length > 0;
+        const made = new Set<string>();
+        for (const o of schema)
+          if (o.type === "table" && !exists(o.name)) {
+            sql.exec(o.sql);
+            made.add(o.name);
+          }
+        for (const [table, { columns, rows }] of Object.entries(copied)) {
+          // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces
+          // that. A shadow table holds what its virtual table wrote as it was created.
+          if (!made.has(table)) sql.exec(`DELETE FROM ${escapeId(table)}`);
+          if (!rows.length) continue;
+          const insert = `INSERT INTO ${escapeId(table)} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+          for (const row of rows) sql.exec(insert, ...row);
         }
-      for (const [table, { columns, rows }] of Object.entries(copied)) {
-        // Copying the rows of an AUTOINCREMENT table counted them: the old sequence replaces
-        // that. A shadow table holds what its virtual table wrote as it was created.
-        if (!made.has(table)) sql.exec(`DELETE FROM ${escapeId(table)}`);
-        if (!rows.length) continue;
-        const insert = `INSERT INTO ${escapeId(table)} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
-        for (const row of rows) sql.exec(insert, ...row);
-      }
-      proveCopy(sql, tables);
-      for (const o of schema) if (o.type !== "table") sql.exec(o.sql);
-    });
+        proveCopy(sql, tables);
+        for (const o of schema) if (o.type !== "table") sql.exec(o.sql);
+      }),
+    );
   } catch (e) {
     throw refused(e);
   }

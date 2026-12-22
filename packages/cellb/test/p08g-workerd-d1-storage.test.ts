@@ -10,6 +10,7 @@ import workerdBinary from "workerd";
 import { D1_LEGACY, D1DatabaseObject, LegacyD1Object } from "../src/bindings/d1.js";
 import { workerdUniqueKey } from "../src/bucket/workerd-format.js";
 import { idFromName } from "../src/core/id.js";
+import { withShadowTablesWritable } from "../src/core/sql-storage.js";
 import { createCellRuntime, runInDurableObject } from "../src/index.js";
 import { loadProject, nodeSqliteOpener } from "../src/node.js";
 
@@ -224,7 +225,11 @@ async function storeTheOldWay(data: string, statements: string[]) {
   const stub = (rt.env.D1 as any).getByName(DATABASE_ID);
   // biome-ignore lint/suspicious/noExplicitAny: the object's ctx
   const rows = await runInDurableObject(stub, async (_o, ctx: any) => {
-    for (const s of statements) ctx.storage.sql.exec(s);
+    // As an older CellB on Node 22, whose SQLite had no defensive mode: a fixture may damage a
+    // virtual table's shadow tables (Node 24's node:sqlite refuses that by default).
+    withShadowTablesWritable(ctx.storage.sql, () => {
+      for (const s of statements) ctx.storage.sql.exec(s);
+    });
     return ctx.storage.sql.exec("SELECT * FROM entries ORDER BY id").toArray();
   });
   await rt.close();
@@ -522,6 +527,8 @@ describe("P08g a D1 database CellB stored before moves to workerd's object", () 
     await storeTheOldWay(data, OLD);
     const [file] = sqliteFiles(data);
     const raw = new DatabaseSync(join(data, file));
+    // writable_schema is refused in defensive mode, on by default in Node 24's node:sqlite.
+    (raw as { enableDefensive?: (on: boolean) => void }).enableDefensive?.(false);
     try {
       raw.exec("PRAGMA writable_schema = ON");
       raw.exec(
