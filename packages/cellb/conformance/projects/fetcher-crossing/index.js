@@ -9,13 +9,30 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const encoder = new TextEncoder();
 
-/** A body whose first chunk comes at once and whose end comes after `ms`. */
-function lateBody(ms) {
+/**
+ * The answers `/slow?held` holds, and the ends of `lateBody`, each until `/release` (or a
+ * minute): a call its caller aborts while it waits never races a timer, however loaded the
+ * machine is.
+ */
+const held = new Set();
+const hold = () =>
+  new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(cap);
+      held.delete(done);
+      resolve();
+    };
+    const cap = setTimeout(done, 60_000);
+    held.add(done);
+  });
+
+/** A body whose first chunk comes at once and whose end waits for `/release` (`hold`). */
+function lateBody() {
   const { readable, writable } = new TransformStream();
   (async () => {
     const w = writable.getWriter();
     await w.write(encoder.encode("a"));
-    await sleep(ms);
+    await hold();
     await w.write(encoder.encode("b"));
     await w.close();
   })().catch(() => {}); // a caller that aborts cancels it
@@ -27,17 +44,21 @@ async function far(req, side) {
   const url = new URL(req.url);
   switch (url.pathname) {
     case "/slow":
-      await sleep(Number(url.searchParams.get("ms") ?? 300));
+      if (url.searchParams.has("held")) await hold();
+      else await sleep(Number(url.searchParams.get("ms") ?? 300));
       return new Response(`slow ${side}`);
+    case "/release":
+      for (const done of [...held]) done();
+      return new Response("released");
     case "/to":
       return new Response("moved", {
         status: Number(url.searchParams.get("status")),
         headers: { location: url.searchParams.get("to") },
       });
     case "/late-body":
-      return new Response(lateBody(300));
+      return new Response(lateBody());
     case "/late-redirect":
-      return new Response(lateBody(300), { status: 302, headers: { location: "/slow?ms=5" } });
+      return new Response(lateBody(), { status: 302, headers: { location: "/slow?ms=5" } });
     case "/headers":
       return Response.json({ side, url: req.url, headers: [...req.headers] });
     case "/frame": {
@@ -321,7 +342,7 @@ async function aborts(send, waits) {
     if (!waits) aborting(c, reason);
     else setTimeout(() => aborting(c, reason), 30);
     try {
-      const res = await send("http://x/slow?ms=300", { signal: c.signal });
+      const res = await send("http://x/slow?held", { signal: c.signal });
       out[name] = { resolved: res.status, text: await res.text() };
     } catch (e) {
       out[name] = { same: e === c.signal.reason, ...describe(e) };
@@ -350,7 +371,7 @@ function abortsAfter(ms, reason) {
 async function abortCases(send) {
   const out = { before: await aborts(send, false), waiting: await aborts(send, true) };
   const timeout = AbortSignal.timeout(30);
-  out.timeoutWaiting = await rejection(send("http://x/slow?ms=300", { signal: timeout }), timeout);
+  out.timeoutWaiting = await rejection(send("http://x/slow?held", { signal: timeout }), timeout);
   const expired = AbortSignal.timeout(1);
   await sleep(20);
   out.timeoutBefore = await rejection(send("http://x/slow?ms=5", { signal: expired }), expired);
@@ -364,12 +385,12 @@ async function abortCases(send) {
   // Aborted while the second hop of a redirect waits.
   const hop = abortsAfter(40);
   out.secondHop = await rejection(
-    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?ms=300")}`, { signal: hop }),
+    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?held")}`, { signal: hop }),
     hop,
   );
   const hopString = abortsAfter(40, "hop reason");
   out.secondHopString = await rejection(
-    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?ms=300")}`, { signal: hopString }),
+    send(`http://x/to?status=302&to=${encodeURIComponent("/slow?held")}`, { signal: hopString }),
     hopString,
   );
   // Aborted while a redirect's body drains.
@@ -400,6 +421,7 @@ async function abortCases(send) {
   const read = await (await send("http://x/slow?ms=5", { signal: after.signal })).text();
   after.abort();
   out.abortAfterRead = read;
+  await (await send("http://x/release")).text();
   return out;
 }
 
@@ -506,12 +528,13 @@ async function reasons(send) {
     const reason = make();
     const signal = abortsAfter(30, reason);
     try {
-      const res = await send("http://x/slow?ms=300", { signal });
+      const res = await send("http://x/slow?held", { signal });
       out[name] = { resolved: res.status };
     } catch (e) {
       out[name] = { same: e === signal.reason, ...describe(e) };
     }
   }
+  await (await send("http://x/release")).text();
   return out;
 }
 
