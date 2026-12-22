@@ -1,0 +1,23 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "request": {
+          "type": "Error",
+          "message": "The 'cache' field on 'RequestInitializerDict' is not implemented."
+        },
+        "undefinedCache": "taken",
+        "requestInit": "taken",
+        "fetch": {
+          "returned": true,
+          "type": "Error",
+          "message": "The 'cache' field on 'RequestInitializerDict' is not implemented."
+        }
+      }
+    }
+  ]
+}

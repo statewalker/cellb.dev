@@ -46,7 +46,7 @@ async function start(data: string, clock: FakeClock, crons = ["* * * * *"]) {
     format: "workerd",
     clock,
   });
-  expect(unsupported).toEqual([]);
+  expect(unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
   running.push(runtime);
   return runtime;
 }

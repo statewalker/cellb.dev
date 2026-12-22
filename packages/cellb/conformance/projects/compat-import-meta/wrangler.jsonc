@@ -1,0 +1,7 @@
+{
+  // A new project: the new module registry by date (2026-11-17), nodejs_compat_v2 by date too
+  // (`import.meta.resolve("fs")` is `node:fs`) (statewalker/cellb.dev#274).
+  "name": "compat-import-meta",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

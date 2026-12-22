@@ -408,6 +408,49 @@ export class RedirectErrorWorkersRequest extends WorkersRequest {
   static override readonly acceptsRedirectError: boolean = true;
 }
 
+/** workerd's `Request` without `cache_option_enabled` (cachelessRequest). */
+export const CachelessWorkersRequest = cachelessRequest(WorkersRequest);
+/** workerd's `Request` under `fetch_redirect_error` without `cache_option_enabled`. */
+export const CachelessRedirectErrorWorkersRequest = cachelessRequest(RedirectErrorWorkersRequest);
+
+/**
+ * `Request` as workerd has it without `cache_option_enabled` (before compatibility date
+ * 2024-11-11, or with `cache_option_disabled`): a RequestInit's `cache` is refused, as
+ * `RequestInitializerDict::validate` refuses it (http.c++).
+ */
+export function cachelessRequest<C extends new (...args: any[]) => Request>(Base: C): C {
+  return class Request extends Base {
+    constructor(...args: any[]) {
+      if (givesCache(args[1])) throw new Error(CACHE_FIELD_REFUSAL);
+      super(...args);
+    }
+  };
+}
+
+/** What workerd's `RequestInitializerDict::validate` says of `cache` without the flag. */
+const CACHE_FIELD_REFUSAL = "The 'cache' field on 'RequestInitializerDict' is not implemented.";
+
+/**
+ * Whether an init gives `cache` as a RequestInitializerDict: a Request given as the init is
+ * none (workerd copies its cache mode), and an undefined `cache` is no field.
+ */
+const givesCache = (init: unknown): boolean =>
+  typeof init === "object" &&
+  init !== null &&
+  !(init instanceof HostRequest) &&
+  (init as RequestInit).cache !== undefined;
+
+/**
+ * `fetch()` as workerd has it without `cache_option_enabled`: its RequestInit is the same
+ * dictionary as `new Request()`'s, so a `cache` in it rejects the call (cachelessRequest).
+ */
+export function cachelessFetch(base: typeof fetch): typeof fetch {
+  return ((input: RequestInfo | URL, init?: RequestInit) =>
+    givesCache(init)
+      ? Promise.reject(new Error(CACHE_FIELD_REFUSAL))
+      : base(input, init)) as typeof fetch;
+}
+
 type WorkersResponseInit = ResponseInit & { webSocket?: CfWebSocket | null };
 
 /**

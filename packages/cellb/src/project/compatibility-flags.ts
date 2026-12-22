@@ -12,7 +12,12 @@
  * Names workerd does not know are left out (workerd refuses them; CellB reports them, wrangler.ts).
  * A project without a date compiles as one with the oldest date.
  */
-import { COMPATIBILITY_FLAG_TABLE } from "./compatibility-flag-table.js";
+import {
+  ALWAYS_ON_FLAGS,
+  COMPATIBILITY_FLAG_ORDINALS,
+  COMPATIBILITY_FLAG_TABLE,
+  NODE_MODULE_FLAGS,
+} from "./compatibility-flag-table.js";
 
 /** One flag of the table. */
 export interface CompatibilityFlagInfo {
@@ -24,15 +29,19 @@ export interface CompatibilityFlagInfo {
   date?: string;
   /** `$impliedByAfterDate`: on when one of `flags` is and the date is `date` or later. */
   impliedBy: { flags: string[]; date: string }[];
+  /** Its field number in the schema (`@<n>`): `Cloudflare.compatibilityFlags`' order. */
+  ordinal: number;
 }
 
 let table: CompatibilityFlagInfo[] | undefined;
 
 /** The pinned workerd's flags, in workerd's code order. */
 export function compatibilityFlagTable(): readonly CompatibilityFlagInfo[] {
-  table ??= COMPATIBILITY_FLAG_TABLE.trim()
+  if (table) return table;
+  const ordinals = COMPATIBILITY_FLAG_ORDINALS.split(" ").map(Number);
+  table = COMPATIBILITY_FLAG_TABLE.trim()
     .split("\n")
-    .map((line) => {
+    .map((line, i) => {
       const [enable, disable, date, ...implied] = line.trim().split(" ");
       return {
         enable,
@@ -42,6 +51,7 @@ export function compatibilityFlagTable(): readonly CompatibilityFlagInfo[] {
           const at = rule.lastIndexOf("@");
           return { flags: rule.slice(0, at).split(","), date: rule.slice(at + 1) };
         }),
+        ordinal: ordinals[i],
       };
     });
   return table;
@@ -96,4 +106,103 @@ export function contradictoryCompatibilityFlags(
   return compatibilityFlagTable()
     .filter((f) => f.disable !== undefined && named.has(f.enable) && named.has(f.disable))
     .map((f) => [f.enable, f.disable as string]);
+}
+
+let schemaOrder: readonly string[] | undefined;
+
+/**
+ * workerd's `Cloudflare.compatibilityFlags` for the flags `on` (compileCompatibilityFlags): an
+ * object with no prototype holding every enable flag of the schema, experimental ones too, in the
+ * schema's field order (global-scope.c++'s `getCompatibilityFlags`), each `true` if on, else
+ * `false`; frozen, so a flag cannot change. Disable names are not in it. A new object each call:
+ * each Worker has its own.
+ */
+export function compatibilityFlagsObject(
+  on: ReadonlySet<string>,
+): Readonly<Record<string, boolean>> {
+  schemaOrder ??= [...compatibilityFlagTable()]
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map((f) => f.enable);
+  const flags: Record<string, boolean> = Object.create(null);
+  for (const name of schemaOrder) flags[name] = on.has(name);
+  return Object.freeze(flags);
+}
+
+/** A flag CellB behaves as with on that a Worker's date leaves off (`alwaysOnFlagsOffByDate`). */
+export interface FlagOffByDate {
+  /** Its enable name. */
+  flag: string;
+  /** The first compatibility date it is on from, for the Worker's flags. */
+  from: string;
+  /** The flag that turns it on from `from` (`$impliedByAfterDate`), when its own date does not. */
+  with?: string;
+}
+
+let alwaysOn: Set<string> | undefined;
+let nodeModules: Set<string> | undefined;
+let flagDates: string[] | undefined;
+
+/**
+ * The legacy module registry's own flags: the new one reads none of them (new_module_registry's
+ * comment in compatibility-date.capnp), so under it a date that leaves one off changes nothing.
+ */
+const LEGACY_REGISTRY_FLAGS = new Set([
+  "export_commonjs_default",
+  "require_returns_default_export",
+  "throw_on_unrecognized_import_assertion",
+  "disable_top_level_await_in_require",
+]);
+
+/**
+ * The flags CellB behaves as with on whatever the date and flags that `date` leaves off but a
+ * later date turns on, for a Worker with `flags`, in workerd's code order, each with the first
+ * such date: its enable date, or the date a flag the Worker has (or one that date turns on)
+ * implies it from. They are `ALWAYS_ON_FLAGS` (the compatibility matrix's `differs` as enabled),
+ * the Node.js modules among them only under nodejs_compat or nodejs_compat_v2, the legacy module
+ * registry's only without the new one. A flag no date turns on is not one (one only naming it
+ * turns on, or one off by the Worker's flags: its disable name is reported as a flag CellB does
+ * not honour).
+ */
+export function alwaysOnFlagsOffByDate(
+  date: string,
+  flags: readonly string[] | undefined,
+): FlagOffByDate[] {
+  const table = compatibilityFlagTable();
+  alwaysOn ??= new Set(ALWAYS_ON_FLAGS.split(" ").filter(Boolean));
+  nodeModules ??= new Set(NODE_MODULE_FLAGS.split(" ").filter(Boolean));
+  flagDates ??= [
+    ...new Set(
+      table.flatMap((f) => [
+        ...(f.date !== undefined && f.date !== "*" ? [f.date] : []),
+        ...f.impliedBy.map((rule) => rule.date),
+      ]),
+    ),
+  ].sort();
+  const now = compileCompatibilityFlags(date, flags);
+  const nodeCompat = now.has("nodejs_compat") || now.has("nodejs_compat_v2");
+  const newRegistry = now.has("new_module_registry") && !now.has("python_workers");
+  const cellbOn = (f: CompatibilityFlagInfo) =>
+    alwaysOn?.has(f.enable) &&
+    (nodeCompat || !nodeModules?.has(f.enable)) &&
+    !(newRegistry && LEGACY_REGISTRY_FLAGS.has(f.enable));
+  const pending = new Set(table.filter((f) => cellbOn(f) && !now.has(f.enable)));
+  const from = new Map<CompatibilityFlagInfo, FlagOffByDate>();
+  for (const day of flagDates) {
+    if (!pending.size) break;
+    if (day <= date) continue;
+    // Uncached: these dates are not the Worker's.
+    const on = compileCompatibilityFlags(day, flags, table);
+    for (const f of pending) {
+      if (!on.has(f.enable)) continue;
+      pending.delete(f);
+      const byDate = f.date !== undefined && f.date <= day;
+      const by = byDate
+        ? undefined
+        : f.impliedBy
+            .find((rule) => rule.date <= day && rule.flags.some((b) => on.has(b)))
+            ?.flags.find((b) => on.has(b));
+      from.set(f, { flag: f.enable, from: day, ...(by !== undefined && { with: by }) });
+    }
+  }
+  return table.flatMap((f) => from.get(f) ?? []);
 }

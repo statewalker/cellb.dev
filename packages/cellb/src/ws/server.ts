@@ -1,4 +1,5 @@
 import { ServerWebSocket, WsCloseEvent } from "@statewalker/webrun-http-browser/sw";
+import { cloneValue } from "../core/error-serialization.js";
 import {
   internalError,
   refusedUrlNow,
@@ -103,6 +104,8 @@ export class CfWebSocket extends ServerWebSocket {
    * by itself. Without it the end is half-open, as workerd's are without the flag.
    */
   autoReplyToClose = true;
+  /** The project's `enhanced_error_serialization`: how the attachment's errors are copied. */
+  enhancedErrors = false;
 
   /** `queued`: frames the end received before `port` reached it, delivered first (a 101's). */
   constructor(port: MessagePort, queued: Frame[] = []) {
@@ -320,10 +323,10 @@ export class CfWebSocket extends ServerWebSocket {
   }
 
   serializeAttachment(v: unknown): void {
-    this.#attachment = structuredClone(v);
+    this.#attachment = cloneValue(v, this.enhancedErrors);
   }
   deserializeAttachment(): unknown {
-    return structuredClone(this.#attachment);
+    return cloneValue(this.#attachment, this.enhancedErrors);
   }
 
   /**
@@ -610,6 +613,8 @@ export interface WebSocketPairFlags extends CloseRules {
   standardBinaryType: boolean;
   /** `web_socket_auto_reply_to_close` (`CfWebSocket.autoReplyToClose`); on when not given. */
   autoReplyToClose?: boolean;
+  /** `enhanced_error_serialization`: errors in an attachment (core/error-serialization.ts). */
+  enhancedErrors?: boolean;
 }
 
 const pairClasses = new Map<string, typeof WebSocketPair>();
@@ -625,7 +630,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
     reasonByteLimit: flags.reasonByteLimit,
   };
   const autoReply = flags.autoReplyToClose !== false;
-  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}`;
+  const enhanced = !!flags.enhancedErrors;
+  const key = `${flags.standardBinaryType}/${rules.pedanticWpt}/${rules.reasonByteLimit}/${autoReply}/${enhanced}`;
   let cls = pairClasses.get(key);
   if (!cls) {
     const Base = flags.standardBinaryType ? StandardWebSocketPair : WebSocketPair;
@@ -636,6 +642,8 @@ export function webSocketPairClass(flags: WebSocketPairFlags): typeof WebSocketP
         this[1].closeRules = rules;
         this[0].autoReplyToClose = autoReply;
         this[1].autoReplyToClose = autoReply;
+        this[0].enhancedErrors = enhanced;
+        this[1].enhancedErrors = enhanced;
       }
     };
     pairClasses.set(key, cls);

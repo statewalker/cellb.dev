@@ -6,8 +6,11 @@
  * also replace the `Response` that CellsResponse itself extends.
  */
 import {
+  cacheOption,
   closeReasonByteLimit,
+  Cloudflare as compatCloudflare,
   crossRequestPromises,
+  enhancedErrors,
   Navigator,
   navigator,
   network,
@@ -17,6 +20,8 @@ import {
 } from "cellb:compat";
 import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
+  CachelessRedirectErrorWorkersRequest,
+  CachelessWorkersRequest,
   gatedClearInterval,
   gatedClearTimer,
   gatedSetInterval,
@@ -25,6 +30,7 @@ import {
   PedanticWebSocket,
   PedanticWorkersResponse,
   RedirectErrorWorkersRequest,
+  structuredCloneFor,
   WorkersRequest,
   WorkersResponse,
   WebSocket as WorkersWebSocket,
@@ -40,6 +46,7 @@ const globalsFlags = globalsFlagsAny as WorkerGlobalsFlags;
 export {
   CloseEvent,
   caches,
+  DOMException,
   HTMLRewriter,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
@@ -50,9 +57,16 @@ const NativePromise = globalThis.Promise;
 
 /**
  * workerd's `Request`: with the project's `fetch_redirect_error` flag, it takes
- * `redirect: "error"` (statewalker/cellb.dev#532).
+ * `redirect: "error"` (statewalker/cellb.dev#532); its RequestInit's `cache` only with
+ * `cache_option_enabled`.
  */
-export const Request = redirectError ? RedirectErrorWorkersRequest : WorkersRequest;
+export const Request = redirectError
+  ? cacheOption
+    ? RedirectErrorWorkersRequest
+    : CachelessRedirectErrorWorkersRequest
+  : cacheOption
+    ? WorkersRequest
+    : CachelessWorkersRequest;
 
 /**
  * workerd's `Response`: a status text and headers of any text (statewalker/cellb.dev#530); with
@@ -82,7 +96,14 @@ export const WebSocketPair = webSocketPairClass({
   pedanticWpt,
   reasonByteLimit: closeReasonByteLimit,
   autoReplyToClose: globalsFlags.autoReplyToClose,
+  enhancedErrors,
 });
+
+/**
+ * workerd's `structuredClone`: errors in the project's `enhanced_error_serialization` mode
+ * ("cellb:compat"; core/error-serialization.ts), their stacks kept.
+ */
+export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /**
  * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):
@@ -90,6 +111,12 @@ export const WebSocketPair = webSocketPairClass({
  * `enable_navigator_language` flags ("cellb:compat", one per bundle).
  */
 export const __cellbWritableGlobals = { navigator, Navigator };
+
+/**
+ * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its
+ * date and flags ("cellb:compat", one per bundle; core/workerd-extensions.ts).
+ */
+export const Cloudflare = compatCloudflare;
 
 /** workerd's `MessageChannel`: an idle port does not keep the Node host alive. */
 export { WorkerdMessageChannel as MessageChannel } from "./workerd-message-channel.js";

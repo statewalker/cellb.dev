@@ -28,7 +28,12 @@ import type { SeedCell } from "./cell-seed.js";
 import { LOCAL_CLIENT_IP } from "./client-address.js";
 import { inStatelessEvent } from "./critical-sections.js";
 import { asExecutionContext, type ExecutionContext } from "./durable-object.js";
-import { ctxExports, type DurableObjectClass, defaultHandler } from "./handles.js";
+import {
+  ctxExports,
+  type DurableObjectClass,
+  defaultHandler,
+  type HostedFacets,
+} from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { DurableObjectNamespace, localEndpoint, type ObjectEndpoint } from "./namespace.js";
 import {
@@ -124,6 +129,11 @@ export interface CellRuntimeOptions {
       /** The objects' `env`, when not the Worker's (a service of its own, as workerd's engines). */
       env?: Record<string, unknown>;
       /**
+       * The objects' Worker's `enhanced_error_serialization`, when not this one's (a bundled
+       * service of workerd's own, dated 2026-01-01: legacy, as a Workflows engine's instances).
+       */
+      enhancedErrors?: boolean;
+      /**
        * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
        * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
        * `uniqueKey`, and each alarm also in workerd's index `<dir>/metadata.sqlite` (`_cf_ALARM`).
@@ -162,6 +172,16 @@ export interface CellRuntimeOptions {
    * by `ctx.facets.get`): its storage, cell key and alarms stay the addressing id's.
    */
   ctxIdOf?: (cellKey: string) => DurableObjectId | undefined;
+  /**
+   * The `ctx.props` an object sees, when not its namespace's (a facet whose class handle carried
+   * props: an isolate's runtime takes them from the host).
+   */
+  ctxPropsOf?: (cellKey: string) => unknown;
+  /**
+   * Runs the facets an object starts from classes of another realm (an isolate's runtime: the
+   * host's realm), by this runtime's cell keys.
+   */
+  facetsElsewhere?: HostedFacets;
   /** The Worker script's name (wrangler `name`): object ids derive from it, as on celld. */
   scriptName?: string;
   /**
@@ -238,6 +258,12 @@ export interface CellRuntimeOptions {
    * keeps it; a wrangler project follows its flags).
    */
   sqlExperimental?: boolean;
+  /**
+   * workerd's `enhanced_error_serialization` (on from compatibility date 2026-04-21): how errors
+   * cross JS RPC from this Worker and how its storage writes them (core/error-serialization.ts).
+   * Default false (V8's own error encoding); a wrangler project follows its settings.
+   */
+  enhancedErrors?: boolean;
   /**
    * Whose storage format the objects follow: `celld` or `workerd`. It decides their internal
    * tables (object-tables.ts) and their ids (workerd's `uniqueKey` as namespace key), and must
@@ -398,17 +424,27 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   };
   const env: Record<string, unknown> = { ...opts.vars };
   const bindingClasses: Record<string, string> = {};
+  const enhancedErrors = !!opts.enhancedErrors;
   const exportsObj = ctxExports(
     opts.exportedModule ?? opts.worker,
     env,
     opts.workflowExports,
     opts.redirects,
+    enhancedErrors,
   );
   // Storage values: V8 serialization; ctx.exports stubs are stored too (workerd).
   // Storage name → class name, for persistent stubs stored before a class was renamed.
   const classOfStorage = new Map<string, string>();
   const classOf = (storage: string) => classOfStorage.get(storage) ?? storage;
-  const storageCodec = opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf));
+  const storageCodec =
+    opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf), enhancedErrors);
+  // A namespace of another Worker's mode (a bundled service) writes its values in that mode.
+  let otherCodec: typeof storageCodec | undefined;
+  const codecFor = (enhanced: boolean) => {
+    if (enhanced === enhancedErrors || opts.codec) return storageCodec;
+    otherCodec ??= v8CodecWith(storedExports(exportsObj, classOf), enhanced);
+    return otherCodec;
+  };
   const clock = opts.clock ?? systemClock;
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
@@ -538,8 +574,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const ROUTE_TTL_MS = opts.routeTtlMs ?? 60_000;
   for (const [
     binding,
-    { className, storageName, exportsOnly, props, env: ownEnv, workerdState },
+    {
+      className,
+      storageName,
+      exportsOnly,
+      props,
+      env: ownEnv,
+      workerdState,
+      enhancedErrors: ownEnhanced,
+    },
   ] of Object.entries(opts.durableObjects ?? {})) {
+    const nsEnhanced = ownEnhanced ?? enhancedErrors;
     // Where the class's objects are kept and how they are addressed: a renamed class keeps the
     // name it was created with. The exported class and ctx.exports keep the class's own name.
     const storage =
@@ -563,12 +608,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         h = new ObjectHost({
           cellKey,
           id: opts.ctxIdOf?.(cellKey) ?? id,
+          facetsElsewhere: opts.facetsElsewhere,
           cls,
           env: ownEnv ?? env,
-          props,
+          props: opts.ctxPropsOf?.(cellKey) ?? props,
           openSql: opts.openSql,
           durability,
-          codec: storageCodec,
+          codec: codecFor(nsEnhanced),
           waitUntil,
           backup,
           onAlarmChange: (at) => {
@@ -589,6 +635,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           classOf,
           facet: opts.facets,
           asyncRoot: eventsRoot,
+          enhancedErrors: nsEnhanced,
           telemetry: opts.telemetry && {
             telemetry: opts.telemetry,
             service: opts.scriptName ?? "worker",
@@ -635,7 +682,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       const cellKey = `${storage}/${id.toString()}`;
       // A cell not open yet waits for room in its store before its first event (OPFS pool).
       const ready = () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey));
-      const local = localEndpoint(() => hostFor(id), ready);
+      const local = localEndpoint(() => hostFor(id), ready, nsEnhanced);
       const peers = opts.peers;
       if (!peers) return local;
       // Local first; a cell owned by another node is reached through that node.
@@ -768,6 +815,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         return localEndpoint(
           () => hostFor(id),
           () => (hosts.has(cellKey) ? undefined : opts.openSql.room?.(cellKey)),
+          nsEnhanced,
         );
       }),
     );

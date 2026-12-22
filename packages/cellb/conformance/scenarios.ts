@@ -497,6 +497,28 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
     siteGap: SITE_GLOBAL_OBJECT,
   },
+  // A project's own `Cloudflare.compatibilityFlags` (every enable flag, compiled from its date and
+  // flags) and `import.meta` (by the module registry its date picks), statewalker/cellb.dev#274.
+  "compat-cloudflare-flags": {
+    steps: [{ path: "/flags" }, { path: "/shape" }],
+    judge: "workerd-serve",
+  },
+  "compat-cloudflare-flags-early": {
+    steps: [{ path: "/flags" }, { path: "/shape" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta-legacy": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
+  "compat-import-meta-early": {
+    steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
+    judge: "workerd-serve",
+  },
   "assets-force": {
     steps: [
       "/",
@@ -664,34 +686,68 @@ export const scenarios: Record<string, Scenario> = {
   // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
   // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
   // never does (statewalker/cellb.dev#274).
-  "ws-auto-reply": {
-    steps: [
-      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
-      ...["/options", "/hibernatable", "/hibernatable-reply"],
-    ].map((path) => ({ path })),
-    judge: "workerd-serve",
-  },
-  "ws-auto-reply-manual": {
-    steps: [
-      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
-      ...["/options", "/hibernatable", "/hibernatable-reply"],
-    ].map((path) => ({ path })),
-    judge: "workerd-serve",
-  },
-  "ws-auto-reply-early": {
-    steps: [
-      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
-      ...["/options", "/hibernatable", "/hibernatable-reply"],
-    ].map((path) => ({ path })),
-    judge: "workerd-serve",
-  },
-  "ws-auto-reply-early-on": {
-    steps: [
-      ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
-      ...["/options", "/hibernatable", "/hibernatable-reply"],
-    ].map((path) => ({ path })),
-    judge: "workerd-serve",
-  },
+  ...Object.fromEntries(
+    ["", "-manual", "-early", "-early-on"].map((variant) => [
+      `ws-auto-reply${variant}`,
+      {
+        steps: [
+          ...["/default", "/half-open", "/no-half-open", "/no-code", "/reply-in-listener"],
+          ...["/options", "/hibernatable", "/hibernatable-reply"],
+        ].map((path) => ({ path })),
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // Errors at each serializing boundary, in the mode the compatibility date or flag chooses
+  // (enhanced_error_serialization, statewalker/cellb.dev#350).
+  ...Object.fromEntries(
+    ["", "-dated", "-enhanced", "-legacy"].map((variant) => [
+      `error-serialization${variant}`,
+      {
+        steps: [
+          { path: "/clone" },
+          { path: "/rpc" },
+          { path: "/do" },
+          { path: "/target" },
+          { path: "/do-target" },
+          { path: "/fetch" },
+          { path: "/storage" },
+          { path: "/ws" },
+          { path: "/queue/send" },
+          { waitMs: 2500 },
+          { path: "/queue/log" },
+        ],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
+  // A RequestInit's `cache` by cache_option_enabled (2024-11-11): refused by `new Request()` and
+  // `fetch()` without it, by date or by cache_option_disabled.
+  ...Object.fromEntries(
+    ["", "-on", "-off"].map((variant) => [
+      `cache-option${variant}`,
+      { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
+    ]),
+  ),
+  // The same through a Workflow (workerd's engine is a service of its own, dated 2026-01-01): a
+  // step's result and thrown error as run() gets them, and run()'s error as the status reports it.
+  ...Object.fromEntries(
+    ["", "-enhanced"].map((variant) => [
+      `error-serialization-workflows${variant}`,
+      {
+        steps: [
+          { path: "/create?id=s&kind=steps" },
+          { path: "/create?id=c&kind=custom" },
+          { path: "/create?id=t&kind=type" },
+          { waitMs: 1500 },
+          { path: "/status?id=s" },
+          { path: "/status?id=c" },
+          { path: "/status?id=t" },
+        ],
+        judge: "workerd-serve",
+      } satisfies Scenario,
+    ]),
+  ),
   "kv-values": { steps: [{ path: "/write" }, { path: "/read" }], judge: "workerd-serve" },
   "alarm-retry": {
     steps: [{ path: "/arm?in=300" }, { waitMs: 9000 }, { path: "/" }],
@@ -810,10 +866,12 @@ const WL_AGREE = [
   "asyncCodeLoader",
   "basics",
   "codeLoaderException",
+  "compatDateFlags",
   "ctxExports",
   "doStubViaEnv",
   "doStubViaProps",
   "doStubViaRpcParam",
+  "facets",
   "facetUafRegression",
   "justLoad",
   "moduleTypes",
@@ -826,8 +884,6 @@ const WL_AGREE = [
   "suggestWorkerBundlerForTypeScriptModules",
   "wasmModules",
 ];
-// The ones cellb answers otherwise, a known gap (wd-worker-loader-gaps).
-const WL_GAPS = ["compatDateFlags", "facets"];
 const wdOverrides: Record<string, Partial<Scenario>> = {
   // `default` (most of sql-test.js) is split off (wd-sql-default): cellb's SQLite answers part of it
   // otherwise. testRollbackKvInit reports the alarm time it finds (Date.now() + a year).
@@ -842,11 +898,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
   // js-rpc-streams-cancel-reason-mixed-test.js, its two same-mode cells (statewalker/cellb.dev#282),
   // on workerd through Miniflare: `workerd serve` has no service bindings.
   "wd-js-rpc-streams-cancel-reason-enhanced": { judge: "workerd" },
-  "wd-js-rpc-streams-cancel-reason-legacy": {
-    judge: "workerd",
-    knownGap:
-      "cellb delivers the receiver's cancel reason, where workerd without enhanced_error_serialization gives the stream's origin the generic release error (statewalker/cellb.dev#350)",
-  },
+  "wd-js-rpc-streams-cancel-reason-legacy": { judge: "workerd" },
   "wd-stub-storage": { judge: "workerd-serve" },
   // wd-rpc-stub-gc-warning and wd-worker-loader-gc call gc(), which workerd's own test runs expose
   // (--expose-gc); the workerd that records them (Miniflare runs it without the flag) and cellb
@@ -874,7 +926,7 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
     judge: "workerd-serve",
   },
   "wd-websocket-allow-half-open": { judge: "workerd-serve" },
-  "wd-worker-loader": { steps: [{ path: `/?skip=${WL_GAPS.join(",")}` }], judge: "workerd" },
+  "wd-worker-loader": { judge: "workerd" },
   "wd-worker-loader-gc": { judge: "workerd" },
   "wd-jsrpc-callback-trace": { judge: "workerd" },
   "wd-jsrpc-pipelined-trace": { judge: "workerd" },
@@ -897,22 +949,13 @@ const wdOverrides: Record<string, Partial<Scenario>> = {
 const WL_STUBS = ["basics", "doStubViaEnv", "doStubViaProps", "doStubViaRpcParam"];
 scenarios["wd-worker-loader-stubs"] = {
   project: "wd-worker-loader",
-  steps: [
-    { path: `/?skip=${[...WL_AGREE.filter((n) => !WL_STUBS.includes(n)), ...WL_GAPS].join(",")}` },
-  ],
+  steps: [{ path: `/?skip=${WL_AGREE.filter((n) => !WL_STUBS.includes(n)).join(",")}` }],
   judge: "workerd",
 };
 scenarios["wd-websocket-constructor-gaps"] = {
   project: "wd-websocket-constructor",
   steps: [{ path: `/?skip=${WS_CONSTRUCTOR_OTHERS.join(",")}` }],
   judge: "workerd-serve",
-};
-scenarios["wd-worker-loader-gaps"] = {
-  project: "wd-worker-loader",
-  steps: [{ path: `/?skip=${WL_AGREE.join(",")}` }],
-  judge: "workerd",
-  knownGap:
-    "cellb ignores WorkerCode.compatibilityFlags (compatDateFlags) and the props of getDurableObjectClass(name, { props }) (facets)",
 };
 // sql-test.js at workerd d37a9a3: cursor.close(), and SQLITE_LOCKED while a stepped cursor is open.
 scenarios["wd-sql-cursor-close"] = {

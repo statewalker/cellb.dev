@@ -23,6 +23,7 @@ import {
 import {
   compileWasmModules,
   type LogSink,
+  loadedCompat,
   type ModuleLoader,
   moduleText,
   outboundFetch,
@@ -32,12 +33,14 @@ import {
 import { ctxExports } from "../core/handles.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
+import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
-import { workersFetch } from "../ws/workers-fetch.js";
+import { cachelessFetch, workersFetch } from "../ws/workers-fetch.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
@@ -59,15 +62,22 @@ import { type WorkerScope, workerScope } from "./worker-scope.js";
 import { workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
+  cacheOptionEnabled,
   checkRunnableConfig,
+  cloudflareGlobalOf,
+  compatibilityFlagsOf,
   containerFileText,
   createProjectRuntime,
+  enhancedErrorSerialization,
   handlesCrossRequestPromises,
   hasNodeAls,
   hasNodeCompat,
   loadProjectBindings,
   loadTimeEnv,
+  NODE_COMPAT_GLOBALS,
   navigatorFlagsOf,
+  nodeCompatGlobals,
+  nodeCompatModules,
   type ProjectHost,
   type ProjectRuntime,
   populatesProcessEnv,
@@ -119,6 +129,21 @@ export * from "node:fs/promises";
 const o = bundleFsPromises(real);
 export const { readFile, stat, lstat, readdir, access } = o;
 export default o;`;
+
+/**
+ * Worker code's `node:module` (an ES module's import) under nodejs_compat on Node: Node's own, but
+ * `createRequire()` takes only what workerd's takes (node-compat/module.ts).
+ */
+const MODULE_OVERLAY = `import * as real from "node:module";
+import { createRequirePath } from "cellb:module-check";
+export * from "node:module";
+export function createRequire(path) {
+  return real.createRequire(createRequirePath(path));
+}
+export default new Proxy(real.default, {
+  get: (target, key, receiver) =>
+    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),
+});`;
 
 /** Each module of loaded code as ES module text, as it was given (moduleText). */
 function moduleTexts(code: WorkerCode): Record<string, string> {
@@ -225,6 +250,16 @@ export async function bundleWorker(
     crossRequestPromises?: boolean;
     /** `websocket_close_reason_byte_limit` (default on, as from compatibility date 2026-03-03). */
     closeReasonByteLimit?: boolean;
+    /** `enhanced_error_serialization` (wrangler.ts): the bundle's `structuredClone` and attachments. */
+    enhancedErrors?: boolean;
+    /** `cache_option_enabled` (default on, as from compatibility date 2024-11-11). */
+    cacheOption?: boolean;
+    /**
+     * Without nodejs_compat_v2 (a Worker Loader's code: nodeCompatGlobals), `process`, `Buffer`,
+     * `global`, `setImmediate` and `clearImmediate` are no globals of the bundle, as on workerd,
+     * though this realm (Node) has them.
+     */
+    hideNodeGlobals?: boolean;
     /** `fetch_redirect_error`: the bundle's `Request` and `fetch` take `redirect: "error"`. */
     redirectError?: boolean;
     scope?: WorkerScope;
@@ -246,6 +281,14 @@ export async function bundleWorker(
     globalsFlags?: WorkerGlobalsFlags;
     /** `nodejs_als` without `nodeCompat`: `node:async_hooks` alone is Node's. */
     nodeAls?: boolean;
+    /**
+     * The Worker's compiled compatibility flags (compatibilityFlagsOf): its modules then see
+     * workerd's `import.meta` for them (import-meta.ts), and its `Cloudflare` holds them, unless
+     * `cloudflare` is given. Without: the bundle's real `import.meta`, and the realm's `Cloudflare`.
+     */
+    compatibilityFlags?: ReadonlySet<string>;
+    /** The bundle's `Cloudflare` (cloudflareGlobalOf). */
+    cloudflare?: object;
   } = {},
 ): Promise<WorkerModule> {
   // A process of the bundle's own: the real one, but for `env`.
@@ -272,10 +315,12 @@ export async function bundleWorker(
   {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
-    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
-      outbound ?? nodeWorkerFetch(opts.network),
-      { redirectError: opts.redirectError },
-    );
+    const bundleFetch = workersFetch(outbound ?? nodeWorkerFetch(opts.network), {
+      redirectError: opts.redirectError,
+    });
+    // Without cache_option_enabled its RequestInit's `cache` is refused, as its Request's is.
+    (g.__cellsOutbound as Record<string, unknown>)[outboundKey] =
+      opts.cacheOption === false ? cachelessFetch(bundleFetch) : bundleFetch;
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
     // …its `navigator`, whose beacons go through that `fetch`.
@@ -287,6 +332,22 @@ export async function bundleWorker(
         opts.scope?.waitUntil,
       ),
     );
+  }
+  // …its `Cloudflare`, and how its `import.meta` is made workerd's.
+  const cloudflare =
+    opts.cloudflare ?? (opts.compatibilityFlags && cloudflareGlobalOf(opts.compatibilityFlags));
+  {
+    const g = globalThis as Record<string, unknown>;
+    if (cloudflare) {
+      g.__cellsCloudflares ??= {};
+      (g.__cellsCloudflares as Record<string, unknown>)[outboundKey] = cloudflare;
+    }
+    if (opts.compatibilityFlags) {
+      g.__cellsImportMetas ??= {};
+      (g.__cellsImportMetas as Record<string, unknown>)[outboundKey] = importMetaShaper(
+        opts.compatibilityFlags,
+      );
+    }
   }
   // …and a bundle-local `console` that also feeds its Tail Workers.
   const consoleKey = logs ? `c${Math.random().toString(36).slice(2)}` : "";
@@ -344,14 +405,25 @@ export async function bundleWorker(
     // node:path), as they may under workerd's nodejs_compat. In an ES module bundle esbuild's
     // require shim needs a `require` in scope: vitest's module runner provides one, plain Node
     // does not.
-    ...(opts.nodeCompat
-      ? {
-          banner: {
-            js: 'import { createRequire as __cellbCreateRequire } from "node:module";\nconst require = __cellbCreateRequire(import.meta.url);',
-          },
-        }
-      : {}),
-    define: workersGlobalDefines(),
+    // Then, the bundle's `import.meta` is made workerd's (after `require`, which needs the file's).
+    banner: {
+      js: [
+        ...(opts.nodeCompat
+          ? [
+              // One single-quoted string: a shard thread's bundle of this file (node-shards.ts)
+              // replaces `import.meta.url` in it with a double-quoted string.
+              'import { createRequire as __cellbCreateRequire } from "node:module";\nconst require = __cellbCreateRequire(import.meta.url);',
+            ]
+          : []),
+        ...(opts.compatibilityFlags
+          ? [`globalThis.__cellsImportMetas[${JSON.stringify(outboundKey)}](import.meta);`]
+          : []),
+      ].join("\n"),
+    },
+    define: {
+      ...workersGlobalDefines(),
+      ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
+    },
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
       ...(processKey ? ["cellb:process-global"] : []),
@@ -406,6 +478,20 @@ export async function bundleWorker(
               contents: a.path === "fs" ? FS_OVERLAY : FS_PROMISES_OVERLAY,
               loader: "js",
             }));
+            // `node:module` as an ES module imports it (a CommonJS `require()` gets Node's own).
+            b.onResolve({ filter: /^(node:)?module$/ }, (a) =>
+              a.namespace === "cells-module" || a.kind === "require-call"
+                ? { path: "node:module", external: true }
+                : { path: "module", namespace: "cells-module" },
+            );
+            b.onResolve({ filter: /^cellb:module-check$/ }, () => ({
+              path: ownModule(join(import.meta.dirname, "../node-compat"), "module"),
+              external: true,
+            }));
+            b.onLoad({ filter: /.*/, namespace: "cells-module" }, () => ({
+              contents: MODULE_OVERLAY,
+              loader: "js",
+            }));
             b.onResolve({ filter: /^node:/ }, (a) => ({ path: a.path, external: true }));
             // workerd's nodejs_compat also takes the bare names ("path", "fs/promises").
             b.onResolve({ filter: nodeBuiltinName }, (a) => ({
@@ -423,7 +509,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}];`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}]; export const Cloudflare = ((realm) => realm.__cellsCloudflares?.[${JSON.stringify(outboundKey)}] ?? realm.Cloudflare)(globalThis);`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:globals-flags$/ }, () => ({
@@ -521,6 +607,9 @@ export async function bundleWorker(
   return (await import(/* @vite-ignore */ out)) as WorkerModule;
 }
 
+/** esbuild `define`s that take nodejs_compat_v2's globals away from a bundle (hideNodeGlobals). */
+const HIDDEN_NODE_GLOBALS = Object.fromEntries(NODE_COMPAT_GLOBALS.map((n) => [n, "undefined"]));
+
 /** Worker Loader on Node: compiles `WorkerCode.modules` with esbuild (as celld compiles loaded code). */
 export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   const code = await compileWasmModules(loaded);
@@ -533,11 +622,22 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   const network = (
     code.globalOutbound as { [NETWORK_OPTIONS]?: NetworkOptions } | null | undefined
   )?.[NETWORK_OPTIONS];
+  // Loaded code has its own compatibility date and flags (WorkerCode), not the loader's.
+  const own = loadedCompat(code);
+  const ws = webSocketFlagsOf(own);
   const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
     scope,
     network,
+    nodeCompat: nodeCompatModules(own),
+    hideNodeGlobals: !nodeCompatGlobals(own),
+    standardBinaryType: ws.standardBinaryType,
+    pedanticWpt: ws.pedanticWpt,
+    closeReasonByteLimit: ws.reasonByteLimit,
+    crossRequestPromises: handlesCrossRequestPromises(own),
+    enhancedErrors: ws.enhancedErrors,
+    cacheOption: cacheOptionEnabled(own),
   })) as Record<string, unknown>;
-  scope.bind({ env, exports: ctxExports(module, env) });
+  scope.bind({ env, exports: ctxExports(module, env, {}, undefined, ws.enhancedErrors) });
   return module;
 };
 
@@ -574,14 +674,23 @@ export async function loadNodeProject(
   const ownEnv = nodeCompat && processEnvMode === "own";
   const textVars = populatesProcessEnv(config) ? processEnvOf(config) : {};
   if (!ownEnv) for (const [k, v] of Object.entries(textVars)) process.env[k] ??= v;
+  // The project's own `Cloudflare` (its compiled flags), which its code reads by name; the realm's
+  // global is the last project's loaded.
+  const compatibilityFlags = compatibilityFlagsOf(config);
+  const cloudflare = cloudflareGlobalOf(compatibilityFlags);
+  setRealmCloudflare(cloudflare);
   const module = config.main
     ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
+        compatibilityFlags,
+        cloudflare,
         nodeCompat,
         nodeAls,
         standardBinaryType,
         pedanticWpt,
         crossRequestPromises: handlesCrossRequestPromises(config),
         closeReasonByteLimit: reasonByteLimit,
+        enhancedErrors: enhancedErrorSerialization(config),
+        cacheOption: cacheOptionEnabled(config),
         navigator: navigatorFlagsOf(config),
         globalsFlags: workerGlobalsFlagsOf(config),
         redirectError: redirectsOf(config).redirectError,
@@ -671,7 +780,13 @@ let isolateEntry: Promise<string> | undefined;
  * the thread's own, which keep the host's bytes.
  */
 const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch"] as const;
-const ISOLATE_GLOBALS_MODULE = `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")};`;
+/**
+ * The module of those globals for code whose `cache_option_enabled` is `cacheOption`: without it,
+ * a `Request` and a `fetch()` that refuse a RequestInit's `cache` (cachelessRequest,
+ * cachelessFetch).
+ */
+const isolateGlobalsModule = (cacheOption: boolean) =>
+  `const g = globalThis.__cellsIsolateGlobals; export const ${ISOLATE_GLOBALS.map((n) => `${n} = g.${(n === "Request" || n === "fetch") && !cacheOption ? `cacheless${n[0].toUpperCase()}${n.slice(1)}` : n}`).join(", ")};`;
 const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
   ISOLATE_GLOBALS.flatMap((n) => [
     [`globalThis.${n}`, n],
@@ -700,7 +815,14 @@ export function nodeIsolatedLoader(
       isolateEntry ??= buildIsolateEntry();
       const [code] = await Promise.all([compileWasmModules(loaded), isolateEntry]);
       const texts = moduleTexts(code);
-      const key = preparedCacheKey(code.mainModule, texts);
+      // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and
+      // whether a Request takes `cache`. They are part of what is prepared.
+      const own = loadedCompat(code);
+      const compat = { nodeGlobals: nodeCompatGlobals(own), cacheOption: cacheOptionEnabled(own) };
+      const key = preparedCacheKey(code.mainModule, {
+        ...texts,
+        "\0compat": JSON.stringify(compat),
+      });
       const place = { disk: !hasWasm(code) };
       const cached = preparedCode().get(key, place);
       countPrepared(cached === undefined);
@@ -714,7 +836,10 @@ export function nodeIsolatedLoader(
         platform: "neutral",
         target: "es2022",
         logLevel: "silent",
-        define: ISOLATE_GLOBAL_DEFINES,
+        define: {
+          ...ISOLATE_GLOBAL_DEFINES,
+          ...(compat.nodeGlobals ? {} : HIDDEN_NODE_GLOBALS),
+        },
         inject: ["cellb:isolate-globals"],
         plugins: [
           {
@@ -725,7 +850,7 @@ export function nodeIsolatedLoader(
                 namespace: "isolate-globals",
               }));
               b.onLoad({ filter: /.*/, namespace: "isolate-globals" }, () => ({
-                contents: ISOLATE_GLOBALS_MODULE,
+                contents: isolateGlobalsModule(compat.cacheOption),
                 loader: "js",
               }));
               // The loaded Worker is its thread's own: `env` and `exports` are the scope
