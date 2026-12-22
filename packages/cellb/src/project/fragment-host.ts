@@ -85,6 +85,8 @@ export interface HostedFragment {
   readonly id: string;
   /** What its configuration declares that this host does not support, for this project only. */
   readonly unsupported: readonly string[];
+  /** What CellB runs differently from workerd for this project (`ProjectRuntime.warnings`). */
+  readonly warnings: readonly string[];
   readonly runtime: LoadedProject["runtime"];
 }
 
@@ -252,6 +254,7 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
     const fragment: HostedFragment = Object.freeze({
       id,
       unsupported: Object.freeze([...project.unsupported]),
+      warnings: Object.freeze([...project.warnings]),
       runtime: project.runtime,
     });
     loaded.set(id, { fragment, project });

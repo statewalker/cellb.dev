@@ -36,8 +36,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   ([cellb.dev#535](https://github.com/statewalker/cellb.dev/issues/535),
   [#536](https://github.com/statewalker/cellb.dev/issues/536)). A body of known length (bytes,
   text, a Blob, a FormData, a `FixedLengthStream`'s, a `fetch()` answer received with a
-  `Content-Length`) goes with `Content-Length`, any other chunked (close-delimited to an HTTP/1.0
-  client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
+  `Content-Length`, an R2 object's `body`, a KV value's `get(key, "stream")`) goes with
+  `Content-Length`, any other chunked (close-delimited to an HTTP/1.0 client); a `204` or `304` gets no length and a `205` `Content-Length: 0`; a HEAD answer
   announces its body's length unless it is 0, or keeps the Worker's own `Content-Length`. The
   Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Content-Length` and
   `Transfer-Encoding` are not sent, nor a `Date` the Worker did not set. A client that asked to
@@ -45,6 +45,19 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
   is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
   connection (before the head if it failed first); a body whose client goes away is cancelled.
+  A body whose Response says `Content-Encoding: gzip` (exactly) or `br` goes compressed, chunked,
+  unless the Response was made with `encodeBody: "manual"`, which sends it as it is (workerd's
+  `getContentEncoding`; [#544](https://github.com/statewalker/cellb.dev/issues/544)).
+  A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
+  chose, or none) among them, where CellB used to pick the first the client offered.
+  A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
+  on a connection that goes on serving; any other upgrade (`Upgrade: h2c`) is a plain request,
+  with the client's `Upgrade` and `Connection`
+  ([#546](https://github.com/statewalker/cellb.dev/issues/546)). A node's `close()` drains as
+  workerd serve does on SIGTERM: no new connection, the idle ones closed, the requests in flight
+  answered with `Connection: close`, an answer already streaming finished, each connection ended
+  after its answer, an open WebSocket kept until it closes, all within `drainMs` (5 s)
+  ([#545](https://github.com/statewalker/cellb.dev/issues/545)).
 - An inbound request has `request.cf` set to `{ clientIp }`, the connecting peer's socket address
   as workerd serve spells it, port included (`127.0.0.1:52144`, `[::1]:52144`); `X-Forwarded-For`
   and `CF-Connecting-IP` change nothing (celld: `{}`). `cellb serve` gives it; a server of your
@@ -59,8 +72,47 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   first, as in workerd, in Node and in browsers.
 - `new Response("text")` carries `text/plain;charset=UTF-8`, because the Fetch standard adds it.
   celld sends no `Content-Type`.
-- The Cache API (`caches`) always misses, as on celld, which has no shared edge cache. `put()`
-  consumes the response and stores nothing, and `match()` resolves to `undefined`.
+- The Cache API (`caches.default`, `caches.open(name)`) keeps what `put()` stores, as
+  `workerd serve` keeps it ([cellb.dev#534](https://github.com/statewalker/cellb.dev/issues/534)):
+  workerd's `caches` (api/cache.c++) over a port of the cache service `workerd serve` gives a
+  `wrangler.jsonc` (`CacheDirectory`, server/services/cache.rs; `src/bindings/cache-directory.ts`).
+  Entries are files of the project's data directory, as workerd serve keeps them (`<data>/cache`,
+  [workerd's format](../workerd-format.md); a celld-format directory's `files/cache`), so they
+  outlive a restart and either runtime reads the other's; without a data directory they are kept
+  in memory, and in a browser in OPFS (`cache/` of its `filesDir`). Named caches are separate,
+  `open("")` is the default one, and a name of 1024 UTF-8 bytes or more is refused (`Cache name
+  is too long.`). Each thread of `startProjectShards`, each node of a cluster and each shard or
+  tab in a browser keeps a cache of its own: what one stored, a request that another one serves
+  does not match ([Gaps](../gaps.md)).
+  - `put()` rejects, with workerd's TypeErrors, a request that is not a `GET`, a `206`, a
+    `Vary: *`, an error response, one with a WebSocket, and a body that was used or is locked; a
+    `304` stores nothing. It reads the body at once (`bodyUsed` is true right after the call),
+    and sends it with its `Content-Length` where workerd knows its length (as `cellb serve` does,
+    above), which the stored entry keeps.
+    What is stored, and for how long, follows that service (http-cache-semantics as a shared
+    cache): nothing with `no-store`, `private`, `Set-Cookie` (`private=set-cookie` drops the
+    header instead), a request `Authorization` without `public`, `s-maxage` or
+    `must-revalidate`, a status it does not know, or a status it does not store by default
+    without freshness information; a lifetime of `s-maxage`, else `max-age`, else `Expires` less
+    `Date`, else a tenth of the time since `Last-Modified`, less `Age` (`immutable`: at least a
+    day; `no-cache` and `proxy-revalidate`: none, which deletes the entry). Bodies of more than
+    512 MiB and heads of more than 1 MiB are not stored. A body put with `Content-Encoding: gzip`
+    or `br` is stored compressed and decompressed again when matched (`encodeBody: "manual"`:
+    stored as given; Chromium has no Brotli, so there a `br` body is stored as given:
+    [Gaps](../gaps.md)).
+  - `match()` gives a fresh entry, else `undefined`; a request that is not a `GET` misses unless
+    `ignoreMethod`. The key is the request's URL as the URL standard writes it, fragment and query
+    included, or its `cf.cacheKey` when that is a non-empty string; a key that is no
+    `scheme://host` URL without user info is refused (`Invalid URL. Cache API keys must be
+    fully-qualified, valid URLs.`). The answer carries `cf-cache-status: HIT` and the body's
+    `Content-Length`, a `Range` gives a `206` (several ranges as `multipart/byteranges`, an
+    unsatisfiable one a `416`), `If-None-Match` or `If-Modified-Since` a `304`, and its headers
+    and its `clone()`'s are immutable. `delete()` is true when it removed a fresh entry.
+  - At global scope `put()` throws, and `match()` and `delete()` reject, with workerd's
+    `Disallowed operation called within global scope.`; Workers a Worker Loader loads have no
+    cache (`No Cache was configured`), as on workerd serve. `keys()`, `matchAll()`, `add()`,
+    `addAll()`, `caches.has()`/`delete()`/`keys()`/`match()` throw `the method is not
+    implemented.`
 - `HTMLRewriter` is lol-html compiled to WASM (Miniflare's `html-rewriter-wasm`), loaded on first use.
 - The constructors of `WorkerEntrypoint`, `DurableObject` and `WorkflowEntrypoint` check as
   workerd's: called without `new` they throw JSG's TypeError (`Failed to construct

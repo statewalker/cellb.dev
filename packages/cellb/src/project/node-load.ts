@@ -108,11 +108,12 @@ export async function loadProject(
     const reader = fsReader(dir);
     const manifest = await readBuildManifest(reader);
     if (manifest) return runBuilt(await readBuiltProject(reader, manifest), host);
-    const { runtime, unsupported, config } = await loadNodeProject(dir, host);
+    const { runtime, unsupported, warnings, config } = await loadNodeProject(dir, host);
     return {
       config,
       runtime,
       unsupported,
+      warnings,
       fetch: (req) => runtime.fetch(req),
       close: () => close(runtime),
     };
@@ -124,11 +125,12 @@ export async function loadProject(
     if (manifest) return runBuilt(await readBuiltProject(reader, manifest), host);
     const tmp = await copyOut(source);
     try {
-      const { runtime, unsupported, config } = await loadNodeProject(tmp, host);
+      const { runtime, unsupported, warnings, config } = await loadNodeProject(tmp, host);
       return {
         config,
         runtime,
         unsupported,
+        warnings,
         fetch: (req) => runtime.fetch(req),
         close: () => close(runtime, () => rmSync(tmp, { recursive: true, force: true })),
       };
@@ -240,6 +242,9 @@ async function runBuilt(
     workersFetch(host.workerFetch ?? nodeWorkerFetch(host.network), redirectsOf(config)),
     config,
   );
+  const Response = webSocketFlagsOf(config).pedanticWpt
+    ? workersGlobals.PedanticWorkersResponse
+    : workersGlobals.WorkersResponse;
   g.__cellsGlobals = {
     ...workersGlobals,
     Headers: workersGlobals.WorkersHeaders,
@@ -248,9 +253,9 @@ async function runBuilt(
     Request: requestGlobalOf(workersGlobals, config),
     // Errors in the project's enhanced_error_serialization mode (core/error-serialization.ts).
     structuredClone: workersGlobals.structuredCloneFor(enhancedErrorSerialization(config)),
-    Response: webSocketFlagsOf(config).pedanticWpt
-      ? workersGlobals.PedanticWorkersResponse
-      : workersGlobals.WorkersResponse,
+    Response,
+    // The Worker's own `caches` (its scope's), its matches of its `Response`.
+    caches: workersGlobals.workerCaches(scope.cacheBinding, Response),
     WebSocketPair: workersGlobals.webSocketPairClass(webSocketFlagsOf(config)),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
@@ -297,11 +302,12 @@ async function runBuilt(
     ...host,
   });
   scope.bind(project.runtime);
-  const { runtime, unsupported } = project;
+  const { runtime, unsupported, warnings } = project;
   return {
     config,
     runtime,
     unsupported,
+    warnings,
     fetch: (req) => runtime.fetch(req),
     close: () => runtime.close(),
   };

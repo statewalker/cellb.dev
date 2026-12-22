@@ -22,6 +22,15 @@ condition = "AND"
 paths = ['''^packages/containers/test/lifo-websocket\.test\.ts$''']
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
 
+# packages/cellb/test/p534-cache-workerd.test.ts checks the Cache API's entry names: workerd names a
+# cached entry after the SHA-256 of its key, and the expected name is the SHA-256 of the test URL
+# "http://a/" (`printf 'http://a/' | sha256sum`), a public value that guards nothing.
+[[allowlists]]
+description = "SHA-256 of a test URL as a Cache API entry name"
+condition = "AND"
+paths = ['''^packages/cellb/test/p534-cache-workerd\.test\.ts$''']
+regexes = ['''282a35d7a0da6ae48eee116ad6193fa861bd88958a4c38a8042f6712ed9474f7''']
+
 # apps/matrix/src/durable-objects/PushDurableObject.ts (matrix-workers, vendored) strips the PEM
 # header and footer lines from an APNs key given at run time (APNS_PRIVATE_KEY); the match is the
 # literal header regex in that code, not a key.

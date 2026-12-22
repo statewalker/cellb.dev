@@ -1,6 +1,7 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { FilesApi } from "@statewalker/webrun-files";
+import { noteBodyLength, noteProxiedBody } from "../ws/body-length.js";
 
 /**
  * The R2 binding (`env.BUCKET.get/put/head/delete/list`, conditional requests, multipart
@@ -120,15 +121,23 @@ export class R2ObjectBody extends R2Object {
   get bodyUsed(): boolean {
     return this.#used;
   }
+  /**
+   * The object's bytes, a stream of known length from elsewhere: workerd's body is the R2
+   * service's answer (R2GetBodyStream::tryGetLength), which its server sends with its
+   * `Content-Length` once the handler is done (statewalker/cellb.dev#548).
+   */
   get body(): ReadableStream<Uint8Array> {
     this.#used = true;
     const bytes = this.#bytes;
-    return new ReadableStream({
+    const body = new ReadableStream<Uint8Array>({
       start(c) {
         c.enqueue(bytes.slice());
         c.close();
       },
     });
+    noteBodyLength(body, bytes.byteLength);
+    noteProxiedBody(body);
+    return body;
   }
   #take(): Uint8Array {
     if (this.#used) throw new TypeError("Body has already been used");

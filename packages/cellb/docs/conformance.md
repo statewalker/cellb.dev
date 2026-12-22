@@ -160,6 +160,16 @@ values, a body's framing, credentials in a URL, `AbortSignal`'s own reasons) and
 `fetcher-crossing-lengths` (`blob.stream()`'s length, pinned:
 [Gaps](gaps.md)).
 
+The Cache API is judged by `workerd serve`
+([cellb.dev#534](https://github.com/statewalker/cellb.dev/issues/534)): `cache-api` (`put`,
+`match` and `delete` on the default and named caches, what is stored or refused and the errors,
+`Range` and conditional matches, `ignoreMethod`, cache keys, the API's shape, its I/O refused at
+global scope), `cache-api-expiry` (how long entries live, and that they are still there once the
+runtime restarts on the same data directory), `cache-api-encoding` (gzip bodies, the size limits)
+and, pinned in Chromium ([Gaps](gaps.md)), `cache-api-gzip-empty` and `cache-api-brotli`. The
+random boundary of a multipart answer is masked. `test/p534-cache-workerd.test.ts` also runs the
+real `workerd serve` and CellB on one data directory, each matching what the other put.
+
 `worker-api-texts` is judged by `workerd serve` as well
 ([cellb.dev#274](https://github.com/statewalker/cellb.dev/issues/274)): the reason phrase of a
 response without a status text, in its status line (`299 Successful`, `404 Not Found`, an empty

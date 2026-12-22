@@ -18,7 +18,7 @@ import { once, readyGate } from "./ready-gate.js";
  * object `v1/services/r2/<encodeURIComponent(b)>/<key>`, which every node reads, workerd's too
  * (cluster-bucket.ts).
  *
- * CellB 0.29 kept R2 objects in celld's layout in any bucket (`r2/<bucket>/<key>`, the record
+ * CellB 0.30 kept R2 objects in celld's layout in any bucket (`r2/<bucket>/<key>`, the record
  * `celld-r2`: r2-celld.ts). In a workerd cluster's bucket they move into workerd's layout when a
  * project binding the bucket first starts:
  *
@@ -42,7 +42,7 @@ import { once, readyGate } from "./ready-gate.js";
  * uploads (`r2-uploads/<bucket>/`) are not carried over.
  */
 
-/** Where CellB 0.29 kept R2 bucket `bucket`'s objects, in any bucket: celld's layout. */
+/** Where CellB 0.30 kept R2 bucket `bucket`'s objects, in any bucket: celld's layout. */
 const celldPrefix = (bucket: string) => `r2/${bucket}/`;
 
 const engines = new WeakMap<ObjectStore, Map<string, WorkerdR2<ObjectStoreBucket>>>();
@@ -92,7 +92,7 @@ export function movingR2<S extends ObjectStoreBucket>(
 
 /** The env of `CelldR2Move`. */
 export interface CelldR2MoveEnv {
-  /** The bucket CellB 0.29 kept the objects in, in celld's layout. */
+  /** The bucket CellB 0.30 kept the objects in, in celld's layout. */
   objects: ObjectStore;
   /** Where workerd's cluster keeps its services' objects: R2's below `<prefix>r2/`. */
   services: ServicesBucket;

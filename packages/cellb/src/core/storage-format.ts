@@ -11,12 +11,12 @@
  *   --data-dir`: a directory per namespace (`<uniqueKey>/<id>.sqlite`, `metadata.sqlite`,
  *   `<id>.facets`), `cache/` from the start, the services' `d1/`, `cron/`, `workflows/`, a
  *   cluster node's `do/` and `__cellb-copies.sqlite`.
- * - In celld's format, and in both formats up to CellB 0.29 (whose default was celld's), every
+ * - In celld's format, and in both formats up to CellB 0.30 (whose default was celld's), every
  *   object's database is a flat file: `<storage>_<id>.sqlite`, and `__…` for CellB's own and
- *   D1's cells (and KV's and the queues', up to 0.29). An object's id tells its format: its
+ *   D1's cells (and KV's and the queues', up to 0.30). An object's id tells its format: its
  *   second half authenticates the first under the namespace key (core/id.ts), which differs by
  *   format. The other flat files (D1, KV and queue cells, alarm and migration records: celld's
- *   in both formats up to 0.29) tell nothing more.
+ *   in both formats up to 0.30) tell nothing more.
  * - `files/`, `r2/`, `kv/` and `queues/` are both formats' (R2, KV and Queues run workerd's
  *   engines in both).
  * - A bucket holds celld's fleet (`cells/`, `nodes/`, `wake/`) or workerd's cluster (`v1/`);
@@ -44,7 +44,7 @@ export function defaultStorageFormat(): StorageFormat {
 
 /**
  * What a store's data tells of its format: `celld` or `workerd`; `legacy` for CellB's flat files
- * that tell neither (CellB 0.29 and earlier kept both formats so); `mixed` for objects of both.
+ * that tell neither (CellB 0.30 and earlier kept both formats so); `mixed` for objects of both.
  */
 export type StoredFormat = StorageFormat | "legacy" | "mixed";
 
@@ -170,7 +170,7 @@ export function celldFormatWarning(data: string, how = 'format: "celld"'): strin
 /**
  * The format a runtime keeps its objects in: `named` (an option, or its storage's own format);
  * else the one `stored()` finds (CellB's flat files that tell neither: `CELLB_STORAGE_FORMAT`,
- * else celld's, CellB 0.29's default); else `CELLB_STORAGE_FORMAT`; else workerd's. Data kept in
+ * else celld's, CellB 0.30's default); else `CELLB_STORAGE_FORMAT`; else workerd's. Data kept in
  * celld's format because it is found in it gets one warning through `log`, unless the environment
  * names celld's format. Throws for data in both formats.
  */

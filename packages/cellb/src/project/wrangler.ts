@@ -1,6 +1,8 @@
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFiles, AssetsConfig } from "../bindings/assets.js";
 import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
+import { setCacheService } from "../bindings/cache.js";
+import { CacheDirectory } from "../bindings/cache-directory.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
 import type { ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
@@ -375,6 +377,13 @@ export interface ProjectRuntime {
   runtime: CellRuntime;
   /** Configuration entries cellb does not support yet (reported, not silently ignored). */
   unsupported: string[];
+  /**
+   * What CellB runs differently from workerd for this project, though it runs it, as workerd
+   * serve prints its warnings at startup: each flag CellB always behaves as on that the
+   * project's date leaves off (`compatibility_date: <flag> is off until <date>, but CellB
+   * behaves as with it on`). Hosts log them; unlike `unsupported`, nothing is missing.
+   */
+  warnings: string[];
 }
 
 /**
@@ -776,9 +785,11 @@ export function createProjectRuntime(
     );
   // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
   // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.
+  // A warning, not `unsupported`: the project runs, and nearly every dated project has some.
+  const warnings: string[] = [];
   if (config.compatibility_date)
     for (const off of alwaysOnFlagsOffByDate(config.compatibility_date, config.compatibility_flags))
-      unsupported.push(
+      warnings.push(
         `compatibility_date: ${off.flag} is off until ${off.from}${off.with ? ` (implied by ${off.with})` : ""}, but CellB behaves as with it on`,
       );
 
@@ -1061,7 +1072,7 @@ export function createProjectRuntime(
       const bucket = r2.bucket_name;
       const movers = r2Movers;
       const log = host.log ?? console.warn;
-      // Its calls wait while the store's listing finds objects of CellB 0.29's to move in.
+      // Its calls wait while the store's listing finds objects of CellB 0.30's to move in.
       const engine = movingR2(clusterR2(r2Cluster.services), async () => {
         if (!movers || !(await holdsCelldR2(r2Cluster.objects, bucket))) return;
         await moveCelldCells("R2 bucket", [bucket], log, (b) => ({
@@ -1135,7 +1146,17 @@ export function createProjectRuntime(
       fetcher: d1Fetcher(d1Env.DATABASE, database as string) as never,
     });
   }
-  return { runtime, unsupported };
+  // The Cache API's service (bindings/cache.ts): workerd serve's `<state>/cache/` (memory on a
+  // host without a data directory, which keeps every service in memory); with celld's layout,
+  // the project's files' `cache/`, as `<state>/cache/` marks workerd's (core/storage-format.ts).
+  setCacheService(
+    runtime,
+    new CacheDirectory(workerdFormat ? (host.stateFiles ?? host.files) : host.files, {
+      root: "/cache",
+      now: () => (host.clock ?? systemClock).now(),
+    }),
+  );
+  return { runtime, unsupported, warnings };
 }
 
 /**

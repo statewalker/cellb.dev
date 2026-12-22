@@ -412,7 +412,7 @@ describe("P50 containers on fleet nodes", () => {
       containers: eb.engine,
     });
     try {
-      expect(a.unsupported.filter((u) => !u.startsWith("compatibility_date:"))).toEqual([]);
+      expect(a.unsupported).toEqual([]);
       // first claimed through a: a owns it, a's engine runs the script, twice
       expect(await json(await fetch(`${a.url}/?cell=job`))).toEqual({
         runs: 1,

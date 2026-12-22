@@ -116,11 +116,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   compatibility flags it does not honour (workerd's names; the
   [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
   a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), each flag CellB always behaves as on that the project's date leaves
-  off but a later date turns on (`compatibility_date: <flag> is off until <date>, but CellB
-  behaves as with it on`, below), and the bindings of Cloudflare's services CellB does not
+  refuses to start with), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
+  What CellB runs, but differently from workerd for the project, is in `warnings` beside it
+  (logged as `… warning: …` by browser tabs and `cellb serve`): each flag CellB always behaves
+  as on that the project's date leaves off but a later date turns on (`compatibility_date:
+  <flag> is off until <date>, but CellB behaves as with it on`, below). A host that refuses a
+  project with `unsupported` configuration still runs one with warnings.
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
   a project's `compatibility_date` and `compatibility_flags` as workerd does, and honours both
   ways the flags listed as `honoured` in the
@@ -130,7 +133,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
-  matrix says, for each, what a Worker can tell and whether a new project can. `unsupported`
+  matrix says, for each, what a Worker can tell and whether a new project can. `warnings`
   names each such flag (the matrix's `differs` as enabled, its Node.js modules under
   nodejs_compat only) that the project's date leaves off, with the first date that turns it on
   (`(implied by <flag>)` when another flag does, as nodejs_compat implies the Node.js modules):
@@ -156,11 +159,20 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   with the Worker, so a variable the host process already set keeps its value there.
 - **`cellb serve` writes a few things on the wire unlike workerd serve.** Its status line says
   `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
-  the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a body is never
-  compressed for the `Content-Encoding` the Worker set (workerd's `encodeBody: "automatic"`); a
-  FormData body is the host's multipart text, with another boundary; a WebSocket upgrade CellB
-  refuses is answered `HTTP/1.1 <status> Error`; a workerd-format node's `close()` drops the
-  requests in flight, where a celld-format node's drains them.
+  the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a fetched answer
+  the origin sent encoded (`Content-Encoding: gzip`) goes encoded again, chunked, where workerd
+  sends the bytes it received with their length (Node's `fetch()` decodes them and keeps no way to
+  the bytes; [cellb.dev#544](https://github.com/statewalker/cellb.dev/issues/544)); an encoded
+  `text/event-stream` is not flushed after each write, as workerd's is (the host's
+  CompressionStream has no flush); a FormData body is the host's multipart text, with another
+  boundary. An idle kept-alive connection closes after 5 s (65 s on a celld-format node), where
+  workerd's closes after 15 s; requests a client pipelines after one asking for an upgrade other
+  than a WebSocket's (`Upgrade: h2c`) in the same packet go unanswered (Node's parser drops them;
+  no client sends them, as the connection might change protocols). A celld-format node that
+  leaves keeps its idle connections 500 ms, so that a request already on its way is answered
+  ([cellb.dev#222](https://github.com/statewalker/cellb.dev/issues/222)); workerd's drain closes
+  them at once, as a workerd-format node does. Its drain is bounded by `drainMs` (5 s), where
+  workerd waits for its connections as long as they take.
 - **The client going away aborts the request's signal, and stops nothing else.** With
   `enable_request_signal`, `request.signal` aborts when the client goes away, as on workerd; but
   workerd also cancels the request's own work then (its subrequests and timers outside
@@ -349,11 +361,25 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.
   CellB's own links and workerd's cluster protocol keep it empty.
-- **The Cache API keeps nothing.** On `workerd serve`, `caches.default` and `caches.open(name)`
-  keep what `put()` stores: a response put with `Cache-Control: max-age=600` matches right after,
-  and the response `match()` gives has headers Worker code cannot change (`Can't modify immutable
-  headers.`, its `clone()`'s too), as every response it receives. CellB's Cache API always misses
-  ([services/workers.md](services/workers.md)), so it gives no such response.
+- **The nodes of a cluster do not share a cache.** `workerd serve --cluster-addr` keeps one
+  Cache API store across its nodes (server/services/cache-cluster.rs: each key held by the node
+  rendezvous hashing ranks first, near copies leased to the others), and nothing of it across a
+  restart. A CellB node of a cluster (`cellb serve --bucket`, a browser host over a bucket) keeps
+  a cache of its own, as a single `workerd serve` does, in its data directory when it has one, so
+  a match served by another node misses, and a node with a data directory keeps its entries
+  across a restart. The threads of `startProjectShards` and a browser's shards and tabs each keep
+  their own too.
+- **In Chromium, the Cache API stores a `Content-Encoding: br` body as it is.** On workerd, and
+  in Node, a response put with `Content-Encoding: br` is stored compressed with Brotli and
+  decompressed again when matched ([Workers](services/workers.md)). Chromium's
+  `CompressionStream` and `DecompressionStream` take only gzip, deflate and deflate-raw, and CellB
+  bundles no Brotli codec, so in a browser the body is stored as given, with its own
+  `Content-Length` (`cache-api-brotli`, pinned). gzip is compressed as on workerd everywhere.
+- **In Chromium, reading a body whose stream fails rejects with `TypeError: Failed to fetch`.**
+  On workerd, and in Node, `text()`, `arrayBuffer()` and `json()` reject with the stream's own
+  error: a cached `Content-Encoding: gzip` body of no bytes gives `Gzip compressed stream ended
+  prematurely.` (`cache-api-gzip-empty`, pinned). Chromium's body methods report any failure of
+  the stream as their own `TypeError: Failed to fetch`.
 - **The input lock in a browser, and promises other than `Promise.withResolvers()`'s.** As
   workerd's input lock, sibling `blockConcurrencyWhile()` sections run one after another
   (statewalker/cellb.dev#346), a `setTimeout()`/`setInterval()`/`scheduler.wait()` callback set

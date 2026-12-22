@@ -149,10 +149,14 @@ export function serveFragmentShard(opts: {
       return { kind: "runtime", runtime: target.host.runtime };
     };
 
-  async function add(msg: FragmentShardAdd): Promise<string[]> {
+  /** Loads a fragment; answers what its runtime reports (`unsupported`, `warnings`). */
+  async function add(
+    msg: FragmentShardAdd,
+  ): Promise<{ unsupported: string[]; warnings: string[] }> {
     if (!init) throw new Error("the shard is not started");
     if (closing) throw new Error("the shard is closing");
-    if (fragments.has(msg.id)) return fragments.get(msg.id)?.host.unsupported ?? [];
+    const loaded = fragments.get(msg.id)?.host;
+    if (loaded) return { unsupported: loaded.unsupported, warnings: loaded.warnings };
     // Handed over (statewalker/cellb.dev#261): another host writes its objects now.
     const handedOver = await handOverOf(msg.id);
     if (handedOver) throw handedOverError(msg.id, handedOver);
@@ -199,7 +203,7 @@ export function serveFragmentShard(opts: {
       host,
       handler: cellsHttpHandler(host.runtime, { passUpgrades: true }),
     });
-    return host.unsupported;
+    return { unsupported: host.unsupported, warnings: host.warnings };
   }
 
   async function remove(id: string): Promise<void> {
@@ -432,9 +436,9 @@ export function serveFragmentShard(opts: {
       }
       if (data?.type === FRAGMENT_ADD) {
         await applyPendingRemovals((data as FragmentShardAdd).id);
-        const unsupported = await add(data as FragmentShardAdd);
+        const { unsupported, warnings } = await add(data as FragmentShardAdd);
         disabled.delete((data as FragmentShardAdd).id);
-        return reply.postMessage({ ok: true, unsupported });
+        return reply.postMessage({ ok: true, unsupported, warnings });
       }
       if (data?.type === FRAGMENT_EXPORT) {
         const files = await exportPools(data as FragmentPoolsExport);

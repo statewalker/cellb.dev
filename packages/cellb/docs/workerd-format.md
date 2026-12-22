@@ -51,14 +51,14 @@ stays byte for byte `workerd serve`'s. What tells them apart:
   `cache/` from the start, `d1/`, `cron/`, `workflows/`, a cluster node's `do/` and
   `__cellb-copies.sqlite`.
 - In celld's format an object's database is a flat file, `<Class>_<id>.sqlite`, and so it was in
-  both formats up to CellB 0.29 (whose default was celld's). The id tells the format: its second
+  both formats up to CellB 0.30 (whose default was celld's). The id tells the format: its second
   half authenticates the first under the namespace key, which differs by format.
 - `files/`, `r2/`, `kv/` and `queues/` tell nothing (R2, KV and Queues run workerd's engines in
   both formats), nor do CellB's other flat files (D1's cells, the alarm index, the class
-  migration record). A store that holds only those, as one CellB 0.29 started but wrote no object
-  to, is taken as celld's, 0.29's default, unless `CELLB_STORAGE_FORMAT` names one.
+  migration record). A store that holds only those, as one CellB 0.30 started but wrote no object
+  to, is taken as celld's, 0.30's default, unless `CELLB_STORAGE_FORMAT` names one.
 - A bucket holds celld's fleet (`cells/`, `nodes/`, `wake/`) or workerd's cluster (`v1/`); `r2/`
-  is both formats' (CellB 0.29 kept R2 there in either; a workerd cluster's R2 is now below
+  is both formats' (CellB 0.30 kept R2 there in either; a workerd cluster's R2 is now below
   `v1/services/r2/`, where its `r2/` moves). A fleet node on a bucket that holds neither starts
   workerd's cluster, which needs the cluster key (`--cluster-key`, `WORKERD_CLUSTER_KEY`), unless
   celld's format is named.
@@ -141,7 +141,7 @@ the same bucket and prefix forms a cluster with CellB nodes in this format:
   either runtime, as a workerd cluster wires KV and R2 when it joins (`kv_services`, `r2_services`:
   [KV](services/kv.md), [R2](services/r2.md); `e2e/p11s-workerd-cluster-blobs.test.ts` shares one
   bucket with a real workerd node).
-- **What CellB 0.29 kept apart moves in**: its D1 databases, KV namespaces and queues were objects
+- **What CellB 0.30 kept apart moves in**: its D1 databases, KV namespaces and queues were objects
   of `<script>-__D1Database`, `<script>-__KvNamespace` and `<script>-__Queue`, which workerd does
   not read, and its R2 objects were in celld's layout (`r2/<bucket>/<key>`). A CellB node moves
   them into workerd's (`D1Database`, `KVNamespace`, `QueueShard`, `v1/services/r2/`) when it
@@ -150,7 +150,7 @@ the same bucket and prefix forms a cluster with CellB nodes in this format:
   [D1](services/d1.md), [R2](services/r2.md)). workerd nodes see that data once a CellB node has
   moved it: a key a workerd node wrote first takes the moved value (an R2 object a workerd node
   wrote first stays, and the old one is kept, with a warning), and a database is not moved into
-  one a workerd node already gave tables. Upgrade a cluster's CellB nodes together: a CellB 0.29
+  one a workerd node already gave tables. Upgrade a cluster's CellB nodes together: a CellB 0.30
   node goes on using the old objects.
 
 ```ts
@@ -259,7 +259,7 @@ file, and each starts on the other's (statewalker/cellb.dev#274):
 | `<uniqueKey>/metadata.sqlite` | the namespace's alarm index, `_cf_ALARM(actor_id, scheduled_time, actor_name)`, nanoseconds and the name the object was addressed by; made at start |
 | `d1/D1Database/`, `kv/KVNamespace/`, `kv/blobs/`, `queues/QueueShard/` | workerd's D1, KV and Queues services' objects, laid out the same way |
 | `r2/{blobs,lock,objects,tmp,uploads}` | R2's local bucket store ([R2](services/r2.md)) |
-| `cache/` | the Cache API's directory, made at start |
+| `cache/default/<key>`, `cache/<name>/<key>` | the Cache API's entries, `<name>` and `<key>` the SHA-256 (lowercase hex) of the cache's name and of the entry's URL or `cf.cacheKey`: a line with the expiry in ms since the epoch (the time of the put plus the entry's lifetime), then the response as HTTP/1.1, its body as it was put (still content-encoded); the directory is made at start |
 
 Databases are SQLite 3.54.1 on both (Node 22's `node:sqlite` and workerd's), page size 4096, WAL,
 checkpointed and without `-wal` once closed, `auto_vacuum` 0, `user_version` 0, workerd's tables
@@ -272,8 +272,7 @@ rows in other pages. Cron Triggers run workerd's own cron service (its `cron.js`
 unchanged): each Worker's schedule is the `Schedule` object `idFromName(<name>)` in
 `cron/Schedule/` (`name`, `at`, `owed`, `fired`), its alarm in that namespace's
 `metadata.sqlite`, byte for byte as workerd serve keeps it ([Cron Triggers](services/cron-triggers.md)).
-Not laid out yet: the Cache API's entries (kept in memory). Workflows' instances are objects of
-their namespace in `workflows/`.
+Workflows' instances are objects of their namespace in `workflows/`.
 
 A node of workerd's cluster (`workerdBucket`, as `workerd serve --cluster-addr`) keeps its
 objects in `do/<uniqueKey>/` instead, each such directory marked with workerd's empty `.cluster`
@@ -313,6 +312,6 @@ alarm rows, and `importData()` gives each shard its objects' files and only thei
 A data directory (or an OPFS pool) an earlier CellB wrote in workerd's format (`<Class>_<id>.sqlite` for each object, facets as
 `<Class>_<id>_facets_<segment>.sqlite`, alarms in `__cellb_alarms.sqlite`, class keys in
 `__cellb_migrations.sqlite`, the name in `_cf_METADATA` key `0x63656c6c`, R2 in `files/r2/`) is
-moved on its first open (one in celld's format, CellB 0.29's default, keeps its flat files:
+moved on its first open (one in celld's format, CellB 0.30's default, keeps its flat files:
 [Choosing one](#choosing-one)): files renamed (a file already at its new place wins), alarms and names
 into each namespace's `_cf_ALARM`, the class record removed (keys are workerd's from then on).

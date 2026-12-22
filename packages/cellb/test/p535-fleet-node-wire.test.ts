@@ -12,15 +12,21 @@
 //   - `Connection: close` (last) when the client asked to close, and the connection ends after
 //     the answer; none otherwise, and the connection stays; no `Date` the Worker did not set;
 //   - an exception is a bare `500 Internal Server Error`, `Connection: close` (first), and the
-//     connection ends; a body that fails drops the connection, before the head if it failed first.
+//     connection ends; a body that fails drops the connection, before the head if it failed first;
+//   - a WebSocket upgrade the Worker refuses gets its answer as any other, on a connection that
+//     goes on serving, and any other upgrade is a plain request (statewalker/cellb.dev#546);
+//   - a node that closes drains as workerd serve on SIGTERM (statewalker/cellb.dev#545);
+//   - a body goes encoded as its Content-Encoding says (statewalker/cellb.dev#544).
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import workerdBinary from "workerd";
+import { WebSocket } from "ws";
 import { memoryObjectStore } from "../src/index.js";
 import { type FleetNode, PRIVATE_NETWORK, startFleetNode } from "../src/node.js";
 
@@ -34,6 +40,11 @@ const WORKER = `import { DurableObject } from "cloudflare:workers";
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const contexts = new WeakMap();
 let canceled = 0;
+// The answers held while a node drains (statewalker/cellb.dev#545): how many /hold requests came,
+// and what the "release" message of a WebSocket to /ws lets go.
+let entered = 0;
+let release;
+let released = new Promise((r) => (release = r));
 
 /** A body still being written when the handler returns. */
 function streamed(text, ms = 20) {
@@ -230,6 +241,87 @@ async function route(url, req, env) {
       return env.OBJ.getByName(url.searchParams.get("name") ?? "a").fetch(
         new Request("http://o" + url.searchParams.get("p"), req),
       );
+    case "/hold":
+      // Answered once released, whatever the Worker's own connection headers say.
+      entered++;
+      await Promise.race([released, later(10_000)]);
+      return new Response("held\\n", {
+        headers: { connection: "keep-alive", "keep-alive": "timeout=5" },
+      });
+    case "/drip":
+      // Its head and first bytes at once, the rest once released.
+      return new Response(
+        new ReadableStream({
+          async start(c) {
+            c.enqueue(new TextEncoder().encode("a\\n"));
+            await Promise.race([released, later(10_000)]);
+            c.enqueue(new TextEncoder().encode("b\\n"));
+            c.close();
+          },
+        }),
+      );
+    case "/ws": {
+      if (req.headers.get("upgrade") !== "websocket")
+        return new Response("not a WebSocket\\n", { status: 426 });
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      server.addEventListener("message", (e) => {
+        if (e.data === "release") {
+          release();
+          released = new Promise((r) => (release = r));
+        }
+        server.send(e.data === "entered?" ? \`entered \${entered}\` : \`echo \${e.data}\`);
+      });
+      server.addEventListener("close", (e) => server.close(e.code, e.reason));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    // Bodies their Content-Encoding encodes (statewalker/cellb.dev#544).
+    case "/gz":
+    case "/br":
+    case "/gz-upper":
+    case "/gz-empty":
+      return new Response(url.pathname === "/gz-empty" ? "" : "hello, encoded\\n", {
+        headers: {
+          "content-encoding": { "/gz": "gzip", "/br": "br", "/gz-upper": "GZIP", "/gz-empty": "gzip" }[
+            url.pathname
+          ],
+          "content-type": "text/plain",
+        },
+      });
+    case "/gz-null":
+      return new Response(null, { headers: { "content-encoding": "gzip" } });
+    case "/gz-stream":
+      return new Response(streamed("hello, streamed\\n"), { headers: { "content-encoding": "gzip" } });
+    case "/gz-manual": {
+      const gzipped = await new Response(
+        new Blob(["hello, manual\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
+      ).arrayBuffer();
+      return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+    }
+    case "/ws-headers": {
+      // A 101 with the subprotocol the Worker chose and headers of its own.
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      const headers = new Headers({ "x-a": "1", "Sec-WebSocket-Protocol": "two" });
+      headers.append("set-cookie", "a=1");
+      headers.append("set-cookie", "b=2");
+      return new Response(null, { status: 101, webSocket: client, headers });
+    }
+    case "/ws-403":
+      return new Response("forbidden\\n", {
+        status: 403,
+        statusText: "Nope",
+        headers: { "x-why": "test" },
+      });
+    case "/ws-426":
+      return new Response("upgrade required\\n", {
+        status: 426,
+        headers: { upgrade: "websocket", connection: "upgrade" },
+      });
+    case "/echo-upgrade":
+      return new Response(
+        \`upgrade: \${req.headers.get("upgrade")}; connection: \${req.headers.get("connection")}\\n\`,
+      );
     case "/throw":
       throw new Error("boom");
     case "/throw-later":
@@ -308,7 +400,11 @@ const freePort = () =>
     });
   });
 
-async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }> {
+async function startWorkerd(): Promise<{
+  port: number;
+  drain(): Promise<void>;
+  close(): Promise<void>;
+}> {
   const dir = project();
   const port = await freePort();
   writeFileSync(join(dir, "config.capnp"), capnp(port));
@@ -328,13 +424,17 @@ async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }>
     if (i > 300 || proc.exitCode !== null) throw new Error(`workerd did not start: ${output}`);
     await new Promise((r) => setTimeout(r, 100));
   }
+  const stop = async (signal: NodeJS.Signals) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    const exited = new Promise((r) => proc.once("exit", r));
+    proc.kill(signal);
+    await exited;
+  };
   return {
     port,
-    close: async () => {
-      const exited = new Promise((r) => proc.once("exit", r));
-      proc.kill("SIGKILL");
-      await exited;
-    },
+    /** workerd serve's drain: SIGTERM, then its exit once its connections are done. */
+    drain: () => stop("SIGTERM"),
+    close: () => stop("SIGKILL"),
   };
 }
 
@@ -343,9 +443,15 @@ async function startWorkerd(): Promise<{ port: number; close(): Promise<void> }>
 let origin: Server;
 let outside = "";
 beforeAll(async () => {
-  origin = createServer((_req, res) => {
+  origin = createServer((req, res) => {
     res.sendDate = false;
     res.setHeader("date", "Tue, 02 Jan 2024 00:00:00 GMT");
+    if (req.url === "/gzip") {
+      // An answer the origin sent gzipped, with its length (statewalker/cellb.dev#544).
+      const gzipped = gzipSync("from outside, gzipped\n");
+      res.writeHead(200, { "content-encoding": "gzip", "content-length": gzipped.length });
+      return res.end(gzipped);
+    }
     res.end("from outside\n");
   });
   await new Promise<void>((r) => origin.listen(0, "127.0.0.1", r));
@@ -516,6 +622,13 @@ function exchange(port: number, requests: Sent[], halfClose = false): Promise<Ex
 }
 
 const CLOSE = ["Connection: close"];
+/** A WebSocket handshake's headers (RFC 6455's example key). */
+const WEBSOCKET = [
+  "Connection: Upgrade",
+  "Upgrade: websocket",
+  "Sec-WebSocket-Version: 13",
+  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+];
 const text = "content-type: text/plain;charset=UTF-8";
 const form = "content-type: application/x-www-form-urlencoded;charset=UTF-8";
 const cookies = ["set-cookie: a=1", "set-cookie: b=2", "x-b: 1"];
@@ -793,6 +906,88 @@ function cases(): Case[] {
       ],
       connection: "ended",
     },
+    // A WebSocket upgrade the Worker refuses: its answer, as any other, on a connection that goes
+    // on serving; an exception's bare 500; any other upgrade a plain request, its headers as sent
+    // (statewalker/cellb.dev#546).
+    {
+      name: "WebSocket upgrade answered 403, with a body",
+      requests: [["GET", "/ws-403", WEBSOCKET]],
+      answers: [{ status: "403 Nope", ...length(10, "forbidden\n", text, "x-why: test") }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 426",
+      requests: [["GET", "/ws-426", WEBSOCKET]],
+      answers: [{ status: "426 Upgrade Required", ...length(17, "upgrade required\n", text) }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 200",
+      requests: [["GET", "/text", WEBSOCKET]],
+      answers: [{ status: "200 OK", ...length(6, "hello\n", text) }],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade answered 403, then a pipelined request",
+      requests: [
+        ["GET", "/ws-403", WEBSOCKET],
+        ["GET", "/text"],
+      ],
+      answers: [
+        { status: "403 Nope", ...length(10, "forbidden\n", text, "x-why: test") },
+        { status: "200 OK", ...length(6, "hello\n", text) },
+      ],
+      connection: "open",
+    },
+    {
+      name: "WebSocket upgrade, the Worker throws",
+      requests: [["GET", "/throw", WEBSOCKET]],
+      answers: [
+        {
+          status: "500 Internal Server Error",
+          headers: ["connection: close", "content-length: 21"],
+          body: "Internal Server Error",
+          framing: "length",
+          complete: true,
+        },
+      ],
+      connection: "ended",
+    },
+    {
+      name: "Upgrade: websocket without a handshake, as the Worker sees it",
+      requests: [["GET", "/echo-upgrade", ["Connection: Upgrade", "Upgrade: websocket"]]],
+      answers: [
+        { status: "200 OK", ...length(40, "upgrade: websocket; connection: Upgrade\n", text) },
+      ],
+      connection: "open",
+    },
+    {
+      name: "Upgrade: h2c is a plain request",
+      requests: [
+        [
+          "GET",
+          "/echo-upgrade",
+          [
+            "Connection: Upgrade, HTTP2-Settings",
+            "Upgrade: h2c",
+            "HTTP2-Settings: AAMAAABkAAQAAP__",
+          ],
+        ],
+      ],
+      answers: [
+        {
+          status: "200 OK",
+          ...length(50, "upgrade: h2c; connection: Upgrade, HTTP2-Settings\n", text),
+        },
+      ],
+      connection: "open",
+    },
+    {
+      name: "Upgrade: h2c without Connection: Upgrade",
+      requests: [["GET", "/echo-upgrade", ["Upgrade: h2c"]]],
+      answers: [{ status: "200 OK", ...length(31, "upgrade: h2c; connection: null\n", text) }],
+      connection: "open",
+    },
     // HTTP/1.0: no chunks (the body ends with the connection), and a connection kept only when
     // asked.
     {
@@ -956,6 +1151,356 @@ describe("P536 a leaving node", () => {
   }, 60_000);
 });
 
+describe("P544 a body goes encoded as its Content-Encoding says, as workerd serve's encodeBody", () => {
+  // workerd's Response::send: `getContentEncoding` (exactly `gzip`, or `br` under
+  // `brotli_content_encoding`, unless the Response was made with `encodeBody: "manual"`) encodes
+  // the body on the way out, its length then unknown (`tryGetLength(encoding)`).
+  const decoded = (a: Answer) => {
+    const bytes = Buffer.from(a.body, "latin1");
+    const encoding = a.headers.find((h) => h.startsWith("content-encoding: "))?.slice(18);
+    if (!bytes.length || (encoding !== "gzip" && encoding !== "br")) return a.body;
+    try {
+      return (encoding === "gzip" ? gunzipSync(bytes) : brotliDecompressSync(bytes)).toString();
+    } catch {
+      return `undecodable ${encoding} (${bytes.length} bytes)`;
+    }
+  };
+  const summary = (a: Answer) => ({
+    status: a.status,
+    framing: a.framing,
+    headers: a.headers.filter((h) => !h.startsWith("date: ")),
+    body: decoded(a),
+  });
+  const plain = "content-type: text/plain";
+  const chunked = "transfer-encoding: chunked";
+  const cases: [string, Sent, ReturnType<typeof summary>][] = [
+    [
+      "gzip, a Worker's text",
+      ["GET", "/gz"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "br, a Worker's text",
+      ["GET", "/br"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: br", plain, chunked],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "GZIP (not exactly gzip) is sent as it is",
+      ["GET", "/gz-upper"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: GZIP", "content-length: 15", plain],
+        body: "hello, encoded\n",
+      },
+    ],
+    [
+      "gzip, an empty body",
+      ["GET", "/gz-empty"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", plain, chunked],
+        body: "",
+      },
+    ],
+    [
+      "gzip, no body",
+      ["GET", "/gz-null"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 0"],
+        body: "",
+      },
+    ],
+    [
+      "gzip, a stream",
+      ["GET", "/gz-stream"],
+      {
+        status: "200 OK",
+        framing: "chunked",
+        headers: ["content-encoding: gzip", chunked],
+        body: "hello, streamed\n",
+      },
+    ],
+    [
+      "gzip, encodeBody manual",
+      ["GET", "/gz-manual"],
+      {
+        status: "200 OK",
+        framing: "length",
+        headers: ["content-encoding: gzip", "content-length: 34"],
+        body: "hello, manual\n",
+      },
+    ],
+    [
+      "gzip, HEAD",
+      ["HEAD", "/gz"],
+      { status: "200 OK", framing: "none", headers: ["content-encoding: gzip", plain], body: "" },
+    ],
+  ];
+  // A fetched answer the origin sent gzipped: workerd sends its bytes as they came, with their
+  // length. Node's fetch() always decodes, and gives no way to the bytes it received: CellB
+  // encodes the decoded body again, its length unknown (chunked).
+  const fetched = (judge: boolean): ReturnType<typeof summary> => ({
+    status: "200 OK",
+    framing: judge ? "length" : "chunked",
+    headers: ["content-encoding: gzip", judge ? "content-length: 42" : chunked],
+    body: "from outside, gzipped\n",
+  });
+  const targets: [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", true, startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          false,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+              network: PRIVATE_NETWORK,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, boolean, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  describe.each(targets)("%s", (_, judge, start) => {
+    let target: Awaited<ReturnType<typeof start>>;
+    beforeAll(async () => {
+      target = await start();
+    }, 60_000);
+    afterAll(() => target?.close());
+    it.each(cases)("%s", async (_name, sent, want) => {
+      const got = await exchange(target.port, [sent]);
+      expect(got.answers.map(summary)).toEqual([want]);
+    });
+    it("gzip, a fetched answer the origin sent gzipped", async () => {
+      const got = await exchange(target.port, [
+        ["GET", `/through?t=${encodeURIComponent(`${outside}gzip`)}`],
+      ]);
+      expect(got.answers.map(summary)).toEqual([fetched(judge)]);
+    });
+  });
+});
+
+describe("P546 a Worker's 101, as workerd serve writes it", () => {
+  // kj-hyper's acceptWebSocket: the handshake's own headers, the subprotocol the Worker chose (of
+  // those the client offered), and the Worker's other headers.
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        // The subprotocols a browser offers, the Worker choosing one of them or none.
+        const handshake = (path: string) =>
+          new Promise<[string, string[]]>((resolve) => {
+            const socket = connect(target.port, "127.0.0.1", () =>
+              socket.write(
+                `GET ${path} HTTP/1.1\r\nHost: wire\r\n${[...WEBSOCKET, "Sec-WebSocket-Protocol: one, two"].map((h) => `${h}\r\n`).join("")}\r\n`,
+              ),
+            );
+            let got = "";
+            socket.on("data", (b: Buffer) => {
+              got += b.toString("latin1");
+              const end = got.indexOf("\r\n\r\n");
+              if (end < 0) return;
+              socket.destroy();
+              const [line, ...fields] = got.slice(0, end).split("\r\n");
+              const headers = fields.map((f) => {
+                const colon = f.indexOf(":");
+                return `${f.slice(0, colon).toLowerCase()}: ${f.slice(colon + 1).trim()}`;
+              });
+              resolve([line, headers.sort()]);
+            });
+          });
+        const accept = "sec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+        expect([await handshake("/ws-headers"), await handshake("/ws")]).toEqual([
+          [
+            "HTTP/1.1 101 Switching Protocols",
+            [
+              "connection: Upgrade",
+              accept,
+              "sec-websocket-protocol: two",
+              "set-cookie: a=1",
+              "set-cookie: b=2",
+              "upgrade: websocket",
+              "x-a: 1",
+            ],
+          ],
+          [
+            "HTTP/1.1 101 Switching Protocols",
+            ["connection: Upgrade", accept, "upgrade: websocket"],
+          ],
+        ]);
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
+describe("P545 a node that drains lets its connections finish, as workerd serve on SIGTERM", () => {
+  // workerd serve's drain (kj-hyper's Shutdown): no new connection; an idle one closes; a request
+  // in flight is answered with `Connection: close`, an answer already streaming finishes, and
+  // each connection then ends; an open WebSocket goes on until it closes; then the server stops.
+  // A fleet node's close() is that drain (statewalker/cellb.dev#545).
+  const targets: [
+    string,
+    () => Promise<{ port: number; drain(): Promise<unknown>; close(): Promise<unknown> }>,
+  ][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return {
+              port: Number(new URL(node.url).port),
+              drain: () => node.close(),
+              close: () => node.close(),
+            };
+          },
+        ] as [
+          string,
+          () => Promise<{ port: number; drain(): Promise<unknown>; close(): Promise<unknown> }>,
+        ],
+    ),
+  ];
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      const until = async (what: () => boolean) => {
+        for (let i = 0; i < 1000 && !what(); i++) await new Promise((r) => setTimeout(r, 10));
+      };
+      const raw = (request: string) => {
+        const socket = connect({ port: target.port, host: "127.0.0.1", allowHalfOpen: true });
+        const chunks: Buffer[] = [];
+        const state = { ended: false, got: () => Buffer.concat(chunks) };
+        socket.on("data", (b: Buffer) => chunks.push(b));
+        socket.on("end", () => (state.ended = true));
+        socket.on("error", () => (state.ended = true));
+        socket.once("connect", () => socket.write(request));
+        return state;
+      };
+      const ws = new WebSocket(`ws://127.0.0.1:${target.port}/ws`);
+      const messages: string[] = [];
+      let closed: [number, string] | undefined;
+      ws.on("message", (m: Buffer) => messages.push(String(m)));
+      ws.on("close", (code: number, reason: Buffer) => (closed = [code, String(reason)]));
+      try {
+        await new Promise((r, j) => (ws.once("open", r), ws.once("error", j)));
+        // idle, once answered
+        const idle = raw("GET /text HTTP/1.1\r\nHost: wire\r\n\r\n");
+        await until(() => parse(idle.got(), ["GET"], false)[0]?.complete === true);
+        const answered = idle.got().length;
+        // in its handler
+        const held = raw("GET /hold HTTP/1.1\r\nHost: wire\r\n\r\n");
+        for (let i = 0; i < 500 && !messages.includes("entered 1"); i++) {
+          ws.send("entered?");
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        // its head and first bytes sent
+        const dripped = raw("GET /drip HTTP/1.1\r\nHost: wire\r\n\r\n");
+        await until(() => dripped.got().includes("a\n"));
+        const draining = target.drain();
+        // once the drain closed the idle connection, the Worker lets the others go
+        await until(() => idle.ended);
+        ws.send("release");
+        await until(() => held.ended && dripped.ended && messages.includes("echo release"));
+        ws.close(1000, "bye");
+        await until(() => closed !== undefined);
+        await draining;
+        expect({
+          idle: { more: idle.got().length - answered, ended: idle.ended },
+          held: parse(held.got(), ["GET"], held.ended),
+          heldEnded: held.ended,
+          dripped: parse(dripped.got(), ["GET"], dripped.ended),
+          drippedEnded: dripped.ended,
+          messages: messages.filter((m) => !m.startsWith("entered")),
+          closed,
+        }).toEqual({
+          idle: { more: 0, ended: true },
+          held: [
+            {
+              status: "200 OK",
+              version: "HTTP/1.1",
+              headers: ["connection: close", "content-length: 5", text],
+              body: "held\n",
+              framing: "length",
+              complete: true,
+            },
+          ],
+          heldEnded: true,
+          dripped: [
+            {
+              status: "200 OK",
+              version: "HTTP/1.1",
+              headers: ["transfer-encoding: chunked"],
+              body: "a\nb\n",
+              framing: "chunked",
+              complete: true,
+            },
+          ],
+          drippedEnded: true,
+          messages: ["echo release"],
+          closed: [1000, "bye"],
+        });
+      } finally {
+        ws.terminate();
+        await target.close();
+      }
+    },
+    60_000,
+  );
+});
+
 describe("P536 a Worker without a fetch handler", () => {
   // workerd serve: "Handler does not export a fetch() function." is an exception, answered with
   // the bare 500 that closes the connection.
@@ -1070,3 +1615,126 @@ const w :Workerd.Worker = (
     60_000,
   );
 });
+
+describe("P548 R2 and KV bodies keep their length on the wire", () => {
+  // workerd frames an R2 object's body and a KV value's stream with `Content-Length`: both come
+  // from a service's answer whose length workerd knows (R2GetBodyStream::tryGetLength, kv.c++).
+  // The judge runs the project as `workerd serve` runs a wrangler.jsonc, with its local R2 and KV.
+  const STORED = `export default {
+  async fetch(req, env) {
+    const text = "stored body\\n";
+    switch (new URL(req.url).pathname) {
+      case "/r2":
+        await env.BUCKET.put("k", text);
+        return new Response((await env.BUCKET.get("k")).body);
+      case "/r2-range":
+        await env.BUCKET.put("k", text);
+        return new Response((await env.BUCKET.get("k", { range: { offset: 7, length: 4 } })).body);
+      case "/r2-empty":
+        await env.BUCKET.put("e", "");
+        return new Response((await env.BUCKET.get("e")).body);
+      case "/kv":
+        await env.KV.put("k", text);
+        return new Response(await env.KV.get("k", "stream"));
+      case "/kv-big":
+        await env.KV.put("big", "x".repeat(100000));
+        return new Response(await env.KV.get("big", "stream"));
+    }
+    return new Response("not found\\n", { status: 404 });
+  },
+};
+`;
+  const stored = () => {
+    const dir = mkdtempSync(join(tmpdir(), "p548-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "index.js"), STORED);
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      JSON.stringify({
+        name: "stored",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        r2_buckets: [{ binding: "BUCKET", bucket_name: "b" }],
+        kv_namespaces: [{ binding: "KV", id: "kv" }],
+      }),
+    );
+    return dir;
+  };
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", () => startWrangler(stored())],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: stored(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  const storedCases: Case[] = [
+    ...answerKinds("/r2", length(12, "stored body\n"), headOnly("content-length: 12")),
+    ...answerKinds("/r2-range", length(4, "body"), headOnly("content-length: 4")),
+    ...answerKinds("/r2-empty", length(0, ""), headOnly()),
+    ...answerKinds("/kv", length(12, "stored body\n"), headOnly("content-length: 12")),
+    ...answerKinds(
+      "/kv-big",
+      length(100000, "x".repeat(100000)),
+      headOnly("content-length: 100000"),
+    ),
+  ];
+  for (const [name, start] of targets)
+    describe(name, () => {
+      let target: { port: number; close(): Promise<unknown> };
+      beforeAll(async () => {
+        target = await start();
+      }, 60_000);
+      afterAll(() => target?.close());
+      it.each(storedCases.map((c) => [c.name, c] as const))("%s", async (_, c) => {
+        expect(await check(target.port, c)).toEqual(expected(c));
+      });
+    });
+});
+
+/** `workerd serve --experimental` of the wrangler project in `dir`, its state in a directory of its own. */
+async function startWrangler(dir: string): Promise<{ port: number; close(): Promise<void> }> {
+  const port = await freePort();
+  const data = mkdtempSync(join(tmpdir(), "p535-state-"));
+  temps.push(data);
+  const proc: ChildProcess = spawn(
+    bin,
+    [
+      "serve",
+      "--experimental",
+      join(dir, "wrangler.jsonc"),
+      "-s",
+      `http=127.0.0.1:${port}`,
+      "--data-dir",
+      data,
+    ],
+    { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  proc.stdout?.on("data", (b: Buffer) => (output += b));
+  proc.stderr?.on("data", (b: Buffer) => (output += b));
+  for (let i = 0; !output.includes("Listening on"); i++) {
+    if (i > 600 || proc.exitCode !== null) throw new Error(`workerd did not start: ${output}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return {
+    port,
+    close: async () => {
+      const exited = new Promise((r) => proc.once("exit", r));
+      proc.kill("SIGKILL");
+      await exited;
+    },
+  };
+}

@@ -101,7 +101,7 @@ cell once written, in sets of up to 64, each set's deletion durable before the n
 move that stops goes on from the entries still there, at the next open or at a call 5 seconds
 later, and until it is done the binding's calls fail with the reason, never reading the namespace
 half moved. Entries the service cannot take stay in the old cell, named in a warning, and the
-others move: keys workerd refuses (`""`, `.`, `..`, over 512 bytes: CellB 0.29 took them), entries
+others move: keys workerd refuses (`""`, `.`, `..`, over 512 bytes: CellB 0.30 took them), entries
 the service refuses (metadata over 1024 bytes, a value over 25 MiB), and entries that cannot be
 read as CellB kept them (metadata that does not parse, a value's file gone or cut short). Once a
 move got through every entry the old cell is marked moved (`__cellb_moved`), so an entry that
@@ -111,13 +111,13 @@ dropped.
 
 On a bucket (a fleet node's, celld's fleet or a workerd cluster, or a browser's) the old cell is
 an object of the bucket: `cells/__KvNamespace:<hex>/` in a celld fleet, the namespace
-`<script>-__KvNamespace` in a workerd cluster, where CellB 0.29 kept it. Each node looks for it in
+`<script>-__KvNamespace` in a workerd cluster, where CellB 0.30 kept it. Each node looks for it in
 the bucket's listing, which creates nothing, and asks it through the runtime to move its data: its
 one owner moves it inside the cell, once, and answers only when the move is durable. Until a node
 has that answer its binding's calls wait; while the move fails (its owner cannot be reached, say)
 they fail with the reason, and a call 5 seconds later tries again, so no node reads the namespace
 half moved, or empty. Values over 64 KiB move with the rest, into the bucket's blobs. A value over
-1 MiB that CellB 0.29 kept in the files of a Node fleet node, which were its memory, is gone
+1 MiB that CellB 0.30 kept in the files of a Node fleet node, which were its memory, is gone
 already: its entry stays in the old cell, named in the warning.
 
 An LTX store's old cell moves the same way, found by the store's own listing: the LTX log the

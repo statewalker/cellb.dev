@@ -81,7 +81,7 @@ Request ─► runtime.fetch ─► Worker's fetch(req, env, ctx)
 
 Most embedders start a project with `loadProject(source, options)`, which has the same name and
 options in `@statewalker/cellb/node` and `@statewalker/cellb/browser`, and returns
-`{ config, runtime, unsupported, fetch, close }`:
+`{ config, runtime, unsupported, warnings, fetch, close }`:
 
 - **On Node**, `source` is a project folder (`wrangler.json(c)` and its `main`, bundled with
   esbuild), a folder written by `cellb build`, the URL of a built folder, or a FilesApi holding
@@ -113,7 +113,8 @@ log optionally on a FilesApi of the main thread. The package
 deploys and builds the bindings: Durable Objects, KV, D1, R2, Queues, Workflows, assets, cron
 triggers, Worker Loaders, Workers AI (on an OpenAI-compatible endpoint the host adapter names) and service
 bindings to the script's own entrypoints. It reports what it
-does not support in `unsupported` instead of ignoring it. The host adapters differ only in how they load
+does not support in `unsupported` instead of ignoring it, and in `warnings` what it runs differently
+from workerd for the project (the flags its date leaves off). The host adapters differ only in how they load
 `main` and what they pass as `host`:
 
 - `loadNodeProject(dir, host)` bundles `main` with esbuild and runs it in the Node process. Loaded
