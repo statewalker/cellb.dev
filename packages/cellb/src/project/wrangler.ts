@@ -627,6 +627,8 @@ export function createProjectRuntime(
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       runConsumer: (batch) => queueDispatcher!.deliver(batch as never),
+      // A fleet's nodes (which own cells) are a cluster's: each sends to shards of its own.
+      clustered: host.storage?.ownership !== undefined,
     });
     worker.__WorkerdQueueShard = queues.QueueShard as never;
     durableObjects[QUEUE_OBJECTS] = {
