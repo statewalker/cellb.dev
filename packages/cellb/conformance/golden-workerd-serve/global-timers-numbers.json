@@ -1,0 +1,60 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "timeout": {
+          "type": "number"
+        },
+        "interval": {
+          "type": "number"
+        },
+        "idsDiffer": true,
+        "clearedByObject": false,
+        "clearedByNumber": false,
+        "clearedByText": false,
+        "intervalByClearTimeout": false,
+        "timeoutByClearInterval": false,
+        "closed": true,
+        "kept": true,
+        "textDelay": true,
+        "longDelay": false,
+        "longInterval": false,
+        "refreshed": {
+          "fired": "no refresh",
+          "newNumber": false
+        },
+        "thisValue": true,
+        "args": ["a", 2],
+        "text": {
+          "name": "TypeError",
+          "message": "Failed to execute 'setTimeout' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+          "isTypeError": true
+        },
+        "none": {
+          "name": "TypeError",
+          "message": "Failed to execute 'setTimeout' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+          "isTypeError": true
+        },
+        "object": {
+          "name": "TypeError",
+          "message": "Failed to execute 'setInterval' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+          "isTypeError": true
+        },
+        "number": {
+          "name": "TypeError",
+          "message": "Failed to execute 'setTimeout' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+          "isTypeError": true
+        },
+        "longText": {
+          "name": "TypeError",
+          "message": "Failed to execute 'setTimeout' on 'ServiceWorkerGlobalScope': parameter 1 is not of type 'function'.",
+          "isTypeError": true
+        }
+      }
+    }
+  ]
+}

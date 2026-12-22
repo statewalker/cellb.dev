@@ -111,6 +111,15 @@ export function writableGlobalDefines(): Record<string, string> {
   return defines;
 }
 
+/** The timer globals the injected globals module gives (scheduler.ts's TIMER_GLOBALS). */
+export const TIMER_GLOBAL_NAMES = [
+  "setTimeout",
+  "setInterval",
+  "clearTimeout",
+  "clearInterval",
+  "scheduler",
+] as const;
+
 /**
  * esbuild `define`s reading each Workers global through the global object (`globalThis.X`,
  * `self.X`) as the substituted global, so `inject` supplies it there too: on workerd they are
@@ -126,6 +135,11 @@ export function workersGlobalDefines(): Record<string, string> {
   // `self`, the injected global scope (statewalker/cellb.dev#581), through the global object.
   defines["globalThis.self"] = "self";
   defines["self.self"] = "self";
+  // The injected timers (statewalker/cellb.dev#582) and `scheduler`, through the global object.
+  for (const name of TIMER_GLOBAL_NAMES) {
+    defines[`globalThis.${name}`] = name;
+    defines[`self.${name}`] = name;
+  }
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
   // realm's: its identity is observable (`p.constructor === Promise`).
   defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";

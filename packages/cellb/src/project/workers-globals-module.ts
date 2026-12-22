@@ -8,7 +8,20 @@ import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
 import { URLPattern as URLPatternPolyfill } from "urlpattern-polyfill/urlpattern";
+import {
+  gatedClearInterval,
+  gatedClearTimer,
+  gatedSetInterval,
+  gatedSetTimeout,
+} from "../core/critical-sections.js";
 import { workersDOMException } from "../core/error-serialization.js";
+import {
+  type NodeGlobalTimers,
+  type NumberTimers,
+  nodeGlobalTimers,
+  numberTimers,
+  type TimerFunctions,
+} from "../core/workerd-timers.js";
 
 export {
   Cache,
@@ -30,6 +43,43 @@ export const DOMException = workersDOMException();
  */
 export const URLPattern: typeof URLPatternPolyfill =
   (globalThis as { URLPattern?: typeof URLPatternPolyfill }).URLPattern ?? URLPatternPolyfill;
+
+/**
+ * Worker code's timers without `enable_nodejs_global_timers`: numbers, as workerd's own, over the
+ * gated timers (the input gate, a callback's exception logged; core/workerd-timers.ts).
+ */
+export const numberWorkerTimers: NumberTimers = numberTimers({
+  setTimeout: gatedSetTimeout,
+  setInterval: gatedSetInterval,
+  clearTimeout: gatedClearTimer,
+  clearInterval: gatedClearInterval,
+});
+/** With it: node:timers' `Timeout` objects, each over one of those numbers. */
+export const nodeWorkerTimers: NodeGlobalTimers = nodeGlobalTimers(numberWorkerTimers);
+
+/** The timer globals of Worker code by its `enable_nodejs_global_timers`. */
+export function workerTimersOf(nodejsGlobalTimers: boolean): NumberTimers | NodeGlobalTimers {
+  return nodejsGlobalTimers ? nodeWorkerTimers : numberWorkerTimers;
+}
+
+/**
+ * Those timers as a host gives them in `__cellsGlobals`, under the names a browser bundle's and
+ * a site's timer globals read (scheduler.ts's TIMER_GLOBALS).
+ */
+export function hostTimerGlobals(nodejsGlobalTimers: boolean): {
+  gatedSetTimeout: TimerFunctions["setTimeout"];
+  gatedSetInterval: TimerFunctions["setInterval"];
+  gatedClearTimer: TimerFunctions["clearTimeout"];
+  gatedClearInterval: TimerFunctions["clearInterval"];
+} {
+  const timers = workerTimersOf(nodejsGlobalTimers);
+  return {
+    gatedSetTimeout: timers.setTimeout,
+    gatedSetInterval: timers.setInterval,
+    gatedClearTimer: timers.clearTimeout,
+    gatedClearInterval: timers.clearInterval,
+  };
+}
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
   gatedClearInterval,

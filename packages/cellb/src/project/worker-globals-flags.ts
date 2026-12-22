@@ -41,6 +41,11 @@ export interface WorkerGlobalsFlags {
    * Chromium's, none on Node.js), else none.
    */
   temporal: boolean;
+  /**
+   * `enable_nodejs_global_timers` (implied by nodejs_compat from 2026-02-10): the global timers
+   * return node:timers' `Timeout` objects, else numbers (core/workerd-timers.ts).
+   */
+  nodejsGlobalTimers: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
@@ -51,6 +56,7 @@ export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   messageChannel: true,
   performanceClasses: true,
   temporal: true,
+  nodejsGlobalTimers: true,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
@@ -64,6 +70,7 @@ export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags
       compatibilityFlagOn(config, "enable_global_performance_classes") ||
       compatibilityFlagOn(config, "enable_nodejs_perf_hooks_module"),
     temporal: compatibilityFlagOn(config, "temporal"),
+    nodejsGlobalTimers: compatibilityFlagOn(config, "enable_nodejs_global_timers"),
   };
 }
 

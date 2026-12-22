@@ -582,6 +582,23 @@ export const scenarios: Record<string, Scenario> = {
   "compat-process-version": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-early": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-v1": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // workerd's global timers: node:timers' `Timeout` under enable_nodejs_global_timers (implied by
+  // nodejs_compat from 2026-02-10), numbers without it (statewalker/cellb.dev#582).
+  "global-timers": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-numbers": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-promisify": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    browserGap:
+      "In a browser, `node:util` is the npm util package, whose `promisify.custom` is a symbol of its own, not `Symbol.for('nodejs.util.promisify.custom')`: `util.promisify(setTimeout)` calls node:timers' `setTimeout` with a callback last, which refuses its first argument (docs/gaps.md)",
+  },
+  "global-timers-promisify-off": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-object": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get the timers by their bare names: `globalThis.setTimeout` is the realm's there (docs/gaps.md)",
+  },
   // workerd's `URLPattern` at every date, and `Temporal` from 2026-12-01 (`temporal`) only
   // (statewalker/cellb.dev#584).
   "global-url-pattern": { steps: [{ path: "/" }], judge: "workerd-serve" },

@@ -286,6 +286,9 @@ async function runBuilt(
     // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
     // and EventCounts, which workerd never has: none, not the realm's.
     ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
+    // Its timers: numbers, or node:timers' Timeout objects under enable_nodejs_global_timers,
+    // over the gated ones (core/workerd-timers.ts).
+    ...workersGlobals.hostTimerGlobals(workerGlobalsFlagsOf(config).nodejsGlobalTimers),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,

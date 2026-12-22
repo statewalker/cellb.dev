@@ -1,0 +1,7 @@
+{
+  // A new project (enable_nodejs_global_timers): util.promisify(setTimeout) is
+  // timers/promises' setTimeout() (statewalker/cellb.dev#582).
+  "name": "global-timers-promisify",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

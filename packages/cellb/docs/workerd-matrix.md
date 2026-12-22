@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**151 of 156** scenarios `workerd serve` records get the same answers from CellB.
+**156 of 161** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 19 | 19 | 19 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 58 | 55 | 52 | 3 | 3 |
+| Workers (stateless handlers) | 63 | 60 | 57 | 3 | 3 |
 
 ## By scenario
 
@@ -166,6 +166,11 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `global-timers` | alike | workerd serve |
+| Workers (stateless handlers) | `global-timers-numbers` | alike | workerd serve |
+| Workers (stateless handlers) | `global-timers-promisify` | alike | workerd serve; Chromium: In a browser, `node:util` is the npm util package, whose `promisify.custom` is a symbol of its own, not `Symbol.for('nodejs.util.promisify.custom')`: `util.promisify(setTimeout)` calls node:timers' `setTimeout` with a callback last, which refuses its first argument (docs/gaps.md) |
+| Workers (stateless handlers) | `global-timers-promisify-off` | alike | workerd serve |
+| Workers (stateless handlers) | `global-timers-object` | alike | workerd serve |
 | Workers (stateless handlers) | `global-url-pattern` | alike | workerd serve |
 | Workers (stateless handlers) | `global-temporal` | differs: Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md) | workerd serve |
 | Workers (stateless handlers) | `global-temporal-early` | alike | workerd serve |
@@ -232,13 +237,13 @@ kept in `conformance/compat-flags.ts`:
 
 | CellB | Flags | Meaning |
 |---|---|---|
-| honoured | 32 | read by date and by flag, both ways, as workerd reads it |
+| honoured | 33 | read by date and by flag, both ways, as workerd reads it |
 | as-enabled | 1 | always as with the flag on, and no Worker can tell (the old behaviour is unreachable) |
 | as-disabled | 0 | always as with the flag off, and no Worker can tell |
 | not-applicable | 68 | the feature the flag gates is not in CellB (or nothing outside Cloudflare reads it) |
-| differs | 117 | a Worker can tell CellB from workerd |
+| differs | 116 | a Worker can tell CellB from workerd |
 
-Of the 117 that differ, **21** differ for a new project (no flags, the
+Of the 116 that differ, **20** differ for a new project (no flags, the
 release's date 2026-12-17); the other 96 only for an older date or a flag named in
 `compatibility_flags`. "New project" below is whether the flag is on for such a project.
 
@@ -395,7 +400,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `strip_bom_in_read_all_text` | `do_not_strip_bom_in_read_all_text` | 2026-01-13 | `pedantic_wpt` from 2026-01-13 |  | on | differs (old dates, flags) | CellB: `text()` drops a leading UTF-8 BOM (the host's, Node's and Chromium's). workerd without the flag: it is kept. |
 | `allow_irrevocable_stub_storage` |  |  |  |  | off | **differs** (new projects too) | Stubs (`ctx.exports` ones, service bindings) are stored in Durable Object storage, and `ctx.restore()` gives persistent stubs, with or without the flag (core/persistent-stub.ts); workerd without it refuses to store them. |
 | `rpc_params_dup_stubs` | `rpc_params_transfer_stubs` | 2026-01-20 |  |  | on | differs (old dates, flags) | Within one realm a stub passed in a call's parameters is not moved (as with the flag), to a loaded Worker's isolate it is (as without it) (core/rpc-stub.ts). |
-| `enable_nodejs_global_timers` | `no_nodejs_global_timers` |  | `nodejs_compat` from 2026-02-10 |  | on | **differs** (new projects too) | On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it. |
+| `enable_nodejs_global_timers` | `no_nodejs_global_timers` |  | `nodejs_compat` from 2026-02-10 |  | on | honoured | By date and flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04): with it `setTimeout()`/`setInterval()` return node:timers' `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, `[Symbol.dispose]`, and `[Symbol.toPrimitive]()` giving the timer's number; a callback that is no function refused with `ERR_INVALID_ARG_TYPE`, a delay past 2³¹−1 ms made 1 ms, `util.promisify(setTimeout)` timers/promises' `setTimeout()`), without it numbers (workerd's own: its TypeError, a delay of up to 100 years waited); `clearTimeout()` takes either form, a numeric string only without it. Both are over CellB's gated timers (the input gate, a callback's exception logged). On Node `node:timers` stays Node's own module, whose timers the global `clearTimeout()` clears too; in a browser `util.promisify` cannot see the timer's `promisify.custom` (the npm util package's own symbol); code a Worker Loader loads gets a new project's timers on Node and the realm's own in a browser isolate. Code: `src/project/worker-globals-flags.ts#workerGlobalsFlagsOf`, `src/project/workers-globals-module.ts#workerTimersOf`, `src/core/workerd-timers.ts#nodeGlobalTimers`. |
 | `streams_no_default_auto_allocate_chunk_size` | `streams_auto_allocate_chunk_size_default` |  |  | yes | off | **differs** (new projects too) | A byte stream has `autoAllocateChunkSize` only when given (the host's streams); workerd without the flag defaults it to 4096, so every read of a byte stream gets a `byobRequest`. |
 | `python_workflows_implicit_dependencies` | `no_python_workflows_implicit_dependencies` |  | `python_workers` from 2026-02-25 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `require_returns_default_export` | `require_returns_namespace` | 2026-01-22 |  |  | on | differs (old dates, flags) | Legacy module registry only (new_module_registry ignores it). workerd's `require()` of an ES module gives its `default` when it exports `__cjsUnwrapDefault` true, else its `module.exports` export, else (`createRequire()`) with the flag its `default` (a mutable copy of the namespace when it has none), without it the namespace; a CommonJS module's own `require()` gives the `default` under export_commonjs_default. In a workerd serve project (one bundled module) only the `require()` of `node:module`'s `createRequire()` shows it, for a built-in. CellB: on Node, Node's own `require()` (a built-in's CommonJS object, as with the flag; `cloudflare:*` cannot be required); in Chromium, the polyfill registry's entries (some a namespace with `default`, as `node:buffer`'s `{ Buffer, default }`, as without it and unlike the new registry, which gives a built-in's `default`; others the default export, as `node:events`'); a Worker Loader's CommonJS module gets an ES module's namespace (bindings/cjs-module.ts). |

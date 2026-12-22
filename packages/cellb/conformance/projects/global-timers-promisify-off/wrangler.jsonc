@@ -1,0 +1,8 @@
+{
+  // nodejs_compat without the global timers: setTimeout() is workerd's own, which
+  // util.promisify() calls with a callback last (statewalker/cellb.dev#582).
+  "name": "global-timers-promisify-off",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["no_nodejs_global_timers"]
+}

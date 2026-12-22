@@ -1,0 +1,48 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "custom": "function",
+        "value": {
+          "value": "v"
+        },
+        "none": {},
+        "textDelay": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"delay\" argument must be of type number. Received type string ('1')"
+        },
+        "badOptions": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"options\" argument must be of type object. Received type number (5)"
+        },
+        "badSignal": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"options.signal\" property must be an instance of AbortSignal. Received type number (1)"
+        },
+        "badRef": {
+          "name": "TypeError",
+          "code": "ERR_INVALID_ARG_TYPE",
+          "message": "The \"options.ref\" property must be of type boolean. Received type number (1)"
+        },
+        "aborted": {
+          "name": "AbortError",
+          "code": "ABORT_ERR",
+          "message": "The operation was aborted"
+        },
+        "abortedLater": {
+          "name": "AbortError",
+          "code": "ABORT_ERR",
+          "message": "The operation was aborted"
+        },
+        "cause": true
+      }
+    }
+  ]
+}

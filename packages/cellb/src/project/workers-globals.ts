@@ -22,9 +22,6 @@ import {
 import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
   currentWorkerDispatch,
-  gatedClearInterval,
-  gatedClearTimer,
-  gatedSetInterval,
   gatedSetTimeout,
   gatedWithResolvers,
   PedanticWebSocket,
@@ -38,6 +35,7 @@ import {
   workerCaches,
   workerEventGlobals,
   workersWebSocketWithin,
+  workerTimersOf,
 } from "cellb:ws";
 
 import type { WorkerGlobalsFlags } from "./worker-globals-flags.js";
@@ -135,12 +133,14 @@ export const scheduler = {
 /**
  * workerd's timers wait for the input lock: in a Durable Object, a `setTimeout`/`setInterval`
  * callback set outside its open blockConcurrencyWhile() sections fires once they have ended
- * (statewalker/cellb.dev#518).
+ * (statewalker/cellb.dev#518). They return numbers, or node:timers' `Timeout` objects under
+ * `enable_nodejs_global_timers` (statewalker/cellb.dev#582, core/workerd-timers.ts).
  */
-export const setTimeout = gatedSetTimeout;
-export const setInterval = gatedSetInterval;
-export const clearTimeout = gatedClearTimer;
-export const clearInterval = gatedClearInterval;
+const timers = workerTimersOf(globalsFlags.nodejsGlobalTimers);
+export const setTimeout = timers.setTimeout;
+export const setInterval = timers.setInterval;
+export const clearTimeout = timers.clearTimeout;
+export const clearInterval = timers.clearInterval;
 
 /**
  * `Promise.withResolvers` (workersGlobalDefines points it here): with

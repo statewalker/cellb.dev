@@ -697,9 +697,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "Within one realm a stub passed in a call's parameters is not moved (as with the flag), to a loaded Worker's isolate it is (as without it) (core/rpc-stub.ts).",
   ),
-  enable_nodejs_global_timers: differs(
-    true,
-    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it.",
+  enable_nodejs_global_timers: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/workers-globals-module.ts#workerTimersOf",
+      "src/core/workerd-timers.ts#nodeGlobalTimers",
+    ],
+    "By date and flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04): with it `setTimeout()`/`setInterval()` return node:timers' `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, `[Symbol.dispose]`, and `[Symbol.toPrimitive]()` giving the timer's number; a callback that is no function refused with `ERR_INVALID_ARG_TYPE`, a delay past 2³¹−1 ms made 1 ms, `util.promisify(setTimeout)` timers/promises' `setTimeout()`), without it numbers (workerd's own: its TypeError, a delay of up to 100 years waited); `clearTimeout()` takes either form, a numeric string only without it. Both are over CellB's gated timers (the input gate, a callback's exception logged). On Node `node:timers` stays Node's own module, whose timers the global `clearTimeout()` clears too; in a browser `util.promisify` cannot see the timer's `promisify.custom` (the npm util package's own symbol); code a Worker Loader loads gets a new project's timers on Node and the realm's own in a browser isolate.",
   ),
   streams_no_default_auto_allocate_chunk_size: differsAs(
     "enabled",

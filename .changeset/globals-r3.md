@@ -21,6 +21,14 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
 - Worker code has `URLPattern` on every host, as on workerd: the host's, else (Node.js 22) a
   polyfill, never installed in the host realm. In a browser a project dated before 2026-12-01
   (or with `no_temporal`) no longer sees the browser's `Temporal`.
+- `setTimeout()` and `setInterval()` return what workerd's return for the project: node:timers'
+  `Timeout` under `enable_nodejs_global_timers` (implied by nodejs_compat from 2026-02-10, so
+  for new projects), with `ref()`, `unref()`, `hasRef()`, `refresh()`, `close()` and the timer's
+  number as its primitive value, in a browser as on Node (which gave Node's own `Timeout`);
+  numbers without it, on Node too. `clearTimeout()` and `clearInterval()` take either form. The
+  errors for a callback that is no function, the delays past 2³¹−1 ms and
+  `util.promisify(setTimeout)` follow the same mode, and `globalThis.setTimeout` is
+  `setTimeout`. The timers still wait for the input gate, and log what their callback throws.
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".

@@ -165,7 +165,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   project's flags leave out: `globalThis.MessageChannel` and `globalThis.PerformanceMark` on a
   site are the browser's even where workerd has neither (`compat-global-classes-early`,
   `-mid` and `-flags`). A site's bare `process` is bound when its modules load, so an assignment
-  to `globalThis.process` changes the realm's and not theirs (`global-process`).
+  to `globalThis.process` changes the realm's and not theirs (`global-process`). Its
+  `globalThis.setTimeout` and the other timers are the realm's too, numbers and not gated, where
+  its bare ones are workerd's (`global-timers-object`).
+- **The timers return what workerd's return, but `node:timers` is not theirs.** Worker code's
+  `setTimeout()` and `setInterval()` return node:timers' `Timeout` objects under
+  `enable_nodejs_global_timers` (implied by nodejs_compat from 2026-02-10, so a new project's),
+  numbers without it, as workerd's do (statewalker/cellb.dev#582), and either form clears them.
+  But a delay past 2³¹−1 ms emits no `TimeoutOverflowWarning` on `process`, and the
+  `node:timers` module is Node's own on Node (its timers are Node's objects, which the global
+  `clearTimeout()` clears too) and a stub in a browser, where workerd's is the module the global
+  timers come from. In a browser `node:util` is the npm util package, whose `promisify.custom` is
+  a symbol of its own: `util.promisify(setTimeout)` there calls `setTimeout` with a callback last,
+  which a new project's refuses (`global-timers-promisify`, pinned), where workerd's gives
+  timers/promises' `setTimeout()`. Code a Worker Loader loads gets a new project's timers on Node
+  whatever its own flags, and the realm's own (numbers, not gated) in a browser isolate.
 - **`Temporal` is Chromium's, and Node.js has none.** workerd has `Temporal` from 2026-12-01
   (`temporal`; `no_temporal` turns it off). Node.js 22 and 24 have none and CellB adds none (a
   polyfill is a large dependency, statewalker/cellb.dev#584), so a new project lacks it on Node
