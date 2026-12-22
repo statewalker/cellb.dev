@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**140 of 144** scenarios `workerd serve` records get the same answers from CellB.
+**141 of 145** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 12 | 12 | 12 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 53 | 50 | 48 | 2 | 3 |
+| Workers (stateless handlers) | 54 | 51 | 49 | 2 | 3 |
 
 ## By scenario
 
@@ -170,6 +170,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `socket-protocol-early` | alike | workerd serve |
 | Workers (stateless handlers) | `socket-protocol-early-on` | alike | workerd serve |
 | Workers (stateless handlers) | `socket-fetch-port` | alike | workerd serve |
+| Workers (stateless handlers) | `global-self` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-dated` | alike | workerd serve |
 | Workers (stateless handlers) | `error-serialization-enhanced` | alike | workerd serve |

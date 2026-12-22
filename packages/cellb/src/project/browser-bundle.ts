@@ -16,6 +16,7 @@ import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { ownModule } from "./own-module.js";
 import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
 import {
+  SELF_GLOBAL_SOURCE,
   WORKERS_GLOBAL_NAMES,
   WRITABLE_GLOBALS_SOURCE,
   workersGlobalDefines,
@@ -56,7 +57,7 @@ function nodeStub(name: string): string {
 
 // The realm's own global, where the host gives none (a host older than the bundle), through an
 // alias: `globalThis.<name>` here would be the substituted global (workersGlobalDefines) itself.
-const GLOBALS_SHIM = `const __cellbRealm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = __cellbRealm.__cellsGlobals.${n} ?? __cellbRealm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE}`;
+const GLOBALS_SHIM = `const __cellbRealm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = __cellbRealm.__cellsGlobals.${n} ?? __cellbRealm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE} ${SELF_GLOBAL_SOURCE}`;
 
 /** A bare Node.js built-in name ("path", "fs/promises"): nodejs_compat takes it as `node:…`. */
 const bareBuiltin = new Set(builtinModules.filter((m) => !m.startsWith("_") && !m.includes(":")));

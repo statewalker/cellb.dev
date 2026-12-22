@@ -129,6 +129,13 @@ export const __cellbWritableGlobals = {
 export const Cloudflare = compatCloudflare;
 
 /**
+ * `self`, the Worker's global scope: the global object, as on workerd and in a browser worker
+ * (statewalker/cellb.dev#581). Node's realm has none; Worker code gets this one by name (and as
+ * `globalThis.self` and `self.self`, workersGlobalDefines), the realm left without a `self`.
+ */
+export const self: typeof globalThis = globalThis;
+
+/**
  * workerd's `scheduler`:`await scheduler.wait(ms)` is a promise-based setTimeout. Set outside a
  * Durable Object's open blockConcurrencyWhile() sections, it resolves once they end.
  */

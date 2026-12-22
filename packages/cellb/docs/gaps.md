@@ -258,6 +258,12 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   browser shard, an in-browser site), code reading the realm's `globalThis.Cloudflare` outside a
   bundle sees the last-loaded project's. Code a Worker Loader loads gets the realm's, not one of
   its own `compatibilityFlags` ([cellb.dev#350](https://github.com/statewalker/cellb.dev/issues/350)).
+- **On Node, `self` is the bundle's, not a property of the realm.** As on workerd, Worker code's
+  `self` is its global object (`self === globalThis`, `self.self` and `globalThis.self` too):
+  a bundle gives it by name, in every module, a Worker Loader's isolate as well. Node's realm
+  itself has none, so that the host's own code does not take Node for a browser: `"self" in
+  globalThis` is false there (true on workerd), and code that reads `self` outside the bundle's
+  modules (`eval("self")`, `new Function`) finds none.
 - **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
   one module, `index.js`, so CellB gives every module of a project what that module sees: from
   2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`

@@ -93,8 +93,17 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
+  // `self`, the injected global scope (statewalker/cellb.dev#581), through the global object.
+  defines["globalThis.self"] = "self";
+  defines["self.self"] = "self";
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
   // realm's: its identity is observable (`p.constructor === Promise`).
   defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";
   return defines;
 }
+
+/**
+ * The injected globals module's `self` (the Worker's global scope, statewalker/cellb.dev#581):
+ * the realm itself, which a browser worker's own `self` is, and Node's realm lacks.
+ */
+export const SELF_GLOBAL_SOURCE = "export const self = globalThis;";

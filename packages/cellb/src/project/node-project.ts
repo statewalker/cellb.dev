@@ -61,7 +61,7 @@ import {
   workerGlobalsFlagsOf,
 } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
-import { workersGlobalDefines } from "./workers-global-names.js";
+import { SELF_GLOBAL_SOURCE, workersGlobalDefines } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
 import {
   bindsAsyncLocalStorageSnapshot,
@@ -862,13 +862,18 @@ const ISOLATE_GLOBALS = [
  * `redirect: "error"` and bodies by them, as workerd's.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal;`;
-const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
-  ISOLATE_GLOBALS.flatMap((n) => [
-    [`globalThis.${n}`, n],
-    [`self.${n}`, n],
-  ]),
-);
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal; ${SELF_GLOBAL_SOURCE}`;
+const ISOLATE_GLOBAL_DEFINES = {
+  ...Object.fromEntries(
+    ISOLATE_GLOBALS.flatMap((n) => [
+      [`globalThis.${n}`, n],
+      [`self.${n}`, n],
+    ]),
+  ),
+  // `self`, the thread's global scope (statewalker/cellb.dev#581), through the global object.
+  "globalThis.self": "self",
+  "self.self": "self",
+};
 
 export function nodeIsolatedLoader(
   storage?: () => CellStorage | undefined,
