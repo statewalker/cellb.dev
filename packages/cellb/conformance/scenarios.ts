@@ -582,6 +582,20 @@ export const scenarios: Record<string, Scenario> = {
   "compat-process-version": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-early": { steps: [{ path: "/" }], judge: "workerd-serve" },
   "compat-process-version-v1": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // workerd's `URLPattern` at every date, and `Temporal` from 2026-12-01 (`temporal`) only
+  // (statewalker/cellb.dev#584).
+  "global-url-pattern": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-temporal": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "Node.js (22 and 24) has no `Temporal`, and CellB adds none: a polyfill is a large dependency (statewalker/cellb.dev#584, docs/gaps.md)",
+  },
+  "global-temporal-early": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
   // The global `process` is a writable property of the global object: an assignment replaces it
   // for `process` and `self.process` too, not for `node:process` (statewalker/cellb.dev#583).
   "global-process": {

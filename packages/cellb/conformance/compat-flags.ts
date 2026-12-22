@@ -512,7 +512,7 @@ export const STATUS: Record<string, FlagStatus> = {
   streaming_tail_worker: OBSOLETE,
   urlpattern_standard: differs(
     true,
-    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
+    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); on Node.js 22, which has none, Worker code gets urlpattern-polyfill's, standard too (workers-globals-module.ts), whose errors say more than workerd's `Failed to construct URLPattern`. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
   ),
   enable_weak_ref: standard(
     "`WeakRef` and `FinalizationRegistry` are always there",
@@ -844,10 +844,13 @@ export const STATUS: Record<string, FlagStatus> = {
     "disabled",
     "A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default).",
   ),
-  temporal: differs(
-    true,
-    "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
-  ),
+  temporal: {
+    ...differs(
+      true,
+      "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency), so a new project has none on Node. In Chromium Worker code gets Chromium's (158 has it) by the flag, as workerd gives one from 2026-12-01 (`no_temporal` turns it off): none before it, by its bare name, `globalThis.Temporal` and `self.Temporal` in a bundle (worker-globals-flags.ts's `hiddenGlobalsOf`), by its bare name only on a site; `Date.prototype.toTemporalInstant` stays Chromium's whatever the date.",
+    ),
+    issue: 584,
+  },
   python_zstd_snapshot: PYTHON,
   nodejs_process_version_24: honoured(
     [

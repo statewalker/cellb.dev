@@ -166,6 +166,17 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   site are the browser's even where workerd has neither (`compat-global-classes-early`,
   `-mid` and `-flags`). A site's bare `process` is bound when its modules load, so an assignment
   to `globalThis.process` changes the realm's and not theirs (`global-process`).
+- **`Temporal` is Chromium's, and Node.js has none.** workerd has `Temporal` from 2026-12-01
+  (`temporal`; `no_temporal` turns it off). Node.js 22 and 24 have none and CellB adds none (a
+  polyfill is a large dependency, statewalker/cellb.dev#584), so a new project lacks it on Node
+  (`global-temporal`, pinned). In Chromium Worker code gets Chromium's by the flag, and none
+  before it (`global-temporal-early`), but `Date.prototype.toTemporalInstant` stays Chromium's
+  whatever the date: a prototype method cannot be left out per bundle.
+- **On Node.js 22, `URLPattern` is a polyfill.** workerd has `URLPattern` at every date; Worker
+  code gets the host's where it has one (Chromium, Node.js 24), else urlpattern-polyfill's,
+  which follows the same standard but words its errors otherwise (`Failed to construct
+  'URLPattern': invalid pathname pattern '/a/:'.` where workerd says `Failed to construct
+  URLPattern`). The host realm itself gets none.
 - **`performance` is the host's.** Worker code's `performance` is Node's or the browser's, with
   its own time origin and all of its methods, whatever the project's flags. workerd's counts from
   the epoch (`timeOrigin` 0, `now()` as `Date.now()`), has only `now()` and `timeOrigin` without

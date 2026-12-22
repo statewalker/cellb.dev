@@ -51,6 +51,7 @@ export {
   CloseEvent,
   DOMException,
   HTMLRewriter,
+  URLPattern,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
 } from "cellb:ws";
@@ -201,6 +202,8 @@ export const __cellbWritableGlobals = {
     globalsFlags.performanceClasses,
     "PerformanceObserverEntryList",
   ),
+  // temporal (on from 2026-12-01), else none; Node.js has none to give.
+  Temporal: realmIf(globalsFlags.temporal, "Temporal"),
   // workerd has none.
   EventCounts: undefined,
 };

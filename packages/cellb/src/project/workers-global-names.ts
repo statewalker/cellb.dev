@@ -38,6 +38,8 @@ export const WORKERS_GLOBAL_NAMES = [
   "structuredClone",
   // One made with `new` has a stack, as workerd's (a browser's captures none).
   "DOMException",
+  // The host's, else a polyfill (Node.js 22 has none), as workerd has one at every date.
+  "URLPattern",
 ] as const;
 
 /**
@@ -64,8 +66,9 @@ export const PERFORMANCE_CLASS_NAMES = [
  * `importScripts`: workerd's unimplemented one without `no_global_importscripts`, else
  * undefined, workers-import-scripts.ts; `MessageChannel` (core/dispatch-exceptions.ts's) and
  * `MessagePort` without `expose_global_message_channel`, the Performance classes without
- * `enable_global_performance_classes`, and `EventCounts`, which workerd never has, undefined:
- * worker-globals-flags.ts's `hiddenGlobalsOf`).
+ * `enable_global_performance_classes`, `Temporal` without `temporal` (the realm's, where it has
+ * one, with it), and `EventCounts`, which workerd never has, undefined: worker-globals-flags.ts's
+ * `hiddenGlobalsOf`).
  */
 export const WRITABLE_GLOBAL_NAMES = [
   "navigator",
@@ -74,6 +77,7 @@ export const WRITABLE_GLOBAL_NAMES = [
   "MessageChannel",
   "MessagePort",
   ...PERFORMANCE_CLASS_NAMES,
+  "Temporal",
   "EventCounts",
 ] as const;
 

@@ -14,6 +14,9 @@ export const differs: Record<string, string> = {
   "fetcher-crossing-lengths":
     "`blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md)",
   // statewalker/cellb.dev#282, third batch: gaps of cellb's own, filed with their tickets.
+  // statewalker/cellb.dev#584: a global Node.js lacks, which CellB does not add.
+  "global-temporal":
+    "Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md)",
   // statewalker/cellb.dev#274: a method kj knows that the Fetch standard forbids.
   "request-flags-trace":
     "workerd's Request takes TRACE (kj knows it); the host's Request, over which CellB's is built, refuses it as a forbidden method (Node: `'TRACE' HTTP method is unsupported.`, Chromium alike), and so does every Fetcher's request",

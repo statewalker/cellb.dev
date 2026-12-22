@@ -1,0 +1,6 @@
+{
+  // A new project: workerd has `URLPattern` at every date (statewalker/cellb.dev#584).
+  "name": "global-url-pattern",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

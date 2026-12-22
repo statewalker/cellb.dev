@@ -7,6 +7,7 @@
 import "./uint8array-base64.js";
 // SuppressedError where the engine lacks it (Node 22), for the same realms.
 import "./suppressed-error.js";
+import { URLPattern as URLPatternPolyfill } from "urlpattern-polyfill/urlpattern";
 import { workersDOMException } from "../core/error-serialization.js";
 
 export {
@@ -22,6 +23,13 @@ export { structuredCloneFor } from "../core/error-serialization.js";
  * browser's, which captures none; the realm's own on Node).
  */
 export const DOMException = workersDOMException();
+/**
+ * Worker code's `URLPattern`, which workerd has at every date (statewalker/cellb.dev#584): the
+ * realm's where it has one (Chromium's, Node.js 24's), else (Node.js 22) urlpattern-polyfill's,
+ * the standard one too; never installed in the realm.
+ */
+export const URLPattern: typeof URLPatternPolyfill =
+  (globalThis as { URLPattern?: typeof URLPatternPolyfill }).URLPattern ?? URLPatternPolyfill;
 export { HTMLRewriter } from "../bindings/html-rewriter.js";
 export {
   gatedClearInterval,

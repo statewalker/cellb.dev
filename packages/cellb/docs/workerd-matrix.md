@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**149 of 153** scenarios `workerd serve` records get the same answers from CellB.
+**151 of 156** scenarios `workerd serve` records get the same answers from CellB.
 19 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 19 | 19 | 19 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 55 | 52 | 50 | 2 | 3 |
+| Workers (stateless handlers) | 58 | 55 | 52 | 3 | 3 |
 
 ## By scenario
 
@@ -166,6 +166,9 @@ Of those, 18 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `body` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions` | alike | workerd serve |
 | Workers (stateless handlers) | `dispatch-exceptions-early` | alike | workerd serve |
+| Workers (stateless handlers) | `global-url-pattern` | alike | workerd serve |
+| Workers (stateless handlers) | `global-temporal` | differs: Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md) | workerd serve |
+| Workers (stateless handlers) | `global-temporal-early` | alike | workerd serve |
 | Workers (stateless handlers) | `global-process` | alike | workerd serve |
 | Workers (stateless handlers) | `worker-details` | alike | workerd serve |
 | Workers (stateless handlers) | `entrypoint-construct` | alike | workerd serve |
@@ -323,7 +326,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `cache_api_compat_flags` | `no_cache_api_compat_flags` | 2025-04-19 |  |  | on | not-applicable | It only changes what workerd tells Cloudflare's cache service (api/cache.c++); CellB's Cache API runs in process. |
 | `python_workers_durable_objects` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
 | `streaming_tail_worker` |  |  |  | yes | off | not-applicable | Obsolete: it changes nothing in workerd either. |
-| `urlpattern_standard` | `urlpattern_original` | 2025-05-01 |  |  | on | **differs** (new projects too) | `URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`). |
+| `urlpattern_standard` | `urlpattern_original` | 2025-05-01 |  |  | on | **differs** (new projects too) | `URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); on Node.js 22, which has none, Worker code gets urlpattern-polyfill's, standard too (workers-globals-module.ts), whose errors say more than workerd's `Failed to construct URLPattern`. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`). |
 | `enable_weak_ref` | `disable_weak_ref` | 2025-05-05 |  |  | on | differs (old dates, flags) | CellB: `WeakRef` and `FinalizationRegistry` are always there (the host's, Node's and Chromium's). workerd without the flag: they are removed. |
 | `request_signal_passthrough` | `no_request_signal_passthrough` |  |  |  | off | honoured | By flag (`no_request_signal_passthrough` turns it off): a subrequest made with an incoming request takes its `signal` (`fetch(new Request(url, request))`, `fetch(url, { signal: request.signal })`, the signal of a copy or a clone), so it is aborted when the client goes away; without it, none does (nor a stub's `fetch()`), and only a signal of the Worker's own (`AbortSignal.any([request.signal])`) reaches a subrequest. Code: `src/project/wrangler.ts#requestSignalFlagsOf`, `src/ws/request-signal.ts#signalFor`, `src/ws/workers-fetch.ts#subrequestOf`. |
 | `enable_navigator_language` | `disable_navigator_language` | 2025-05-19 |  |  | on | honoured | By date and flags: `navigator.language` is `en` and `navigator.languages` `["en"]`, or neither. Code: `src/project/wrangler.ts#navigatorFlagsOf`, `src/project/workers-navigator.ts#workersNavigator`. |
@@ -439,7 +442,7 @@ release's date 2026-12-17); the other 96 only for an older date or a flag named 
 | `offpeak_location_hint` |  |  |  | yes | off | **differs** (new projects too) | A Durable Object's `locationHint` is taken whatever it is (CellB places objects nowhere); workerd without the flag refuses `offpeak`. |
 | `python_shared_standard_library` |  |  | `python_workers` from 2026-11-19 |  | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `wasm_source_url_support` | `no_wasm_source_url_support` | 2026-12-01 |  |  | on | **differs** (new projects too) | A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default). |
-| `temporal` | `no_temporal` | 2026-12-01 |  |  | on | **differs** (new projects too) | Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node. |
+| `temporal` | `no_temporal` | 2026-12-01 |  |  | on | **differs** (new projects too) | Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency), so a new project has none on Node. In Chromium Worker code gets Chromium's (158 has it) by the flag, as workerd gives one from 2026-12-01 (`no_temporal` turns it off): none before it, by its bare name, `globalThis.Temporal` and `self.Temporal` in a bundle (worker-globals-flags.ts's `hiddenGlobalsOf`), by its bare name only on a site; `Date.prototype.toTemporalInstant` stays Chromium's whatever the date. statewalker/cellb.dev#584. |
 | `python_zstd_snapshot` |  |  |  | yes | off | not-applicable | Python Workers: CellB does not run them (`checkRunnableConfig` refuses a `.py` main module). |
 | `nodejs_process_version_24` | `no_nodejs_process_version_24` | 2026-11-24 |  |  | on | honoured | By date and flag: Worker code's `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js version for the project's flags, not the host's: `v24.22.2` (`process.versions.node` `24.22.2`, every other component of `versions` empty) with it (on from 2026-11-24), `v22.23.4` without it, and neither `version` nor `versions` before `enable_nodejs_process_v2`. On Node a bundle's `process` is a view of the host's real one with these (and, for a fragment host's projects, its own `env`); a browser's is CellB's own. Code a Worker Loader loads into an isolate on Node reads its thread's real `process`. Code: `src/project/compat-flags.ts#processVersionOf`, `src/node-compat/process-version.ts#workerdProcessVersion`, `src/project/node-project.ts#ownProcess`. |
 | `r2_binding_jsrpc` |  |  |  | yes | off | not-applicable | It changes how workerd reaches the R2 service; CellB's R2 runs in process. |

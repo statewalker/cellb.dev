@@ -1,0 +1,22 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "atLoad": {
+          "type": "undefined",
+          "viaGlobal": "undefined",
+          "viaSelf": "undefined"
+        },
+        "inRequest": {
+          "type": "undefined",
+          "viaGlobal": "undefined",
+          "viaSelf": "undefined"
+        }
+      }
+    }
+  ]
+}

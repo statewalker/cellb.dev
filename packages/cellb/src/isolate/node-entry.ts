@@ -13,6 +13,7 @@ import {
   CloseEvent,
   requestClassOf,
   responseClassOf,
+  URLPattern,
   WebSocket,
   WebSocketPair,
   WebSocketRequestResponsePair,
@@ -79,6 +80,15 @@ Object.assign(globalThis, {
   Cache,
   CacheStorage,
 });
+// workerd has `URLPattern` at every date: this thread's own, else (Node.js 22) the polyfill's, a
+// property of the global object as workerd's (statewalker/cellb.dev#584).
+if (typeof (globalThis as { URLPattern?: unknown }).URLPattern !== "function")
+  Object.defineProperty(globalThis, "URLPattern", {
+    value: URLPattern,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
 
 // workerd's Headers, Request, Response and fetch() for the loaded code, whose bundle reads them
 // here (nodeIsolatedLoader injects them): header values and status texts of any text

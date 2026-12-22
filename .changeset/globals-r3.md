@@ -18,6 +18,9 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
   `versions` without `enable_nodejs_process_v2`, on Node (a view of the host's `process`) as in
   a browser (CellB's own, which said `v22.0.0`). `globalThis.process` and `self.process` are the
   bundle's `process`, and assigning one replaces the other, as on workerd, never the host's.
+- Worker code has `URLPattern` on every host, as on workerd: the host's, else (Node.js 22) a
+  polyfill, never installed in the host realm. In a browser a project dated before 2026-12-01
+  (or with `no_temporal`) no longer sees the browser's `Temporal`.
 - `connect()` to an address the network refuses, at port 80 or 443 (as `host:80` or
   `{ hostname, port: 443 }`), rejects with workerd's error and its hint: "… It looks like you
   might be trying to connect to a HTTP-based service — consider using fetch instead".

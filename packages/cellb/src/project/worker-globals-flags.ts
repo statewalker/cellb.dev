@@ -36,6 +36,11 @@ export interface WorkerGlobalsFlags {
    * (`PERFORMANCE_CLASS_NAMES`), else none.
    */
   performanceClasses: boolean;
+  /**
+   * `temporal` (on from 2026-12-01; `no_temporal`): the global scope has `Temporal` (the host's:
+   * Chromium's, none on Node.js), else none.
+   */
+  temporal: boolean;
 }
 
 /** A new project's (no flags, the pinned release's date): code built without a config gets them. */
@@ -45,6 +50,7 @@ export const NEW_PROJECT_GLOBALS_FLAGS: WorkerGlobalsFlags = {
   importScripts: false,
   messageChannel: true,
   performanceClasses: true,
+  temporal: true,
 };
 
 /** The flags of `config`, compiled as workerd compiles them (compatibilityFlagOn). */
@@ -57,19 +63,22 @@ export function workerGlobalsFlagsOf(config: WranglerConfig): WorkerGlobalsFlags
     performanceClasses:
       compatibilityFlagOn(config, "enable_global_performance_classes") ||
       compatibilityFlagOn(config, "enable_nodejs_perf_hooks_module"),
+    temporal: compatibilityFlagOn(config, "temporal"),
   };
 }
 
 /**
  * The globals `flags` leave out of Worker code's global scope, each undefined, as a host gives
  * them in `__cellsGlobals` (so the realm's own are not read): `MessageChannel` and `MessagePort`
- * without `messageChannel`, the Performance classes without `performanceClasses`, and
- * `EventCounts`, which workerd never has (statewalker/cellb.dev#585).
+ * without `messageChannel`, the Performance classes without `performanceClasses`, `Temporal`
+ * without `temporal` (statewalker/cellb.dev#584), and `EventCounts`, which workerd never has
+ * (statewalker/cellb.dev#585).
  */
 export function hiddenGlobalsOf(flags: WorkerGlobalsFlags): Record<string, undefined> {
   const names: string[] = ["EventCounts"];
   if (!flags.messageChannel) names.push("MessageChannel", "MessagePort");
   if (!flags.performanceClasses) names.push(...PERFORMANCE_CLASS_NAMES);
+  if (!flags.temporal) names.push("Temporal");
   return Object.fromEntries(names.map((n) => [n, undefined]));
 }
 

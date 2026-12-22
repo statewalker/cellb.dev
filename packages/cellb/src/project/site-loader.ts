@@ -99,6 +99,8 @@ export function workersHostRegistry(entries: {
   structuredClone?: unknown;
   /** Worker code's `DOMException` (workers-globals-module.ts's); else the realm's. */
   DOMException?: unknown;
+  /** Worker code's `URLPattern` (workers-globals-module.ts's: the realm's, else a polyfill). */
+  URLPattern?: unknown;
 }): void {
   const map = new Map<string, unknown>([
     ["cloudflare:workers", { env: {}, exports: {}, waitUntil: () => {}, ...entries.workersModule }],
