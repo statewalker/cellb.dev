@@ -60,10 +60,9 @@ test("two fragments with the same names, side by side in one shard pool, each it
   const stamp = Date.now().toString(36);
   const [a, b] = [`alpha-${stamp}`, `beta-${stamp}`];
   await openPool(page, 2);
-  // One fragment's unsupported configuration is its own (leaving out what their date gives both).
-  const configured = (u: string[]) => u.filter((s) => !s.startsWith("compatibility_date:"));
-  expect(configured((await add(page, a, await fragment("alpha"))).unsupported)).toEqual([]);
-  expect(configured((await add(page, b, await fragment("beta"))).unsupported)).toEqual([
+  expect((await add(page, a, await fragment("alpha"))).unsupported).toEqual([]);
+  // One fragment's unsupported configuration is its own.
+  expect((await add(page, b, await fragment("beta"))).unsupported).toEqual([
     "compatibility_flags: no_such_flag_for_test",
   ]);
 

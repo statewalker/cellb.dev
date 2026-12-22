@@ -184,6 +184,7 @@ async function serve(args: string[]): Promise<number> {
   }
   if (node.unsupported.length)
     console.error(`cellb serve: unsupported: ${node.unsupported.join("; ")}`);
+  for (const warning of node.warnings) console.error(`cellb serve: warning: ${warning}`);
   console.log(
     `cellb serve: node ${node.node} ready ${node.url} (peer ${node.addr}; AsyncLocalStorage: ${asyncLocalStorageMode()})`,
   );

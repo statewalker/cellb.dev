@@ -31,6 +31,32 @@ describe("class names a host's minifier leaves", () => {
     );
   });
 
+  it("the Cache API's Cache and CacheStorage, in V8's messages too", async () => {
+    const m = await minified(`export { workerCaches } from "./bindings/cache.ts";`);
+    const caches = (m.workerCaches as (b: undefined, r: unknown) => Record<string, unknown>)(
+      undefined,
+      Response,
+    );
+    const cache = caches.default as object;
+    // V8 names an object by its constructor's own function name (`#<CacheStorage>`), which a
+    // minifier renames even when the `name` property is set.
+    let message = "";
+    try {
+      (caches as { default: unknown }).default = 1;
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect({
+      cache: cache.constructor.name,
+      caches: caches.constructor.name,
+      message,
+    }).toEqual({
+      cache: "Cache",
+      caches: "CacheStorage",
+      message: "Cannot assign to read only property 'default' of object '#<CacheStorage>'",
+    });
+  });
+
   it("a Workflow binding and its instances (WorkflowImpl, InstanceImpl, WrappedBinding)", async () => {
     const m = await minified(
       `export { WorkflowImpl, InstanceImpl } from "./bindings/workflows.ts";

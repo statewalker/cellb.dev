@@ -617,7 +617,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           scriptName: opts.config.name ?? "worker",
         })
       : undefined;
-  const { runtime, unsupported } = createProjectRuntime(opts.config, module, {
+  const { runtime, unsupported, warnings } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
     closeGraceMs: opts.closeGraceMs,
     log: opts.log,
@@ -654,6 +654,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   return {
     runtime,
     unsupported,
+    warnings,
     bucket: shared,
     /** The cells' databases in the OPFS pool (none with a bucket: there the bucket has them). */
     exportCells: async (): Promise<[string, Uint8Array][]> =>

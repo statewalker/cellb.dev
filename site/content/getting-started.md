@@ -51,6 +51,7 @@ import { loadProject } from "@statewalker/cellb/node";
 const project = await loadProject("./counter", { data: "./data" });
 const res = await project.fetch(new Request("http://localhost/increment?name=alpha"));
 console.log(project.unsupported); // configuration CellB does not run, e.g. []
+console.log(project.warnings); // what CellB runs differently from workerd, e.g. []
 await project.close();
 ```
 
