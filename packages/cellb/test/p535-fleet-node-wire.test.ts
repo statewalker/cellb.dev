@@ -273,6 +273,15 @@ async function route(url, req, env) {
       server.addEventListener("close", (e) => server.close(e.code, e.reason));
       return new Response(null, { status: 101, webSocket: client });
     }
+    case "/ws-headers": {
+      // A 101 with the subprotocol the Worker chose and headers of its own.
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      const headers = new Headers({ "x-a": "1", "Sec-WebSocket-Protocol": "two" });
+      headers.append("set-cookie", "a=1");
+      headers.append("set-cookie", "b=2");
+      return new Response(null, { status: 101, webSocket: client, headers });
+    }
     case "/ws-403":
       return new Response("forbidden\\n", {
         status: 403,
@@ -1109,6 +1118,83 @@ describe("P536 a leaving node", () => {
       await node.close();
     }
   }, 60_000);
+});
+
+describe("P546 a Worker's 101, as workerd serve writes it", () => {
+  // kj-hyper's acceptWebSocket: the handshake's own headers, the subprotocol the Worker chose (of
+  // those the client offered), and the Worker's other headers.
+  const targets: [string, () => Promise<{ port: number; close(): Promise<unknown> }>][] = [
+    ["workerd serve (the judge)", startWorkerd],
+    ...(["workerd", "celld"] as const).map(
+      (format) =>
+        [
+          `cellb serve, ${format} format`,
+          async () => {
+            const node = await startFleetNode({
+              dir: project(),
+              store: memoryObjectStore(),
+              node: "a".repeat(32),
+              listen: "127.0.0.1:0",
+              clusterKey: "k".repeat(64),
+              format,
+            });
+            return { port: Number(new URL(node.url).port), close: () => node.close() };
+          },
+        ] as [string, () => Promise<{ port: number; close(): Promise<unknown> }>],
+    ),
+  ];
+  it.each(targets)(
+    "%s",
+    async (_, start) => {
+      const target = await start();
+      try {
+        // The subprotocols a browser offers, the Worker choosing one of them or none.
+        const handshake = (path: string) =>
+          new Promise<[string, string[]]>((resolve) => {
+            const socket = connect(target.port, "127.0.0.1", () =>
+              socket.write(
+                `GET ${path} HTTP/1.1\r\nHost: wire\r\n${[...WEBSOCKET, "Sec-WebSocket-Protocol: one, two"].map((h) => `${h}\r\n`).join("")}\r\n`,
+              ),
+            );
+            let got = "";
+            socket.on("data", (b: Buffer) => {
+              got += b.toString("latin1");
+              const end = got.indexOf("\r\n\r\n");
+              if (end < 0) return;
+              socket.destroy();
+              const [line, ...fields] = got.slice(0, end).split("\r\n");
+              const headers = fields.map((f) => {
+                const colon = f.indexOf(":");
+                return `${f.slice(0, colon).toLowerCase()}: ${f.slice(colon + 1).trim()}`;
+              });
+              resolve([line, headers.sort()]);
+            });
+          });
+        const accept = "sec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+        expect([await handshake("/ws-headers"), await handshake("/ws")]).toEqual([
+          [
+            "HTTP/1.1 101 Switching Protocols",
+            [
+              "connection: Upgrade",
+              accept,
+              "sec-websocket-protocol: two",
+              "set-cookie: a=1",
+              "set-cookie: b=2",
+              "upgrade: websocket",
+              "x-a: 1",
+            ],
+          ],
+          [
+            "HTTP/1.1 101 Switching Protocols",
+            ["connection: Upgrade", accept, "upgrade: websocket"],
+          ],
+        ]);
+      } finally {
+        await target.close();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("P545 a node that drains lets its connections finish, as workerd serve on SIGTERM", () => {

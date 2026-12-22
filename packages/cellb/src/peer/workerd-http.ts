@@ -43,6 +43,26 @@ const CONNECTION_HEADERS = new Set([
   "transfer-encoding",
 ]);
 
+/** The headers of a WebSocket handshake the server sets itself (kj-hyper's `Protocol::WebSocket`). */
+const HANDSHAKE_HEADERS = new Set([
+  ...CONNECTION_HEADERS,
+  "sec-websocket-key",
+  "sec-websocket-version",
+  "sec-websocket-accept",
+  "sec-websocket-extensions",
+]);
+
+/**
+ * The lines a Worker's 101 adds to the handshake, as workerd writes them after the handshake's
+ * own (`Connection`, `Upgrade`, `Sec-WebSocket-Accept`; kj-hyper's `accept_websocket`): each of
+ * its headers but those, its `Sec-WebSocket-Protocol` (the subprotocol it chose, or none)
+ * included.
+ */
+export const handshakeLines = (answer: Response): string[] =>
+  byteEntries(answer.headers)
+    .filter(([k]) => !HANDSHAKE_HEADERS.has(k))
+    .map(([k, v]) => `${k}: ${v}`);
+
 const INTERNAL_ERROR = "Internal Server Error";
 
 /** Per connection: the answers not yet sent, and whether the client ended its side. */

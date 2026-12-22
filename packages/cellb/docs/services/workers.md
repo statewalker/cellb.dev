@@ -45,6 +45,8 @@ answers with `workerd serve`'s recording ([Conformance](../conformance.md)).
   half-closes after its request still gets the whole answer. An exception (or `Response.error()`)
   is a bare `500 Internal Server Error` with `Connection: close` first; a body that fails drops the
   connection (before the head if it failed first); a body whose client goes away is cancelled.
+  A Worker's 101 goes out with its headers, its `Sec-WebSocket-Protocol` (the subprotocol it
+  chose, or none) among them, where CellB used to pick the first the client offered.
   A WebSocket upgrade the Worker answers with anything but its 101 gets that answer as any other,
   on a connection that goes on serving; any other upgrade (`Upgrade: h2c`) is a plain request,
   with the client's `Upgrade` and `Connection`

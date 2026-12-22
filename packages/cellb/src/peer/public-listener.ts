@@ -4,6 +4,7 @@ import { withClientAddress } from "../core/client-address.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { bridgeUpgrade } from "./celld-peer.js";
 import {
+  handshakeLines,
   sendAnswer,
   sendInternalError,
   servesAsWorkerd,
@@ -16,7 +17,8 @@ import {
  *
  * - A request goes to `ingress`, and its answer is written as workerd writes it (workerd-http.ts).
  * - A WebSocket upgrade (`Upgrade: websocket`) goes to `upgrade`. Its 101 is bridged to the
- *   client; any other answer is written as any other, and the connection goes on serving
+ *   client, with the Worker's headers (its `Sec-WebSocket-Protocol` too, never one `ws` picks);
+ *   any other answer is written as any other, and the connection goes on serving
  *   requests, those the client sent after it included; an exception is workerd's bare 500. A
  *   request asking for any other upgrade (`Upgrade: h2c`) is a plain request, its `Upgrade` and
  *   `Connection` as the client sent them (statewalker/cellb.dev#546).
@@ -190,8 +192,13 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
     }
   };
 
+  // A 101 carries the Worker's headers, its subprotocol among them: `ws` picks none itself.
+  const handshakes = new WeakMap<IncomingMessage, string[]>();
   const { WebSocketServer } = await import("ws");
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, handleProtocols: () => false });
+  wss.on("headers", (lines: string[], req: IncomingMessage) => {
+    lines.push(...(handshakes.get(req) ?? []));
+  });
   server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
     // A Node without `shouldUpgradeCallback` (before 22.21 and 24.9) hands over every upgrade:
     // another than a WebSocket's is a plain request, its body unread (Node did not parse it), on
@@ -215,14 +222,17 @@ export async function startPublicListener(o: PublicListenerOptions): Promise<Pub
       req,
       socket,
       head,
-      () =>
-        o.upgrade(
+      async () => {
+        const answer = await o.upgrade(
           withUpgrade(
             toRequest(req),
             String(req.headers.upgrade),
             protocols ? { "Sec-WebSocket-Protocol": protocols } : undefined,
           ),
-        ),
+        );
+        if (answer.status === 101) handshakes.set(req, handshakeLines(answer));
+        return answer;
+      },
       (e) => answerOn(req, socket, head, (res) => failed(req, res, e)),
       (refusal) => answerOn(req, socket, head, (res) => sendAnswer(req, res, refusal, leaving)),
     );
