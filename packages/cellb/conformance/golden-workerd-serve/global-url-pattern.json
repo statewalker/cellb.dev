@@ -1,0 +1,42 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "type": "function",
+        "viaGlobal": true,
+        "name": "URLPattern",
+        "members": [
+          "constructor",
+          "exec",
+          "hasRegExpGroups",
+          "hash",
+          "hostname",
+          "password",
+          "pathname",
+          "port",
+          "protocol",
+          "search",
+          "test",
+          "username"
+        ],
+        "groups": {
+          "id": "123"
+        },
+        "input": "/books/123",
+        "test": true,
+        "miss": false,
+        "pathname": "/books/:id",
+        "hasRegExpGroups": false,
+        "wildcard": {
+          "path": "a/b"
+        },
+        "ignoreCase": true,
+        "refused": "TypeError"
+      }
+    }
+  ]
+}

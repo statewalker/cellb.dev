@@ -40,6 +40,28 @@ function hostnameOf(address: Address): string | undefined {
   return i < 0 ? s : s.slice(0, i);
 }
 
+/**
+ * Whether `connect()`'s address names port 80 or 443 (workerd's `isDefaultFetchPort`): a string's
+ * port read as an URL's (`fake://<address>`, so `080` is 80), else the object's `port`.
+ */
+function isDefaultFetchPort(address: Address): boolean {
+  let port: number;
+  if (typeof address === "object" && address !== null) port = Number(address.port);
+  else
+    try {
+      port = Number(new URL(`fake://${String(address)}`).port);
+    } catch {
+      return false;
+    }
+  return port === 80 || port === 443;
+}
+
+/** workerd's error for a refused `connect()`, which to port 80 or 443 suggests fetch(). */
+const refusedMessage = (fetchPort: boolean) =>
+  fetchPort
+    ? `${CONNECT_REFUSED}. It looks like you might be trying to connect to a HTTP-based service — consider using fetch instead`
+    : CONNECT_REFUSED;
+
 const OWN = Symbol("cellb.refusedSocket");
 
 /** workerd's `Socket` as a refused `connect()` gives it: its members (`socketClass`). */
@@ -62,16 +84,16 @@ export interface RefusedSocket {
  * and with `udpIngress` that prototype has `protocol` too (workerd's `isUdpIngressEnabled`; the
  * `protocol` option is ignored without udp_egress, so it is always "tcp").
  */
-function socketClass(udpIngress: boolean): new (own?: unknown) => RefusedSocket {
+function socketClass(udpIngress: boolean): new (own?: unknown, message?: string) => RefusedSocket {
   class Socket {
     #opened: Promise<never>;
     #closed: Promise<never>;
     #readable: ReadableStream;
     #writable: WritableStream;
 
-    constructor(own?: unknown) {
+    constructor(own?: unknown, message = CONNECT_REFUSED) {
       if (own !== OWN) throw new TypeError("Illegal constructor");
-      const error = () => new Error(CONNECT_REFUSED);
+      const error = () => new Error(message);
       this.#opened = Promise.reject(error());
       this.#closed = Promise.reject(error());
       this.#opened.catch(() => {});
@@ -83,7 +105,7 @@ function socketClass(udpIngress: boolean): new (own?: unknown) => RefusedSocket 
       });
       this.#writable = new WritableStream({
         start(c) {
-          c.error(new Error(`jsg.Error: ${CONNECT_REFUSED}`));
+          c.error(new Error(`jsg.Error: ${message}`));
         },
       });
     }
@@ -130,9 +152,15 @@ function socketClass(udpIngress: boolean): new (own?: unknown) => RefusedSocket 
 
 const socketClasses = [socketClass(false), socketClass(true)] as const;
 
-/** A socket that never opens: workerd's for an address its internet service refuses. */
-function refusedSocket(flags: SocketFlags): RefusedSocket {
-  return new socketClasses[flags.udpIngress ? 1 : 0](OWN);
+/**
+ * A socket that never opens: workerd's for an address its internet service refuses, its error
+ * workerd's for `address`'s port.
+ */
+function refusedSocket(flags: SocketFlags, address: Address): RefusedSocket {
+  return new socketClasses[flags.udpIngress ? 1 : 0](
+    OWN,
+    refusedMessage(isDefaultFetchPort(address)),
+  );
 }
 
 /**
@@ -149,7 +177,7 @@ export function connectWithin(
     refuseAtGlobalScope(scope);
     const host = hostnameOf(address);
     const known = host === undefined ? undefined : knownAddresses(host);
-    if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket(flags);
+    if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket(flags, address);
     throw new Error("cloudflare:sockets is not supported by cellb");
   };
 }

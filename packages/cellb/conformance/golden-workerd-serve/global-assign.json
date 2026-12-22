@@ -1,0 +1,41 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /declared",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "self": true,
+        "timer": "object"
+      }
+    },
+    {
+      "request": "GET /timers",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "called": 2,
+        "bare": true,
+        "viaSelf": true
+      }
+    },
+    {
+      "request": "GET /self",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "bare": "number",
+        "viaGlobal": "number"
+      }
+    },
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "restored": true
+      }
+    }
+  ]
+}

@@ -17,9 +17,11 @@ from its judge's recording, workerd's, and turns red when it stops differing
 | `request-flags-trace` | `workerd serve` | workerd's `Request` takes `TRACE`, which kj knows; the host's `Request`, which CellB's is built on, refuses it as a method the Fetch standard forbids (Node: `'TRACE' HTTP method is unsupported.`; also pinned in `conformance/workerd-serve-differs.ts`; see the `Request` entry below). |
 | `node-timers-order` | `workerd serve` | On a Node host `setImmediate` is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (statewalker/cellb.dev#594; also pinned in `conformance/workerd-serve-differs.ts`; see the `node:timers` entry below). |
 | `fetcher-crossing-lengths` | `workerd serve` | `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, where workerd knows its length and sends its `content-length`: the stream is the host's Blob's, whose length CellB does not know (also pinned in `conformance/workerd-serve-differs.ts`; see the `blob.stream()` entry below). |
+| `blob-mime-type-legacy` | `workerd serve` | Without `blob_standard_mime_type` (before 2024-06-03, or with `blob_legacy_mime_type`) a body's Blob has its `Content-Type` as it is on workerd; CellB parses it whatever the project's flags (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
+| `blob-string-parts` | `workerd serve` | workerd keeps a lone surrogate in a Blob's string part as WTF-8 (`ED A0 80`) until `blob_string_parts_usvstring`; CellB's Blob is the host's, which makes it U+FFFD (also pinned in `conformance/workerd-serve-differs.ts`; see the Blob entries below). |
+| `global-temporal` | `workerd serve` | workerd has `Temporal` from 2026-12-01; Node.js (22 and 24) has none, and CellB adds none: a polyfill is a large dependency (also pinned in `conformance/workerd-serve-differs.ts`; see the `Temporal` entry below). |
 | `modules-global-scope-random` | `workerd serve` | At global scope (while the module is evaluated, and in the microtasks queued then), workerd refuses random values: `crypto.getRandomValues()` and `crypto.randomUUID()` throw `Disallowed operation called within global scope. …`, `crypto.subtle.generateKey()` rejects with it. CellB gives them: Worker code has the realm's `crypto`, which does not know its Worker's global scope (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). CellB refuses `fetch()`, `connect()` and the Cache API's I/O there, as workerd does. |
 | `modules-global-scope-bindings` | `workerd serve` | At global scope, workerd's `env` (of `cloudflare:workers`) holds the bindings, whose calls throw `Disallowed operation called within global scope. …` (`env.KV.get()`). CellB's `env` holds only the project's `vars` (and `ai`) until its runtime exists, after the module ran, so `env.KV` is undefined there (statewalker/cellb.dev#569; also pinned in `conformance/workerd-serve-differs.ts`). |
-| `wd-loader-import-node` | workerd (Miniflare) | A Worker Loader's code imports a `node:*` module, statically or by a computed specifier, and gets workerd's module. Loaded code in a Node isolate or a browser has no `node:*` modules, so the import fails there (statewalker/cellb.dev#635). |
 
 `vectordb` is the one scenario celld still judges: its Durable Object's SQL uses sqlite-vec's `vec0`
 tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
@@ -124,21 +126,28 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   compatibility flags it does not honour (workerd's names; the
   [compatibility matrix](workerd-matrix.md#compatibility-flags) says what CellB does with each),
   a flag named both ways (`compatibility_flags: mutually contradictory: …`, which workerd
-  refuses to start with), and the bindings of Cloudflare's services CellB does not
+  refuses to start with), a `compatibility_date` workerd refuses (`compatibility_date: <date>
+  (workerd refuses it: …)`, below), and the bindings of Cloudflare's services CellB does not
   provide (`hyperdrive`, `vectorize`, `send_email` and others in
   `src/project/host-support.ts`). Browser tabs log it (`cellb: project … shard …: unsupported: …`).
   What CellB runs, but differently from workerd for the project, is in `warnings` beside it
   (logged as `… warning: …` by browser tabs and `cellb serve`): each flag CellB always behaves
   as on that the project's date leaves off but a later date turns on (`compatibility_date:
   <flag> is off until <date>, but CellB behaves as with it on`, below). A host that refuses a
-  project with `unsupported` configuration still runs one with warnings.
+  project with `unsupported` configuration still runs one with warnings. What `workerd serve`
+  itself warns about as it starts goes to the host's log (`log`, else `console.warn`) in its
+  words, `service <name>: …`: each flag the project names that its date turns on anyway ("The
+  compatibility flag nodejs_compat became the default as of 2026-08-04 so does not need to be
+  specified anymore."), and the assets service's `_redirects` and `_headers` rules.
 - **Most compatibility flags give a new project's behaviour, whatever the date.** CellB compiles
   a project's `compatibility_date` and `compatibility_flags` as workerd does, and honours both
   ways the flags listed as `honoured` in the
   [compatibility matrix](workerd-matrix.md#compatibility-flags): `nodejs_compat` (on from
   2026-08-04, so a new project gets `node:*` without naming it) and what it implies, `nodejs_als`,
-  workerd's `navigator` (`global_navigator`, `enable_navigator_language`), WebSockets'
-  `binaryType`, `deleteAll()` and the alarm, and the others there. Most other flags gate standard
+  workerd's `navigator` (`global_navigator`, `enable_navigator_language`), the global
+  `MessageChannel`, `MessagePort` and Performance classes (`expose_global_message_channel`,
+  `enable_global_performance_classes`), WebSockets' `binaryType`, `deleteAll()` and the alarm,
+  and the others there. Most other flags gate standard
   behaviour Node and Chromium give anyway, so a project with an older date, or one naming a
   flag's disable name, sees the new behaviour where workerd would give it the old one; the
   matrix says, for each, what a Worker can tell and whether a new project can. `warnings`
@@ -161,7 +170,45 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   but `globalThis.navigator` and `self.navigator` are the realm's `WorkerNavigator`; a bundle
   substitutes both (`compat-dated-global` and `compat-early-global` are `siteGap` scenarios).
   The same holds for `importScripts`: a site's `self.importScripts` is the browser worker's own
-  where workerd has none (`import-scripts` and `import-scripts-early-on`).
+  where workerd has none (`import-scripts` and `import-scripts-early-on`), and for the classes a
+  project's flags leave out: `globalThis.MessageChannel` and `globalThis.PerformanceMark` on a
+  site are the browser's even where workerd has neither (`compat-global-classes-early`,
+  `-mid` and `-flags`). A site's bare `process` is bound when its modules load, so an assignment
+  to `globalThis.process` changes the realm's and not theirs (`global-process`). Its
+  `globalThis.setTimeout` and the other timers are the realm's too, numbers and not gated, where
+  its bare ones are workerd's (`global-timers-object`), and so an assignment to
+  `globalThis.setTimeout` (as fake timers make) changes the realm's and not what its modules'
+  `setTimeout` calls (`global-assign`).
+- **The timers return what workerd's return, but `node:timers` is not theirs.** Worker code's
+  `setTimeout()` and `setInterval()` return node:timers' `Timeout` objects under
+  `enable_nodejs_global_timers` (implied by nodejs_compat from 2026-02-10, so a new project's),
+  numbers without it, as workerd's do (statewalker/cellb.dev#582), and either form clears them.
+  But a delay past 2³¹−1 ms emits no `TimeoutOverflowWarning` on `process`, and the
+  `node:timers` module is Node's own on Node (its timers are Node's objects, which the global
+  `clearTimeout()` clears too) and a stub in a browser, where workerd's is the module the global
+  timers come from. In a browser `node:util` is the npm util package, whose `promisify.custom` is
+  a symbol of its own: `util.promisify(setTimeout)` there calls `setTimeout` with a callback last,
+  which a new project's refuses (`global-timers-promisify`, pinned), where workerd's gives
+  timers/promises' `setTimeout()`. Code a Worker Loader loads gets a new project's timers on Node
+  whatever its own flags, and the realm's own (numbers, not gated) in a browser isolate.
+- **`Temporal` is Chromium's, and Node.js has none.** workerd has `Temporal` from 2026-12-01
+  (`temporal`; `no_temporal` turns it off). Node.js 22 and 24 have none and CellB adds none (a
+  polyfill is a large dependency, statewalker/cellb.dev#584), so a new project lacks it on Node
+  (`global-temporal`, pinned). In Chromium Worker code gets Chromium's by the flag, and none
+  before it (`global-temporal-early`), but `Date.prototype.toTemporalInstant` stays Chromium's
+  whatever the date: a prototype method cannot be left out per bundle.
+- **On Node.js 22, `URLPattern` is a polyfill.** workerd has `URLPattern` at every date; Worker
+  code gets the host's where it has one (Chromium, Node.js 24), else urlpattern-polyfill's,
+  which follows the same standard but words its errors otherwise (`Failed to construct
+  'URLPattern': invalid pathname pattern '/a/:'.` where workerd says `Failed to construct
+  URLPattern`). The host realm itself gets none.
+- **`performance` is the host's.** Worker code's `performance` is Node's or the browser's, with
+  its own time origin and all of its methods, whatever the project's flags. workerd's counts from
+  the epoch (`timeOrigin` 0, `now()` as `Date.now()`), has only `now()` and `timeOrigin` without
+  `enable_global_performance_classes` and `enable_nodejs_perf_hooks_module` (both implied by
+  nodejs_compat from 2026-03-17; `mark()`, `measure()`, `getEntries()` and its `EventTarget`
+  come with either), and `nodeTiming`, `eventLoopUtilization()`, `markResourceTiming()` and
+  `timerify()` only with the latter. The Performance classes themselves follow the flags.
 - **On Node, `setImmediate` and `node:timers` are Node's own timers.** What their callbacks throw
   is the Worker's, logged as workerd logs its timers' (statewalker/cellb.dev#594), but they run on
   Node's event loop: `setImmediate` in its check phase, before the 0 ms timers set before it
@@ -197,6 +244,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   (`nodejs_compat_populate_process_env` and `nodejs_compat_do_not_populate_process_env` override
   the date; `nodejs_compat_v2` alone does not imply it). A Node host shares its real `process`
   with the Worker, so a variable the host process already set keeps its value there.
+- **On Node, `process` is the host's but for its version.** Under nodejs_compat a bundle's
+  `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js
+  version for the project's flags (`v24.22.2` from 2026-11-24, `nodejs_process_version_24`, else
+  `v22.23.4`; none before `enable_nodejs_process_v2`), and is the host's real one otherwise:
+  `title`, `argv`, `pid`, `arch`, `release`, `execArgv` and the rest are Node's, where workerd's
+  say `workerd`, `['workerd']`, `1`, `x64`… In a browser it is CellB's own, with fewer members.
+  Code a Worker Loader loads into an isolate reads its thread's real `process`, and a bundle
+  built with `cellbHostModule` Node's `node:process`. `"process" in globalThis` and the global's
+  property descriptor are the host realm's.
 - **`cellb serve` writes a few things on the wire unlike workerd serve.** Its status line says
   `HTTP/1.1` to an HTTP/1.0 client (Node's server writes no other); header names go lowercase, in
   the Headers' order, where workerd keeps the Worker's spelling (`Set-Cookie`); a fetched answer
@@ -311,12 +367,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   random version `id`, the load time as `timestamp`, and an empty `tag`.
 - **`cloudflare:sockets` only loads.** Code that imports it loads; `connect()` to an address the
   network refuses gives workerd's refused socket (`opened` rejects with "proxy request failed,
-  cannot connect to the specified address"; its `protocol` is "tcp" from 2026-12-16, by
-  udp_ingress), and any other `connect()` throws ("cloudflare:sockets is not supported by
-  cellb"): CellB opens no raw TCP sockets from Worker code, and has no `connect()` handler. To
-  port 80 workerd's message adds "It looks like you might be trying to connect to a HTTP-based
-  service — consider using fetch instead", CellB's does not. The in-browser
-  `bundleCompiler` does not resolve `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
+  cannot connect to the specified address", to port 80 or 443 with workerd's hint to use
+  fetch(); its `protocol` is "tcp" from 2026-12-16, by udp_ingress), and any other `connect()`
+  throws ("cloudflare:sockets is not supported by cellb"): CellB opens no raw TCP sockets from
+  Worker code, and has no `connect()` handler. The in-browser `bundleCompiler` does not resolve
+  `cloudflare:sockets` (`cellb build` and `siteCompiler` do).
 - **Projects sharing a realm share its `globalThis.Cloudflare`.** Each project has workerd's
   `Cloudflare` of its own: an instance of workerd's class (`Illegal constructor`,
   `[object Cloudflare]` from 2024-09-26, `set_tostring_tag`) whose `compatibilityFlags` is
@@ -331,6 +386,16 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   browser) it is that realm's `globalThis.Cloudflare` too, but where loaded code shares its
   loader's realm (`isolateScript` unset in a browser, a site without isolates),
   `globalThis.Cloudflare` read as a property is its loader's.
+- **On Node, `self` is the bundle's, not a property of the realm.** As on workerd, Worker code's
+  `self` is its global object (`self === globalThis`, `self.self` and `globalThis.self` too):
+  a bundle gives it by name, in every module, a Worker Loader's isolate as well. Node's realm
+  itself has none, so that the host's own code does not take Node for a browser: `"self" in
+  globalThis` is false there (true on workerd), and code that reads `self` outside the bundle's
+  modules (`eval("self")`, `new Function`) finds none. `self` and the timers are one writable
+  property each, as on workerd's global object: an assignment by name or through
+  `globalThis`/`self` is what the other forms read (`global-assign`), and it stays the bundle's,
+  never the realm's; but `Object.getOwnPropertyDescriptor(globalThis, "setTimeout")`,
+  `globalThis["set" + "Timeout"]` and `const { setTimeout } = globalThis` read the realm's.
 - **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
   one module, `index.js`, so CellB gives every module of a project what that module sees: from
   2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`
@@ -361,12 +426,6 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   host's `import()` answers): the CommonJS modules of a site, a bundle for a browser realm that
   `bundleWorkerForBrowser` did not build, and in a Node isolate an `import()` in code built with
   `Function` of anything but the loaded modules.
-- **Code a Worker Loader loads into an isolate, or into a browser realm, has no Node.js modules.**
-  Its `import "node:path"` does not load (on workerd it does under the loaded code's
-  `nodejs_compat`): a Node isolate's bundle links the loaded modules and the `cloudflare:`
-  modules only, and a browser resolves no `node:*` import of its modules (in its isolate, or in
-  its loader's realm). Code a Node host loads into its own realm has them (`wd-loader-import-node`
-  is a `knownGap` scenario).
 - **`cloudflare:email` only loads.** It exists so code that imports it at top level (the Agents SDK)
   starts, on Node and in browser bundles. Building an `EmailMessage` throws `cloudflare:email is
   not supported by cellb`. An in-browser site provides the module too.
@@ -564,9 +623,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   after today (UTC), `Can't set compatibility date in the future: "<date>". Today's date (UTC) is
   "<today>".`, or after its binary's newest date, `This Worker requires compatibility date
   "<date>", but the newest date supported by this server binary is "2026-12-31".` (workerd
-  1.20261217.1; both lines for a date past both). CellB runs such a project, each flag on by its
-  date, and its `unsupported` does not name the date. A date after workerd's release (2026-12-17)
-  that is not in the future, as 2026-12-22, `fetch_redirect_error`'s, runs on both alike.
+  1.20261217.1; both lines for a date past both), or with one it cannot parse, `Invalid
+  compatibility date: <date>`. CellB runs such a project, each flag on by its date (today by the
+  host's clock), and names the date in its `unsupported` with workerd's words. A date after
+  workerd's release (2026-12-17) that is not in the future, as 2026-12-22,
+  `fetch_redirect_error`'s, runs on both alike.
 - **A project dated before 2024-06-03 resolves a redirect's `Location` as the URL standard does.**
   workerd's Fetcher (and its `Request` constructor) reads URLs with kj's own parser there
   (`fetch_legacy_url`); CellB always reads them as the URL standard, as workerd does from that
@@ -586,6 +647,21 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `Content-Length: 7`); CellB knows a body's length by its stream, and a branch is a stream the
   host's `tee()` makes, so it crosses a Fetcher and leaves on the wire as `transfer-encoding:
   chunked`.
+- **A body's Blob has workerd's parsed type whatever the project's flags.** `blob()` of a
+  `Request` or a `Response` gives the type workerd's gives with `blob_standard_mime_type` (on from
+  2024-06-03): the `Content-Type` parsed and serialized as workerd's MimeType does, its parameter
+  values in their case (`text/plain;charset=UTF-8`), where the host's Blob lower-cases it whole.
+  The type is a property of the Blob's own where the host's would differ, so a Blob made from it
+  (`new Response(blob)`, `structuredClone(blob)`) has the host's. Without the flag workerd gives
+  the `Content-Type` as it is, for every body the Worker reads; CellB parses it in every project:
+  the requests and responses a Worker receives are a new project's, whose flags they read
+  (`blob-mime-type-legacy`, pinned).
+- **A Blob's string parts are converted as USVString.** Worker code's `Blob` and `File` are the
+  host's, which make a lone surrogate U+FFFD (`EF BF BD`), as workerd does with
+  `blob_string_parts_usvstring` (on from 2027-01-26); before it workerd keeps it as WTF-8
+  (`ED A0 80`; `blob-string-parts`, pinned). Classes of CellB's own would convert it as workerd
+  does, but would not be the class of the Blobs a body's `blob()`, `slice()` or
+  `structuredClone()` makes (`blob.constructor === Blob`).
 - **An empty reason phrase over celld's peer protocol reads as none.** A Durable Object's response
   whose status text was set to "" reaches a caller on another node through celld's protocol with
   its status's reason phrase (`Not Found`): the protocol cannot tell an empty one from none.

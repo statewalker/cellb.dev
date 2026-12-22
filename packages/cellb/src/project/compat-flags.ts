@@ -5,6 +5,7 @@
  * (wrangler.ts) or a Worker Loader's code's own. compatibility-flags.ts imports only the
  * generated table: the isolates' realms read these too.
  */
+import { type ProcessVersion, workerdProcessVersion } from "../node-compat/process-version.js";
 import { type RedirectPolicy, redirectPolicyOf } from "../ws/workers-fetch.js";
 import { compileCompatibilityFlags } from "./compatibility-flags.js";
 
@@ -67,6 +68,19 @@ export function nodeModulesOf(config: CompatConfig): "all" | "async_hooks" | "no
  */
 export function dispatchExceptionPolicyOf(config: CompatConfig): "report" | "propagate" {
   return compatFlagOn(config, "spec_compliant_dispatch_exceptions") ? "report" : "propagate";
+}
+
+/**
+ * The Node.js version workerd's `process` reports for `config` (node-compat/process-version.ts):
+ * none before `enable_nodejs_process_v2` (implied by nodejs_compat from 2025-09-15), else 22.23.4,
+ * or 24.22.2 with `nodejs_process_version_24` (on from 2026-11-24).
+ */
+export function processVersionOf(config: CompatConfig): ProcessVersion {
+  const flags = compileCompatibilityFlags(config.compatibility_date, config.compatibility_flags);
+  return workerdProcessVersion(
+    flags.has("enable_nodejs_process_v2"),
+    flags.has("nodejs_process_version_24"),
+  );
 }
 
 /** The globals nodejs_compat_v2 adds: code without it has none of them (nodeCompatGlobals). */

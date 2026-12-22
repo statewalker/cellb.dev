@@ -14,7 +14,11 @@
 import { nodeRegistryEntries } from "../node-compat/browser-registry.js";
 import { nodeModuleShim, PROJECT_WORKERS_MODULE_SHIM } from "./browser-modules.js";
 import { TIMERS_MODULE_SOURCE } from "./scheduler.js";
-import { WORKERS_GLOBAL_NAMES, WRITABLE_GLOBALS_SOURCE } from "./workers-global-names.js";
+import {
+  SELF_GLOBAL_SOURCE,
+  WORKERS_GLOBAL_NAMES,
+  WRITABLE_GLOBALS_SOURCE,
+} from "./workers-global-names.js";
 
 export { NODE_MODULES_GLOBAL } from "./browser-modules.js";
 export const CELLS_GLOBALS_MODULE = "cells:globals";
@@ -31,8 +35,9 @@ export function cellbHostModule(spec: string): string | undefined {
   if (spec === CELLS_GLOBALS_MODULE)
     // The realm's own global through an alias: a bundle of this module bundled again (Node's
     // `bundleWorker`) reads `globalThis.<name>` as the substituted global (workersGlobalDefines),
-    // which here would be this module's own export.
-    return `const realm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = realm.__cellsGlobals?.${n} ?? realm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE}`;
+    // which here would be this module's own export. Its timers read `globalThis.setTimeout` and
+    // the others, which such a bundle reads as its project's own (`__cellbOwnGlobals`).
+    return `const realm = globalThis; ${WORKERS_GLOBAL_NAMES.map((n) => `export const ${n} = realm.__cellsGlobals?.${n} ?? realm.${n};`).join(" ")} ${WRITABLE_GLOBALS_SOURCE} ${TIMERS_MODULE_SOURCE} ${SELF_GLOBAL_SOURCE}`;
   if (spec.startsWith("node:")) return nodeModuleSource(spec);
   return undefined;
 }

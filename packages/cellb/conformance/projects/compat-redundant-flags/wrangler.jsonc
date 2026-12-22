@@ -1,0 +1,18 @@
+{
+  // Flags the date already turns on: workerd serve warns about each one its date enables
+  // (no_global_importscripts from 2024-03-04, global_navigator from 2022-03-21, nodejs_compat
+  // and nodejs_compat_v2 from 2026-08-04, r2_public_beta_bindings at every date), in its code
+  // order, and runs the Worker; not about one only implied by another
+  // (enable_nodejs_global_timers) (statewalker/cellb.dev#561).
+  "name": "compat-redundant-flags",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "nodejs_compat_v2",
+    "enable_nodejs_global_timers",
+    "nodejs_compat",
+    "global_navigator",
+    "no_global_importscripts",
+    "r2_public_beta_bindings"
+  ]
+}

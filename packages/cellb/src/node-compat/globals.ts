@@ -1,24 +1,10 @@
 /** Globals that nodejs_compat adds for user code in browsers (bundle-local). */
-import { process as bundleProcess } from "./process.js";
+import { process } from "./process.js";
 
 export { Buffer } from "buffer";
-export const process = bundleProcess;
-
 /**
- * Worker code's `globalThis.process` and `self.process` (browser-bundle.ts's `define`s): the
- * bundle's `process`, as on workerd, where `globalThis.process === process`; once assigned, the
- * value assigned, as a property of the global object.
+ * The bundle's global `process` (`process`, `globalThis.process` and `self.process` read and
+ * write it: `PROCESS_GLOBAL_DEFINES`), a writable property of the global object as on workerd,
+ * while `node:process` stays the bundle's own process.
  */
-export const __cellbNodeGlobals = {
-  get process(): unknown {
-    return bundleProcess;
-  },
-  set process(value: unknown) {
-    Object.defineProperty(this, "process", {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  },
-};
+export const __cellbProcessGlobal: { process: unknown } = { process };

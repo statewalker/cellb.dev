@@ -1,0 +1,8 @@
+{
+  // The timers and `self` are writable properties of workerd's global object: an assignment
+  // through it is what their names read, and a module declaring such a name itself still reads
+  // the global one through `globalThis` (statewalker/cellb.dev#581, #582).
+  "name": "global-assign",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

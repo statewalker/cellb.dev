@@ -155,8 +155,6 @@ const BROWSER_NO_GET_BUILTIN_MODULE =
   "In a browser, nodejs_compat's `process` has no `getBuiltinModule()` (docs/gaps.md)";
 const BROWSER_NO_NODE_TIMERS =
   "In a browser, nodejs_compat_v2 code has no `setImmediate` or `clearImmediate` global, and its `node:timers` is not workerd's: a bundle's throws when used, a site's is a browser polyfill (docs/gaps.md)";
-const LOADED_NODE_MODULES =
-  'code a Worker Loader loads into an isolate (a worker thread on Node, a Dedicated Worker in a browser) or into a browser realm has no Node.js modules: its `import "node:path"` does not load (docs/gaps.md)';
 
 // The routes of conformance/projects/dispatch-exceptions{,-early}: one kind of event target each.
 const DISPATCH_EXCEPTION_ROUTES = [
@@ -672,12 +670,98 @@ export const scenarios: Record<string, Scenario> = {
   // A project's own `Cloudflare.compatibilityFlags` (every enable flag, compiled from its date and
   // flags) and `import.meta` (by the module registry its date picks), statewalker/cellb.dev#274.
   "compat-cloudflare-flags": {
-    steps: [{ path: "/flags" }, { path: "/shape" }],
+    steps: [{ path: "/flags" }, { path: "/shape" }, { path: "/clone" }],
     judge: "workerd-serve",
   },
   "compat-cloudflare-flags-early": {
-    steps: [{ path: "/flags" }, { path: "/shape" }],
+    steps: [{ path: "/flags" }, { path: "/shape" }, { path: "/clone" }],
     judge: "workerd-serve",
+  },
+  // Flags a project names that its date already turns on: workerd serve's warning about each in
+  // the host's log, as it prints them at startup (statewalker/cellb.dev#561).
+  "compat-redundant-flags": {
+    steps: [{ path: "/" }],
+    hostLog: true,
+    judge: "workerd-serve",
+  },
+  // Which flagged classes are globals, by date and flags (statewalker/cellb.dev#585):
+  // MessageChannel and MessagePort with expose_global_message_channel, the Performance classes
+  // with enable_global_performance_classes (or enable_nodejs_perf_hooks_module), EventCounts never.
+  "compat-global-classes": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-global-classes-early": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-global-classes-mid": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  "compat-global-classes-flags": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  // The Node.js version workerd's process reports (statewalker/cellb.dev#583): 24 with
+  // nodejs_process_version_24 (2026-11-24), 22 without, none before enable_nodejs_process_v2.
+  "compat-process-version": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-process-version-early": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "compat-process-version-v1": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // A body's Blob type by blob_standard_mime_type, and a Blob's string parts by
+  // blob_string_parts_usvstring (statewalker/cellb.dev#591).
+  "blob-mime-type": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "blob-mime-type-legacy": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "without blob_standard_mime_type workerd gives a body's Blob its `Content-Type` as it is; CellB parses it whatever the project's flags (workerd-serve-differs.ts, docs/gaps.md)",
+  },
+  "blob-string-parts": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "a lone surrogate in a Blob's string part becomes U+FFFD (EF BF BD), as the host's Blob converts it, where workerd keeps it as WTF-8 (ED A0 80) until blob_string_parts_usvstring (workerd-serve-differs.ts, docs/gaps.md)",
+  },
+  "blob-string-parts-usv": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // workerd's global timers: node:timers' `Timeout` under enable_nodejs_global_timers (implied by
+  // nodejs_compat from 2026-02-10), numbers without it (statewalker/cellb.dev#582).
+  "global-timers": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-numbers": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-promisify": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    browserGap:
+      "In a browser, `node:util` is the npm util package, whose `promisify.custom` is a symbol of its own, not `Symbol.for('nodejs.util.promisify.custom')`: `util.promisify(setTimeout)` calls node:timers' `setTimeout` with a callback last, which refuses its first argument (docs/gaps.md)",
+  },
+  "global-timers-promisify-off": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-timers-object": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get the timers by their bare names: `globalThis.setTimeout` is the realm's there (docs/gaps.md)",
+  },
+  // workerd's `URLPattern` at every date, and `Temporal` from 2026-12-01 (`temporal`) only
+  // (statewalker/cellb.dev#584).
+  "global-url-pattern": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  "global-temporal": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    knownGap:
+      "Node.js (22 and 24) has no `Temporal`, and CellB adds none: a polyfill is a large dependency (statewalker/cellb.dev#584, docs/gaps.md)",
+  },
+  "global-temporal-early": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap: SITE_GLOBAL_OBJECT,
+  },
+  // The global `process` is a writable property of the global object: an assignment replaces it
+  // for `process` and `self.process` too, not for `node:process` (statewalker/cellb.dev#583).
+  "global-process": {
+    steps: [{ path: "/" }],
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get `process` by its bare name, bound when they load: an assignment to `globalThis.process` changes the realm's, not theirs (docs/gaps.md)",
   },
   "compat-import-meta": {
     steps: [{ path: "/meta" }, { path: "/resolve" }, { path: "/create-require" }],
@@ -846,7 +930,6 @@ export const scenarios: Record<string, Scenario> = {
     project: "wd-loader-modules",
     steps: [{ path: "/import-node/new" }, { path: "/import-node/legacy" }],
     judge: "workerd",
-    knownGap: LOADED_NODE_MODULES,
   },
   // What a loaded Worker's own global scope refuses, while its loader runs a request
   // (statewalker/cellb.dev#569).
@@ -1011,6 +1094,20 @@ export const scenarios: Record<string, Scenario> = {
       { steps: [{ path: "/" }], judge: "workerd-serve" } satisfies Scenario,
     ]),
   ),
+  // A refused connect()'s error by port: to 80 or 443 it adds workerd's hint to use fetch()
+  // (statewalker/cellb.dev#586).
+  "socket-fetch-port": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // `self`, the Worker's global scope, on every host (statewalker/cellb.dev#581).
+  "global-self": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // The timers and `self` as writable properties of the global object: an assignment through it
+  // is what the bare names read, and a module declaring such a name keeps its own
+  // (statewalker/cellb.dev#581, #582).
+  "global-assign": {
+    steps: ["/declared", "/timers", "/self", "/"].map((path) => ({ path })),
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get the timers and `self` by their bare names, bound when they load: an assignment to `globalThis.setTimeout` changes the realm's and not theirs (docs/gaps.md)",
+  },
   // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
   // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
   // never does (statewalker/cellb.dev#274).

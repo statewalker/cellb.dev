@@ -99,8 +99,38 @@ export function workerAsyncHooks(hooks: Hooks, bindToRequest: boolean): WorkerAs
 /** Node's AsyncLocalStorage with workerd's methods (async-hooks.h, async-hooks.c++). */
 function withWorkerdMethods(Base: Hooks["AsyncLocalStorage"]): Hooks["AsyncLocalStorage"] {
   class AsyncLocalStorage<T> extends Base<T> {
-    override enterWith(_store: T): never {
-      throw notImplemented("enterWith");
+    // Node 24's run() (over AsyncContextFrame) enters the store with enterWith() and enters the
+    // prior one again once its callback is done: those two calls are the base class's own.
+    #inRun = false;
+
+    override run<R, TArgs extends unknown[]>(
+      store: T,
+      callback: (...args: TArgs) => R,
+      ...args: TArgs
+    ): R {
+      this.#inRun = true;
+      try {
+        return super.run(
+          store,
+          (...a: TArgs) => {
+            this.#inRun = false;
+            try {
+              return callback(...a);
+            } finally {
+              this.#inRun = true;
+            }
+          },
+          ...args,
+        );
+      } finally {
+        this.#inRun = false;
+      }
+    }
+
+    override enterWith(store: T): void {
+      if (!this.#inRun) throw notImplemented("enterWith");
+      this.#inRun = false;
+      super.enterWith(store);
     }
 
     override disable(): never {

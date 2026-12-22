@@ -1,0 +1,7 @@
+{
+  // A new project: workerd's process reports Node.js 24 (nodejs_process_version_24, on from
+  // 2026-11-24) (statewalker/cellb.dev#583).
+  "name": "compat-process-version",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

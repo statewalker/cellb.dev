@@ -46,6 +46,7 @@ import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { isolatedModuleLoader } from "../isolate/host.js";
 import type { PortLike } from "../isolate/protocol.js";
+import { type ProcessVersion, workerdProcessVersion } from "../node-compat/process-version.js";
 import { workerAsyncHooks } from "../node-compat/request-bound-async-hooks.js";
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
@@ -76,10 +77,12 @@ import {
 } from "./worker-globals-flags.js";
 import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import {
-  GLOBAL_TIMERS_SOURCE,
   globalObjectDefines,
   globalObjectSource,
-  TIMER_GLOBAL_NAMES,
+  ownGlobalDefines,
+  ownGlobalsSource,
+  PROCESS_GLOBAL_DEFINES,
+  SELF_GLOBAL_SOURCE,
   workersGlobalDefines,
 } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -106,6 +109,7 @@ import {
   type ProjectRuntime,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   readContainerFiles,
   redirectsOf,
   requestPolicyOf,
@@ -168,12 +172,11 @@ export const { setTimeout, setInterval, setImmediate } = o;
 export default { ...real.default, ...o };`;
 /**
  * nodejs_compat_v2's global `setImmediate` of Worker code on Node, the same way (injected), and
- * `__cellbNodeGlobals`, which Worker code reads `setImmediate` and `process` through the global
- * object as (`nodeGlobalObjectDefines`).
+ * `__cellbNodeGlobals`, which Worker code reads `setImmediate` through the global object as
+ * (`globalObjectDefines`).
  */
-const NODE_GLOBAL_OBJECT_NAMES = ["setImmediate", "process"];
+const NODE_GLOBAL_OBJECT_NAMES = ["setImmediate"];
 const NODE_GLOBALS_MODULE = `import { workerSetImmediate } from "cellb:worker-timers";
-import { process } from "cellb:process-global";
 const realm = globalThis;
 export const setImmediate = workerSetImmediate(() => realm.setImmediate);
 ${globalObjectSource("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES)}`;
@@ -467,6 +470,12 @@ export async function bundleWorker(
      * are a view of the real process with this `env`), instead of the real one.
      */
     processEnv?: Record<string, string>;
+    /**
+     * With `nodeCompat`: the Node.js version the bundle's `process` reports, workerd's for the
+     * code's flags (`processVersionOf`; `null`: none, as workerd's first process), not this
+     * host's. Default: a new project's.
+     */
+    processVersion?: ProcessVersion;
     /** The addresses the bundle's `fetch` and `WebSocket` may reach (core/network.ts; default: public ones). */
     network?: NetworkOptions;
     /**
@@ -501,15 +510,17 @@ export async function bundleWorker(
 ): Promise<WorkerModule> {
   // The Worker's listener exceptions: the bundle's global scope (registered below).
   const dispatch = opts.dispatch ?? workerDispatch();
-  // nodejs_compat: a process of the bundle's own, the real one but for `nextTick`, which is
-  // workerd's (its exceptions the Worker's, statewalker/cellb.dev#594), and `env` with
-  // `processEnv`.
+  // A process of the bundle's own: the real one, but for its version (workerd's for the code's
+  // flags), `nextTick`, which is workerd's (its exceptions the Worker's,
+  // statewalker/cellb.dev#594), and, given one, its `env`.
   const processKey = opts.nodeCompat ? `p${Math.random().toString(36).slice(2)}` : "";
   if (processKey) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsProcesses ??= {};
-    (g.__cellsProcesses as Record<string, unknown>)[processKey] = processView({
+    (g.__cellsProcesses as Record<string, unknown>)[processKey] = ownProcess({
       env: opts.processEnv && { ...opts.processEnv },
+      version:
+        opts.processVersion === undefined ? workerdProcessVersion(true, true) : opts.processVersion,
       nextTick: workerNextTick(() => currentWorkerDispatch() ?? dispatch),
       bindAsyncLocalStorage: !!opts.bindAsyncLocalStorageSnapshot,
     });
@@ -641,15 +652,15 @@ export async function bundleWorker(
     },
     define: {
       ...workersGlobalDefines(),
+      // The bundle's own process, through the global object too, as on workerd.
+      ...(processKey && !opts.hideNodeGlobals ? PROCESS_GLOBAL_DEFINES : {}),
       ...(opts.hideNodeGlobals ? HIDDEN_NODE_GLOBALS : {}),
-      // nodejs_compat_v2's `setImmediate` and `process` through the global object are the
-      // bundle's, as on workerd: their callbacks' exceptions are the Worker's
-      // (statewalker/cellb.dev#594).
+      // nodejs_compat_v2's `setImmediate` through the global object is the bundle's, as on
+      // workerd: its callbacks' exceptions are the Worker's (statewalker/cellb.dev#594).
       ...(nodeGlobals ? globalObjectDefines("__cellbNodeGlobals", NODE_GLOBAL_OBJECT_NAMES) : {}),
     },
     inject: [
       ownModule(import.meta.dirname, "workers-globals"),
-      "cellb:global-timers",
       ...(processKey && !opts.hideNodeGlobals ? ["cellb:process-global"] : []),
       ...(nodeGlobals ? ["cellb:node-globals"] : []),
       ...(logs ? ["cellb:console"] : []),
@@ -669,8 +680,9 @@ export async function bundleWorker(
           // callbacks of `node:timers` and of the process's `nextTick` are the Worker's.
           if (opts.nodeCompat) {
             if (processKey) {
-              // The bundle's own process: the global, and `node:process` (or "process"),
-              // imported or require()d.
+              // The bundle's own process: the global (a writable property of the global object:
+              // PROCESS_GLOBAL_DEFINES), and `node:process` (or "process"), imported or
+              // require()d, which an assignment to the global leaves as it is.
               const own = `globalThis.__cellsProcesses[${JSON.stringify(processKey)}]`;
               b.onResolve({ filter: /^cellb:process-global$/ }, () => ({
                 path: "global",
@@ -684,7 +696,7 @@ export async function bundleWorker(
               b.onLoad({ filter: /.*/, namespace: "cells-process" }, (a) => ({
                 contents:
                   a.path === "global"
-                    ? `const p = ${own};\nexport { p as process };`
+                    ? `export const __cellbProcessGlobal = { process: ${own} };`
                     : // CommonJS: require() gets the process itself, and esbuild's ESM interop
                       // reads named imports (env, nextTick, …) from it.
                       `module.exports = ${own};`,
@@ -794,16 +806,6 @@ export async function bundleWorker(
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
             path: "fetch",
             namespace: "cells-fetch",
-          }));
-          // The timers through the global object: the bundle's (workersGlobalDefines).
-          b.onResolve({ filter: /^cellb:global-timers$/ }, () => ({
-            path: "global-timers",
-            namespace: "cells-global-timers",
-          }));
-          b.onLoad({ filter: /.*/, namespace: "cells-global-timers" }, () => ({
-            contents: `import { ${TIMER_GLOBAL_NAMES.join(", ")} } from ${JSON.stringify(ownModule(import.meta.dirname, "workers-globals"))};\n${GLOBAL_TIMERS_SOURCE}`,
-            loader: "js",
-            resolveDir: import.meta.dirname,
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-fetch" }, () => ({
             contents: `export const fetch = globalThis.__cellsOutbound[${JSON.stringify(outboundKey)}];`,
@@ -1047,6 +1049,7 @@ export const nodeModuleLoader: ModuleLoader = async (id, loaded, logs) => {
       crossRequestPromises: handlesCrossRequestPromises(own),
       enhancedErrors: ws.enhancedErrors,
       requestPolicy: requestPolicyOf(own),
+      processVersion: processVersionOf(own),
     }),
   )) as Record<string, unknown>;
   setLoadedEventScope(module, events.event);
@@ -1123,6 +1126,7 @@ export async function loadNodeProject(
         rules: config.rules,
         network: host.network,
         ...(ownEnv ? { processEnv: textVars } : {}),
+        processVersion: processVersionOf(config),
       })
     : ({ default: {} } as WorkerModule);
   const assetFiles = config.assets?.directory
@@ -1238,13 +1242,17 @@ const ISOLATE_GLOBALS = ["Headers", "Request", "Response", "fetch", ...ISOLATE_E
  * (node-entry.ts), whose listeners' exceptions follow its own flags.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy, flags: readonly string[]) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), ${ISOLATE_EVENT_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")}, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)});`;
-const ISOLATE_GLOBAL_DEFINES = Object.fromEntries(
-  ISOLATE_GLOBALS.flatMap((n) => [
-    [`globalThis.${n}`, n],
-    [`self.${n}`, n],
-  ]),
-);
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), ${ISOLATE_EVENT_GLOBALS.map((n) => `${n} = g.${n}`).join(", ")}, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)}); ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
+const ISOLATE_GLOBAL_DEFINES = {
+  ...Object.fromEntries(
+    ISOLATE_GLOBALS.flatMap((n) => [
+      [`globalThis.${n}`, n],
+      [`self.${n}`, n],
+    ]),
+  ),
+  // `self`, the thread's global scope (statewalker/cellb.dev#581), through the global object.
+  ...ownGlobalDefines(["self"]),
+};
 
 export function nodeIsolatedLoader(
   storage?: () => CellStorage | undefined,
@@ -1441,16 +1449,20 @@ function installHostModuleGlobals(scope: WorkerScope): void {
 const requireBuiltin = createRequire(import.meta.url);
 
 /**
- * A view of Node's process whose `nextTick` is `nextTick` (workerd's), and whose `env` is `env`
- * when given: everything else reads and writes the real one, so `cwd()`, `versions` and the event
- * emitter behave as they do.
+ * A view of Node's process whose `version` and `versions` are `version`'s (none for `null`),
+ * whose `nextTick` is `nextTick` (workerd's, statewalker/cellb.dev#594), whose
+ * `getBuiltinModule("node:async_hooks")` is the bundle's module (statewalker/cellb.dev#596) and,
+ * given one, whose `env` is `env`: everything else reads and writes the real one, so `cwd()` and
+ * the event emitter behave as they do. The Worker may assign its own.
  */
-function processView(opts: {
+function ownProcess(opts: {
   env?: Record<string, string>;
+  version: ProcessVersion;
   nextTick: (callback: unknown, ...args: unknown[]) => void;
   /** The bundle's bind_asynclocalstorage_snapshot_to_request (its `node:async_hooks`). */
   bindAsyncLocalStorage: boolean;
 }): NodeJS.Process {
+  const { env, version } = opts;
   // `getBuiltinModule("node:async_hooks")` gives the module the bundle imports, as on workerd
   // (its default export): workerd's AsyncLocalStorage, not Node's (statewalker/cellb.dev#596).
   const getBuiltinModule = (id: string) =>
@@ -1458,15 +1470,36 @@ function processView(opts: {
       ? workerAsyncHooks(process.getBuiltinModule("node:async_hooks"), opts.bindAsyncLocalStorage)
           .module
       : process.getBuiltinModule(id);
-  const own: Record<string | symbol, unknown> = { nextTick: opts.nextTick, getBuiltinModule };
-  if (opts.env) own.env = opts.env;
+  // The bundle's own properties; a key mapped to `absent` reads as none.
+  const absent = Symbol("absent");
+  const own = new Map<string | symbol, unknown>([
+    ["version", version ? version.version : absent],
+    ["versions", version ? version.versions : absent],
+    ["nextTick", opts.nextTick],
+    ["getBuiltinModule", getBuiltinModule],
+  ]);
+  if (env) own.set("env", env);
+  const present = (key: string | symbol) => own.has(key) && own.get(key) !== absent;
   return new Proxy(process, {
-    get: (target, key) => (key in own ? own[key] : Reflect.get(target, key, target)),
+    get: (target, key) =>
+      own.has(key) ? (present(key) ? own.get(key) : undefined) : Reflect.get(target, key, target),
     set: (target, key, value) => {
-      if (key in own) own[key] = value;
+      if (own.has(key)) own.set(key, value);
       else Reflect.set(target, key, value, target);
       return true;
     },
-    has: (target, key) => key in own || Reflect.has(target, key),
+    has: (target, key) => (own.has(key) ? present(key) : Reflect.has(target, key)),
+    deleteProperty: (target, key) =>
+      own.has(key) ? (own.set(key, absent), true) : Reflect.deleteProperty(target, key),
+    ownKeys: (target) =>
+      Reflect.ownKeys(target)
+        .filter((key) => !own.has(key) || present(key))
+        .concat([...own.keys()].filter((key) => present(key) && !Reflect.has(target, key))),
+    getOwnPropertyDescriptor: (target, key) =>
+      own.has(key)
+        ? present(key)
+          ? { value: own.get(key), writable: true, enumerable: true, configurable: true }
+          : undefined
+        : Reflect.getOwnPropertyDescriptor(target, key),
   });
 }

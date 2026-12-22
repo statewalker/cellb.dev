@@ -656,6 +656,9 @@ importers:
       sqlite-vec:
         specifier: ^0.1.9
         version: 0.1.9
+      urlpattern-polyfill:
+        specifier: 'catalog:'
+        version: 10.1.0
       util:
         specifier: ^0.12.5
         version: 0.12.5

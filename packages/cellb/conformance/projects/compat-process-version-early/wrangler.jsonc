@@ -1,0 +1,7 @@
+{
+  // The day before nodejs_process_version_24 (2026-11-24): workerd's process reports Node.js 22
+  // (statewalker/cellb.dev#583).
+  "name": "compat-process-version-early",
+  "main": "index.js",
+  "compatibility_date": "2026-11-23"
+}

@@ -60,7 +60,7 @@ import {
   writeStderr,
 } from "./node-project.js";
 import { warnThroughInspector } from "./node-runtime-warnings.js";
-import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
+import { hiddenGlobalsOf, workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { afterMicrotasks, workerScope } from "./worker-scope.js";
 import { WorkerdMessageChannel } from "./workerd-message-channel.js";
 import { workerdCreateRequire } from "./workerd-require.js";
@@ -79,6 +79,7 @@ import {
   type ProjectHost,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   redirectsOf,
   socketFlagsOf,
   webSocketFlagsOf,
@@ -294,6 +295,12 @@ async function runBuilt(
     importScripts: workerGlobalsFlagsOf(config).importScripts
       ? workersGlobals.unimplementedImportScripts
       : undefined,
+    // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
+    // and EventCounts, which workerd never has: none, not the realm's.
+    ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
+    // Its timers: numbers, or node:timers' Timeout objects under enable_nodejs_global_timers,
+    // over the gated ones (core/workerd-timers.ts).
+    ...workersGlobals.hostTimerGlobals(workerGlobalsFlagsOf(config).nodejsGlobalTimers),
     WebSocket: workersGlobals.workersWebSocketWithin(
       nodeWorkerNetwork(host.network),
       webSocketFlagsOf(config).pedanticWpt,
@@ -312,6 +319,9 @@ async function runBuilt(
     importMeta: importMetaShaper(compatibilityFlagsOf(config)),
   };
   setRealmCloudflare((g.__cellsGlobals as { Cloudflare: object }).Cloudflare);
+  // The Node.js version the bundle's own `process` (node-compat/process.ts) reports when
+  // evaluated: workerd's for the project's flags.
+  g.__cellsProcessVersion = processVersionOf(config);
   if (populatesProcessEnv(config)) {
     const env = processEnvOf(config);
     g.__cellsProcessEnv = env;

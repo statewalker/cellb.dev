@@ -1,0 +1,6 @@
+{
+  // A new project: the timers are properties of the global object (statewalker/cellb.dev#582).
+  "name": "global-timers-object",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17"
+}

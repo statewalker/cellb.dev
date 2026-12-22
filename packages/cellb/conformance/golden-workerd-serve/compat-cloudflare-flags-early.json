@@ -285,6 +285,49 @@
         "instance": true,
         "json": true
       }
+    },
+    {
+      "request": "GET /clone",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "cloudflare": {
+          "name": "DataCloneError",
+          "message": "Could not serialize object of type \"Cloudflare\". This type does not support serialization.",
+          "code": 25,
+          "dom": true
+        },
+        "nested": {
+          "name": "DataCloneError",
+          "message": "Could not serialize object of type \"Cloudflare\". This type does not support serialization.",
+          "code": 25,
+          "dom": true
+        },
+        "inMap": {
+          "name": "DataCloneError",
+          "message": "Could not serialize object of type \"Cloudflare\". This type does not support serialization.",
+          "code": 25,
+          "dom": true
+        },
+        "inSet": {
+          "name": "DataCloneError",
+          "message": "Could not serialize object of type \"Cloudflare\". This type does not support serialization.",
+          "code": 25,
+          "dom": true
+        },
+        "afterAnError": {
+          "name": "DataCloneError",
+          "message": "Could not serialize object of type \"Cloudflare\". This type does not support serialization.",
+          "code": 25,
+          "dom": true
+        },
+        "flags": {
+          "cloned": "[object Object]",
+          "plain": true,
+          "nodejs_compat": true,
+          "frozen": false
+        }
+      }
     }
   ]
 }

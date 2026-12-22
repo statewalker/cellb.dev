@@ -1,0 +1,20 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "assigned": {
+          "bare": true,
+          "self": true,
+          "module": false,
+          "moduleVersion": "v24.22.2",
+          "restored": true
+        },
+        "selfIsGlobal": true
+      }
+    }
+  ]
+}

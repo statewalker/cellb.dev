@@ -57,6 +57,32 @@ export default {
         json: JSON.parse(JSON.stringify(Cloudflare)).compatibilityFlags.nodejs_compat,
       });
     }
+    if (pathname === "/clone") {
+      // workerd's Cloudflare is a jsg resource that does not serialize: structuredClone() of it,
+      // or of anything holding it, throws a DataCloneError naming its type
+      // (statewalker/cellb.dev#561). Its flags are a plain object, cloned as one.
+      const clone = (v) => {
+        try {
+          const c = structuredClone(v);
+          return {
+            cloned: Object.prototype.toString.call(c),
+            plain: Object.getPrototypeOf(c) === Object.prototype,
+            nodejs_compat: c.nodejs_compat,
+            frozen: Object.isFrozen(c),
+          };
+        } catch (e) {
+          return { name: e.name, message: e.message, code: e.code, dom: e instanceof DOMException };
+        }
+      };
+      return Response.json({
+        cloudflare: clone(Cloudflare),
+        nested: clone({ cf: [Cloudflare] }),
+        inMap: clone(new Map([["cf", Cloudflare]])),
+        inSet: clone(new Set([Cloudflare])),
+        afterAnError: clone([new Error("x"), Cloudflare]),
+        flags: clone(flags),
+      });
+    }
     return new Response("not found", { status: 404 });
   },
 };

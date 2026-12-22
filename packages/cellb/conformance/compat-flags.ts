@@ -421,9 +421,9 @@ export const STATUS: Record<string, FlagStatus> = {
     "a BYOB read at the end gives `done` with an empty view (`Uint8Array(0)`)",
     "`value` is `undefined`",
   ),
-  blob_standard_mime_type: differs(
-    true,
-    "A `Blob`'s `type` is the host's, lower-cased whole (`text/plain;charset=utf-8`): neither workerd's parsed MIME type (`text/plain;charset=UTF-8`, with the flag) nor the type as given (without it).",
+  blob_standard_mime_type: differsAs(
+    "enabled",
+    "CellB: a body's Blob (`blob()` of a Request or a Response) has workerd's type with the flag, its `Content-Type` parsed and serialized as workerd's MimeType does (`text/plain;charset=UTF-8`; `src/ws/blob-type.ts`), whatever the project's date and flags. workerd without the flag: the `Content-Type` as it is (`TEXT/Plain; Charset=UTF-8`), for every body the Worker reads. The Blob constructor lower-cases its `type` in both (docs/gaps.md).",
   ),
   fetch_standard_url: standard(
     "`fetch()` parses its URL with the WHATWG parser",
@@ -512,7 +512,7 @@ export const STATUS: Record<string, FlagStatus> = {
   streaming_tail_worker: OBSOLETE,
   urlpattern_standard: differs(
     true,
-    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); Node.js 22 has none, and CellB adds none. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
+    "`URLPattern` is the host's, the standard one (as with the flag), where the host has one: Chromium's, and Node.js 24's (a global from 24.0); on Node.js 22, which has none, Worker code gets urlpattern-polyfill's, standard too (workers-globals-module.ts), whose errors say more than workerd's `Failed to construct URLPattern`. workerd without the flag compiles patterns with its legacy parser (`jsg::UrlPattern`).",
   ),
   enable_weak_ref: standard(
     "`WeakRef` and `FinalizationRegistry` are always there",
@@ -576,7 +576,7 @@ export const STATUS: Record<string, FlagStatus> = {
   ),
   enable_nodejs_process_v2: differs(
     true,
-    "On Node `process` is Node's own, whole, whatever the flag; in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …).",
+    "On Node `process` is Node's own, whole, whatever the flag (but for the Node.js version it reports, workerd's for the flags: `nodejs_process_version_24`); in Chromium it is CellB's partial one (node-compat/process.ts: `env`, `nextTick`, `platform`, `version`, …). Without the flag workerd's first process reports no `version` or `versions`, and neither does CellB's.",
   ),
   set_event_target_this: standard(
     "a listener object's `handleEvent` runs with `this` the listener, and a listener function with `this` the target",
@@ -588,9 +588,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "Read by flag (`webSocketFlagsOf`) for WebSocket (`send()` while CONNECTING throws InvalidStateError; `close()` codes) and for `Response` status texts; its other changes in workerd (events, Web Crypto, and the flags it implies from their dates: `strip_bom_in_read_all_text`, `text_decoder_replace_surrogates`) CellB gives always, as Node and Chromium do.",
   ),
-  expose_global_message_channel: differsAs(
-    "enabled",
-    "`MessageChannel` (CellB's own) and `MessagePort` are always globals; workerd without the flag has neither.",
+  expose_global_message_channel: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/worker-globals-flags.ts#hiddenGlobalsOf",
+      "src/project/workers-global-names.ts#WRITABLE_GLOBAL_NAMES",
+    ],
+    "By date and flag: with it Worker code has `MessageChannel` (CellB's, whose listeners' exceptions are the Worker's and whose idle ports do not keep a Node host alive) and `MessagePort`, without it (before 2025-08-15, or `no_expose_global_message_channel`) neither. As every substituted global, by its bare name and as `globalThis.MessageChannel`/`self.MessageChannel`; a site's modules get the bare names only, and `\"MessageChannel\" in globalThis` is the realm's. Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350).",
   ),
   enable_nodejs_http_server_modules: NODE_MODULE,
   python_no_global_handlers: PYTHON,
@@ -627,9 +631,13 @@ export const STATUS: Record<string, FlagStatus> = {
   enable_nodejs_console_module: NODE_MODULE,
   enable_nodejs_vm_module: NODE_MODULE,
   enable_nodejs_perf_hooks_module: NODE_MODULE,
-  enable_global_performance_classes: differsAs(
-    "enabled",
-    "`PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver`… are always globals (the host's); workerd has them only with the flag (implied by nodejs_compat from 2026-03-17) or `enable_nodejs_perf_hooks_module`.",
+  enable_global_performance_classes: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/worker-globals-flags.ts#hiddenGlobalsOf",
+      "src/project/workers-global-names.ts#PERFORMANCE_CLASS_NAMES",
+    ],
+    "By date and flag: with it, or `enable_nodejs_perf_hooks_module` (both implied by nodejs_compat from 2026-03-17), Worker code has `Performance`, `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceResourceTiming`, `PerformanceObserver` and `PerformanceObserverEntryList` (the host's), without both none; `EventCounts`, which workerd never has, is never a global. As every substituted global, by its bare name and through the global object; a site's modules get the bare names only, and `\"PerformanceMark\" in globalThis` is the realm's. The `performance` object stays the host's whatever the flags: workerd's has only `now()` and `timeOrigin` without them (docs/gaps.md). Code a Worker Loader loads does not follow its own date and flags for them (statewalker/cellb.dev#350).",
   ),
   enable_nodejs_domain_module: NODE_MODULE,
   enable_nodejs_v8_module: NODE_MODULE,
@@ -690,9 +698,13 @@ export const STATUS: Record<string, FlagStatus> = {
     false,
     "Within one realm a stub passed in a call's parameters is not moved (as with the flag), to a loaded Worker's isolate it is (as without it) (core/rpc-stub.ts).",
   ),
-  enable_nodejs_global_timers: differs(
-    true,
-    "On Node `setTimeout()`/`setInterval()` return Node's `Timeout` objects with or without nodejs_compat (CellB's timers wrap Node's); in Chromium they return numbers whatever the flag, so a new project differs there. workerd with the flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04) returns its `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, and `[Symbol.toPrimitive]()` giving the timer's number), numbers without it.",
+  enable_nodejs_global_timers: honoured(
+    [
+      "src/project/worker-globals-flags.ts#workerGlobalsFlagsOf",
+      "src/project/workers-globals-module.ts#workerTimersOf",
+      "src/core/workerd-timers.ts#nodeGlobalTimers",
+    ],
+    "By date and flag (implied by nodejs_compat from 2026-02-10, which is on by date from 2026-08-04): with it `setTimeout()`/`setInterval()` return node:timers' `Timeout` (`ref`, `unref`, `hasRef`, `refresh`, `close`, `[Symbol.dispose]`, and `[Symbol.toPrimitive]()` giving the timer's number; a callback that is no function refused with `ERR_INVALID_ARG_TYPE`, a delay past 2³¹−1 ms made 1 ms, `util.promisify(setTimeout)` timers/promises' `setTimeout()`), without it numbers (workerd's own: its TypeError, a delay of up to 100 years waited); `clearTimeout()` takes either form, a numeric string only without it. Both are over CellB's gated timers (the input gate, a callback's exception logged). On Node `node:timers` stays Node's own module, whose timers the global `clearTimeout()` clears too; in a browser `util.promisify` cannot see the timer's `promisify.custom` (the npm util package's own symbol); code a Worker Loader loads gets a new project's timers on Node and the realm's own in a browser isolate.",
   ),
   streams_no_default_auto_allocate_chunk_size: differsAs(
     "enabled",
@@ -838,14 +850,21 @@ export const STATUS: Record<string, FlagStatus> = {
     "disabled",
     "A Wasm module's stack frames name it `wasm://wasm/<hash>` (V8's default).",
   ),
-  temporal: differs(
-    true,
-    "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency); in Chromium Worker code gets Chromium's (158 has it) whatever the date. workerd gives one from 2026-12-01 (`no_temporal` turns it off), so a new project has it on workerd and in Chromium, not on Node.",
-  ),
+  temporal: {
+    ...differs(
+      true,
+      "Node.js 22 and 24 have no `Temporal`, and CellB adds none (a polyfill is a large dependency), so a new project has none on Node. In Chromium Worker code gets Chromium's (158 has it) by the flag, as workerd gives one from 2026-12-01 (`no_temporal` turns it off): none before it, by its bare name, `globalThis.Temporal` and `self.Temporal` in a bundle (worker-globals-flags.ts's `hiddenGlobalsOf`), by its bare name only on a site; `Date.prototype.toTemporalInstant` stays Chromium's whatever the date.",
+    ),
+    issue: 584,
+  },
   python_zstd_snapshot: PYTHON,
-  nodejs_process_version_24: differs(
-    true,
-    "On Node `process.version` is the host's own (`v22.…` on Node.js 22, `v24.…` on Node.js 24, never workerd's release: Worker code shares the host's `process`); CellB's browser `process` says `v22.0.0`. workerd 1.20261217.1 reports `v24.22.2` (`process.versions.node` `24.22.2`) with the flag (on from 2026-11-24, with nodejs_compat and process v2), `v22.23.4` without it.",
+  nodejs_process_version_24: honoured(
+    [
+      "src/project/compat-flags.ts#processVersionOf",
+      "src/node-compat/process-version.ts#workerdProcessVersion",
+      "src/project/node-project.ts#ownProcess",
+    ],
+    "By date and flag: Worker code's `process` (the global, `globalThis.process` and `node:process`) reports workerd's Node.js version for the project's flags, not the host's: `v24.22.2` (`process.versions.node` `24.22.2`, every other component of `versions` empty) with it (on from 2026-11-24), `v22.23.4` without it, and neither `version` nor `versions` before `enable_nodejs_process_v2`. On Node a bundle's `process` is a view of the host's real one with these (and, for a fragment host's projects, its own `env`); a browser's is CellB's own. Code a Worker Loader loads into an isolate on Node reads its thread's real `process`.",
   ),
   r2_binding_jsrpc: notApplicable(
     "It changes how workerd reaches the R2 service; CellB's R2 runs in process.",
@@ -890,7 +909,7 @@ export const STATUS: Record<string, FlagStatus> = {
     "Deferred module evaluation is not in CellB (its bundler refuses `import defer`).",
   ),
   blob_string_parts_usvstring: standard(
-    "a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD)",
+    "a `Blob`'s string parts are converted as USVString (a lone surrogate becomes U+FFFD; docs/gaps.md)",
     "a lone surrogate is kept as WTF-8 (`ED A0 80`)",
   ),
   node_events_args_standard: differs(

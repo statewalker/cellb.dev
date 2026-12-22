@@ -1,0 +1,8 @@
+{
+  // The day before enable_nodejs_process_v2 (implied by nodejs_compat from 2025-09-15): workerd's
+  // first process reports no Node.js version at all (statewalker/cellb.dev#583).
+  "name": "compat-process-version-v1",
+  "main": "index.js",
+  "compatibility_date": "2025-09-14",
+  "compatibility_flags": ["nodejs_compat"]
+}

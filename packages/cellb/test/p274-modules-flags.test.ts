@@ -211,12 +211,14 @@ describe("a date CellB cannot honour", () => {
     const named = alwaysOnFlagsOffByDate("2022-01-01", ["url_original"]);
     expect(named.map((f) => f.flag)).not.toContain("url_standard");
     expect(alwaysOnFlagsOffByDate("2022-01-01", []).map((f) => f.flag)).toContain("url_standard");
-    // Without nodejs_compat, the Node.js modules it would bring are not there to differ; the
-    // globals nodejs_compat implies are.
+    // Without nodejs_compat, the Node.js modules it would bring are not there to differ; nor are
+    // the Performance classes it implies, which CellB gives by flag (statewalker/cellb.dev#585).
     const early = alwaysOnFlagsOffByDate("2024-01-01", []);
     expect(early.map((f) => f.flag)).not.toContain("nodejs_zlib");
-    expect(early).toContainEqual({
-      flag: "enable_global_performance_classes",
+    expect(early.map((f) => f.flag)).not.toContain("enable_global_performance_classes");
+    // A flag implied by one a later date turns on: nodejs_compat_v2 named, nodejs_compat by date.
+    expect(alwaysOnFlagsOffByDate("2026-08-01", ["nodejs_compat_v2"])).toContainEqual({
+      flag: "enable_nodejs_vm_module",
       from: "2026-08-04",
       with: "nodejs_compat",
     });

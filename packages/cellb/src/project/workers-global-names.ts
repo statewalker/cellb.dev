@@ -24,7 +24,6 @@ export const WORKERS_GLOBAL_NAMES = [
   "EventTarget",
   "AbortController",
   "AbortSignal",
-  "MessageChannel",
   "ErrorEvent",
   "addEventListener",
   "removeEventListener",
@@ -39,22 +38,23 @@ export const WORKERS_GLOBAL_NAMES = [
   "structuredClone",
   // One made with `new` has a stack, as workerd's (a browser's captures none).
   "DOMException",
+  // The host's, else a polyfill (Node.js 22 has none), as workerd has one at every date.
+  "URLPattern",
 ] as const;
 
 /**
- * The timer globals every bundle's injected globals module gives (scheduler.ts's TIMER_GLOBALS in
- * browsers, workers-globals.ts on Node), which Worker code also reads through the global object:
- * a callback's exception is then the Worker's (logged), not the realm's, which ends a Node host
- * (statewalker/cellb.dev#594), and `globalThis.setTimeout === setTimeout`, as on workerd. They are
- * read as properties of the bundle's `__cellbGlobalTimers`, not as the bare name: code that binds
- * one of these names reads the global through the global object
- * (`export const setTimeout = globalThis.setTimeout?.bind(globalThis)`, unenv's node:timers).
+ * workerd's Performance classes (api/performance.h): globals of Worker code only under
+ * `enable_global_performance_classes` or `enable_nodejs_perf_hooks_module` (both implied by
+ * nodejs_compat from 2026-03-17), worker-globals-flags.ts.
  */
-export const TIMER_GLOBAL_NAMES = [
-  "setTimeout",
-  "setInterval",
-  "clearTimeout",
-  "clearInterval",
+export const PERFORMANCE_CLASS_NAMES = [
+  "Performance",
+  "PerformanceEntry",
+  "PerformanceMark",
+  "PerformanceMeasure",
+  "PerformanceResourceTiming",
+  "PerformanceObserver",
+  "PerformanceObserverEntryList",
 ] as const;
 
 /**
@@ -71,9 +71,6 @@ export function globalObjectSource(name: string, names: readonly string[]): stri
   );
   return `export const ${name} = { ${props.join(", ")} };`;
 }
-
-/** The module source exporting `__cellbGlobalTimers`, over the module's own timer bindings. */
-export const GLOBAL_TIMERS_SOURCE = globalObjectSource("__cellbGlobalTimers", TIMER_GLOBAL_NAMES);
 
 /**
  * esbuild `define`s reading, assigning and deleting each of `names` through the global object
@@ -96,13 +93,27 @@ export function globalObjectDefines(
 
 /**
  * The Workers globals Worker code may also assign, as workerd's global object holds them in
- * writable properties (a DOM shim sets `globalThis.navigator`): each is read and written through
- * one object of the bundle's, `__cellbWritableGlobals`, which its injected globals module exports
- * (`navigator` and `Navigator`: workerd's, or undefined without `global_navigator`,
- * workers-navigator.ts; `importScripts`: workerd's unimplemented one without
- * `no_global_importscripts`, else undefined, workers-import-scripts.ts).
+ * writable properties (a DOM shim sets `globalThis.navigator`), and those a project's flags may
+ * leave out: each is read and written through one object of the bundle's,
+ * `__cellbWritableGlobals`, which its injected globals module exports (`navigator` and
+ * `Navigator`: workerd's, or undefined without `global_navigator`, workers-navigator.ts;
+ * `importScripts`: workerd's unimplemented one without `no_global_importscripts`, else
+ * undefined, workers-import-scripts.ts; `MessageChannel` (core/dispatch-exceptions.ts's) and
+ * `MessagePort` without `expose_global_message_channel`, the Performance classes without
+ * `enable_global_performance_classes`, `Temporal` without `temporal` (the realm's, where it has
+ * one, with it), and `EventCounts`, which workerd never has, undefined: worker-globals-flags.ts's
+ * `hiddenGlobalsOf`).
  */
-export const WRITABLE_GLOBAL_NAMES = ["navigator", "Navigator", "importScripts"] as const;
+export const WRITABLE_GLOBAL_NAMES = [
+  "navigator",
+  "Navigator",
+  "importScripts",
+  "MessageChannel",
+  "MessagePort",
+  ...PERFORMANCE_CLASS_NAMES,
+  "Temporal",
+  "EventCounts",
+] as const;
 
 /**
  * Each writable global as a JS expression over the realm that runs the code, whose host gives its
@@ -134,6 +145,15 @@ export function writableGlobalDefines(): Record<string, string> {
   return defines;
 }
 
+/** The timer globals the injected globals module gives (scheduler.ts's TIMER_GLOBALS). */
+export const TIMER_GLOBAL_NAMES = [
+  "setTimeout",
+  "setInterval",
+  "clearTimeout",
+  "clearInterval",
+  "scheduler",
+] as const;
+
 /**
  * esbuild `define`s reading each Workers global through the global object (`globalThis.X`,
  * `self.X`) as the substituted global, so `inject` supplies it there too: on workerd they are
@@ -146,9 +166,54 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
-  Object.assign(defines, globalObjectDefines("__cellbGlobalTimers", TIMER_GLOBAL_NAMES));
+  Object.assign(defines, ownGlobalDefines(OWN_GLOBAL_NAMES));
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
   // realm's: its identity is observable (`p.constructor === Promise`).
   defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";
   return defines;
 }
+
+/**
+ * The injected globals module's own globals: `self`, the Worker's global scope
+ * (statewalker/cellb.dev#581), and the timers and `scheduler` (statewalker/cellb.dev#582).
+ */
+export const OWN_GLOBAL_NAMES = ["self", ...TIMER_GLOBAL_NAMES] as const;
+
+/**
+ * esbuild `define`s reading and writing each of `names`, as a bare name and through the global
+ * object (`globalThis.X`, `self.X`), as a property of the object the injected globals module
+ * exports, `__cellbOwnGlobals` (`ownGlobalsSource`). So an assignment through any of them
+ * (`globalThis.setTimeout = f`, as fake timers do) is what the others read, as on workerd, whose
+ * global object holds them as writable properties, and never the realm's. A name code declares
+ * itself (`var setTimeout = (...a) => globalThis.setTimeout(...a)`, `const self = globalThis.self`)
+ * stays its own, while `globalThis.X` still reads the global one, never that declaration.
+ */
+export function ownGlobalDefines(names: readonly string[]): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const name of names)
+    for (const ref of [name, `globalThis.${name}`, `self.${name}`])
+      defines[ref] = `__cellbOwnGlobals.${name}`;
+  return defines;
+}
+
+/** The module source of `__cellbOwnGlobals`, over the module's own exports `names`. */
+export const ownGlobalsSource = (names: readonly string[]): string =>
+  `export const __cellbOwnGlobals = { ${names.join(", ")} };`;
+
+/**
+ * nodejs_compat's global `process` (statewalker/cellb.dev#583): the bundle's own, read and
+ * written through the injected holder `__cellbProcessGlobal` whether named as `process`,
+ * `globalThis.process` or `self.process`, so an assignment replaces it for all three, as on
+ * workerd (a writable data property of the global object), and never the host realm's.
+ */
+export const PROCESS_GLOBAL_DEFINES: Record<string, string> = {
+  process: "__cellbProcessGlobal.process",
+  "globalThis.process": "__cellbProcessGlobal.process",
+  "self.process": "__cellbProcessGlobal.process",
+};
+
+/**
+ * The injected globals module's `self` (the Worker's global scope, statewalker/cellb.dev#581):
+ * the realm itself, which a browser worker's own `self` is, and Node's realm lacks.
+ */
+export const SELF_GLOBAL_SOURCE = "export const self = globalThis;";

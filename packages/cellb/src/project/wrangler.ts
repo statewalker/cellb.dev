@@ -40,9 +40,12 @@ import {
 } from "./compat-flags.js";
 import {
   alwaysOnFlagsOffByDate,
+  compatibilityDateRefusals,
   compatibilityFlagsObject,
   compileCompatibilityFlags,
   contradictoryCompatibilityFlags,
+  redundantCompatibilityFlags,
+  redundantFlagWarning,
 } from "./compatibility-flags.js";
 import {
   BINDING_KINDS,
@@ -67,6 +70,7 @@ export {
   nodeCompatGlobals,
   nodeCompatModules,
   nodeModulesOf,
+  processVersionOf,
   requestPolicyOf,
 } from "./compat-flags.js";
 
@@ -255,8 +259,8 @@ export interface ProjectHost
   assetFiles?: AssetFiles;
   /**
    * The host's own log, where `workerd serve` prints its diagnostics about the config (its
-   * stderr: the assets service's warnings about `_redirects` and `_headers`), never the
-   * Worker's console or its Tail Workers. Default: `console.warn`.
+   * stderr: a flag the date turns on anyway, the assets service's warnings about `_redirects`
+   * and `_headers`), never the Worker's console or its Tail Workers. Default: `console.warn`.
    */
   log?: (message: string) => void;
   /**
@@ -791,6 +795,23 @@ export function createProjectRuntime(
   for (const [enable, disable] of contradictoryCompatibilityFlags(config.compatibility_flags))
     unsupported.push(
       `compatibility_flags: mutually contradictory: ${enable} vs ${disable} (workerd refuses them)`,
+    );
+  // A date workerd cannot parse, newer than the pinned workerd supports, or after today (UTC, by
+  // the host's clock): CellB runs the project, each flag on by its date.
+  if (config.compatibility_date !== undefined) {
+    const today = new Date((host.clock ?? systemClock).now()).toISOString().slice(0, 10);
+    for (const refusal of compatibilityDateRefusals(config.compatibility_date, today))
+      unsupported.push(
+        `compatibility_date: ${config.compatibility_date} (workerd refuses it: ${refusal})`,
+      );
+  }
+  // As workerd serve warns at startup, on the host's log: each flag the date turns on anyway.
+  for (const redundant of redundantCompatibilityFlags(
+    config.compatibility_date,
+    config.compatibility_flags,
+  ))
+    (host.log ?? console.warn)(
+      `service ${config.name ?? "worker"}: ${redundantFlagWarning(redundant)}`,
     );
   // What the project's date leaves off but CellB always behaves as on (the compatibility matrix's
   // `differs` as enabled): the project gets the new behaviour where workerd gives the old one.

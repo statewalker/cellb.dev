@@ -22,9 +22,6 @@ import {
 import { globalsFlags as globalsFlagsAny } from "cellb:globals-flags";
 import {
   currentWorkerDispatch,
-  gatedClearInterval,
-  gatedClearTimer,
-  gatedSetInterval,
   gatedSetTimeout,
   gatedWithResolvers,
   PedanticWebSocket,
@@ -38,6 +35,7 @@ import {
   workerCaches,
   workerEventGlobals,
   workersWebSocketWithin,
+  workerTimersOf,
 } from "cellb:ws";
 
 import type { WorkerGlobalsFlags } from "./worker-globals-flags.js";
@@ -51,6 +49,7 @@ export {
   CloseEvent,
   DOMException,
   HTMLRewriter,
+  URLPattern,
   WebSocketRequestResponsePair,
   WorkersHeaders as Headers,
 } from "cellb:ws";
@@ -112,22 +111,17 @@ export const WebSocketPair = webSocketPairClass({
 export const structuredClone = structuredCloneFor(enhancedErrors);
 
 /**
- * The Workers globals Worker code may assign (workersGlobalDefines' `writableGlobalDefines`):
- * workerd's `navigator` and `Navigator` for the project's `global_navigator` and
- * `enable_navigator_language` flags ("cellb:compat", one per bundle).
- */
-export const __cellbWritableGlobals = {
-  navigator,
-  Navigator,
-  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
-  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
-};
-
-/**
  * workerd's `Cloudflare`, whose `compatibilityFlags` are the project's own, compiled from its
  * date and flags ("cellb:compat", one per bundle; core/workerd-extensions.ts).
  */
 export const Cloudflare = compatCloudflare;
+
+/**
+ * `self`, the Worker's global scope: the global object, as on workerd and in a browser worker
+ * (statewalker/cellb.dev#581). Node's realm has none; Worker code gets this one by name (and as
+ * `globalThis.self` and `self.self`, workersGlobalDefines), the realm left without a `self`.
+ */
+export const self: typeof globalThis = globalThis;
 
 /**
  * workerd's `scheduler`:`await scheduler.wait(ms)` is a promise-based setTimeout. Set outside a
@@ -140,12 +134,28 @@ export const scheduler = {
 /**
  * workerd's timers wait for the input lock: in a Durable Object, a `setTimeout`/`setInterval`
  * callback set outside its open blockConcurrencyWhile() sections fires once they have ended
- * (statewalker/cellb.dev#518).
+ * (statewalker/cellb.dev#518). They return numbers, or node:timers' `Timeout` objects under
+ * `enable_nodejs_global_timers` (statewalker/cellb.dev#582, core/workerd-timers.ts).
  */
-export const setTimeout = gatedSetTimeout;
-export const setInterval = gatedSetInterval;
-export const clearTimeout = gatedClearTimer;
-export const clearInterval = gatedClearInterval;
+const timers = workerTimersOf(globalsFlags.nodejsGlobalTimers);
+export const setTimeout = timers.setTimeout;
+export const setInterval = timers.setInterval;
+export const clearTimeout = timers.clearTimeout;
+export const clearInterval = timers.clearInterval;
+
+/**
+ * `self` and the timers as Worker code reads and writes them, by name and through the global
+ * object (`setTimeout`, `globalThis.setTimeout`, `self.self`: workersGlobalDefines'
+ * `ownGlobalDefines`): one writable property each, as on workerd.
+ */
+export const __cellbOwnGlobals = {
+  self,
+  setTimeout,
+  setInterval,
+  clearTimeout,
+  clearInterval,
+  scheduler,
+};
 
 /**
  * `Promise.withResolvers` (workersGlobalDefines points it here): with
@@ -171,10 +181,44 @@ const events = workerEventGlobals(() => currentWorkerDispatch() ?? workerDispatc
 export const EventTarget = events.EventTarget;
 export const AbortController = events.AbortController;
 export const AbortSignal = events.AbortSignal;
-export const MessageChannel = events.MessageChannel;
 export const ErrorEvent = events.ErrorEvent;
 export const addEventListener = events.addEventListener;
 export const removeEventListener = events.removeEventListener;
 export const dispatchEvent = events.dispatchEvent;
 export const reportError = events.reportError;
 export const queueMicrotask = events.queueMicrotask;
+
+// The realm's own classes, read through a name the defines below do not rewrite.
+const realm = globalThis as unknown as Record<string, unknown>;
+const realmIf = (on: boolean, name: string) => (on ? realm[name] : undefined);
+
+/**
+ * The Workers globals Worker code may assign, and those its flags may leave out
+ * (workersGlobalDefines' `writableGlobalDefines`): workerd's `navigator` and `Navigator` for the
+ * project's `global_navigator` and `enable_navigator_language` flags ("cellb:compat", one per
+ * bundle), and the classes of worker-globals-flags.ts's `hiddenGlobalsOf`.
+ */
+export const __cellbWritableGlobals = {
+  navigator,
+  Navigator,
+  // workerd's without no_global_importscripts (worker-globals-flags.ts), else none.
+  importScripts: globalsFlags.importScripts ? unimplementedImportScripts : undefined,
+  // expose_global_message_channel (on from 2025-08-15), else neither.
+  MessageChannel: globalsFlags.messageChannel ? events.MessageChannel : undefined,
+  MessagePort: realmIf(globalsFlags.messageChannel, "MessagePort"),
+  // enable_global_performance_classes or enable_nodejs_perf_hooks_module, else none.
+  Performance: realmIf(globalsFlags.performanceClasses, "Performance"),
+  PerformanceEntry: realmIf(globalsFlags.performanceClasses, "PerformanceEntry"),
+  PerformanceMark: realmIf(globalsFlags.performanceClasses, "PerformanceMark"),
+  PerformanceMeasure: realmIf(globalsFlags.performanceClasses, "PerformanceMeasure"),
+  PerformanceResourceTiming: realmIf(globalsFlags.performanceClasses, "PerformanceResourceTiming"),
+  PerformanceObserver: realmIf(globalsFlags.performanceClasses, "PerformanceObserver"),
+  PerformanceObserverEntryList: realmIf(
+    globalsFlags.performanceClasses,
+    "PerformanceObserverEntryList",
+  ),
+  // temporal (on from 2026-12-01), else none; Node.js has none to give.
+  Temporal: realmIf(globalsFlags.temporal, "Temporal"),
+  // workerd has none.
+  EventCounts: undefined,
+};

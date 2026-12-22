@@ -42,7 +42,7 @@ import { setRealmCloudflare } from "../core/workerd-extensions.js";
 import { browserIsolatedLoader } from "../isolate/browser.js";
 import type { LtxStoreFiles } from "../ltx/ltx-page-server.js";
 import { installAsyncContext } from "../node-compat/async_hooks.js";
-import { installNodeGlobals } from "../node-compat/install.js";
+import { installNodeGlobals, setRealmProcessVersion } from "../node-compat/install.js";
 import type { OpenCellSql } from "../ports.js";
 import { browserClusterNode } from "../workerd-peer/browser-peers.js";
 import type { WorkerdCluster } from "../workerd-peer/peers.js";
@@ -61,7 +61,7 @@ import {
   siteRequireBuiltin,
   workersHostRegistry,
 } from "./site-loader.js";
-import { workerGlobalsFlagsOf } from "./worker-globals-flags.js";
+import { hiddenGlobalsOf, workerGlobalsFlagsOf } from "./worker-globals-flags.js";
 import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import { workerdCreateRequire } from "./workerd-require.js";
 import * as workersGlobals from "./workers-globals-module.js";
@@ -79,6 +79,7 @@ import {
   navigatorFlagsOf,
   populatesProcessEnv,
   processEnvOf,
+  processVersionOf,
   redirectsOf,
   socketFlagsOf,
   type WranglerConfig,
@@ -435,6 +436,10 @@ async function importWorkerCode(
     (globalThis as Record<string, unknown>).__cellsNodeModules = (
       await import("../node-compat/browser-registry.js")
     ).nodeRegistryEntries;
+    // The Node.js version workerd reports for the project's flags: the bundle's own `process`
+    // reads it when evaluated; a site's modules use this realm's.
+    (globalThis as Record<string, unknown>).__cellsProcessVersion = processVersionOf(config);
+    setRealmProcessVersion(processVersionOf(config));
     if (populatesProcessEnv(config)) {
       const env = processEnvOf(config);
       // The bundle's own `process` reads it when evaluated; a site's modules use this realm's.
@@ -474,6 +479,12 @@ async function importWorkerCode(
     importScripts: workerGlobalsFlagsOf(config).importScripts
       ? workersGlobals.unimplementedImportScripts
       : undefined,
+    // The classes its flags leave out (MessageChannel and MessagePort, the Performance classes),
+    // and EventCounts, which workerd never has: none, not the realm's.
+    ...hiddenGlobalsOf(workerGlobalsFlagsOf(config)),
+    // Its timers: numbers, or node:timers' Timeout objects under enable_nodejs_global_timers,
+    // over the gated ones (core/workerd-timers.ts).
+    ...workersGlobals.hostTimerGlobals(workerGlobalsFlagsOf(config).nodejsGlobalTimers),
     WebSocket: workersGlobals.workersWebSocketWithin(
       internet.network,
       webSocketFlagsOf(config).pedanticWpt,

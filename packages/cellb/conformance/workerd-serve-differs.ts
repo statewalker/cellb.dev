@@ -17,6 +17,15 @@ export const differs: Record<string, string> = {
   // statewalker/cellb.dev#594: nodejs_compat's `setImmediate` on a Node host is Node's own.
   "node-timers-order":
     "On Node, `setImmediate` (the global) is Node's, run in its event loop's check phase: before the 0 ms timers set before it, where workerd runs it as a 0 ms timer in the order it was set (docs/gaps.md)",
+  // statewalker/cellb.dev#584: a global Node.js lacks, which CellB does not add.
+  "global-temporal":
+    "Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md)",
+  // statewalker/cellb.dev#591: a body's Blob type without blob_standard_mime_type.
+  "blob-mime-type-legacy":
+    "without blob_standard_mime_type (before 2024-06-03, or with blob_legacy_mime_type) workerd gives a body's Blob its `Content-Type` as it is, for every body the Worker reads; CellB parses it whatever the project's flags: the requests and responses Worker code receives are a new project's, whose flags it would read (docs/gaps.md)",
+  // statewalker/cellb.dev#591: a Blob's string parts without blob_string_parts_usvstring.
+  "blob-string-parts":
+    "workerd keeps a lone surrogate in a Blob's string part as WTF-8 (ED A0 80) until blob_string_parts_usvstring (2027-01-26); CellB's Blob is the host's, which converts it as USVString (EF BF BD): a Blob class of CellB's own would not be the class of the Blobs a body's `blob()`, `slice()` or `structuredClone()` make (`blob.constructor === Blob`) (docs/gaps.md)",
   // statewalker/cellb.dev#569: what CellB does not refuse at global scope yet.
   "modules-global-scope-random":
     "`crypto.getRandomValues()`, `randomUUID()` and `subtle.generateKey()` at global scope give random values: CellB's Worker code has the realm's `crypto`, which does not know its Worker's global scope (docs/gaps.md)",

@@ -123,6 +123,29 @@ describe("class names a host's minifier leaves", () => {
     expect(new g.ErrorEvent("error").constructor.name).toBe("ErrorEvent");
   });
 
+  it("node:timers' Timeout and timers/promises' AbortError (statewalker/cellb.dev#582)", async () => {
+    const m = await minified(
+      `import { nodeGlobalTimers, numberTimers } from "./core/workerd-timers.ts";
+       export const timers = nodeGlobalTimers(numberTimers({ setTimeout, setInterval, clearTimeout, clearInterval }));`,
+    );
+    const timers = m.timers as {
+      setTimeout: ((f: () => void, ms: number) => object) & Record<symbol, unknown>;
+      clearTimeout(t: object): void;
+    };
+    const timeout = timers.setTimeout(() => {}, 1000);
+    timers.clearTimeout(timeout);
+    const wait = timers.setTimeout[Symbol.for("nodejs.util.promisify.custom")] as (
+      ms: number,
+      value: unknown,
+      options: object,
+    ) => Promise<unknown>;
+    const aborted = (await wait(1, "v", { signal: AbortSignal.abort() }).catch((e) => e)) as Error;
+    expect({ timeout: timeout.constructor.name, aborted: aborted.constructor.name }).toEqual({
+      timeout: "Timeout",
+      aborted: "AbortError",
+    });
+  });
+
   it("the bindings' types (KvNamespace, WorkerQueue, R2Bucket, DurableObjectNamespace, DurableObject, DurableObjectId, Fetcher)", async () => {
     const m = await minified(
       `export { WorkerdKvNamespace } from "./bindings/kv-workerd.ts";

@@ -17,6 +17,7 @@ import {
   unlessTornDown,
 } from "../core/event-work.js";
 import { type GlobalScopeState, refuseAtGlobalScope } from "../core/io-context.js";
+import { blobTypeAsWorkerd } from "./blob-type.js";
 import { handedOn, isWorkerStream, markWorkerStream, sentBody } from "./body-chunks.js";
 import { bodyCodingOf, decodedOnRead, encodedSourceOf, encodedStream } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
@@ -1280,6 +1281,10 @@ Object.defineProperty(WorkersResponse.prototype, "webSocket", {
 // `TypeError: Failed to fetch` otherwise).
 bodyErrorsAsWorkerd(WorkersResponse.prototype);
 bodyErrorsAsWorkerd(WorkersRequest.prototype);
+// A body's Blob has the type workerd's has (blob_standard_mime_type), not the host's lower-cased
+// one (statewalker/cellb.dev#591).
+blobTypeAsWorkerd(WorkersResponse.prototype);
+blobTypeAsWorkerd(WorkersRequest.prototype);
 
 /**
  * `req` as workerd's Request to Worker code, without a copy: its prototype becomes
