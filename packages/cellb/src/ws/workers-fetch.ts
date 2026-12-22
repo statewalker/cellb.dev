@@ -30,6 +30,7 @@ import {
   utf8Bytes,
   utf8Text,
   WorkersHeaders,
+  wtf8Bytes,
 } from "./fetch-text.js";
 import {
   ignoredForSubrequests,
@@ -483,22 +484,72 @@ function iterableStream(iterator: Iterator<unknown> | AsyncIterator<unknown>): R
 }
 
 /**
+ * Bodies made of a text with a lone surrogate (`textBody`): the bytes workerd writes for it, which
+ * a body of text has the content type of (`text/plain;charset=UTF-8`, `withTextType`).
+ */
+const wtf8Texts = new WeakSet<Uint8Array>();
+
+/**
+ * A text body as workerd's Body holds it (jsg's `kj::String`): the text itself, for the host,
+ * unless it holds a lone surrogate, which workerd writes as WTF-8 (`61 ed a0 80 62` for
+ * "a\ud800b") and the host as U+FFFD: then those bytes (statewalker/cellb.dev#568).
+ */
+function textBody(text: string): string | Uint8Array {
+  const bytes = wtf8Bytes(text);
+  if (!bytes) return text;
+  wtf8Texts.add(bytes);
+  return bytes;
+}
+
+/**
+ * The content type of a body of text (`text/plain;charset=UTF-8`) added to `headers` (a host's,
+ * which the body's request or response holds) unless they hold one, as the host adds it for a
+ * text: for a body `bodyValue` made of a text's bytes (`wtf8Texts`).
+ */
+function typedAsText(body: unknown, headers: Headers): void {
+  if (!(body instanceof Uint8Array) || !wtf8Texts.has(body)) return;
+  if (!hostHas.call(headers, "content-type"))
+    hostSet.call(headers, "content-type", "text/plain;charset=UTF-8");
+}
+
+/**
+ * `init` (a host's, of a text body made of its bytes: `text`) as the host's fetch takes it, with
+ * the text's content type in the headers it sends (`typedAsText`): its own, else those of the
+ * request it copies (`from`), as the host's Request takes them.
+ */
+function textTypedInit(
+  init: RequestInit | undefined,
+  text: Uint8Array | undefined,
+  from: Request | undefined,
+): RequestInit | undefined {
+  if (!text || !init) return init;
+  const given = init.headers ?? from?.headers;
+  const headers = given instanceof HostHeaders ? copyHostHeaders(given) : new HostHeaders(given);
+  typedAsText(text, headers);
+  return { ...init, headers };
+}
+
+/**
  * A body as workerd's Request and Response read it under the project's flags (`policy`), for the
  * host: under `fetch_iterable_type_support` an iterable or async iterable is a stream of its
  * values (`bodyIterator`, `iterableStream`); an object the host would read as an async iterable
- * (Node does) and workerd does not is its text. Anything else is the host's to read as workerd
- * reads it: a string, a buffer, a stream, a Blob, FormData or URLSearchParams as it is, another
- * value as its text (Arrays included, without the flag).
+ * (Node does) and workerd does not is its text. A text is the host's as it is, unless workerd's
+ * bytes for it differ (`textBody`). Anything else is the host's to read as workerd reads it: a
+ * buffer, a stream, a Blob, FormData or URLSearchParams as it is, another value as its text
+ * (Arrays included, without the flag).
  */
 export function bodyValue(body: unknown, policy: RedirectPolicy = {}): unknown {
+  if (typeof body === "string") return textBody(body);
   if (body === null || (typeof body !== "object" && typeof body !== "function")) return body;
-  if (hostBody(body) || isStringObject(body)) return body;
+  if (hostBody(body)) return body;
+  // Its text, read once here as the host would read it (ToString).
+  if (isStringObject(body)) return textBody(String(body));
   const asyncMethod = (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
   if (policy.iterableBodies !== false) {
     const iterator = bodyIterator(body, asyncMethod, policy.iterableOverride !== false);
     if (iterator) return iterableStream(iterator);
   }
-  return asyncMethod === undefined || asyncMethod === null ? body : String(body);
+  return textBody(String(body));
 }
 
 /** A RequestInit read as workerd's Request reads it. */
@@ -509,6 +560,8 @@ interface CheckedInit {
   cache?: RequestCache;
   /** Its `cf`, as given. */
   cf?: object;
+  /** The bytes of its text body, which the host takes without a text's content type (`textBody`). */
+  text?: Uint8Array;
 }
 
 /**
@@ -560,7 +613,8 @@ export function hostRequestInit(
     : given === undefined
       ? undefined
       : redirectValue(given, policy.redirectError === true);
-  const checked = { ...(cache && { cache }), ...(cf && { cf }) };
+  const text = body instanceof Uint8Array && wtf8Texts.has(body) ? body : undefined;
+  const checked = { ...(cache && { cache }), ...(cf && { cf }), ...(text && { text }) };
   // The host reads a Request's members through its getters: `redirect` gives Worker code's mode,
   // `cache` workerd's.
   const same = request
@@ -788,6 +842,7 @@ export class WorkersRequest extends CellsRequest {
     const given = (sentInit as { signal?: AbortSignal | null } | undefined)?.signal;
     const source = given !== undefined ? given : input instanceof HostRequest ? input.signal : null;
     if (source) followsSignal(super.signal, source);
+    typedAsText(checked.text, super.headers);
     // workerd's Request holds the signal given (statewalker/cellb.dev#610), else its own.
     if (held) heldSignals.set(this, held);
     else markNeverAborts(super.signal);
@@ -952,6 +1007,7 @@ export class WorkersResponse extends CellsResponse {
     const taken = bodyValue(body, Self?.policy) as BodyInit | null | undefined;
     const host = hostResponseInit(init, Self?.pedanticStatusText === true);
     super(taken, host.init);
+    typedAsText(taken, super.headers);
     if (host.text !== undefined) statusTexts.set(this, host.text);
     if (host.empty) emptyStatusTexts.add(this);
     if (host.manual) manualBodies.add(this);
@@ -2048,7 +2104,7 @@ export function workersFetch(
     const credentialed = credentialedUrl(input);
     let res: Response;
     if (cache === undefined && mode !== "error") {
-      const host = hostFetchInit(from, mode, checked.host);
+      const host = textTypedInit(hostFetchInit(from, mode, checked.host), checked.text, from);
       const sent = from
         ? hostRequest(from)
         : credentialed === undefined

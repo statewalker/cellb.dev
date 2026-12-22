@@ -382,6 +382,16 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     `encodeBody: "manual"` goes as an automatic body, which its caller reads as the encoded bytes
     (`fetcher-encoded-loader`, pinned in Chromium). A project's own code, code loaded through a
     site, and on Node code a Worker Loader loads, have workerd's.
+- **A `FormData`'s text with a lone surrogate is sent as U+FFFD.** As on workerd, a text body of
+  a `Request` or a `Response` (a string, a String object, an object's text) holds a lone surrogate
+  as its own three bytes (WTF-8: `ED A0 80` for U+D800), with a text's content type, and so do its
+  copies and clones, what a Fetcher sends and the global `fetch()`
+  ([cellb.dev#568](https://github.com/statewalker/cellb.dev/issues/568); the scenario
+  `request-text-bytes`). A `FormData`'s names, values and file names are the host's, which holds
+  them as well-formed text: in its multipart bytes a lone surrogate is U+FFFD (`EF BF BD`), where
+  workerd writes it as WTF-8. A `Blob`'s string parts are the host's too
+  (`blob_string_parts_usvstring` in the [matrix](workerd-matrix.md), which workerd turns on from
+  2027-01-26).
 - **In a browser, a Worker's global `fetch()` follows the redirects of a request that arrived.**
   On workerd a request the Worker received (and a copy of it, `new Request(url, request)`) has
   `redirect: "manual"`, which CellB's Worker code reads too; passed to the global `fetch()`, a

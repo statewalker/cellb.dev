@@ -910,6 +910,12 @@ export const scenarios: Record<string, Scenario> = {
     steps: [{ path: "/encoding" }, { path: "/limits" }],
     judge: "workerd-serve",
   },
+  // A text body with a lone surrogate is stored as its WTF-8 (statewalker/cellb.dev#568).
+  "cache-api-text-bytes": {
+    project: "cache-api",
+    steps: [{ path: "/text-bytes" }],
+    judge: "workerd-serve",
+  },
   // A body of no bytes put with `Content-Encoding: gzip`: stored as none, it does not decompress.
   "cache-api-gzip-empty": {
     project: "cache-api",
@@ -1037,6 +1043,14 @@ export const scenarios: Record<string, Scenario> = {
   "request-cf": {
     project: "request-flags",
     steps: [{ path: "/cf-kinds" }],
+    judge: "workerd-serve",
+  },
+  // A text body with a lone surrogate, which workerd's Body holds as WTF-8 (the surrogate as its
+  // own three bytes), with a text's content type; copies, clones and a Fetcher keep the bytes
+  // (statewalker/cellb.dev#568).
+  "request-text-bytes": {
+    project: "request-flags",
+    steps: [{ path: "/text-bytes" }],
     judge: "workerd-serve",
   },
   // A Request's `signal` is the one it was given, which copies and clones keep; an incoming

@@ -44,6 +44,9 @@ const CACHES = [
 ];
 
 /** The text of the body `f()` gives (a Response or a Request, or a promise of one), or why not. */
+/** The bytes of a buffer, as hexadecimal pairs. */
+const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join(" ");
+
 async function text(f) {
   try {
     return await (await f()).text();
@@ -307,6 +310,72 @@ export default {
       }
       case "/cf-answer":
         return new Response("answer", { cf: { far: 1 } });
+      case "/echo-bytes":
+        // What a Fetcher sent: the body's bytes, its framing and its content type.
+        return Response.json({
+          hex: hex(await request.arrayBuffer()),
+          length: request.headers.get("content-length"),
+          type: request.headers.get("content-type"),
+        });
+      case "/text-answer":
+        return new Response("a\ud800b");
+      case "/text-bytes": {
+        // A text body with a lone surrogate (statewalker/cellb.dev#568): workerd's Body holds its
+        // bytes as jsg converts a string, the surrogate as its own three bytes (WTF-8).
+        const TEXTS = {
+          high: "a\ud800b",
+          low: "a\udc00b",
+          atEnd: "a\ud800",
+          reversed: "\udc00\ud800",
+          pair: "a\ud83d\ude00b",
+          stringObject: new String("s\ud800"),
+          toString: { toString: () => "t\ud800" },
+          plain: "plain",
+        };
+        const bytesOf = async (f) => {
+          try {
+            const r = await f();
+            return { hex: hex(await r.arrayBuffer()), type: r.headers.get("content-type") };
+          } catch (e) {
+            return `${e.name}: ${e.message}`;
+          }
+        };
+        const out = {};
+        for (const [name, body] of Object.entries(TEXTS)) {
+          out[name] = {
+            response: await bytesOf(() => new Response(body)),
+            request: await bytesOf(() => new Request(URL_, { method: "POST", body })),
+            text: await text(() => new Response(body)),
+            sent: await (async () => {
+              try {
+                const r = await ctx.exports.default.fetch("http://x/echo-bytes", { method: "POST", body });
+                return await r.json();
+              } catch (e) {
+                return `${e.name}: ${e.message}`;
+              }
+            })(),
+          };
+        }
+        const typed = new Request(URL_, { method: "POST", body: "a\ud800", headers: { "content-type": "x/y" } });
+        const copied = new Request(new Request(URL_, { method: "POST", body: "c\ud800", headers: { h: "1" } }));
+        const replaced = new Request(new Request(URL_, { method: "PUT", headers: { h: "2" } , body: "x" }), {
+          body: "r\ud800",
+        });
+        out.kept = {
+          typed: await bytesOf(() => typed),
+          copied: [copied.headers.get("h"), await bytesOf(() => copied)],
+          replaced: [replaced.method, replaced.headers.get("h"), await bytesOf(() => replaced)],
+          cloned: await bytesOf(() => new Response("k\ud800").clone()),
+          responseOfResponse: await bytesOf(() => new Response("z\ud800", new Response("y", { status: 201 }))),
+          // (Its type is the host's, lower-cased: blob_standard_mime_type differs.)
+          blob: hex(await (await new Response("b\ud800").blob()).arrayBuffer()),
+          answer: await bytesOf(() => ctx.exports.default.fetch("http://x/text-answer")),
+          answerLength: (await ctx.exports.default.fetch("http://x/text-answer")).headers.get("content-length"),
+          json: await bytesOf(() => Response.json("j\ud800")),
+          searchParams: await bytesOf(() => new Response(new URLSearchParams({ q: "\ud800" }))),
+        };
+        return Response.json(out);
+      }
       case "/signal": {
         // The very signal given, which copies and clones keep (statewalker/cellb.dev#610); one a
         // request made without one holds is its own, which they do not keep.
