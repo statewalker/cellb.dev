@@ -123,6 +123,8 @@ export interface ShardStarted {
   ok: boolean;
   error?: string;
   unsupported?: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  warnings?: string[];
 }
 
 /** Asks a shard worker: a message with a reply port, and the reply. */
@@ -246,6 +248,10 @@ export async function joinShardPool(opts: ShardPoolOptions): Promise<ProjectTabs
           if (started.unsupported?.length)
             console.warn(
               `cellb: ${opts.label ?? `project ${opts.name}`} shard ${shard}: unsupported: ${started.unsupported.join("; ")}`,
+            );
+          for (const warning of started.warnings ?? [])
+            console.warn(
+              `cellb: ${opts.label ?? `project ${opts.name}`} shard ${shard}: warning: ${warning}`,
             );
           if (!h.stop.signal.aborted) {
             links.set(

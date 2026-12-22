@@ -197,11 +197,14 @@ export function isolatedModuleLoader(opts: {
       Object.keys(exports).map((k) => [k, facade(k)]),
     );
     // Durable Object classes of the loaded code run in the isolate too (facets).
-    module[ISOLATED] = (className: string): IsolatedClass => ({
+    // one object per class: a facet that starts again on the same class knows its isolate (#500)
+    const isolatedClasses = new Map<string, IsolatedClass>();
+    const isolatedClass = (className: string): IsolatedClass => ({
       fetch: (cellKey, req) => fetch({ className, cellKey }, req),
       call: (cellKey, method, args) =>
         call({ type: "object", op: "call", className, cellKey, method, args }),
       restart: (cellKey) => call({ type: "object", op: "restart", className, cellKey }),
+      close: (cellKey) => call({ type: "object", op: "close", className, cellKey }),
       delete: (cellKey) => call({ type: "object", op: "delete", className, cellKey }),
       // Ended for good before the host removes the facet's files: only where the host keeps them.
       ...(opts.ownFacetFiles
@@ -222,6 +225,14 @@ export function isolatedModuleLoader(opts: {
           hosted: options?.hosted,
         }),
     });
+    module[ISOLATED] = (className: string): IsolatedClass => {
+      let c = isolatedClasses.get(className);
+      if (!c) {
+        c = isolatedClass(className);
+        isolatedClasses.set(className, c);
+      }
+      return c;
+    };
     // Registered after the load: an isolate that ended while its code was evaluated is forgotten
     // at once.
     module[ON_ABORT] = (f: () => void) => (aborted ? f() : onAbort.push(f));

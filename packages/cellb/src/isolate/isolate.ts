@@ -227,7 +227,7 @@ export function serveIsolate(
           );
         }) as typeof fetch;
       if (m.wasm) registerWasmModules(m.wasm); // compiled by the host (Node: wasmModulesOf)
-      scope.bind({ env, exports }); // read while the module is evaluated
+      scope.bind({ env, exports }, true); // read while the module is evaluated
       module = await importCode(m, sink);
       exports = ctxExports(module, env, {}, undefined, enhancedErrors);
       scope.bind({ env, exports });
@@ -256,6 +256,8 @@ export function serveIsolate(
       }
       if (m.op === "call") return stub[m.method](...m.args);
       if (m.op === "restart") return rt.restartObject(key);
+      // The facet's next class runs elsewhere (#500): its database closes here, kept.
+      if (m.op === "close") return rt.closeObject(key);
       // Deleted in the host: the facet's database and its facets' close; the host removes their
       // files, and attaches it again when it is next used.
       if (m.op === "end") {

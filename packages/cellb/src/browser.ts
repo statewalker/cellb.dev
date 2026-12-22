@@ -7,6 +7,7 @@ export type { LtxStoreFiles } from "./ltx/ltx-page-server.js";
 export { serveFragmentShard } from "./project/browser-fragment-shard.js";
 export {
   type BrowserFragment,
+  type FragmentReport,
   type FragmentTabs,
   type FragmentTabsOptions,
   joinFragmentShards,

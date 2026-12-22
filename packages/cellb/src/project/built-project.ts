@@ -152,6 +152,8 @@ export interface LoadedProject {
   runtime: CellRuntime;
   /** Configuration entries cellb does not run (reported, not silently ignored). */
   unsupported: string[];
+  /** What CellB runs differently from workerd for this project (`ProjectRuntime.warnings`). */
+  warnings: string[];
   /** A request to the project, as its Worker (and assets) answer it. */
   fetch(req: Request): Promise<Response>;
   /**

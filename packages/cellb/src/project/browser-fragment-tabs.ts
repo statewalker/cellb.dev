@@ -89,12 +89,19 @@ export interface FragmentTabsOptions
   routes?: FragmentShardInit["routes"];
 }
 
+/** What a shard reports when it loads a fragment (`ProjectRuntime`'s `unsupported` and `warnings`). */
+export interface FragmentReport {
+  unsupported: string[];
+  warnings: string[];
+}
+
 export interface FragmentTabs extends ProjectTabs {
   /**
    * Load a fragment in every shard this tab runs, and in those it starts later. Resolves with what
-   * its configuration declares that this host does not support (the first shard's answer).
+   * its configuration declares that this host does not support, and what CellB runs differently
+   * from workerd for it (`ProjectRuntime.warnings`): the first shard's answer.
    */
-  add(id: string, fragment: BrowserFragment): Promise<{ unsupported: string[] }>;
+  add(id: string, fragment: BrowserFragment): Promise<FragmentReport>;
   /**
    * Stop a fragment in the shards this tab runs; its data is kept. The ServiceWorker then answers
    * 404 for it, without waking a shard, unless another tab still has it.
@@ -106,7 +113,7 @@ export interface FragmentTabs extends ProjectTabs {
    */
   disable(id: string): Promise<void>;
   /** Load a disabled fragment again. */
-  enable(id: string): Promise<{ unsupported: string[] }>;
+  enable(id: string): Promise<FragmentReport>;
   /** The fragments this tab added (enabled or disabled), in order. */
   ids(): string[];
   /** The fragment's state in this tab, or undefined if it never added it. */
@@ -136,7 +143,7 @@ export interface FragmentTabs extends ProjectTabs {
    * Lifts a hand-over (a move rolled back): the fragment runs on its kept data again. One this tab
    * has disabled is enabled.
    */
-  reactivate(id: string): Promise<{ unsupported: string[] } | undefined>;
+  reactivate(id: string): Promise<FragmentReport | undefined>;
 }
 
 /** The tabs' fragment sets (statewalker/cellb.dev#246). */
@@ -231,17 +238,17 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   navigator.serviceWorker.addEventListener("message", onNeedTable);
   // Per running worker, each fragment's load as it was sent, and which copy: set at once, so a
   // copy is sent once, and a removal waits for a load still in flight.
-  type Held = Map<string, { stamp: number; loading: Promise<string[]> }>;
+  type Held = Map<string, { stamp: number; loading: Promise<FragmentReport> }>;
   const workers = new Map<number, { worker: Worker; held: Held }>();
   let ask!: AskShard;
 
   /**
    * Loads the newest copy of `id` in a worker, once: an older copy it holds is let go first.
-   * Resolves with its unsupported configuration.
+   * Resolves with its unsupported configuration and its warnings.
    */
-  const load = (worker: Worker, held: Held, id: string): Promise<string[]> => {
+  const load = (worker: Worker, held: Held, id: string): Promise<FragmentReport> => {
     const want = newest(id);
-    if (!want) return Promise.resolve([]);
+    if (!want) return Promise.resolve({ unsupported: [], warnings: [] });
     const known = held.get(id);
     if (known && known.stamp === want.stamp) return known.loading;
     const loading = (async () => {
@@ -256,7 +263,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
         ...want.fragment,
       } satisfies FragmentShardAdd);
       if (!answer.ok) throw new Error(answer.error);
-      return answer.unsupported ?? [];
+      return { unsupported: answer.unsupported ?? [], warnings: answer.warnings ?? [] };
     })();
     held.set(id, { stamp: want.stamp, loading });
     loading.catch(() => {
@@ -269,11 +276,13 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
   const loadAll = async (worker: Worker, held: Held, shard: number) => {
     for (const id of shardSet()) {
       try {
-        const unsupported = await load(worker, held, id);
+        const { unsupported, warnings } = await load(worker, held, id);
         if (unsupported.length)
           console.warn(
             `cellb: fragment ${id} (shard ${shard}): unsupported: ${unsupported.join("; ")}`,
           );
+        for (const warning of warnings)
+          console.warn(`cellb: fragment ${id} (shard ${shard}): warning: ${warning}`);
       } catch (err) {
         console.error(
           `cellb: fragment ${id} failed in shard ${shard}: ${(err as Error)?.message ?? err}`,
@@ -483,7 +492,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
       await loadedThere;
       // With no shard running in this tab yet, a shard that loads it later warns what is unsupported.
       const first = results[0];
-      return { unsupported: first?.status === "fulfilled" ? first.value : [] };
+      return first?.status === "fulfilled" ? first.value : { unsupported: [], warnings: [] };
     },
     state: (id) => states.get(id),
     async remove(id, { withData = false } = {}) {
@@ -530,7 +539,7 @@ export async function joinFragmentShards(opts: FragmentTabsOptions): Promise<Fra
     async enable(id) {
       const fragment = disabled.get(id);
       if (!fragment) {
-        if (fragments.has(id)) return { unsupported: [] };
+        if (fragments.has(id)) return { unsupported: [], warnings: [] };
         throw new Error(`"${id}" is not on this host`);
       }
       disabled.delete(id);

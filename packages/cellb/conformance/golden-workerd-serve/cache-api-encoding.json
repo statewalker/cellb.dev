@@ -1,0 +1,204 @@
+{
+  "workerd": "workerd 2026-12-17",
+  "transcript": [
+    {
+      "request": "GET /encoding",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "gzip put": {
+          "resolved": "undefined"
+        },
+        "gzip": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "34"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        },
+        "gzipLonger put": {
+          "resolved": "undefined"
+        },
+        "gzipLonger": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "37"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        "gzipUpper put": {
+          "resolved": "undefined"
+        },
+        "gzipUpper": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "GZIP"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        },
+        "gzipList put": {
+          "resolved": "undefined"
+        },
+        "gzipList": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip, identity"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        },
+        "deflate put": {
+          "resolved": "undefined"
+        },
+        "deflate": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "deflate"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        },
+        "identity put": {
+          "resolved": "undefined"
+        },
+        "identity": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "identity"],
+              ["content-length", "14"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        },
+        "compressedLength": 32,
+        "manual put": {
+          "resolved": "undefined"
+        },
+        "manual": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "32"]
+            ],
+            "bodyNull": false,
+            "body": "hello manual"
+          }
+        },
+        "gzipAgain": {
+          "resolved": {
+            "status": 200,
+            "statusText": "OK",
+            "type": "default",
+            "url": "",
+            "redirected": false,
+            "headers": [
+              ["cache-control", "max-age=3600"],
+              ["cf-cache-status", "HIT"],
+              ["content-encoding", "gzip"],
+              ["content-length", "34"],
+              ["content-type", "text/plain;charset=UTF-8"]
+            ],
+            "bodyNull": false,
+            "body": "hello encoding"
+          }
+        }
+      }
+    },
+    {
+      "request": "GET /limits",
+      "status": 200,
+      "contentType": "application/json",
+      "body": {
+        "fits put": {
+          "resolved": "undefined"
+        },
+        "fits": {
+          "status": 200,
+          "size": 1048445
+        },
+        "over put": {
+          "resolved": "undefined"
+        },
+        "over": "miss",
+        "big": {
+          "length": "3145728",
+          "read": 3145728
+        },
+        "bigRange": {
+          "status": 206,
+          "range": "bytes 3145720-3145727/3145728",
+          "body": "aaaaaaaa"
+        }
+      }
+    }
+  ]
+}

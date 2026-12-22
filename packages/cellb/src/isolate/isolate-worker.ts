@@ -50,6 +50,8 @@ workersHostRegistry({
   Headers: workersGlobals.WorkersHeaders,
   Request: workersGlobals.WorkersRequest,
   Response: workersGlobals.WorkersResponse,
+  // A loaded Worker's `caches` has no cache behind it, as on workerd (`No Cache was configured`).
+  caches: workersGlobals.workerCaches(scope.cacheBinding, workersGlobals.WorkersResponse),
 });
 
 // workerd lets Worker code assign its globals (Kitesurf's DOM shim sets `navigator` and
@@ -70,6 +72,10 @@ Object.assign(globalThis, {
   CloseEvent: workersGlobals.CloseEvent,
   WebSocketPair: workersGlobals.WebSocketPair,
   WebSocketRequestResponsePair: workersGlobals.WebSocketRequestResponsePair,
+  // workerd's Cache API, not this realm's (the browser's own Cache Storage).
+  caches: workersGlobals.workerCaches(scope.cacheBinding, workersGlobals.WorkersResponse),
+  Cache: workersGlobals.Cache,
+  CacheStorage: workersGlobals.CacheStorage,
   DOMException: workersGlobals.DOMException,
 });
 

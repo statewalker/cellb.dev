@@ -139,6 +139,8 @@ export interface FleetNode {
   addr: string;
   runtime: CellRuntime;
   unsupported: string[];
+  /** What CellB runs differently from workerd for the project (`ProjectRuntime.warnings`). */
+  warnings: string[];
   /** Stops listening, releases every cell and deletes the node record. Idempotent. */
   close(): Promise<void>;
 }
@@ -380,6 +382,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     addr,
     runtime,
     unsupported: project.unsupported ?? [],
+    warnings: project.warnings ?? [],
     close: () =>
       (closing ??= (async () => {
         // A graceful leave, as celld's hand-off: no new connections; requests in flight finish
@@ -473,6 +476,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     addr: o.advertise ?? cluster.address,
     runtime,
     unsupported: project.unsupported ?? [],
+    warnings: project.warnings ?? [],
     close: () =>
       (closing ??= (async () => {
         await served.close();
