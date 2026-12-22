@@ -889,6 +889,13 @@ export const scenarios: Record<string, Scenario> = {
     knownGap:
       "a header name above U+007F, or an empty one, is refused (`TypeError: Invalid header name.`): CellB's Headers are built over the host's, which holds no such name (docs/gaps.md)",
   },
+  // Each level of the console, a Durable Object's too: workerd serve writes console.warn and
+  // error on stderr, where its own messages go too (statewalker/cellb.dev#537).
+  "console-levels": {
+    steps: [{ path: "/levels" }, { path: "/lines" }, { path: "/object" }],
+    logs: true,
+    judge: "workerd-serve",
+  },
   // What crosses between Workers as workerd serve gives it (statewalker/cellb.dev#274): the
   // reason phrase of a response with no status text, `ctx.exports.default`, immutable headers.
   "worker-api-texts": {

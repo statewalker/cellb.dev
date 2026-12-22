@@ -184,7 +184,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   workerd also cancels the request's own work then (its subrequests and timers outside
   `waitUntil()`, a Durable Object's request it is waiting on), which CellB lets run. The signal
   also aborts when the runtime closes, which workerd has no counterpart of. A Durable Object's
-  request `signal` follows its caller's `signal`, whatever the flags.
+  request `signal` follows its caller's `signal`, whatever the flags. In a browser, a page's
+  request that its ServiceWorker serves aborts the signal only once the Worker's answer has
+  started (a body the Worker streams): Chromium tells a ServiceWorker nothing of a request the page
+  gives up on before that (its `FetchEvent`'s `request.signal` never aborts;
+  [w3c/ServiceWorker#1544](https://github.com/w3c/ServiceWorker/issues/1544)), so a handler still
+  working on it is not told, where workerd aborts the signal (`e2e-browser/request-signal.spec.ts`
+  pins it; [cellb.dev#550](https://github.com/statewalker/cellb.dev/issues/550)).
 - **`waitUntil` of `cloudflare:workers` runs in the runtime's background** until `drain()`. It is
   not tied to the event that called it, since nothing in CellB cancels an event's work after its
   response.
