@@ -212,9 +212,13 @@ function registrySource(
     `const names = new Set(${q(names)});`,
     `const resolve = ${RESOLVE_MODULE_NAME_SOURCE};`,
     `const table = { ${names.map((n) => `${q(n)}: () => import(${q(`memory:${n}`)})`).join(", ")} };`,
+    // `import("cloudflare:workers")` with a computed specifier, as on workerd: the bundle's own
+    // module (its classes, and the loaded code's `env` and `exports`), not the realm's import()
+    'const runtime = { "cloudflare:workers": () => import("cloudflare:workers"), "cloudflare:workflows": () => import("cloudflare:workflows") };',
     "export const importFrom = (spec, importer) => {",
     "  const name = resolve(String(spec), importer, names);",
-    "  return name === undefined ? import(spec) : table[name]();",
+    "  if (name !== undefined) return table[name]();",
+    "  return Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec);",
     "};",
     `globalThis.__cellbLoadedModules = { main: ${q(main)}, names, exportNames: ${q(exportNamesByModule(exports))}, load: (name) => table[name]() };`,
   ].join("\n");
@@ -502,7 +506,7 @@ export async function bundleWorker(
             namespace: "cells-compat",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-compat" }, () => ({
-            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}]; export const Cloudflare = ((realm) => realm.__cellsCloudflares?.[${JSON.stringify(outboundKey)}] ?? realm.Cloudflare)(globalThis);`,
+            contents: `export const standardBinaryType = ${!!opts.standardBinaryType}; export const pedanticWpt = ${!!opts.pedanticWpt}; export const crossRequestPromises = ${!!opts.crossRequestPromises}; export const closeReasonByteLimit = ${opts.closeReasonByteLimit ?? true}; export const enhancedErrors = ${!!opts.enhancedErrors}; export const cacheOption = ${opts.cacheOption ?? true}; export const redirectError = ${!!opts.redirectError}; export const network = globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}]; export const { navigator, Navigator } = globalThis.__cellsNavigators[${JSON.stringify(outboundKey)}]; export const Cloudflare = ((realm) => realm.__cellsCloudflares?.[${JSON.stringify(outboundKey)}] ?? realm.Cloudflare)(globalThis); export const cacheBinding = globalThis.__cellsWorkerScopes?.[${JSON.stringify(scopeKey)}]?.cacheBinding;`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:fetch$/ }, () => ({
