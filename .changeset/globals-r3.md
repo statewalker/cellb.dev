@@ -29,6 +29,10 @@ More of what Worker code sees is workerd 1.20261217.1's (statewalker/cellb.dev#2
   errors for a callback that is no function, the delays past 2³¹−1 ms and
   `util.promisify(setTimeout)` follow the same mode, and `globalThis.setTimeout` is
   `setTimeout`. The timers still wait for the input gate, and log what their callback throws.
+- Worker code's timers and `self` are one writable property each, as on workerd's global
+  object: `globalThis.setTimeout = f` (as fake timers do) is what `setTimeout()` calls, and stays
+  the bundle's, never the host realm's; a module declaring such a name itself still reads the
+  global one through `globalThis.setTimeout`.
 - A body's Blob (`blob()` of a `Request` or a `Response`) has workerd's type: the
   `Content-Type` parsed and serialized as workerd's MimeType does, its parameter values in their
   case (`text/plain;charset=UTF-8` for a string body, which was `text/plain;charset=utf-8`).

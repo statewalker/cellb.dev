@@ -63,6 +63,8 @@ import {
 } from "./worker-globals-flags.js";
 import { type WorkerScope, workerScope } from "./worker-scope.js";
 import {
+  ownGlobalDefines,
+  ownGlobalsSource,
   PROCESS_GLOBAL_DEFINES,
   SELF_GLOBAL_SOURCE,
   workersGlobalDefines,
@@ -880,7 +882,7 @@ const ISOLATE_GLOBALS = [
  * `redirect: "error"` and bodies by them, as workerd's.
  */
 const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal; ${SELF_GLOBAL_SOURCE}`;
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal; ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
 const ISOLATE_GLOBAL_DEFINES = {
   ...Object.fromEntries(
     ISOLATE_GLOBALS.flatMap((n) => [
@@ -889,8 +891,7 @@ const ISOLATE_GLOBAL_DEFINES = {
     ]),
   ),
   // `self`, the thread's global scope (statewalker/cellb.dev#581), through the global object.
-  "globalThis.self": "self",
-  "self.self": "self",
+  ...ownGlobalDefines(["self"]),
 };
 
 export function nodeIsolatedLoader(

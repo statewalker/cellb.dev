@@ -132,19 +132,39 @@ export function workersGlobalDefines(): Record<string, string> {
     defines[`globalThis.${name}`] = name;
     defines[`self.${name}`] = name;
   }
-  // `self`, the injected global scope (statewalker/cellb.dev#581), through the global object.
-  defines["globalThis.self"] = "self";
-  defines["self.self"] = "self";
-  // The injected timers (statewalker/cellb.dev#582) and `scheduler`, through the global object.
-  for (const name of TIMER_GLOBAL_NAMES) {
-    defines[`globalThis.${name}`] = name;
-    defines[`self.${name}`] = name;
-  }
+  Object.assign(defines, ownGlobalDefines(OWN_GLOBAL_NAMES));
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the
   // realm's: its identity is observable (`p.constructor === Promise`).
   defines["Promise.withResolvers"] = "__cellbPromiseWithResolvers";
   return defines;
 }
+
+/**
+ * The injected globals module's own globals: `self`, the Worker's global scope
+ * (statewalker/cellb.dev#581), and the timers and `scheduler` (statewalker/cellb.dev#582).
+ */
+export const OWN_GLOBAL_NAMES = ["self", ...TIMER_GLOBAL_NAMES] as const;
+
+/**
+ * esbuild `define`s reading and writing each of `names`, as a bare name and through the global
+ * object (`globalThis.X`, `self.X`), as a property of the object the injected globals module
+ * exports, `__cellbOwnGlobals` (`ownGlobalsSource`). So an assignment through any of them
+ * (`globalThis.setTimeout = f`, as fake timers do) is what the others read, as on workerd, whose
+ * global object holds them as writable properties, and never the realm's. A name code declares
+ * itself (`var setTimeout = (...a) => globalThis.setTimeout(...a)`, `const self = globalThis.self`)
+ * stays its own, while `globalThis.X` still reads the global one, never that declaration.
+ */
+export function ownGlobalDefines(names: readonly string[]): Record<string, string> {
+  const defines: Record<string, string> = {};
+  for (const name of names)
+    for (const ref of [name, `globalThis.${name}`, `self.${name}`])
+      defines[ref] = `__cellbOwnGlobals.${name}`;
+  return defines;
+}
+
+/** The module source of `__cellbOwnGlobals`, over the module's own exports `names`. */
+export const ownGlobalsSource = (names: readonly string[]): string =>
+  `export const __cellbOwnGlobals = { ${names.join(", ")} };`;
 
 /**
  * nodejs_compat's global `process` (statewalker/cellb.dev#583): the bundle's own, read and

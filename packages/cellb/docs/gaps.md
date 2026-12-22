@@ -170,7 +170,9 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   `-mid` and `-flags`). A site's bare `process` is bound when its modules load, so an assignment
   to `globalThis.process` changes the realm's and not theirs (`global-process`). Its
   `globalThis.setTimeout` and the other timers are the realm's too, numbers and not gated, where
-  its bare ones are workerd's (`global-timers-object`).
+  its bare ones are workerd's (`global-timers-object`), and so an assignment to
+  `globalThis.setTimeout` (as fake timers make) changes the realm's and not what its modules'
+  `setTimeout` calls (`global-assign`).
 - **The timers return what workerd's return, but `node:timers` is not theirs.** Worker code's
   `setTimeout()` and `setInterval()` return node:timers' `Timeout` objects under
   `enable_nodejs_global_timers` (implied by nodejs_compat from 2026-02-10, so a new project's),
@@ -313,7 +315,11 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   a bundle gives it by name, in every module, a Worker Loader's isolate as well. Node's realm
   itself has none, so that the host's own code does not take Node for a browser: `"self" in
   globalThis` is false there (true on workerd), and code that reads `self` outside the bundle's
-  modules (`eval("self")`, `new Function`) finds none.
+  modules (`eval("self")`, `new Function`) finds none. `self` and the timers are one writable
+  property each, as on workerd's global object: an assignment by name or through
+  `globalThis`/`self` is what the other forms read (`global-assign`), and it stays the bundle's,
+  never the realm's; but `Object.getOwnPropertyDescriptor(globalThis, "setTimeout")`,
+  `globalThis["set" + "Timeout"]` and `const { setTimeout } = globalThis` read the realm's.
 - **`import.meta` is that of workerd serve's one module.** workerd serve bundles a project into
   one module, `index.js`, so CellB gives every module of a project what that module sees: from
   2026-11-17 (`new_module_registry`) `main` true, `url` `file:///bundle/index.js`, `filename`

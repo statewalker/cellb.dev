@@ -298,4 +298,42 @@ export default {
       await project.close();
     }
   }, 30_000);
+
+  // A bundle that declares the names itself (a browser bundle's injected timers, loaded again:
+  // `var setTimeout = … ?? ((...a) => globalThis.setTimeout(...a))`) reads the global object's
+  // through it, never its own declaration (which recursed until the stack ran out), and an
+  // assignment to the global object's stays the bundle's.
+  test("code declaring setTimeout or self itself reads the global object's", async () => {
+    const files = new MemFilesApi();
+    const encoder = new TextEncoder();
+    const worker = `var setTimeout = (globalThis.__absent ?? {}).gated ?? ((...a) => globalThis.setTimeout(...a));
+var clearTimeout = (h) => self.clearTimeout(h);
+const self = globalThis.self;
+const mine = () => "mine";
+globalThis.setInterval = mine;
+export default {
+  async fetch() {
+    await new Promise((r) => setTimeout(r, 1));
+    clearTimeout(setTimeout(() => {}, 1000));
+    return Response.json({
+      self: self === globalThis,
+      timeout: typeof globalThis.setTimeout(() => {}, 1),
+      assigned: globalThis.setInterval === mine,
+    });
+  },
+};
+`;
+    await files.write("/index.js", [encoder.encode(worker)]);
+    const config = { name: "t", main: "index.js", compatibility_date: "2026-12-17" };
+    await files.write("/wrangler.json", [encoder.encode(JSON.stringify(config))]);
+    const hostSetInterval = globalThis.setInterval;
+    const project = await loadProject(files);
+    try {
+      const response = await project.fetch(new Request("http://localhost/"));
+      expect(await response.json()).toEqual({ self: true, timeout: "object", assigned: true });
+      expect(globalThis.setInterval).toBe(hostSetInterval);
+    } finally {
+      await project.close();
+    }
+  }, 30_000);
 });

@@ -842,6 +842,15 @@ export const scenarios: Record<string, Scenario> = {
   "socket-fetch-port": { steps: [{ path: "/" }], judge: "workerd-serve" },
   // `self`, the Worker's global scope, on every host (statewalker/cellb.dev#581).
   "global-self": { steps: [{ path: "/" }], judge: "workerd-serve" },
+  // The timers and `self` as writable properties of the global object: an assignment through it
+  // is what the bare names read, and a module declaring such a name keeps its own
+  // (statewalker/cellb.dev#581, #582).
+  "global-assign": {
+    steps: ["/declared", "/timers", "/self", "/"].map((path) => ({ path })),
+    judge: "workerd-serve",
+    siteGap:
+      "a site's modules get the timers and `self` by their bare names, bound when they load: an assignment to `globalThis.setTimeout` changes the realm's and not theirs (docs/gaps.md)",
+  },
   // Whether a WebSocketPair end replies to a close frame by itself, by date and flag
   // (web_socket_auto_reply_to_close), and as accept({ allowHalfOpen }) says; a hibernatable end
   // never does (statewalker/cellb.dev#274).

@@ -143,6 +143,20 @@ export const clearTimeout = timers.clearTimeout;
 export const clearInterval = timers.clearInterval;
 
 /**
+ * `self` and the timers as Worker code reads and writes them, by name and through the global
+ * object (`setTimeout`, `globalThis.setTimeout`, `self.self`: workersGlobalDefines'
+ * `ownGlobalDefines`): one writable property each, as on workerd.
+ */
+export const __cellbOwnGlobals = {
+  self,
+  setTimeout,
+  setInterval,
+  clearTimeout,
+  clearInterval,
+  scheduler,
+};
+
+/**
  * `Promise.withResolvers` (workersGlobalDefines points it here): with
  * `handle_cross_request_promise_resolution`, a Durable Object's promise settled from another
  * request waits for the object's open blockConcurrencyWhile() sections (statewalker/cellb.dev#339).
