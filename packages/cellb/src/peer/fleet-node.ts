@@ -68,7 +68,10 @@ export interface FleetNodeOptions {
    * `kv.js` limit). Give one on a disk that survives a restart.
    */
   data?: string;
-  /** On close, how long requests in flight may take to finish (default 5 s). */
+  /**
+   * On close, how long the requests in flight and the open WebSockets may take to finish
+   * (default 5 s); workerd serve waits for them as long as they take.
+   */
   drainMs?: number;
   /**
    * celld's CELLD_DURABILITY: "fleet" (default, as celld) leads a log tier session, so commits
