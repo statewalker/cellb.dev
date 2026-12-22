@@ -19,6 +19,7 @@ async function far(req, who) {
     return new Response(body, { status, headers });
   }
   if (url.pathname === "/cf") return Response.json({ cf: req.cf ?? null });
+  if (url.pathname === "/gz-manual") return gzManual(`hello from ${who}\n`);
   if (url.pathname === "/chain") {
     const n = Number(q.get("n"));
     if (n > 0) return new Response(null, { status: 302, headers: { location: `/chain?n=${n - 1}` } });
@@ -29,6 +30,20 @@ async function far(req, who) {
     { who, method: req.method, url: req.url, redirect: req.redirect, body, headers: Object.fromEntries(headers) },
     { headers: { "x-method": req.method } },
   );
+}
+
+/** An answer of bytes already gzipped, sent as they are (statewalker/cellb.dev#574). */
+async function gzManual(text) {
+  const gzipped = await new Response(
+    new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")),
+  ).arrayBuffer();
+  return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+}
+
+/** A manual gzip answer through a Fetcher, as its caller reads it: decoded. */
+async function encodedAnswer(send) {
+  const r = await send("http://x/gz-manual");
+  return { status: r.status, encoding: r.headers.get("content-encoding"), text: await r.text() };
 }
 
 /** What a caller sees of a response (or the error its fetch rejected with). */
@@ -215,10 +230,36 @@ const LOADED = `export default {
   },
 };`;
 
+/** A loaded Worker whose answer is gzipped already, made with `encodeBody: "manual"`. */
+const LOADED_GZ = `export default {
+  async fetch() {
+    const gzipped = await new Response(
+      new Blob(["hello from loader\\n"]).stream().pipeThrough(new CompressionStream("gzip")),
+    ).arrayBuffer();
+    return new Response(gzipped, { encodeBody: "manual", headers: { "content-encoding": "gzip" } });
+  },
+};`;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const encodedVia = (via) =>
+      via === "loader"
+        ? (i, init) =>
+            env.LOADER.get("encoded", () => ({
+              compatibilityDate: "2026-01-01",
+              mainModule: "loaded.js",
+              modules: { "loaded.js": LOADED_GZ },
+            }))
+              .getEntrypoint()
+              .fetch(i, init)
+        : (i, init) => ({ self: env.SELF, hop: env.HOP })[via].fetch(i, init);
     switch (url.pathname) {
+      case "/encoded":
+        return Response.json(await encodedAnswer(encodedVia(url.searchParams.get("via"))));
+      case "/encoded-pass":
+        // The answer itself, which the server sends on.
+        return encodedVia(url.searchParams.get("via"))("http://x/gz-manual");
       case "/run": {
         const binding = { self: env.SELF, hop: env.HOP }[url.searchParams.get("via")];
         return Response.json(await cases((i, init) => binding.fetch(i, init)));

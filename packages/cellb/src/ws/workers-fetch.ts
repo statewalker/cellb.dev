@@ -8,6 +8,7 @@
  * ASCII alone.
  */
 
+import { bodyCodingOf, decodedOnRead } from "./body-codings.js";
 import { bodyErrorsAsWorkerd } from "./body-errors.js";
 import { bodyLength, carryBodyLength, noteBodyLength, noteProxiedBody } from "./body-length.js";
 import {
@@ -1082,12 +1083,21 @@ export function crossedResponse(
   // to its end and dropped, as workerd's server discards it.
   const head = method?.toUpperCase() === "HEAD" && res.body !== null;
   if (head) discard(res.body as ReadableStream);
-  const body = head ? null : res.body;
-  const out = new CellsResponse(body && signal ? abortableBody(body, signal) : body, {
+  const sent = head ? null : res.body;
+  const body = sent && signal ? abortableBody(sent, signal) : sent;
+  // An answer sent as it is (`encodeBody: "manual"`) in a coding workerd knows: the caller reads it
+  // decoded, as workerd's makeHttpResponse reads the bytes the other side sent, and a server sends
+  // the bytes on as they came (body-codings.ts; statewalker/cellb.dev#574).
+  const coding =
+    body && manualBodies.has(res)
+      ? bodyCodingOf(hostGet(res.headers, "content-encoding"))
+      : undefined;
+  const out = new CellsResponse(body && coding ? decodedOnRead(body, coding) : body, {
     status: res.status,
     statusText,
     headers: crossingHeaders(res.headers),
   });
+  if (coding) noteProxiedBody(out.body);
   if (statusText !== bytes) statusTexts.set(out, text);
   if (text === "") emptyStatusTexts.add(out);
   if (url !== undefined)

@@ -2,7 +2,8 @@
 // beside the redirects of fetcher-redirects: the request's AbortSignal (statewalker/cellb.dev#532's
 // follow-ups), headers whose value is empty (kj drops those of the names it indexes), the framing
 // of a request body (`content-length` or `transfer-encoding: chunked`, as the far side reads it),
-// credentials in a URL, and AbortSignal's own texts.
+// credentials in a URL, AbortSignal's own texts, and an answer made with `encodeBody: "manual"`
+// (statewalker/cellb.dev#574).
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -68,8 +69,35 @@ async function far(req, side) {
       );
     case "/creds":
       return Response.json({ side, url: req.url, authorization: req.headers.get("authorization") });
+    case "/gz-manual": {
+      // Bytes already gzipped, sent as they are.
+      const gzipped = await new Response(
+        new Blob([`hello from ${side}\n`]).stream().pipeThrough(new CompressionStream("gzip")),
+      ).arrayBuffer();
+      return new Response(gzipped, {
+        encodeBody: "manual",
+        headers: { "content-encoding": "gzip" },
+      });
+    }
   }
   return new Response(`no route ${url.pathname}`, { status: 404 });
+}
+
+/**
+ * A manual gzip answer through a Fetcher: read decoded, as workerd's caller reads an answer whose
+ * `Content-Encoding` it knows; and read again once the response is copied without its encoding.
+ */
+async function encodedAnswers(send) {
+  const r = await send("http://x/gz-manual");
+  const copy = await send("http://x/gz-manual");
+  const headers = new Headers(copy.headers);
+  headers.delete("content-encoding");
+  return {
+    status: r.status,
+    encoding: r.headers.get("content-encoding"),
+    text: await r.text(),
+    copied: await new Response(copy.body, { headers }).text(),
+  };
 }
 
 /** Request headers with empty values: of names kj indexes in workerd, and of others. */
@@ -496,6 +524,11 @@ export default {
         return Response.json(credentialRequests());
       case "/case/texts":
         return Response.json(await texts());
+      case "/case/encoded":
+        return Response.json(await encodedAnswers(send));
+      case "/case/encoded-pass":
+        // The answer itself, which the server sends on.
+        return send("http://x/gz-manual");
     }
     return far(req, "default");
   },

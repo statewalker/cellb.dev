@@ -863,6 +863,17 @@ export const scenarios: Record<string, Scenario> = {
     headers: ["location"],
     judge: "workerd",
   },
+  // An answer made with `encodeBody: "manual"` through a service binding and from a loaded Worker's
+  // isolate: read decoded, sent on as it came (statewalker/cellb.dev#574).
+  "fetcher-encoded-services": {
+    project: "fetcher-redirects-services",
+    // (Not its `content-encoding`: Miniflare's entry Worker compresses a JSON answer, as
+    // Cloudflare's edge does; the JSON says which encoding the Worker read.)
+    steps: ["self", "hop", "loader"].flatMap((via) =>
+      [`/encoded?via=${via}`, `/encoded-pass?via=${via}`].map((path) => ({ path })),
+    ),
+    judge: "workerd",
+  },
   // The same under `fetch_redirect_error` and `retain_authorization_on_cross_origin_redirect`.
   "fetcher-redirect-flags": {
     steps: [
@@ -887,6 +898,16 @@ export const scenarios: Record<string, Scenario> = {
         "/case/lengths?via=hop&body=responseBody",
       ].map((path) => ({ path })),
     ],
+    judge: "workerd-serve",
+  },
+  // An answer made with `encodeBody: "manual"` crosses a Fetcher: read decoded, sent on as it
+  // came (statewalker/cellb.dev#574).
+  "fetcher-encoded": {
+    project: "fetcher-crossing",
+    steps: ["hop", "default", "object"].flatMap((via) =>
+      [`/case/encoded?via=${via}`, `/case/encoded-pass?via=${via}`].map((path) => ({ path })),
+    ),
+    headers: ["content-encoding"],
     judge: "workerd-serve",
   },
   // A Blob's stream, whose length workerd knows, crosses a Fetcher with a `content-length`.

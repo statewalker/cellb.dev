@@ -8,10 +8,10 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**110 of 113** scenarios `workerd serve` records get the same answers from CellB.
-17 more cannot be recorded by `workerd serve` (it refuses a field of their
+**111 of 114** scenarios `workerd serve` records get the same answers from CellB.
+18 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
-Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd/`,
+Of those, 17 are recorded by the same workerd through Miniflare (`golden-workerd/`,
 `conformance/record-workerd.ts`), which judges them, and
 1 is still judged by celld 0.6.3's recording, as workerd cannot run it at all.
 
@@ -37,7 +37,7 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 11 | 11 | 11 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 15 | 14 | 13 | 1 | 1 |
-| Workers (stateless handlers) | 27 | 26 | 25 | 1 | 1 |
+| Workers (stateless handlers) | 29 | 27 | 26 | 1 | 2 |
 
 ## By scenario
 
@@ -170,8 +170,10 @@ Of those, 16 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `cache-api-brotli` | alike | workerd serve; Chromium: Chromium has no Brotli codec (CompressionStream and DecompressionStream take gzip, deflate and deflate-raw), and CellB bundles none: a `Content-Encoding: br` body is stored as it is, its Content-Length its own (docs/gaps.md) |
 | Workers (stateless handlers) | `fetcher-redirects` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-redirects-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
+| Workers (stateless handlers) | `fetcher-encoded-services` | not recorded: workerd serve refuses `worker_loaders` | workerd (Miniflare) |
 | Workers (stateless handlers) | `fetcher-redirect-flags` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing` | alike | workerd serve |
+| Workers (stateless handlers) | `fetcher-encoded` | alike | workerd serve |
 | Workers (stateless handlers) | `fetcher-crossing-lengths` | differs: `blob.stream()` crosses a Fetcher as `transfer-encoding: chunked`, not with its `content-length`: CellB does not know its length, the host's Blob makes it (docs/gaps.md) | workerd serve |
 
 ## Compatibility flags
