@@ -4,7 +4,7 @@ import { type ProcessVersion, workerdProcessVersion } from "./process-version.js
 // before the code, and with it this module, is evaluated; `null`: none), else a new project's.
 const projectVersion = (globalThis as { __cellsProcessVersion?: ProcessVersion })
   .__cellsProcessVersion;
-const version = projectVersion === undefined ? workerdProcessVersion(true, true) : projectVersion;
+const reported = projectVersion === undefined ? workerdProcessVersion(true, true) : projectVersion;
 
 /** A minimal `process` for browsers (nodejs_compat): env, nextTick, platform data. */
 export const process: {
@@ -23,10 +23,12 @@ export const process: {
     {}) as Record<string, string>,
   argv: [] as string[],
   platform: "browser",
-  ...(version && { version: version.version, versions: { ...version.versions } }),
+  ...(reported && { version: reported.version, versions: { ...reported.versions } }),
   nextTick: (fn: (...a: unknown[]) => void, ...args: unknown[]) =>
     queueMicrotask(() => fn(...args)),
   cwd: () => "/",
   emitWarning: () => {},
 };
 export default process;
+// Its members as named exports too, as workerd's node:process has them.
+export const { env, argv, platform, version, versions, nextTick, cwd, emitWarning } = process;

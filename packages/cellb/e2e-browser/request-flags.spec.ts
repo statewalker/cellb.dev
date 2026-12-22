@@ -144,11 +144,11 @@ test("a tab's fetch() sends and refuses requests as workerd's", async ({ page })
   }
 });
 
-// Pinned (docs/gaps.md): a nodejs_compat project's browser bundle lowers async generators to
-// esbuild's plain objects (browser-bundle.ts, so that AsyncLocalStorage stores survive their
-// awaits), so one read as a body's text (no_fetch_iterable_type_support) is `[object Object]`.
-// workerd reads it as `[object AsyncGenerator]`, as a site (lower-await.ts keeps them native)
-// and Node do; read as a stream, the flag's default, it is the same everywhere.
+// A nodejs_compat project's browser bundle lowers `await` (browser-bundle.ts, so that
+// AsyncLocalStorage stores survive it), and its async generators are still AsyncGenerators
+// (native-async-generators.ts, statewalker/cellb.dev#587): one read as a body's text
+// (no_fetch_iterable_type_support) is `[object AsyncGenerator]`, as on workerd, a site and Node;
+// read as a stream, the flag's default, it is the same everywhere.
 const ASYNC_GENERATOR_TEXT: [string, string][] = [
   [
     "/wrangler.jsonc",
@@ -173,10 +173,6 @@ const ASYNC_GENERATOR_TEXT: [string, string][] = [
 test("a bundled project's async generator, read as a body's text, is workerd's", async ({
   page,
 }) => {
-  test.fail(
-    true,
-    "a nodejs_compat bundle lowers async generators to plain objects: `[object Object]` (docs/gaps.md)",
-  );
   await page.goto("/load-project/");
   await page.waitForFunction(() => document.body.dataset.ready === "true");
   const r = await page.evaluate((a) => (window as any).__loadProject(a), {

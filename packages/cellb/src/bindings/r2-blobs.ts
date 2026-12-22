@@ -69,12 +69,12 @@ interface Upload {
 
 /** A store refusal, as `cluster::Error::Refused`: S3's code and status. */
 export class Refused extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -246,18 +246,26 @@ function parseRange(header: string): Range {
 
 /** local.rs `Local`: the store in the directory `root` of `files`. */
 export class LocalBucketStore implements BucketStore {
+  readonly files: FilesApi;
+  readonly root: string;
+  /** The least size of a part but the last, at completion. */
+  readonly minPart: number;
+  /** Runs before the store is first used (a migration of an older layout). */
+  readonly prepare?: (store: LocalBucketStore) => Promise<void>;
   /** `Local::locked`: excludes every store over `root`, in this process and others (store-lock.ts). */
   readonly locked: Locked;
   #ready: Promise<void> | undefined;
 
   constructor(
-    readonly files: FilesApi,
-    readonly root: string,
-    /** The least size of a part but the last, at completion. */
-    readonly minPart = 5 * 1024 * 1024,
-    /** Runs before the store is first used (a migration of an older layout). */
-    readonly prepare?: (store: LocalBucketStore) => Promise<void>,
+    files: FilesApi,
+    root: string,
+    minPart = 5 * 1024 * 1024,
+    prepare?: (store: LocalBucketStore) => Promise<void>,
   ) {
+    this.files = files;
+    this.root = root;
+    this.minPart = minPart;
+    this.prepare = prepare;
     this.locked = storeLock(files, root);
   }
 

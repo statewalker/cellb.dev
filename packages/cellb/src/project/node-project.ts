@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
-import { build, type PluginBuild } from "esbuild";
+import { type BuildOptions, build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
 import {
   analyzeModule,
@@ -18,9 +19,10 @@ import {
   IMPORT_FROM,
   type ModuleExports,
   prefixModule,
-  RESOLVE_MODULE_NAME_SOURCE,
+  routeComputedImports,
 } from "../bindings/module-registry.js";
 import {
+  commonJsRequireOf,
   compileWasmModules,
   type LogSink,
   loadedCompat,
@@ -42,12 +44,16 @@ import { type ProcessVersion, workerdProcessVersion } from "../node-compat/proce
 import type { CellStorage } from "../ports.js";
 import { BUILD_ID } from "../version.js";
 import { type RedirectPolicy, workersFetch } from "../ws/workers-fetch.js";
+import { BUNDLE_BUILTINS, bundleBuiltinsPlugin } from "./bundle-builtins.js";
 import * as workersClasses from "./cloudflare-workers.js";
+import { compileCompatibilityFlags } from "./compatibility-flags.js";
+import { BUNDLE_IMPORT, registeredBuiltinModules, workerdDynamicImport } from "./dynamic-import.js";
 import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
 import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
+import { unbundledWorkerCode } from "./node-unbundled.js";
 import { ownModule } from "./own-module.js";
 import {
   countPrepared,
@@ -61,7 +67,7 @@ import {
   type WorkerGlobalsFlags,
   workerGlobalsFlagsOf,
 } from "./worker-globals-flags.js";
-import { type WorkerScope, workerScope } from "./worker-scope.js";
+import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import {
   ownGlobalDefines,
   ownGlobalsSource,
@@ -157,11 +163,97 @@ export default new Proxy(real.default, {
     key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),
 });`;
 
+/**
+ * Worker code's `node:module` in a project's bundle, by its compiled `flags`: Node's own, but
+ * `createRequire()` is workerd's (workerd-require.ts, statewalker/cellb.dev#558). Its `require()`
+ * finds the bundle, as workerd serve's one module `index.js` (its namespace from `key`'s entry of
+ * `__cellsBundleModules`, which the bundle sets: ownBundleModule), and the built-in modules
+ * workerd registers for the flags: the bundle's own instance of an overlay, a bundled module or
+ * one of cellb's (imported here), else the namespace of the Node.js built-in the bundle leaves to
+ * Node, loaded when asked for (node-builtin-namespace.ts).
+ */
+async function workerdModuleOverlay(
+  b: PluginBuild,
+  flags: ReadonlySet<string>,
+  key: string,
+  names?: string[],
+): Promise<string> {
+  const q = JSON.stringify;
+  const imports: string[] = [];
+  const entries: string[] = [];
+  for (const spec of registeredBuiltinModules(flags)) {
+    if (spec === "node:module") {
+      entries.push(`${q(spec)}: () => self`);
+      continue;
+    }
+    // As the bundle's static imports of it resolve.
+    const r = await b.resolve(spec, { kind: "import-statement", resolveDir: import.meta.dirname });
+    if (r.errors.length) continue;
+    // A Node.js built-in on demand; cellb's modules (in the bundle or not) as the bundle has them.
+    if (r.external && r.path.startsWith("node:"))
+      entries.push(`${q(spec)}: () => builtinNamespace(${q(r.path)})`);
+    else {
+      const id = `b${imports.length}`;
+      imports.push(`import * as ${id} from ${q(spec)};`);
+      entries.push(`${q(spec)}: () => ${id}`);
+    }
+  }
+  return [
+    'import * as real from "node:module";',
+    'import { workerdCreateRequire } from "cellb:workerd-require";',
+    'import { builtinNamespace } from "cellb:builtin-namespace";',
+    'import * as self from "cellb:module-self";',
+    ...imports,
+    'export * from "node:module";',
+    `const builtins = { ${entries.join(", ")} };`,
+    // The bundle, workerd serve's one module (ownBundleModule), or each module of an unbundled
+    // project as it published itself (publishedModule).
+    names
+      ? `const bundle = (name) => globalThis.__cellsBundleModules?.[${q(key)}]?.[name] ?? { namespace: {}, evaluating: true };`
+      : `const bundle = () => globalThis.__cellsBundleModules?.[${q(key)}] ?? { namespace: {}, evaluating: true };`,
+    `export const createRequire = workerdCreateRequire(new Set(${q([...flags])}), { modules: ${q(names ?? ["index.js"])}, module: bundle, builtin: (spec) => builtins[spec]() });`,
+    "export default new Proxy(real.default, {",
+    "  get: (target, key, receiver) =>",
+    '    key === "createRequire" ? createRequire : Reflect.get(target, key, receiver),',
+    "});",
+  ].join("\n");
+}
+
+/**
+ * `text`, a project's bundle, that publishes its own namespace for the `require()` of its
+ * `node:module` (workerdModuleOverlay): it imports itself (`file`, its name), and says when its
+ * evaluation ends.
+ */
+function ownBundleModule(text: string, file: string, key: string): string {
+  const own = `globalThis.__cellsBundleModules[${JSON.stringify(key)}]`;
+  return prefixModule(
+    `${text}\n${own}.evaluating = false;\n`,
+    `import * as __cellbOwn from ${JSON.stringify(`./${file}`)};\n(globalThis.__cellsBundleModules ??= {})[${JSON.stringify(key)}] = { namespace: __cellbOwn, evaluating: true };\n`,
+  );
+}
+
+/**
+ * Module `name` of an unbundled project (node-unbundled.ts) publishing its namespace while it is
+ * evaluated, as ownBundleModule does for a bundle: workerd's `require()` finds the modules that
+ * have run (or are running) so. One nothing has imported yet is not found there: workerd's
+ * evaluates it then.
+ */
+function publishedModule(text: string, name: string, key: string, synthetic: boolean): string {
+  const q = JSON.stringify;
+  const own = `globalThis.__cellsBundleModules[${q(key)}][${q(name)}]`;
+  return prefixModule(
+    `${text}\n${own}.evaluating = false;\n`,
+    `import * as __cellbOwn from ${q(`memory:${name}`)};\n((globalThis.__cellsBundleModules ??= {})[${q(key)}] ??= {})[${q(name)}] = { namespace: __cellbOwn, evaluating: true, synthetic: ${synthetic} };\n`,
+  );
+}
+
 /** Each module of loaded code as ES module text, as it was given (moduleText). */
 function moduleTexts(code: WorkerCode): Record<string, string> {
   const texts: Record<string, string> = {};
   const names = new Set(Object.keys(code.modules));
-  for (const [name, m] of Object.entries(code.modules)) texts[name] = moduleText(m, name, names);
+  const require = commonJsRequireOf(code);
+  for (const [name, m] of Object.entries(code.modules))
+    texts[name] = moduleText(m, name, names, require);
   return texts;
 }
 
@@ -187,17 +279,69 @@ function loadedModuleTexts(
   const modules: Record<string, string> = {};
   const exports = new Map<string, ModuleExports>();
   for (const [name, text] of Object.entries(texts)) {
-    // One parse per module: the import() calls to route, and the exports the registry lists.
-    const analysis = analyzeModule(text, name);
+    // One parse per module: the import() calls to route, the exports the registry lists, and
+    // its `import.meta`, its own (`cellb:import-meta`, importMetaModule).
+    const analysis = analyzeModule(text, name, {
+      importMeta: `${IMPORT_META_OF}(${JSON.stringify(name)})`,
+    });
     exports.set(name, analysis?.exports ?? { names: [], stars: [] });
     const routed = analysis?.routed;
-    let prelude =
-      routed === undefined ? "" : `import { importFrom as ${IMPORT_FROM} } from "cellb:modules"; `;
+    let prelude = analysis?.routesImports
+      ? `import { importFrom as ${IMPORT_FROM} } from "cellb:modules"; `
+      : "";
     // The main module evaluates the registry, so it is there before any code runs.
     if (name === code.mainModule && !prelude) prelude = 'import "cellb:modules"; ';
-    modules[name] = prelude ? prefixModule(routed ?? text, prelude) : text;
+    modules[name] = prelude ? prefixModule(routed ?? text, prelude) : (routed ?? text);
   }
-  return { modules, registry: registrySource(Object.keys(texts), exports, code.mainModule) };
+  const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+  return {
+    modules,
+    registry: registrySource(Object.keys(texts), exports, code.mainModule, flags),
+  };
+}
+
+/** Serves `cellb:import-meta` (importMetaModule) to a build of `code`'s modules. */
+function importMetaPlugin(b: PluginBuild, code: WorkerCode): void {
+  b.onResolve({ filter: /^cellb:import-meta$/ }, () => ({
+    path: "import-meta",
+    namespace: "cells-import-meta",
+  }));
+  b.onLoad({ filter: /.*/, namespace: "cells-import-meta" }, () => ({
+    contents: importMetaModule(code),
+    loader: "js",
+    resolveDir: import.meta.dirname,
+  }));
+}
+
+/** The function each module of loaded code reads its `import.meta` from (importMetaModule). */
+const IMPORT_META_OF = "__cellbImportMetaOf";
+
+/**
+ * The module (`cellb:import-meta`, injected into the bundle of loaded code) that gives each module
+ * of `code` its own `import.meta`, as workerd does a loaded Worker's modules: workerd's for the
+ * code's own date and flags (import-meta.ts), at `file:///bundle/<module name>`, `main` for its
+ * main module alone; one object per module.
+ */
+function importMetaModule(code: WorkerCode): string {
+  const flags = compileCompatibilityFlags(code.compatibilityDate, code.compatibilityFlags);
+  const read = ["new_module_registry", "python_workers", "nodejs_compat_v2"].filter((f) =>
+    flags.has(f),
+  );
+  const q = JSON.stringify;
+  return [
+    `import { workerdImportMeta } from ${q(ownModule(import.meta.dirname, "import-meta"))};`,
+    `const flags = new Set(${q(read)});`,
+    "const metas = new Map();",
+    `export function ${IMPORT_META_OF}(name) {`,
+    "  let meta = metas.get(name);",
+    "  if (meta === undefined) {",
+    "    meta = {};",
+    `    workerdImportMeta(meta, flags, { url: new URL(name, "file:///bundle/").href, main: name === ${q(code.mainModule)} });`,
+    "    metas.set(name, meta);",
+    "  }",
+    "  return meta;",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -223,20 +367,20 @@ function registrySource(
   names: string[],
   exports: Map<string, ModuleExports>,
   main: string,
+  flags: ReadonlySet<string>,
 ): string {
   const q = JSON.stringify;
   return [
+    `import { workerdDynamicImport } from ${q(ownModule(import.meta.dirname, "dynamic-import"))};`,
     `const names = new Set(${q(names)});`,
-    `const resolve = ${RESOLVE_MODULE_NAME_SOURCE};`,
     `const table = { ${names.map((n) => `${q(n)}: () => import(${q(`memory:${n}`)})`).join(", ")} };`,
     // `import("cloudflare:workers")` with a computed specifier, as on workerd: the bundle's own
     // module (its classes, and the loaded code's `env` and `exports`), not the realm's import()
     'const runtime = { "cloudflare:workers": () => import("cloudflare:workers"), "cloudflare:workflows": () => import("cloudflare:workflows") };',
-    "export const importFrom = (spec, importer) => {",
-    "  const name = resolve(String(spec), importer, names);",
-    "  if (name !== undefined) return table[name]();",
-    "  return Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec);",
-    "};",
+    // An `import()` esbuild could not link (a computed specifier, a module's whole name) as
+    // workerd answers it, by the code's own flags: its modules, the built-ins, or workerd's error
+    // (statewalker/cellb.dev#557).
+    `export const importFrom = workerdDynamicImport(new Set(${q([...flags])}), { modules: names, load: (name) => table[name](), builtin: (spec) => (Object.hasOwn(runtime, spec) ? runtime[spec]() : import(spec)) });`,
     `globalThis.__cellbLoadedModules = { main: ${q(main)}, names, exportNames: ${q(exportNamesByModule(exports))}, load: (name) => table[name]() };`,
   ].join("\n");
 }
@@ -255,6 +399,11 @@ export async function bundleWorker(
         main: string;
         /** The `cellb:modules` registry the modules import (loadedModuleTexts). */
         registry?: string;
+        /**
+         * The loaded code, or an unbundled project's modules (node-unbundled.ts): its modules read
+         * their own `import.meta` (importMetaModule).
+         */
+        code?: WorkerCode;
       },
   logs?: LogSink,
   outbound?: typeof fetch,
@@ -352,10 +501,11 @@ export async function bundleWorker(
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
     // Its RequestInit read by the code's flags, as its Request reads one (`cache` refused without
-    // cache_option_enabled).
+    // cache_option_enabled); refused at its global scope.
     (g.__cellsOutbound as Record<string, unknown>)[outboundKey] = workersFetch(
       outbound ?? nodeWorkerFetch(opts.network),
       opts.requestPolicy,
+      opts.scope,
     );
     g.__cellsNetworks ??= {};
     (g.__cellsNetworks as Record<string, unknown>)[outboundKey] = nodeWorkerNetwork(opts.network);
@@ -427,7 +577,7 @@ export async function bundleWorker(
     ].join("\n"),
   );
   const memory = "modules" in entry ? entry.modules : undefined;
-  await build({
+  const options: BuildOptions = {
     entryPoints: [
       memory ? `memory:${(entry as { main: string }).main}` : (entry as { path: string }).path,
     ],
@@ -471,6 +621,7 @@ export async function bundleWorker(
       ...(processKey ? ["cellb:process-global"] : []),
       ...(logs ? ["cellb:console"] : []),
       "cellb:fetch",
+      ...("code" in entry && entry.code ? ["cellb:import-meta"] : []),
     ],
     plugins: [
       {
@@ -531,8 +682,30 @@ export async function bundleWorker(
               path: ownModule(join(import.meta.dirname, "../node-compat"), "module"),
               external: true,
             }));
-            b.onLoad({ filter: /.*/, namespace: "cells-module" }, () => ({
-              contents: MODULE_OVERLAY,
+            b.onResolve({ filter: /^cellb:workerd-require$/ }, () => ({
+              path: ownModule(import.meta.dirname, "workerd-require"),
+              external: true,
+            }));
+            b.onResolve({ filter: /^cellb:builtin-namespace$/ }, () => ({
+              path: ownModule(import.meta.dirname, "node-builtin-namespace"),
+              external: true,
+            }));
+            b.onResolve({ filter: /^cellb:module-self$/ }, () => ({
+              path: "module",
+              namespace: "cells-module",
+            }));
+            // A project's bundle or modules: workerd's createRequire() (statewalker/cellb.dev#558);
+            // loaded code keeps Node's.
+            const flags = opts.compatibilityFlags;
+            b.onLoad({ filter: /.*/, namespace: "cells-module" }, async () => ({
+              contents: flags
+                ? await workerdModuleOverlay(
+                    b,
+                    flags,
+                    outboundKey,
+                    memory ? Object.keys(memory) : undefined,
+                  )
+                : MODULE_OVERLAY,
               loader: "js",
             }));
             if (opts.bindAsyncLocalStorageSnapshot)
@@ -593,7 +766,7 @@ export async function bundleWorker(
             namespace: "cells-sockets",
           }));
           b.onLoad({ filter: /.*/, namespace: "cells-sockets" }, () => ({
-            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress });`,
+            contents: `import { connectWithin } from "cellb:sockets"; import { globalsFlags } from "cellb:globals-flags"; export const connect = connectWithin(globalThis.__cellsNetworks[${JSON.stringify(outboundKey)}], { udpIngress: globalsFlags.udpIngress }, globalThis.__cellsWorkerScopes?.[${JSON.stringify(scopeKey)}]);`,
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:sockets$/ }, () => ({
@@ -609,6 +782,11 @@ export async function bundleWorker(
             external: true,
           }));
           if (!memory) return;
+          const code = "code" in entry ? entry.code : undefined;
+          if (code) importMetaPlugin(b, code);
+          // The ES modules among them; the others are what workerd makes of CommonJS, text, data.
+          const esModules =
+            (code && commonJsRequireOf(code).esModules) ?? new Set(Object.keys(memory));
           b.onResolve({ filter: /^memory:/ }, (a) => ({
             path: a.path.slice(7),
             namespace: "memory",
@@ -622,7 +800,10 @@ export async function bundleWorker(
               : missingModule(a.path, a.importer);
           });
           b.onLoad({ filter: /.*/, namespace: "memory" }, (a) => ({
-            contents: memory[a.path],
+            // An unbundled project's modules, for its require() (publishedModule).
+            contents: opts.compatibilityFlags
+              ? publishedModule(memory[a.path], a.path, outboundKey, !esModules.has(a.path))
+              : memory[a.path],
             loader: "js",
           }));
           b.onResolve({ filter: /^cellb:modules$/ }, () => ({
@@ -634,6 +815,8 @@ export async function bundleWorker(
               (entry as { registry?: string }).registry ??
               "export const importFrom = (s) => import(s);",
             loader: "js",
+            // It imports dynamic-import.ts by its path.
+            resolveDir: import.meta.dirname,
           }));
           // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
           // modules, or else a module that throws when it is evaluated (missingModule).
@@ -650,10 +833,78 @@ export async function bundleWorker(
       },
       moduleRulesPlugin(opts.rules),
     ],
-  });
+  };
+  await build(options);
+  // A project's bundle: an `import()` esbuild left to run time gets what workerd serve's one
+  // module gets (statewalker/cellb.dev#557).
+  if (!memory && opts.compatibilityFlags) {
+    await routeBundleImports(options, out, outboundKey, opts.compatibilityFlags);
+    // Its node:module's require() finds the bundle itself (statewalker/cellb.dev#558).
+    const text = readFileSync(out, "utf8");
+    if (text.includes("__cellsBundleModules"))
+      writeFileSync(out, ownBundleModule(text, basename(out), outboundKey));
+  }
   // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
   // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
-  return (await inIoContext(undefined, () => import(/* @vite-ignore */ out))) as WorkerModule;
+  const module = (await inIoContext(
+    undefined,
+    () => import(/* @vite-ignore */ out),
+  )) as WorkerModule;
+  // The microtasks it queued run at its global scope too, before its scope is bound.
+  if (opts.scope) await afterMicrotasks();
+  return module;
+}
+
+/**
+ * Routes the `import()` calls esbuild left to run time (a computed specifier) in the bundle at
+ * `out` through workerd's resolution for its compiled `flags` (dynamic-import.ts): the bundle, as
+ * workerd serve's one module `index.js`, answers for itself; a built-in module workerd registers
+ * is the bundle's own instance of it (bundle-builtins.ts: the bundle built once more with them);
+ * anything else rejects with workerd's error. A bundle without such calls is left as it is.
+ */
+async function routeBundleImports(
+  options: BuildOptions,
+  out: string,
+  key: string,
+  flags: ReadonlySet<string>,
+): Promise<void> {
+  if (routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT) === undefined) return;
+  const g = globalThis as Record<string, unknown>;
+  const target = `(globalThis.__cellsBundleBuiltins ??= {})[${JSON.stringify(key)}]`;
+  await build({
+    ...options,
+    inject: [...(options.inject ?? []), BUNDLE_BUILTINS],
+    plugins: [
+      bundleBuiltinsPlugin(registeredBuiltinModules(flags), target),
+      ...(options.plugins ?? []),
+    ],
+  });
+  const routed = routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT);
+  if (routed === undefined) return;
+  g.__cellsBundleImports ??= {};
+  (g.__cellsBundleImports as Record<string, unknown>)[key] = (
+    load: (url: string) => Promise<unknown>,
+  ) => {
+    const resolve = workerdDynamicImport(flags, {
+      modules: ["index.js"],
+      load: () => load(pathToFileURL(out).href),
+      builtin: (spec) => {
+        const own = (
+          g.__cellsBundleBuiltins as Record<string, Record<string, () => Promise<unknown>>>
+        )?.[key]?.[spec];
+        return own ? own() : load(spec);
+      },
+    });
+    // `import(specifier, options)`: workerd's resolution reads the specifier alone.
+    return (specifier: unknown) => resolve(specifier);
+  };
+  writeFileSync(
+    out,
+    prefixModule(
+      routed,
+      `const ${BUNDLE_IMPORT} = globalThis.__cellsBundleImports[${JSON.stringify(key)}]((u) => import(u));\n`,
+    ),
+  );
 }
 
 /**
@@ -703,9 +954,13 @@ export const nodeModuleLoader: ModuleLoader = async (_id, loaded, logs) => {
   // Loaded code has its own compatibility date and flags (WorkerCode), not the loader's.
   const own = loadedCompat(code);
   const ws = webSocketFlagsOf(own);
-  const module = (await bundleWorker({ modules, main: code.mainModule, registry }, logs, outbound, {
+  const flags = compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags);
+  const entry = { modules, main: code.mainModule, registry, code };
+  const module = (await bundleWorker(entry, logs, outbound, {
     scope,
     network,
+    // Its own `Cloudflare`, not the realm's (statewalker/cellb.dev#559).
+    cloudflare: cloudflareGlobalOf(flags),
     nodeCompat: nodeCompatModules(own),
     bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(own),
     hideNodeGlobals: !nodeCompatGlobals(own),
@@ -765,7 +1020,7 @@ export async function loadNodeProject(
   const cloudflare = cloudflareGlobalOf(compatibilityFlags);
   setRealmCloudflare(cloudflare);
   const module = config.main
-    ? await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
+    ? await bundleWorker(projectEntry(dir, config), undefined, undefined, {
         compatibilityFlags,
         cloudflare,
         nodeCompat,
@@ -805,6 +1060,17 @@ export async function loadNodeProject(
   });
   scope.bind(project.runtime);
   return { ...project, config };
+}
+
+/**
+ * What bundleWorker builds of the project in `dir`: its `main`, bundled; or with `no_bundle`, its
+ * modules one by one, as workerd serve loads them (node-unbundled.ts, statewalker/cellb.dev#560).
+ */
+function projectEntry(dir: string, config: WranglerConfig): Parameters<typeof bundleWorker>[0] {
+  if (!config.no_bundle) return { path: resolve(dir, config.main as string) };
+  const code = unbundledWorkerCode(dir, config);
+  const { modules, registry } = loadedModuleTexts(code);
+  return { modules, main: code.mainModule, registry, code };
 }
 
 /**
@@ -881,8 +1147,8 @@ const ISOLATE_GLOBALS = [
  * methods, cache modes (a RequestInit's `cache` refused without `cache_option_enabled`),
  * `redirect: "error"` and bodies by them, as workerd's.
  */
-const isolateGlobalsModule = (policy: RedirectPolicy) =>
-  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal; ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
+const isolateGlobalsModule = (policy: RedirectPolicy, flags: readonly string[]) =>
+  `const g = globalThis.__cellsIsolateGlobals; const p = ${JSON.stringify(policy)}; export const Headers = g.Headers, Request = g.requestClassOf(p), Response = g.responseClassOf(p), fetch = g.fetchOf(p), AbortController = g.AbortController, AbortSignal = g.AbortSignal, Cloudflare = g.cloudflareOf(${JSON.stringify(flags)}); ${SELF_GLOBAL_SOURCE} ${ownGlobalsSource(["self"])}`;
 const ISOLATE_GLOBAL_DEFINES = {
   ...Object.fromEntries(
     ISOLATE_GLOBALS.flatMap((n) => [
@@ -918,7 +1184,12 @@ export function nodeIsolatedLoader(
       // Its own compatibility date and flags decide its globals: nodejs_compat_v2's, and how its
       // Request, Response and fetch() read their inits. They are part of what is prepared.
       const own = loadedCompat(code);
-      const compat = { nodeGlobals: nodeCompatGlobals(own), requestPolicy: requestPolicyOf(own) };
+      const compat = {
+        nodeGlobals: nodeCompatGlobals(own),
+        requestPolicy: requestPolicyOf(own),
+        // Its `Cloudflare` and its modules' `import.meta` (statewalker/cellb.dev#559).
+        flags: [...compileCompatibilityFlags(own.compatibility_date, own.compatibility_flags)],
+      };
       const key = preparedCacheKey(code.mainModule, {
         ...texts,
         "\0compat": JSON.stringify(compat),
@@ -940,7 +1211,7 @@ export function nodeIsolatedLoader(
           ...ISOLATE_GLOBAL_DEFINES,
           ...(compat.nodeGlobals ? {} : HIDDEN_NODE_GLOBALS),
         },
-        inject: ["cellb:isolate-globals"],
+        inject: ["cellb:isolate-globals", "cellb:import-meta"],
         plugins: [
           {
             name: "isolate-modules",
@@ -950,9 +1221,10 @@ export function nodeIsolatedLoader(
                 namespace: "isolate-globals",
               }));
               b.onLoad({ filter: /.*/, namespace: "isolate-globals" }, () => ({
-                contents: isolateGlobalsModule(compat.requestPolicy),
+                contents: isolateGlobalsModule(compat.requestPolicy, compat.flags),
                 loader: "js",
               }));
+              importMetaPlugin(b, code);
               // The loaded Worker is its thread's own: `env` and `exports` are the scope
               // serveIsolate keeps for it.
               b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
@@ -1000,6 +1272,8 @@ export function nodeIsolatedLoader(
               b.onLoad({ filter: /.*/, namespace: "cells-modules" }, () => ({
                 contents: registry,
                 loader: "js",
+                // It imports dynamic-import.ts by its path.
+                resolveDir: import.meta.dirname,
               }));
               // Anything else loaded code imports: a module's whole name (a URL, say), as workerd names
               // modules, or else a module that throws when it is evaluated (missingModule).

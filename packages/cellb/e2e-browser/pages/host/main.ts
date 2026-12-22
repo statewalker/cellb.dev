@@ -66,6 +66,7 @@ export async function startHost(
         nodeModules: nodeCompat
           ? (await import("../../../src/node-compat/browser-registry.js")).nodeRegistryEntries
           : undefined,
+        main: config.main,
       }),
     )
     .build();

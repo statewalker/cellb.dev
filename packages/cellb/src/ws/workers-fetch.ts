@@ -9,6 +9,7 @@
  */
 
 import { guardWorkerSignal } from "../core/dispatch-exceptions.js";
+import { type GlobalScopeState, refuseAtGlobalScope } from "../core/io-context.js";
 import { blobTypeAsWorkerd } from "./blob-type.js";
 import { handedOn, isWorkerStream, markWorkerStream, sentBody } from "./body-chunks.js";
 import { bodyCodingOf, decodedOnRead, encodedSourceOf, encodedStream } from "./body-codings.js";
@@ -2339,15 +2340,19 @@ type MarkedFetch = typeof fetch & { [HOST_NETWORK_FETCH]?: boolean; [WORKERS_FET
  * would be its "fetch failed"); on Node, one the Worker received is sent "manual" (`hostFetchInit`).
  * A URL's credentials are not sent but kept in the answer's `url` (as workerd's Request holds
  * them), and no `transfer-encoding` goes to the host (`unframed`). Wrapping twice changes nothing.
+ * While `scope`'s Worker runs at global scope, it rejects with workerd's error before it reads
+ * anything (`IoContext::current()` comes first in workerd's `fetchImpl`).
  */
 export function workersFetch(
   base: typeof globalThis.fetch,
   policy: RedirectPolicy = {},
+  scope?: GlobalScopeState,
 ): typeof globalThis.fetch {
   const Self = requestClassOf(policy);
   const network = (base as MarkedFetch)[HOST_NETWORK_FETCH] === true;
   const nested = (base as MarkedFetch)[WORKERS_FETCH] === true;
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    refuseAtGlobalScope(scope);
     const from = input instanceof HostRequest ? input : undefined;
     const checked = hostRequestInit(init, policy);
     const { mode, cache } = requestTraits(input, init, checked);

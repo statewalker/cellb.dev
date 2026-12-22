@@ -1,0 +1,8 @@
+{
+  // What workerd refuses while a Worker's module is evaluated, at global scope
+  // (statewalker/cellb.dev#569): I/O, and generating random values.
+  "name": "modules-global-scope-io",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "kv_namespaces": [{ "binding": "KV", "id": "modules-global-scope-io-ns" }]
+}

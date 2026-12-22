@@ -19,7 +19,7 @@
 export const BUNDLE_MODULE = { url: "file:///bundle/index.js", main: true } as const;
 
 /** The bare names workerd's Node.js compatibility maps to `node:<name>` (jsg/util.c++). */
-const NODEJS_BUILTINS = new Set(
+export const NODEJS_BUILTINS: ReadonlySet<string> = new Set(
   (
     "_http_agent _http_client _http_common _http_incoming _http_outgoing _http_server " +
     "_stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap " +
@@ -103,6 +103,22 @@ export function workerdImportMeta(
     define("dirname", slash > 0 ? pathname.slice(0, slash) : pathname.slice(0, 1));
   }
   define("resolve", resolverOf(module.url, flags.has("nodejs_compat_v2")));
+}
+
+/**
+ * What makes the `import.meta` of module `name` of a Worker Loader's code workerd's, as each
+ * loaded module has its own (statewalker/cellb.dev#559): at `file:///bundle/<name>`, `main` for
+ * the code's main module alone, by the code's own compiled flags.
+ */
+export function loadedImportMetaShaper(
+  flags: ReadonlySet<string>,
+  mainModule: string,
+): (meta: object, name: string) => void {
+  return (meta, name) =>
+    workerdImportMeta(meta, flags, {
+      url: new URL(name, "file:///bundle/").href,
+      main: name === mainModule,
+    });
 }
 
 /**

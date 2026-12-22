@@ -6,7 +6,10 @@ type Listener = (message: unknown, name: string | symbol) => void;
 
 export class Channel {
   readonly #listeners = new Set<Listener>();
-  constructor(readonly name: string | symbol) {}
+  readonly name: string | symbol;
+  constructor(name: string | symbol) {
+    this.name = name;
+  }
   get hasSubscribers(): boolean {
     return this.#listeners.size > 0;
   }

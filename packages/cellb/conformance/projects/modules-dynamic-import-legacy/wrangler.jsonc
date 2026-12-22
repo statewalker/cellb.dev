@@ -1,0 +1,8 @@
+{
+  // Before the new module registry (2026-11-17): a computed `import()` of anything but the one
+  // module workerd serve makes of the project, or a built-in, rejects with
+  // `No such module "<path>".` (statewalker/cellb.dev#557).
+  "name": "modules-dynamic-import-legacy",
+  "main": "index.js",
+  "compatibility_date": "2026-11-16"
+}

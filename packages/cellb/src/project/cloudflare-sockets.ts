@@ -4,6 +4,7 @@
  * and private addresses, core/network.ts) gives the socket workerd gives, whose `opened` and
  * `closed` reject with workerd's error; to any other address `connect()` throws.
  */
+import { type GlobalScopeState, refuseAtGlobalScope } from "../core/io-context.js";
 import {
   CONNECT_REFUSED,
   knownAddresses,
@@ -162,12 +163,18 @@ function refusedSocket(flags: SocketFlags, address: Address): RefusedSocket {
   );
 }
 
-/** `connect()` of Worker code whose internet service is `network`, of a project with `flags`. */
+/**
+ * `connect()` of Worker code whose internet service is `network`, of a project with `flags`:
+ * while `scope`'s Worker runs at global scope, it throws workerd's error before it reads its
+ * arguments (`IoContext::current()` comes first in workerd's `connectImpl`).
+ */
 export function connectWithin(
   network: WorkerNetwork,
   flags: SocketFlags = NEW_PROJECT_SOCKET_FLAGS,
+  scope?: GlobalScopeState,
 ) {
   return function connect(address: Address, _options?: unknown): RefusedSocket {
+    refuseAtGlobalScope(scope);
     const host = hostnameOf(address);
     const known = host === undefined ? undefined : knownAddresses(host);
     if (known && !known.some((a) => network.filter.allows(a))) return refusedSocket(flags, address);
@@ -179,11 +186,16 @@ const defaultNetwork = workerNetwork();
 
 /**
  * `connect()` of this realm's Worker code: the network and socket flags its host set, else public
- * addresses only and a new project's flags.
+ * addresses only and a new project's flags; refused while the realm's Worker
+ * (`globalThis.__cellsProjectScope`, worker-scope.ts) runs at global scope.
  */
 export function connect(address: Address, options?: unknown): RefusedSocket {
-  const realm = globalThis as Record<symbol, unknown>;
+  const realm = globalThis as Record<symbol, unknown> & { __cellsProjectScope?: GlobalScopeState };
   const network = realm[REALM_NETWORK] as WorkerNetwork | undefined;
   const flags = realm[REALM_SOCKET_FLAGS] as SocketFlags | undefined;
-  return connectWithin(network ?? defaultNetwork, flags)(address, options);
+  return connectWithin(
+    network ?? defaultNetwork,
+    flags,
+    realm.__cellsProjectScope,
+  )(address, options);
 }
