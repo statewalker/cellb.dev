@@ -20,15 +20,19 @@ export const hasBundle = () => existsSync(join(BUNDLE, "index.js"));
 
 /** The secrets CamelRun needs. Random: what a server stored opens again only with the same ones. */
 export async function newSecrets(): Promise<Record<string, string>> {
-  const { privateKey } = (await webcrypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true,
-    ["sign", "verify"],
-  )) as CryptoKeyPair;
+  // CamelRun signs its tools' identity with it: Ed25519, with a `kid` it publishes.
+  const { privateKey } = (await webcrypto.subtle.generateKey("Ed25519", true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const signingKey = {
+    ...(await webcrypto.subtle.exportKey("jwk", privateKey)),
+    kid: randomBytes(8).toString("hex"),
+  };
   return {
     ADMIN_SECRET: randomBytes(24).toString("base64url"),
     VAULT_SECRET: randomBytes(32).toString("base64url"),
-    TOOL_IDENTITY_PRIVATE_JWK: JSON.stringify(await webcrypto.subtle.exportKey("jwk", privateKey)),
+    TOOL_IDENTITY_PRIVATE_JWK: JSON.stringify(signingKey),
   };
 }
 
