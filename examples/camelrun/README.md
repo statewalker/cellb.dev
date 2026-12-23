@@ -15,7 +15,7 @@ cd camelrun
 pnpm run checkout           # CamelRun into .camelrun, at the checked revision, and its build
 pnpm start                  # CamelRun on http://localhost:8788
 pnpm test                   # the checks in Node
-pnpm test:browser           # the same checks in Chromium (needs CellB after 0.30.0, see below)
+pnpm test:browser           # the same checks in Chromium
 ```
 
 `pnpm start` prints where its admin key is. Create a tenant with it, then use the tenant's key:
@@ -56,10 +56,6 @@ anything else. For a real model, give the tenant a provider key
 engine. In Node it also works through CamelRun's own daemon, `camelfsd`
 (`CAMELFS_BACKEND=http`), which runs the commands on the host without isolation; this example does
 not start it. Not checked either: a hosted model, voice, channels and the browser tools.
-
-**Chromium needs CellB after 0.30.0.** CamelRun encrypts with `additionalData: undefined`, which
-Chromium's WebCrypto refuses and workerd accepts; CellB makes them agree since
-statewalker/cellb.dev#655. Until that release, run the `examples` workflow with `cellb: packed`.
 
 ## How it loads
 

@@ -16,6 +16,7 @@ export default defineConfig({
       "@statewalker/cellb > util",
       "@statewalker/cellb > assert",
       "@statewalker/cellb > path-browserify",
+      "@statewalker/cellb > readable-stream",
     ],
     entries: ["index.html", "app-worker.ts"],
   },

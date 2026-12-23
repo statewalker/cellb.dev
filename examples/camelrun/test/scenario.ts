@@ -13,13 +13,6 @@ type WorkersSocket = WebSocket & { accept(): void };
 const ORIGIN = "http://camelrun.local";
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/**
- * What cellb does not run of CamelRun's configuration, but for `enhanced_error_serialization`:
- * cellb 0.30.0 reports that flag, and later versions run it.
- */
-export const notRun = (unsupported: string[]) =>
-  unsupported.filter((entry) => !entry.includes("enhanced_error_serialization"));
-
 /** A tool that runs on the caller's side, as `defineTool` of CamelRun's SDK declares it. */
 export const CALLER_TOOL = {
   name: "caller_name",

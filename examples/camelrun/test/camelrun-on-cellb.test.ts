@@ -7,11 +7,11 @@ import { lastUserText, startFakeOpenAi } from "@statewalker/fake-openai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hasBundle, newSecrets, writeProject } from "../src/project.ts";
 import { serveNode } from "../src/serve-node.ts";
-import { CALLER_TOOL, Camel, notRun, scenario, serveCallerTool } from "./scenario.ts";
+import { CALLER_TOOL, Camel, scenario, serveCallerTool } from "./scenario.ts";
 
-// The model endpoint is on 127.0.0.1, which cellb after 0.30.0 refuses Worker code, as workerd serve
-// does, unless the host opens it (typed loosely while the examples use 0.30.0).
-const PRIVATE_NETWORK = { network: { allow: ["public", "private"] } } as object;
+// The model endpoint is on 127.0.0.1, which cellb refuses Worker code, as workerd serve does, unless
+// the host opens it.
+const PRIVATE_NETWORK = { network: { allow: ["public", "private"] } };
 
 let work: string;
 beforeEach(() => {
@@ -30,7 +30,7 @@ describe.skipIf(!hasBundle())("CamelRun on cellb in Node", () => {
     });
     let project = await load();
     try {
-      expect(notRun(project.unsupported)).toEqual([]);
+      expect(project.unsupported).toEqual([]);
       const camel = await Camel.signUp(project, secrets.ADMIN_SECRET, "node");
       const answers = await scenario(camel);
       expect(answers.echo).toContain("hello cellb");

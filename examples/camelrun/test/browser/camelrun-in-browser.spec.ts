@@ -6,11 +6,11 @@ test("CamelRun on cellb in Chromium", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
   await expect(page.locator("body[data-ready=true]")).toBeAttached();
-  const { notRun, answers, history } = await page.evaluate(
+  const { unsupported, answers, history } = await page.evaluate(
     (data) => (window as any).__camel({ data }),
     `camelrun-${Date.now()}`,
   );
-  expect(notRun).toEqual([]);
+  expect(unsupported).toEqual([]);
   expect(answers.echo).toContain("hello cellb");
   expect(answers.events).toBe(true);
   expect(answers.code).toContain("42");
