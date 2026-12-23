@@ -1,6 +1,7 @@
 // An app whose code changes (statewalker/cellb.dev#646): a facet of a loaded class keeps its data,
 // and its own facet's, when its class comes from another loaded Worker, or has another name, as
-// on workerd. `/<version>/<class>/<facet>` starts that code on that facet and counts in both.
+// on workerd. `/<version>/<class>/<facet>` starts that code on that facet and counts in both;
+// `/reset` resets the object that starts them.
 import { DurableObject } from "cloudflare:workers";
 
 const code = (version, cls) => `
@@ -24,6 +25,7 @@ export class ${cls} extends DurableObject {
 export class Supervisor extends DurableObject {
   async fetch(request) {
     const [, version, cls, name] = new URL(request.url).pathname.split("/");
+    if (version === "reset") this.ctx.abort("reset");
     const loaded = this.env.LOADER.get(`${version}-${cls}`, () => ({
       compatibilityDate: "2026-01-01",
       compatibilityFlags: ["enable_ctx_exports"],
@@ -36,7 +38,11 @@ export class Supervisor extends DurableObject {
 }
 
 export default {
-  fetch(request, env) {
-    return env.SUPERVISOR.getByName("s").fetch(request);
+  async fetch(request, env) {
+    try {
+      return await env.SUPERVISOR.getByName("s").fetch(request);
+    } catch (e) {
+      return new Response(String(e?.message ?? e));
+    }
   },
 };

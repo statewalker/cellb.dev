@@ -27,5 +27,17 @@
     holder.terminate();
     return { waited: second.waited, read: await read };
   };
+  // A worker ends in the middle of a write to the former pool; the next one adopts from it.
+  window.__tornPool = async (job) => {
+    const run = (m) =>
+      new Promise((resolve) => {
+        const w = new Worker(new URL("./pools-worker.ts", import.meta.url), { type: "module" });
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => (w.terminate(), resolve(e.data));
+        w.postMessage(m, [port2]);
+      });
+    const torn = await run({ ...job, torn: true });
+    return torn.error ? torn : await run({ ...job, mend: true });
+  };
   document.body.dataset.ready = "true";
 </script>

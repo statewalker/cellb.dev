@@ -246,6 +246,24 @@ test("a facet of loaded code keeps its data when its code changes", async ({ pag
   }
 });
 
+// The isolate an object's facet ran in keeps no hold of its pool once the object is reset.
+test("a facet of loaded code keeps its data when its object resets and its code changes", async ({
+  page,
+}) => {
+  const url = await build(page, "isolate-facet-code", "e2e-browser/projects/isolate-facet-code");
+  const r = await load(page, url, [
+    ["/v1/App/a", "/reset", "/v2/App/a", "/reset", "/v2/App/a", "/v1/App/a"],
+  ]);
+  expect(r.out[0].map((x) => x.body)).toEqual([
+    JSON.stringify({ version: "v1", n: 1, inner: 1 }),
+    "reset",
+    JSON.stringify({ version: "v2", n: 2, inner: 2 }),
+    "reset",
+    JSON.stringify({ version: "v2", n: 3, inner: 3 }),
+    JSON.stringify({ version: "v1", n: 4, inner: 4 }),
+  ]);
+});
+
 test("an import() in code a loaded Worker builds with Function resolves against its modules", async ({
   page,
 }) => {

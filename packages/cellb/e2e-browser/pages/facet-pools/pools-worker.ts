@@ -39,11 +39,15 @@ async function using<T>(store: OpenCellSql, cell: string, f: (db: SyncSqlDriver)
 
 scope.addEventListener("message", async (e) => {
   const reply = (v: unknown) => (e.ports[0] as MessagePort).postMessage(v);
-  const { format, prefix, hold, after } = e.data as {
+  const { format, prefix, hold, after, torn, mend } = e.data as {
     format: "workerd" | "celld";
     prefix: string;
     hold?: boolean;
     after?: boolean;
+    /** Leaves a write to the former pool unfinished: the page then ends this worker. */
+    torn?: boolean;
+    /** Opens the facet whose former pool was left so. */
+    mend?: boolean;
   };
   try {
     const sqlite3 = (await sqlite3InitModule()) as never;
@@ -65,7 +69,38 @@ scope.addEventListener("message", async (e) => {
       e.ports[1].postMessage(await opening);
       return;
     }
+    if (mend) {
+      const store = facetPoolsOpener({
+        prefix,
+        hostKey: (k) => HOST[k],
+        openPool: (name, o) => sahpoolOpener(sqlite3, { name, ...o }),
+        temporary: wasmMemoryOpener(sqlite3),
+        former: async () => formerName,
+      });
+      const [check, rows] = await using(store, `App/${ID.a}`, (db) => [
+        db.exec("PRAGMA integrity_check", []).rows.map((r) => r[0]),
+        db.exec("SELECT count(*), min(length(v)) FROM t", []).rows[0],
+      ]);
+      reply({ check, rows });
+      return;
+    }
     const former = await sahpoolOpener(sqlite3, { name: formerName });
+    if (torn) {
+      if (format === "workerd") former.namespace?.("App", "worker-App");
+      await former.room?.(`App/${ID.a}`);
+      const db = former(`App/${ID.a}`);
+      db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, v)", []);
+      db.exec("CREATE INDEX i ON t(v)", []);
+      const rows = "WITH n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)";
+      db.exec(`INSERT INTO t ${rows} SELECT i, hex(randomblob(500)) FROM n`, []);
+      // A small cache: the open transaction spills into the database, its journal on disk.
+      db.exec("PRAGMA cache_size = 5", []);
+      db.exec("BEGIN", []);
+      db.exec("UPDATE t SET v = 'half'", []);
+      const names = former.exportFiles?.() ?? [];
+      reply({ torn: names.length });
+      return;
+    }
     if (format === "workerd") former.namespace?.("App", "worker-App");
     for (const id of [ID.a, ID.b])
       for (const cell of cells(id)) await using(former, cell, (db) => write(db, `old ${cell}`));

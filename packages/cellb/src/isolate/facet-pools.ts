@@ -94,15 +94,31 @@ export function facetPoolsOpener(opts: FacetPoolsOptions): OpenCellSql {
         const file = path.split("/").at(-1) ?? "";
         return path.includes("/") && file.startsWith(`${id}.`) ? file.slice(id.length) : undefined;
       };
+      // CellB's flat names: `<Class>_<id>.sqlite`, `<Class>_<id>_facets_<segment>….sqlite`.
+      const keyOf = (path: string) => {
+        const key = legacyCellKey(path, storage);
+        return key && topOf(key) === top ? key : undefined;
+      };
+      // A worker killed in a write left a half-written database and the journal that undoes it.
+      // The copy takes no journal, so SQLite rolls it back first, as at any open.
+      const databases: string[] = [];
+      from.exportFiles?.((path) => {
+        if (path.endsWith(".sqlite") && (suffix(path) ?? keyOf(path)) !== undefined)
+          databases.push(path);
+        return false;
+      });
+      for (const path of databases) {
+        const db = from.openPath(path);
+        try {
+          db.exec("SELECT count(*) FROM sqlite_master", []);
+        } finally {
+          db.close();
+        }
+      }
       let files = (from.exportFiles?.((path) => suffix(path) !== undefined) ?? []).map(
         ([path, bytes]): [string, Uint8Array] => [`${FACET}/${digest}${suffix(path)}`, bytes],
       );
       if (!files.some(([path]) => path === root)) {
-        // CellB's flat names: `<Class>_<id>.sqlite`, `<Class>_<id>_facets_<segment>….sqlite`.
-        const keyOf = (path: string) => {
-          const key = legacyCellKey(path, storage);
-          return key && topOf(key) === top ? key : undefined;
-        };
         const keyed = (from.exportFiles?.((path) => keyOf(path) !== undefined) ?? [])
           .map(([path, bytes]) => ({ key: keyOf(path) as string, bytes }))
           .sort((a, b) => a.key.length - b.key.length);

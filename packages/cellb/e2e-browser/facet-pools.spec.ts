@@ -34,3 +34,17 @@ test("a facet waits for the pool a worker that ended still holds, and keeps its 
   });
   expect(r).toEqual({ waited: true, read: [`old App/${"a".repeat(64)}`, "new"] });
 });
+
+// The former pool may hold a write its worker never finished, and the journal that undoes it.
+for (const format of ["workerd", "celld"] as const)
+  test(`a facet takes over a database whose last write was cut off, in ${format}'s layout`, async ({
+    page,
+  }) => {
+    await page.goto("/facet-pools/");
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    const r = await page.evaluate((a) => (window as any).__tornPool(a), {
+      format,
+      prefix: `torn-${format}-${Date.now().toString(36)}`,
+    });
+    expect(r).toEqual({ check: ["ok"], rows: [400, 1000] });
+  });

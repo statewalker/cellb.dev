@@ -232,6 +232,11 @@ export class ObjectHost {
      */
     /** Owner epoch when no lease is taken (facets inherit their root's). */
     epoch?: number;
+    /**
+     * Settles once the isolates of the object's previous host (it was reset) let its facets'
+     * databases go: this one's facets start after it.
+     */
+    facetsReady?: Promise<unknown>;
     /** A facet: on open its rows move to this run's scope, as celld does. */
     facet?: boolean;
     acquire?: Lease["tryAcquire"];
@@ -391,6 +396,8 @@ export class ObjectHost {
         epoch: () => this.#epoch,
         removeStored: removesFacets ? (cellKey) => opts.openSql.deleteFacet?.(cellKey) : undefined,
         forget: (h) => this.#facets.delete(h),
+        isolated: this.#isolated,
+        closed: () => this.#closed,
       },
       (name, cls, env, id, props, cellKey) => {
         const facet = new ObjectHost({
@@ -708,6 +715,11 @@ export class ObjectHost {
     this.#closed = true;
     for (const facet of this.#facets) void facet.close();
     this.#facets.clear();
+    // The facets in isolates end with it too, as on workerd: a store may let one worker alone
+    // hold a facet's database (an OPFS pool), and its next class may run in another isolate.
+    const isolated = [...this.#isolated];
+    this.#isolated.clear();
+    this.facetsGone = Promise.all(isolated.map((t) => t.letGo().catch(() => {})));
     if (!this.#dbClosed) this.#db.close();
     // Events still queued fail (each checks #closed first); nothing more runs here.
     for (const queued of this.#queue.splice(0)) queued();
@@ -720,6 +732,10 @@ export class ObjectHost {
   #release: (() => Promise<void>) | undefined;
   /** The hosts of this cell's facets: their databases close with the root's. */
   readonly #facets = new Set<ObjectHost>();
+  /** Its facets that run in isolates, which let their databases go when it closes. */
+  readonly #isolated = new Set<IsolatedFacetTarget>();
+  /** Once closed: settles when those isolates let the databases go. */
+  facetsGone: Promise<unknown> = Promise.resolve();
 
   /**
    * Brings the local database to the storage's state: restores the image, then replays the log.
@@ -1169,6 +1185,12 @@ function createFacets(
     removeStored?: (cellKey: string) => (() => void) | undefined;
     /** A facet's host closed for good: no longer closed with its root. */
     forget?: (h: ObjectHost) => void;
+    /** The facets that hold a database in an isolate, for the object's host to end them. */
+    isolated: Set<IsolatedFacetTarget>;
+    /** The object's host is closed: none of its facets starts or is called. */
+    closed: () => boolean;
+    /** ObjectHost's option. */
+    facetsReady?: Promise<unknown>;
     /** Runs the facets started from classes of another realm (ObjectHost's option). */
     facetsElsewhere?: HostedFacets;
     /** The compatibility flags a facet stub's `fetch` follows redirects under. */
@@ -1364,10 +1386,15 @@ function createFacets(
       hosted: beneath.hosted,
     });
     const ready = async () => attached;
+    // A call after its host closed would start the facet in the isolate again.
+    const open = async () => {
+      await attached;
+      if (parent.closed()) throw new ObjectClosedError(cellKey);
+    };
     const end = iso.end;
     return {
-      call: async (method, args) => (await ready(), iso.call(cellKey, method, args)),
-      fetch: async (req) => (await ready(), iso.fetch(cellKey, req)),
+      call: async (method, args) => (await open(), iso.call(cellKey, method, args)),
+      fetch: async (req) => (await open(), iso.fetch(cellKey, req)),
       // A fresh instance in the isolate: the facets it started here close (they start again on
       // their next use, over their databases), so two hosts never hold one database.
       restart: async () => {
@@ -1423,6 +1450,7 @@ function createFacets(
     const prev = isolates.get(name);
     if (prev && prev.iso !== next) {
       isolates.delete(name);
+      parent.isolated.delete(prev.target);
       await prev.target.letGo();
     }
     // It ran in another realm, and runs in this one now (or in an isolate): that realm closes its
@@ -1437,6 +1465,7 @@ function createFacets(
     if (!p) {
       if (!start) return Promise.reject(new Error(`Facet "${name}" is not running`));
       p = (async () => {
+        await parent.facetsReady;
         await settling.get(name);
         const info = (await start()) as { class: unknown; id?: unknown };
         let cls: DurableObjectClass;
@@ -1452,6 +1481,8 @@ function createFacets(
             await release(name, r.isolated);
             // the same isolated class as before its abort: a fresh instance in that isolate
             if (prev?.iso === r.isolated) await prev.target.restart();
+            if (parent.closed()) throw new ObjectClosedError(cellKey);
+            if (prev) parent.isolated.delete(prev.target);
             const target = isolated(
               r.isolated,
               cellKey,
@@ -1460,6 +1491,7 @@ function createFacets(
               r.props,
             );
             isolates.set(name, { iso: r.isolated, cellKey, target });
+            parent.isolated.add(target);
             return remember(name, target);
           }
           if ("remote" in r) {
@@ -1589,6 +1621,7 @@ function createFacets(
         n: (generation.get(name)?.n ?? 0) + 1,
         reason: new Error(`Facet "${name}" was deleted`),
       });
+      await parent.facetsReady;
       await settling.get(name);
       // The running facet, else (aborted since, or its next start failed) the one that still
       // holds its database: its host in this realm, its isolated class, or another realm.
@@ -1599,6 +1632,8 @@ function createFacets(
       if (remove) {
         if (running.get(name) === p) running.delete(name);
         hosts.delete(name);
+        const ended = isolates.get(name);
+        if (ended) parent.isolated.delete(ended.target);
         isolates.delete(name);
         last.delete(name);
         await target?.end?.();
