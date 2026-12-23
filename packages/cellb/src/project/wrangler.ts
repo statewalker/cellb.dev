@@ -58,6 +58,7 @@ import {
   registerProjectEntrypoints,
   type ServiceResolver,
   serviceBinding,
+  storedStubOrigins,
 } from "./service-bindings.js";
 import type { SharedServices } from "./shared-services.js";
 
@@ -315,6 +316,11 @@ export interface ProjectHost
    * #192), asked per call; without it such bindings are reported.
    */
   services?: ServiceResolver;
+  /**
+   * The name other projects reach this one by (a fragment's id): their Durable Objects store its
+   * stubs under it (#651). Default: the configuration's `name`.
+   */
+  serviceName?: string;
   /**
    * Worker code's global `fetch` (the internet service, core/network.ts), built by the host:
    * loaded Workers whose `globalOutbound` is not set reach the internet through it, as a Worker
@@ -847,6 +853,7 @@ export function createProjectRuntime(
     worker,
     // ctx.exports: the Worker's own exports, not the classes of the services added to `worker`.
     exportedModule: module,
+    storedStubOrigins: storedStubOrigins(host.serviceName ?? config.name, host.services, redirects),
     workflowExports,
     redirects,
     durableObjects,

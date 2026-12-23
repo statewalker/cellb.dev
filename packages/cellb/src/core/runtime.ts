@@ -42,6 +42,7 @@ import {
   type DurableObjectClass,
   defaultHandler,
   type HostedFacets,
+  registerClassWorker,
 } from "./handles.js";
 import { DurableObjectId, namespaceKey } from "./id.js";
 import { inIoContext, newIoContext } from "./io-context.js";
@@ -53,7 +54,7 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
-import { storedExports } from "./persistent-stub.js";
+import { type StoredStubOrigins, storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { chooseStorageFormat, type StorageFormat } from "./storage-format.js";
 import {
@@ -111,6 +112,11 @@ export interface CellRuntimeOptions {
    * workerd serve runs as services of their own): the Worker's own module. Default `worker`.
    */
   exportedModule?: WorkerModule;
+  /**
+   * The other Workers whose stubs this one can store, and the name they reach it by. Without it,
+   * only stubs of its own exports can be stored.
+   */
+  storedStubOrigins?: StoredStubOrigins;
   /**
    * `ctx.exports.<Class>` of each `WorkflowEntrypoint` class a Workflow is declared of, by class
    * name: a binding of that Workflow, as workerd gives it (no other Workflow class is there).
@@ -486,15 +492,32 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   const classOfStorage = new Map<string, string>();
   const classOf = (storage: string) => classOfStorage.get(storage) ?? storage;
   const storageCodec =
-    opts.codec ?? v8CodecWith(storedExports(exportsObj, classOf), enhancedErrors);
+    opts.codec ??
+    v8CodecWith(storedExports(exportsObj, classOf, opts.storedStubOrigins), enhancedErrors);
   // A namespace of another Worker's mode (a bundled service) writes its values in that mode.
   let otherCodec: typeof storageCodec | undefined;
   const codecFor = (enhanced: boolean) => {
     if (enhanced === enhancedErrors || opts.codec) return storageCodec;
-    otherCodec ??= v8CodecWith(storedExports(exportsObj, classOf), enhanced);
+    otherCodec ??= v8CodecWith(
+      storedExports(exportsObj, classOf, opts.storedStubOrigins),
+      enhanced,
+    );
     return otherCodec;
   };
   const clock = opts.clock ?? systemClock;
+  registerClassWorker({
+    exports: exportsObj,
+    classOf,
+    codec: storageCodec,
+    asyncRoot: eventsRoot,
+    bindsAsyncLocalStorage,
+    enhancedErrors,
+    redirects: opts.redirects,
+    requestSignal: opts.requestSignal,
+    sqlExtensions: opts.sqlExtensions,
+    deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+    sqlExperimental: opts.sqlExperimental,
+  });
   // Hosts by class name: the alarm scheduler wakes objects that nobody is calling.
   const hostsByClass = new Map<string, (id: DurableObjectId) => ObjectHost>();
   // workerd's layout (a store that places namespaces): each namespace keeps its alarms in its

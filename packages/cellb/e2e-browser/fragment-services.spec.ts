@@ -87,18 +87,20 @@ for (const sameShard of [true, false])
     expect(JSON.parse(failed.body)).toEqual({
       error: { name: "RangeError", message: "gamma refused" },
     });
-    const refused = JSON.parse((await get(page, `${delta}/function`)).body);
-    expect(refused.error.name).toBe("DataCloneError");
-    expect(refused.error.message).toContain(
-      `services[API] → "${gamma}" Api.echo(): the arguments[0] is a function`,
-    );
+    // Live objects cross, and a stub of gamma's is kept in delta's storage (#651).
+    expect(await get(page, `${delta}/function`)).toEqual({ status: 200, body: "2" });
+    expect(await get(page, `${delta}/keep`)).toEqual({ status: 200, body: "kept" });
+    expect(await get(page, `${delta}/kept`)).toEqual({ status: 200, body: "gamma kept" });
 
     // gamma removed: the binding fails at once with the defined error.
     await page.evaluate((id) => (window as any).__removeFragment(id), gamma);
     const gone = JSON.parse((await get(page, `${delta}/hello`)).body);
     expect(gone.error.name).toBe("ServiceUnavailableError");
     expect(gone.error.message).toContain(`services[API] → "${gamma}" Api.hello()`);
-    // Back again: the same binding reaches it, its data kept.
+    const kept = JSON.parse((await get(page, `${delta}/kept`)).body);
+    expect(kept.error.name).toBe("ServiceUnavailableError");
+    // Back again: the same binding reaches it, its data kept, and so does the stored stub.
     await add(page, gamma, await fragment("gamma"));
+    expect(await get(page, `${delta}/kept`)).toEqual({ status: 200, body: "gamma kept" });
     expect(await get(page, `${delta}/count`)).toEqual({ status: 200, body: "3" });
   });

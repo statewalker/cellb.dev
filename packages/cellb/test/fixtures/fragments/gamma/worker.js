@@ -9,7 +9,14 @@ export class Fragment extends DurableObject {
   }
 }
 
-// The contract other fragments call: cloneable values and streams.
+// An entrypoint others get a stub of (statewalker/cellb.dev#651).
+export class Account extends WorkerEntrypoint {
+  who() {
+    return `${this.env.LABEL} ${this.ctx.props.id}`;
+  }
+}
+
+// The contract other fragments call.
 export class Api extends WorkerEntrypoint {
   hello(name) {
     return `hello ${name} from ${this.env.LABEL}, props ${JSON.stringify(this.ctx.props)}`;
@@ -32,6 +39,9 @@ export class Api extends WorkerEntrypoint {
   }
   giveFunction() {
     return { f: () => 1 };
+  }
+  account(id) {
+    return this.ctx.exports.Account({ props: { id } });
   }
 }
 

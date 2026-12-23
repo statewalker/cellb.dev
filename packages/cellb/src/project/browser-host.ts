@@ -262,6 +262,11 @@ export interface BrowserProjectOptions {
    */
   services?: ServiceResolver;
   /**
+   * The name other projects reach this one by (a fragment's id): their Durable Objects store its
+   * stubs under it (#651). Default: the configuration's `name`.
+   */
+  serviceName?: string;
+  /**
    * On an `ltx` bucket shared by several runtimes (the shards of one project): a name that keeps
    * this runtime's own databases (`__cellb/alarms`, `__cellb/cron`) apart from the other
    * runtimes', which would otherwise wait on one another's cell locks
@@ -844,6 +849,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
     ...(cacheService && { sharedServices: { cache: cacheService } }),
     route: opts.route,
     services: opts.services,
+    serviceName: opts.serviceName,
     ai: opts.ai,
     browser: opts.browser,
     containers: opts.containers,

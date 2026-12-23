@@ -55,7 +55,7 @@ import {
 const FRAGMENT_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 export interface FragmentHostOptions
-  extends Omit<NodeLoadProjectOptions, "data" | "bucket" | "services"> {
+  extends Omit<NodeLoadProjectOptions, "data" | "bucket" | "services" | "serviceName"> {
   /**
    * Where the fragments keep their data: each one under `<data>/fragments/<id>/`. Default:
    * memory, each project its own.
@@ -245,6 +245,7 @@ export function createFragmentHost(options: FragmentHostOptions = {}): FragmentH
       // Its text vars in a process.env of its own, apart from the other projects' (#242).
       processEnv: "own",
       services: servicesOf(id),
+      serviceName: id,
       ...(data !== undefined ? { data: join(data, "fragments", id) } : {}),
     });
     if (pending.cancelled) {
