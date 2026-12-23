@@ -8,7 +8,7 @@ the real `workerd serve` records it (the `workerd` devDependency, from the proje
 `test/p73-workerd-serve-conformance.test.ts`), and whose recording judges CellB in Node and in
 Chromium (P09 and `e2e-browser/celld-projects.spec.ts`).
 
-**195 of 205** scenarios `workerd serve` records get the same answers from CellB.
+**196 of 206** scenarios `workerd serve` records get the same answers from CellB.
 28 more cannot be recorded by `workerd serve` (it refuses a field of their
 `wrangler.jsonc`, such as `worker_loaders` or `services`, which only workerd's `config.capnp` has).
 Of those, 27 are recorded by the same workerd through Miniflare (`golden-workerd/`,
@@ -37,7 +37,7 @@ Of those, 27 are recorded by the same workerd through Miniflare (`golden-workerd
 | Compatibility flags | 19 | 19 | 19 | 0 | 0 |
 | Vectorize-style search | 1 | 0 | 0 | 0 | 1 |
 | Durable Objects / cells | 17 | 16 | 15 | 1 | 1 |
-| Workers (stateless handlers) | 103 | 95 | 87 | 8 | 8 |
+| Workers (stateless handlers) | 104 | 96 | 88 | 8 | 8 |
 
 ## By scenario
 
@@ -199,6 +199,7 @@ Of those, 27 are recorded by the same workerd through Miniflare (`golden-workerd
 | Workers (stateless handlers) | `global-url-pattern` | alike | workerd serve |
 | Workers (stateless handlers) | `global-temporal` | differs: Node.js (22 and 24) has no `Temporal` and no `Date.prototype.toTemporalInstant`, and CellB adds none: a polyfill is a large dependency (docs/gaps.md) | workerd serve |
 | Workers (stateless handlers) | `global-temporal-early` | alike | workerd serve |
+| Workers (stateless handlers) | `webcrypto-undefined` | alike | workerd serve |
 | Workers (stateless handlers) | `global-process` | alike | workerd serve |
 | Workers (stateless handlers) | `modules-no-bundle` | alike | workerd serve; Chromium: A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md) |
 | Workers (stateless handlers) | `modules-no-bundle-legacy` | alike | workerd serve; Chromium: A browser bundle, a site and a `cellb build` folder bundle a `no_bundle` project's `main` into one module, as without `no_bundle`: every module sees that module's `import.meta`, and `import()` and `require()` find none of the other files of its folder (docs/gaps.md) |
