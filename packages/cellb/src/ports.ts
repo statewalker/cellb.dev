@@ -107,6 +107,11 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    */
   room?(cellKey: string): Promise<void> | undefined;
   /**
+   * The closed facet `cellKey` moves to another isolate (an isolate's store): settles once that
+   * isolate can open its database. A store another isolate can open at any time has none.
+   */
+  letGo?(cellKey: string): Promise<void>;
+  /**
    * Deletes the stored cells of a Durable Object class: every cell whose key is
    * `<storageName>/<id>` (a `deleted_classes` migration, statewalker/cellb.dev#182). Called with no
    * cell of the class open. A store without it keeps them, and the migration reports it.

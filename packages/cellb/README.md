@@ -637,7 +637,8 @@ Queues, Workflows, …) in [docs/services/](docs/services/). What is isolated, a
 - Optional peer, for `@statewalker/cellb/bundle` only: `webrun-bundler` (with esbuild-wasm, which
   the caller passes in).
 - `worker-timers` — unthrottled heartbeat timers on a page's main thread.
-- `buffer`, `events`, `util`, `assert`, `path-browserify` — `nodejs_compat` in browsers.
+- `buffer`, `events`, `util`, `assert`, `path-browserify`, and `pako` with `readable-stream`
+  (`node:zlib`) — `nodejs_compat` in browsers.
 - `@rivet-dev/durable-object-migrator` (its fetch-only client) and `devalue` — migration from
   Cloudflare: the export protocol of the Worker side, and the encoding of its KV values.
 

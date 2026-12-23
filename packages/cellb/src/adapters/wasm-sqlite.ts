@@ -296,7 +296,12 @@ const poolReleases = new Map<string, { cancel(): void }>();
  */
 export async function sahpoolOpener(
   sqlite3: {
-    installOpfsSAHPoolVfs(opts: { name?: string; initialCapacity?: number }): Promise<{
+    installOpfsSAHPoolVfs(opts: {
+      name?: string;
+      initialCapacity?: number;
+      forceReinitIfPreviouslyFailed?: boolean;
+      preserveOnInitFailure?: boolean;
+    }): Promise<{
       OpfsSAHPoolDb: new (path: string) => Oo1Db;
       reserveMinimumCapacity(n: number): Promise<number>;
       addCapacity?(n: number): Promise<number>;
@@ -317,14 +322,20 @@ export async function sahpoolOpener(
     initialCapacity?: number;
     /** After this long (ms) a pending slot request no longer counts toward the pool's growth. */
     stallMs?: number;
+    /**
+     * The pool may be held by a worker that is ending: a failed open leaves its files as they are
+     * (SQLite WASM would delete the pool) and may be tried again.
+     */
+    retryable?: boolean;
   } = {},
 ): Promise<
   OpenCellSql & {
     reserve(n: number): Promise<number>;
-    release(): void;
+    /** Settles once the pool's files are given back (or the release was taken back). */
+    release(): Promise<void>;
     /** A database of the pool by its path (`exportFiles()`' names), not a cell's. */
     openPath(path: string): SyncSqlDriver;
-    exportFiles?(): [string, Uint8Array][];
+    exportFiles?(only?: (path: string) => boolean): [string, Uint8Array][];
     importFiles?(
       files: readonly [string, Uint8Array][],
       opts?: { overwrite?: boolean },
@@ -339,6 +350,7 @@ export async function sahpoolOpener(
   const pool = await sqlite3.installOpfsSAHPoolVfs({
     name,
     initialCapacity: opts.initialCapacity ?? 16,
+    ...(opts.retryable ? { forceReinitIfPreviouslyFailed: true, preserveOnInitFailure: true } : {}),
   });
   // The same pool again in this worker (SQLite WASM keeps one per name), after a `release()`.
   // A pool paused while a slot was still being made holds that slot's handle, its VFS not
@@ -391,6 +403,7 @@ export async function sahpoolOpener(
   /** Slot requests not settled yet, stalled ones included: a release waits for them. */
   const unsettled = new Set<Promise<unknown>>();
   let released = false;
+  let releasing: Promise<void> | undefined;
   /** Tracks a request for `n` slots: counted until it settles, or until it stalls. */
   const track = (n: number, request: Promise<unknown>) => {
     const settled = request.then(
@@ -604,9 +617,9 @@ export async function sahpoolOpener(
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
             if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
+            if (o.adopt) return true;
             const metadata = layout.metadataPath(storage);
             if (metadata) metadataFiles.add(poolName(metadata));
-            if (o.adopt) return true;
             flushWrites?.();
             const former = [storage, ...(o.formerStorages ?? [])];
             const moved = moveLegacyDatabases(layout, storage, former);
@@ -654,7 +667,7 @@ export async function sahpoolOpener(
      * (another tab's) can open the pool at once instead of when this worker is gone.
      */
     release: () => {
-      if (released) return;
+      if (releasing) return releasing;
       released = true;
       // SQLite WASM counts a pool as paused when it holds no access handles: paused while a
       // slot is still being made, the late slot's handle would leave the pool unregistered yet
@@ -668,7 +681,7 @@ export async function sahpoolOpener(
         },
       };
       poolReleases.set(name, release);
-      void (async () => {
+      releasing = (async () => {
         if (unsettled.size) {
           let timer: ReturnType<typeof setTimeout> | undefined;
           await Promise.race([
@@ -687,6 +700,7 @@ export async function sahpoolOpener(
           console.warn(`cellb: OPFS pool ${name} not released: ${(e as Error)?.message ?? e}`);
         }
       })();
+      return releasing;
     },
     /**
      * Every cell database in the pool, as `[path, bytes]` by path: the path `nodeSqliteOpener(dir)`
@@ -694,14 +708,15 @@ export async function sahpoolOpener(
      * the facets' `<id>.<n>.sqlite` and `<id>.facets`; `<cell key with [^\w.-] as _>.sqlite` in
      * celld's): what a deployment needs to start from this browser's data. Journals are left out; a database with a transaction under way
      * is read as of its last commit only if the transaction is still in its journal (call it
-     * between events).
+     * between events). `only` picks among them by path.
      */
     exportFiles:
       pool.getFileNames && pool.exportFile
-        ? () => {
+        ? (only: (path: string) => boolean = () => true) => {
             flushWrites?.();
             return (pool.getFileNames?.() ?? [])
               .filter((name) => name.endsWith(".sqlite") || name.endsWith(".facets"))
+              .filter((name) => only(layoutPath(name)))
               .map((name): [string, Uint8Array] => [
                 layoutPath(name),
                 pool.exportFile?.(name) as Uint8Array,

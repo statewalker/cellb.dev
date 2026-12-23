@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — facets of loaded code in their own pools</title>
+<script type="module">
+  const worker = new Worker(new URL("./pools-worker.ts", import.meta.url), { type: "module" });
+  window.__facetPools = (job) =>
+    new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = (e) => resolve(e.data);
+      worker.postMessage(job, [port2]);
+    });
+  // One worker holds the pool; another wants it; the first ends.
+  window.__heldPool = async (job) => {
+    const start = () => new Worker(new URL("./pools-worker.ts", import.meta.url), { type: "module" });
+    const ask = (w, m, extra = []) =>
+      new Promise((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => resolve(e.data);
+        w.postMessage(m, [port2, ...extra]);
+      });
+    const holder = start();
+    const held = await ask(holder, { ...job, hold: true });
+    const { port1, port2 } = new MessageChannel();
+    const read = new Promise((r) => (port1.onmessage = (e) => r(e.data)));
+    const second = await ask(start(), { ...job, after: true }, [port2]);
+    if (!held.held || second.error) return { error: held.error ?? second.error };
+    holder.terminate();
+    return { waited: second.waited, read: await read };
+  };
+  document.body.dataset.ready = "true";
+</script>
