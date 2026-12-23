@@ -137,6 +137,14 @@ const complaints = (log: string) =>
     .filter((l) => /cannot serve log appends|acks ride the bucket|no peer is eligible/.test(l))
     .map((l) => l.replace(/^\S+\s+/, "").slice(0, 200));
 
+/** celld's own account of a follower it evicted (its and its sibling's latencies), if it gave one. */
+const verdicts = (log: string) =>
+  log
+    .split("\n")
+    .filter((l) => /log_evict/.test(l))
+    .slice(-10)
+    .join("\n");
+
 async function increments(base: string, names: string[], ms: number) {
   const acked = new Map<string, number>();
   const t0 = Date.now();
@@ -174,7 +182,8 @@ describe.skipIf(!CELLD || !BUCKET)(
             ),
           ),
         );
-        expect([...complaints(nodes[1].log()), ...complaints(nodes[2].log())]).toEqual([]);
+        const logs = [nodes[1].log(), nodes[2].log()];
+        expect(logs.flatMap(complaints), logs.map(verdicts).join("\n")).toEqual([]);
         const recs = await f.records();
         const ensembles = Object.values(recs).flatMap((r) => r.log?.ensemble ?? []);
         expect(ensembles, JSON.stringify(recs)).toContain("cellb-f0");
@@ -197,7 +206,7 @@ describe.skipIf(!CELLD || !BUCKET)(
           await increments(leader.base, names, 1_000);
           recs = await f.records();
         }
-        expect(complaints(leader.log())).toEqual([]);
+        expect(complaints(leader.log()), verdicts(leader.log())).toEqual([]);
         const acked = await increments(leader.base, names, 5_000);
         leader.p.kill("SIGKILL");
         // a new celld node recovers the dead leader's log (seal + tail on the cellb follower)

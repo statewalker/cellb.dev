@@ -18,7 +18,7 @@ export default defineConfig({
   ],
   // No HMR client: it logs "[vite] connected." in workers too, and Lifo takes its realm's console
   // output as the running command's stdout.
-  server: { hmr: false, fs: { allow: [searchForWorkspaceRoot(import.meta.dirname)] } },
+  server: { hmr: false, ws: false, fs: { allow: [searchForWorkspaceRoot(import.meta.dirname)] } },
   worker: { format: "es" },
   optimizeDeps: {
     // Both find their .wasm and worker scripts next to their modules.
