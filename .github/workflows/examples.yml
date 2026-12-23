@@ -50,7 +50,6 @@ jobs:
             browser: true
             dir: flue
             run: pnpm test:browser
-          # Needs statewalker/cellb.dev#655: until a release after 0.30.0, run it with `cellb: packed`.
           - name: Chromium — CamelRun (OPFS, schedules, a restart)
             browser: true
             dir: camelrun
