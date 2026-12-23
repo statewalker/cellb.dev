@@ -719,7 +719,7 @@ export class ObjectHost {
     // hold a facet's database (an OPFS pool), and its next class may run in another isolate.
     const isolated = [...this.#isolated];
     this.#isolated.clear();
-    this.facetsGone = Promise.all(isolated.map((t) => t.letGo().catch(() => {})));
+    this.facetsGone = Promise.all(isolated.map((t) => atMost(LET_GO_MS, t.letGo())));
     if (!this.#dbClosed) this.#db.close();
     // Events still queued fail (each checks #closed first); nothing more runs here.
     for (const queued of this.#queue.splice(0)) queued();
@@ -1134,6 +1134,24 @@ export class ObjectHost {
     if (this.#dbClosed) return; // the next event reopens it with a fresh instance
     this.#construct?.();
   }
+}
+
+/**
+ * How long (ms) a closed object's next instance waits for an isolate to let a facet go: loaded code
+ * that never yields, or whose thread ended, never answers, and must not hold up the other facets.
+ */
+const LET_GO_MS = 2_000;
+
+/** Settles with `p`, however it ends, or after `ms`. */
+function atMost(ms: number, p: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    p.then(done, done);
+  });
 }
 
 /** Unpins the objects whose streamed response bodies were dropped unread. */
