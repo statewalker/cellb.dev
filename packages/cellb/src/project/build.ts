@@ -3,8 +3,8 @@
  * browser or on Node. Imports no SQLite: the command stays quiet and light.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import ignore from "ignore";
 import { bundleWorkerForBrowser } from "./browser-bundle.js";
 import {
   BUILD_FORMAT,
@@ -17,6 +17,15 @@ import {
 import { readAssetDirectory, readWranglerConfig } from "./node-project.js";
 import { bundlesNodePolyfills, checkRunnableConfig } from "./wrangler.js";
 
+interface Ignorer {
+  add(patterns: string[]): Ignorer;
+  ignores(path: string): boolean;
+}
+// Required: its declarations give `import` a callable or a namespace, depending on the resolution
+// (nodenext here, bundler where an app of this workspace typechecks these sources). Version 5, as
+// wrangler has: 7 reads `[!a]` otherwise.
+const ignore: () => Ignorer = createRequire(import.meta.url)("ignore");
+
 /** The files that say how assets are served: never served, but the folder carries them. */
 const ASSET_RULE_FILES = ["/.assetsignore", "/_headers", "/_redirects"];
 
@@ -28,7 +37,7 @@ const ASSET_RULE_FILES = ["/.assetsignore", "/_headers", "/_redirects"];
 function publishedAssets<F extends { bytes: Uint8Array }>(files: Map<string, F>): Map<string, F> {
   const rules = files.get("/.assetsignore");
   if (!rules) return files;
-  const ignorer = ignore.default().add(new TextDecoder().decode(rules.bytes).split("\n"));
+  const ignorer = ignore().add(new TextDecoder().decode(rules.bytes).split("\n"));
   return new Map(
     [...files].filter(
       ([path]) => ASSET_RULE_FILES.includes(path) || !ignorer.ignores(path.slice(1)),
