@@ -15,6 +15,7 @@ import {
   getStubPrototype,
   rpcCall,
   STUB,
+  sameModule,
 } from "./handles.js";
 
 /** The `restore` symbol of `cloudflare:workers`: the key of a class's `[restore](params)`. */
@@ -172,7 +173,9 @@ export function storedExports(
   /** The name of the Worker `of`, or `undefined` for this one. */
   const serviceOf = (of: ExportRef["of"]): string | undefined => {
     const service = typeof of === "string" ? of : workers.get(of)?.service;
-    if (of === exports || (service !== undefined && service === origins?.self)) return undefined;
+    if (service !== undefined && origins?.self !== undefined) {
+      if (service === origins.self) return undefined;
+    } else if (typeof of !== "string" && sameModule(of, exports)) return undefined;
     if (service === undefined)
       throw new DOMException(
         "A stub of another Worker that has no service name cannot be stored: nothing could find that Worker again.",

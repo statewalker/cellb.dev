@@ -74,6 +74,14 @@ class Greeter extends RpcTarget {
 export class Account extends WorkerEntrypoint {
   who() { return this.env.LABEL + ":" + this.ctx.props.id; }
 }
+export class Tally extends DurableObject {
+  async bump() {
+    const n = (this.ctx.storage.kv.get("n") ?? 0) + 1;
+    this.ctx.storage.kv.put("n", n);
+    await this.ctx.storage.put("mine", this.ctx.exports.Account({ props: { id: "tally" } }));
+    return (await (await this.ctx.storage.get("mine")).who()) + ":" + n;
+  }
+}
 export class Hub extends DurableObject {
   async live() {
     const { VENDOR } = this.env;
@@ -110,6 +118,13 @@ export class Hub extends DurableObject {
       facetOwn: await facet.own(),
       hook: await (await get("hook")).hello("app"),
     };
+  }
+  // A facet of the vendor's class (mine unset) or this Worker's, started again after an abort.
+  async facet(mine) {
+    if (!mine) await this.ctx.storage.put("class", await this.env.VENDOR.counter("c"));
+    const cls = mine ? this.ctx.exports.Tally({ props: { id: "t" } }) : await this.ctx.storage.get("class");
+    this.ctx.facets.abort("f");
+    return this.ctx.facets.get("f", () => ({ class: cls })).bump();
   }
   async who(key) {
     try { return await (await this.ctx.storage.get(key)).who(); } catch (e) { return e.name + ": " + e.message; }
@@ -254,6 +269,68 @@ describe("live objects between the Workers of one runtime", () => {
     await h.remove(V);
     await h.add(V, vendor("vendor2"));
     expect(await call(h, "who/account")).toBe("vendor2:kept");
+  });
+
+  test("a facet keeps its data, in memory too, when its class comes from another Worker", async () => {
+    for (const data of [undefined, mkdtempSync(join(tmpdir(), "p651-data-"))]) {
+      const h = createFragmentHost(data ? { data } : {});
+      cleanup.push(() => h.close());
+      const v = vendor();
+      await h.add(V, v);
+      await h.add(A, app());
+      expect(await call(h, "facet")).toBe("vendor:c:1");
+      // The vendor's next runtime, then this Worker's own class, then the vendor's again: the same
+      // database each time, with the exports of the class's Worker.
+      await h.remove(V);
+      await h.add(V, v);
+      expect(await call(h, "facet")).toBe("vendor:c:2");
+      expect(await call(h, "facet/mine")).toBe("app:tally:3");
+      expect(await call(h, "facet")).toBe("vendor:c:4");
+    }
+  });
+
+  test("a loaded Worker's objects store its own stubs, whichever of its exports made them", async () => {
+    const LOADED = `
+import { DurableObject, WorkerEntrypoint, exports } from "cloudflare:workers";
+export class Account extends WorkerEntrypoint { who() { return "loaded " + this.ctx.props.id; } }
+export class Other extends DurableObject {
+  async keep(stub) { await this.ctx.storage.put("s", stub); return (await this.ctx.storage.get("s")).who(); }
+}
+export class Main extends DurableObject {
+  async run() {
+    const kept = [];
+    for (const [id, from] of [["ctx", this.ctx.exports], ["imported", exports]]) {
+      const stub = from.Account({ props: { id } });
+      await this.ctx.storage.put(id, stub);
+      kept.push(await (await this.ctx.storage.get(id)).who());
+      kept.push(await this.ctx.facets.get("o", () => ({ class: from.Other })).keep(stub));
+    }
+    return kept;
+  }
+}`;
+    const HOST = `
+import { DurableObject } from "cloudflare:workers";
+export class Host extends DurableObject {
+  run() {
+    const code = { compatibilityDate: "2026-01-01", mainModule: "w.js", modules: { "w.js": ${JSON.stringify(LOADED)} } };
+    const cls = this.env.LOADER.get("x", () => code).getDurableObjectClass("Main");
+    return this.ctx.facets.get("f", () => ({ class: cls })).run();
+  }
+}
+export default { fetch: async (r, env, ctx) => Response.json(await ctx.exports.Host.getByName("h").run()) };`;
+    const p = await loadProject(
+      project(HOST, "host", {
+        worker_loaders: [{ binding: "LOADER" }],
+        migrations: [{ tag: "v1", new_sqlite_classes: ["Host"] }],
+      }),
+    );
+    cleanup.push(() => p.close());
+    expect(await (await p.fetch(new Request("http://h/"))).json()).toEqual([
+      "loaded ctx",
+      "loaded ctx",
+      "loaded imported",
+      "loaded imported",
+    ]);
   });
 
   test("two projects loaded side by side, by the names their embedder gives", async () => {

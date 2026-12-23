@@ -714,6 +714,13 @@ export function defaultHandler(def: unknown, name: string): DefaultHandler | und
   return (arg, env, ctx) => method.call(def, arg, env, ctx);
 }
 
+// The module each `ctx.exports` is of: a Worker may have several (its global scope's, and one for
+// each runtime of its isolate), and they are the same Worker's.
+const exportedModules = new WeakMap<object, object>();
+/** Whether two `ctx.exports` are of one Worker's module. */
+export const sameModule = (a: object, b: object): boolean =>
+  a === b || (exportedModules.has(a) && exportedModules.get(a) === exportedModules.get(b));
+
 /** `stub`, storable as the export `ref` names. */
 export const exportStub = (stub: Record<string, any>, ref: ExportRef): Record<string, any> =>
   new Proxy(stub, { get: (t, prop) => (prop === EXPORT ? ref : t[prop as string]) });
@@ -746,6 +753,7 @@ export function ctxExports(
   scope?: EntrypointScope,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
+  exportedModules.set(exports, worker);
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
       const stub = entrypointStub(

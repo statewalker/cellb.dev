@@ -181,6 +181,8 @@ export function serveIsolate(
         throw new Error(`Loaded worker does not export class "${className}"`);
       rt = createCellRuntime({
         worker: { ...(module as WorkerModule), default: {} },
+        // The loaded Worker's own module: `ctx.exports` here and its `exports` are one Worker's.
+        exportedModule: module as WorkerModule,
         durableObjects: { [className]: { className } },
         openSql,
         ...(runtimeFormat ? { format: runtimeFormat } : {}),
