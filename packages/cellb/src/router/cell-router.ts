@@ -1,7 +1,7 @@
 import { idFromName, namespaceKey } from "../core/id.js";
 import { defaultStorageFormat } from "../core/object-tables.js";
 import { shardOf } from "../core/shard.js";
-import { errorResponse, stripControl } from "../transport/cells-http.js";
+import { errorResponse, PAGE_CONTROL_HEADERS, stripControl } from "../transport/cells-http.js";
 import { H, type Send } from "../transport/cells-link.js";
 import {
   type ControlMessage,
@@ -244,7 +244,7 @@ export class CellRouter {
     const shard = this.#pick();
     try {
       // The page's cookies and fetch metadata (set by the ServiceWorker) go on to the shard.
-      return await this.#forward(shard, stripControl(req, [H.cookie, H.fetchMode, H.fetchDest]));
+      return await this.#forward(shard, stripControl(req, PAGE_CONTROL_HEADERS));
     } catch (e) {
       return new Response(`Cell shard ${shard} unavailable: ${(e as Error).message}`, {
         status: 503,

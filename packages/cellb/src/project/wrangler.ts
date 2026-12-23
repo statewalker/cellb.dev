@@ -123,6 +123,11 @@ export interface WranglerConfig {
    */
   no_bundle?: boolean;
   /**
+   * `false`: bundling for a browser adds no `__name()` calls, which a function whose source the
+   * Worker sends to a page would call there (default `true`, as wrangler's).
+   */
+  keep_names?: boolean;
+  /**
    * Containers: celld runs them with Docker or Podman; cellb with the host's container engine
    * (`ProjectHost.containers`) and the image of `cellb.containers[class_name]`.
    */

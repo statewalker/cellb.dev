@@ -215,6 +215,21 @@ function tunnelSetCookies(res: Response, reason?: string): Response {
 }
 
 /**
+ * What a browser sends with a page's request and drops from every Request a ServiceWorker builds
+ * (besides `Cookie`), and the control header each travels in.
+ */
+const PAGE_HEADERS = {
+  origin: H.origin,
+  referer: H.referer,
+  "sec-fetch-site": H.fetchSite,
+  "sec-fetch-mode": H.fetchMode,
+  "sec-fetch-dest": H.fetchDest,
+};
+
+/** The control headers a page's request keeps on its way to the shard that serves it. */
+export const PAGE_CONTROL_HEADERS: string[] = [H.cookie, ...Object.values(PAGE_HEADERS)];
+
+/**
  * A page's request, as the ServiceWorker's router passes it on: its control headers dropped, and,
  * from a ServiceWorker, the page's cookies (H.cookie) back in `cookie` and the answer's
  * Set-Cookie tunnelled out under H.setCookie (a browser drops both headers from every Request
@@ -227,10 +242,10 @@ export async function servePageRequest(
   const cookie = req.headers.get(H.cookie);
   const extra: Record<string, string> = {};
   if (cookie) extra.cookie = cookie;
-  const mode = req.headers.get(H.fetchMode);
-  const dest = req.headers.get(H.fetchDest);
-  if (mode) extra["sec-fetch-mode"] = mode;
-  if (dest) extra["sec-fetch-dest"] = dest;
+  for (const [name, control] of Object.entries(PAGE_HEADERS)) {
+    const value = req.headers.get(control);
+    if (value) extra[name] = value;
+  }
   const stripped = stripControl(req);
   // Its signal aborts as workerd's does when the client goes away (`enable_request_signal`): the
   // transport's aborts when the page's fetch is abandoned.

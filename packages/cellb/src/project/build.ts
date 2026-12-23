@@ -46,6 +46,7 @@ export async function buildProject(
         nodeCompat,
         lowerAwait: opts.lowerAwait,
         rules: config.rules,
+        keepNames: config.keep_names,
       })
     : null;
   const assets = config.assets?.directory

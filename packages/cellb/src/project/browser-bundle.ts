@@ -89,6 +89,8 @@ export async function bundleWorkerForBrowser(
     lowerAwait?: boolean;
     /** wrangler `rules` for non-JS imports (the defaults: `.wasm`, `.bin`, `.txt`…, as wrangler). */
     rules?: ModuleRule[];
+    /** wrangler's `keep_names` (default `true`): `false` adds no `__name()` calls to functions. */
+    keepNames?: boolean;
   } = {},
 ): Promise<string> {
   const lower = opts.lowerAwait ?? opts.nodeCompat;
@@ -100,8 +102,8 @@ export async function bundleWorkerForBrowser(
     platform: "browser",
     target: "es2022",
     // Function names are observable (the npm assert polyfill reports its caller's name as the
-    // operator); bundling must not rename them.
-    keepNames: true,
+    // operator); bundling must not rename them, unless the project says so.
+    keepNames: opts.keepNames ?? true,
     // nodejs_compat: `await` lowered to generators, so that each one resumes through
     // Promise.prototype.then and carries its AsyncLocalStorage stores (node-compat/async_hooks.ts).
     ...(esbuildLowers

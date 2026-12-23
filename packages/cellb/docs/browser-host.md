@@ -89,7 +89,8 @@ code and builds the runtime instance from the wrangler configuration. The code i
   globals read what the runtime instance installs. `bundleWorkerForBrowser(entry, { nodeCompat })` from
   `@statewalker/cellb/node` builds it: `cloudflare:workers` with the project's own `env` and
   `exports`, `cloudflare:email`, and with nodejs_compat the `node:*` polyfills (bare names such as
-  `"path"` too). A Flue app built for Cloudflare runs this way (examples/flue).
+  `"path"` too). `keepNames: false` is wrangler's `keep_names`, which `cellb build` reads: with it, a
+  function whose source the Worker sends to a page calls no `__name` helper. A Flue app built for Cloudflare runs this way (examples/flue).
 - `{ site }` — the base URL of an in-browser HTTP server made by `createProjectSite` (from
   `@statewalker/cellb/site`) and hosted by `@statewalker/webrun-site-host`, which compiles the
   project's sources on request (`@statewalker/webrun-modules`). These are optional peer
@@ -596,6 +597,11 @@ within one writer.
   by script cannot be `HttpOnly`. Chromium also lets a ServiceWorker read cookies only for its
   default URL, so every cookie is stored with `Path=/`. A `Response` built outside Worker code (`fetch()`'s, or
   the host's) still drops `Set-Cookie`.
+- **`Origin`, `Referer` and `Sec-Fetch-*` come from the router.** A browser adds them after the
+  ServiceWorker, or drops them from the request it rebuilds, so `installProjectRouter` carries them
+  as `x-cellb-*` headers (`src/project/page-source.ts`). A page's own request is same-origin; a
+  navigation says so only where the browser gave it an `Origin` (a form's POST), so a link's has no
+  `Sec-Fetch-Site`.
 - **A `Request` arrives without `Upgrade` or `Sec-WebSocket-Protocol`.** Browsers drop forbidden
   headers from every `new Request()`. CellB carries them as own properties and `x-cellb-*` headers,
   and the `Request` global of Worker code carries them into its copies (`new Request(req)`, which

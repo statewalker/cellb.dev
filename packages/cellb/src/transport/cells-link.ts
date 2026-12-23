@@ -33,6 +33,10 @@ export const H = {
   // `destination`, and a rebuilt Request drops them; they travel here.
   fetchMode: "x-cellb-sec-fetch-mode",
   fetchDest: "x-cellb-sec-fetch-dest",
+  // …and where it comes from (page-source.ts): Workers refuse cross-site writes by these.
+  fetchSite: "x-cellb-sec-fetch-site",
+  origin: "x-cellb-origin",
+  referer: "x-cellb-referer",
   // A call through a service binding (project/service-bindings.ts): the target's entrypoint
   // ("" for its default export), the binding's props (URI-encoded JSON), and a fetch's url (the
   // routers between shards and hosts rewrite the request's own url, and H.url with it).

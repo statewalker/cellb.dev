@@ -430,7 +430,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   not supported by cellb`. An in-browser site provides the module too.
 - **`node:fs` and `node:os` in a browser have no host behind them.** With nodejs_compat a browser
   bundle gets `node:fs` whose calls fail with `ENOENT` (`existsSync` is false) and `node:os` with
-  fixed answers (`EOL` is `"\n"`, no CPUs, no memory), so that libraries that probe for files can
+  fixed answers (`EOL` is `"\n"`, no CPUs, no memory; `constants` are Linux's), so that libraries that probe for files can
   load. The one directory there is workerd's read-only `/bundle` (below).
 - **`/bundle` in `node:fs` holds the bundle's non-JS modules only.** Under nodejs_compat, as on
   workerd, Worker code reads its modules from `/bundle`: each `.wasm`, Text or Data file the
