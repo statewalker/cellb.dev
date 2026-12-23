@@ -1,0 +1,37 @@
+{
+  "name": "@statewalker/camelrun-example",
+  "version": "0.0.1",
+  "description": "CamelRun, a self-hosted agent API for Workers, run offline on cellb in Node and Chromium",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "checkout": "node scripts/checkout.ts",
+    "start": "node scripts/run-cellb.ts",
+    "build": "node scripts/build-browser.ts",
+    "test": "vitest run",
+    "test:browser": "pnpm run build && playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "@playwright/test": "^1.65.2",
+    "@sparticuz/chromium": "^158.0.1",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "@statewalker/cellb": "~0.30.0",
+    "@statewalker/fake-openai": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/ws": "^8.18.2",
+    "esbuild": "0.28.2",
+    "jsonc-parser": "^3.3.1",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
