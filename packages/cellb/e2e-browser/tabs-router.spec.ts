@@ -38,12 +38,22 @@ async function routerProject(tag: string) {
         if (path === "/clear-cookie")
           return new Response("cleared", { headers: { "Set-Cookie": "flavour=; Max-Age=0; Path=/" } });
         if (path === "/path") return new Response(u.pathname);
+        const source = () => JSON.stringify([
+          req.method, req.headers.get("origin"), req.headers.get("sec-fetch-site"), req.headers.get("referer"),
+        ]);
+        if (path === "/source" || path === "/tabs/source") return new Response(source());
         if (path.startsWith("/tabs/")) return new Response("root " + ${JSON.stringify(tag)} + ": " + path + u.search);
         if (path === "/ws-headers" && req.headers.get("upgrade") === "websocket") {
           const seen = [...req.headers].filter(([k]) => k.startsWith("x-")).map(([k, v]) => k + "=" + v);
           const [client, server] = Object.values(new WebSocketPair());
           server.accept();
           server.addEventListener("message", () => server.send(seen.sort().join(";") || "(none)"));
+          return new Response(null, { status: 101, webSocket: client });
+        }
+        if (path === "/ws-source") {
+          const [client, server] = Object.values(new WebSocketPair());
+          server.accept();
+          server.addEventListener("message", () => server.send(source()));
           return new Response(null, { status: 101, webSocket: client });
         }
         if (path === "/set-cookie")
@@ -196,6 +206,76 @@ test("sockets: from the page to the Worker, and from the Worker to a Room in ano
       shouted,
     ] as const),
   ).not.toMatch(/x-cellb/);
+});
+
+test("a page's requests and sockets carry the Origin, Referer and Sec-Fetch-Site of the wire", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const project = await routerProject("one");
+  const name = `source-${Date.now().toString(36)}`;
+  await openTab(page, { name, shards: 2, ...project }, `?root=${name}&host=/tabs/host.html`);
+  const own = new URL(page.url()).origin;
+  const at = async (init: RequestInit) =>
+    JSON.parse((await request(page, "/tabs/source", init)).body);
+  expect(await at({ method: "POST" })).toEqual(["POST", own, "same-origin", page.url()]);
+  expect(await at({})).toEqual(["GET", null, "same-origin", page.url()]);
+  // The router's control headers for them are not the page's to set.
+  const forged = { "x-cellb-origin": "http://evil.test", "x-cellb-sec-fetch-site": "cross-site" };
+  expect(await at({ method: "POST", headers: forged })).toEqual(await at({ method: "POST" }));
+  const socket = (path: string) =>
+    page.evaluate(([p, m]) => (window as any).__socket(p, m), [path, "?"] as const);
+  expect(JSON.parse(await socket("/ws-source"))[1]).toBe(own);
+});
+
+test("a form another site posts keeps that site's Origin", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "only Chromium is known to show a form's Origin here");
+  test.setTimeout(120_000);
+  const project = await routerProject("one");
+  const name = `form-${Date.now().toString(36)}`;
+  await openTab(page, { name, shards: 1, ...project }, `?root=${name}&host=/tabs/host.html`);
+  const own = new URL(page.url()).origin;
+  const other = "http://127.0.0.1:9";
+  await context.route(`${other}/**`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<body>another site" }),
+  );
+  /** What the Worker sees of a form's POST from a page at `from`. */
+  const post = async (from: string, policy = "") => {
+    const tab = await context.newPage();
+    await tab.goto(from);
+    await tab.evaluate(
+      ([action, content]) => {
+        if (content) {
+          const meta = document.createElement("meta");
+          meta.name = "referrer";
+          meta.content = content;
+          document.head.append(meta);
+        }
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = action;
+        document.body.append(form);
+        form.submit();
+      },
+      [`${own}/tabs/source`, policy] as const,
+    );
+    await tab.waitForURL(`${own}/tabs/source`);
+    const seen = JSON.parse((await tab.textContent("body")) ?? "null");
+    await tab.close();
+    return seen;
+  };
+  expect(await post(`${own}/tabs/host.html`)).toEqual([
+    "POST",
+    own,
+    "same-origin",
+    `${own}/tabs/host.html`,
+  ]);
+  expect(await post(`${other}/page`)).toEqual(["POST", other, null, `${other}/`]);
+  expect(await post(`${other}/page`, "no-referrer")).toEqual(["POST", "null", null, null]);
 });
 
 test("stripBase: the Worker sees the path under the project's base", async ({ page }) => {

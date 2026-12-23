@@ -75,7 +75,7 @@ export function bundleCompiler(options: BundleCompilerOptions): ProjectCompiler 
         sourcemap: false,
         // Function names are observable (the npm assert polyfill reports its caller's name as
         // the operator): bundling must not rename them, as in `cellb build`.
-        esbuildOptions: { keepNames: true },
+        esbuildOptions: { keepNames: config.keep_names ?? true },
       });
       // Its lowered async generators' objects as workerd's (native-async-generators.ts).
       return { code: { bundle: nativeAsyncGenerators(code) } };

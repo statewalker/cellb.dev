@@ -41,6 +41,7 @@ import {
   type TabShardInit,
 } from "./browser-tab-protocol.js";
 import { injectHeadTag } from "./html-inject.js";
+import { pageSourceHeaders } from "./page-source.js";
 
 /** The ServiceWorker asks a project's tabs to attach their shards again (a host page's wait). */
 const NEED_LINKS = "cellb:need-links";
@@ -525,6 +526,8 @@ export function installProjectRouter(
     // workerd's assets router answers a navigation with `not_found_handling`.
     if (req.mode) headers.set(H.fetchMode, req.mode);
     headers.set(H.fetchDest, req.destination || "empty");
+    for (const [name, value] of pageSourceHeaders(req, sw.location.origin))
+      headers.set(name, value);
     return headers;
   };
 
@@ -749,7 +752,8 @@ export function installProjectRouter(
           else if (httpUrl.protocol === "wss:") httpUrl.protocol = "https:";
           const project = split(httpUrl);
           if (!project) throw new Error(`not a project URL: ${m.url}`);
-          const headers: [string, string][] = [];
+          // A browser sends `Origin` with every handshake; the pages here are of this origin.
+          const headers: [string, string][] = [[H.origin, sw.location.origin]];
           if (opts.stripBase && !atRoot(httpUrl)) headers.push([H.base, project.prefix]);
           const { port, protocol } = await dispatcher.connectWebSocket(
             `${httpUrl}`,
