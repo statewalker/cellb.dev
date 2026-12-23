@@ -755,6 +755,8 @@ export const scenarios: Record<string, Scenario> = {
     judge: "workerd-serve",
     siteGap: SITE_GLOBAL_OBJECT,
   },
+  // WebCrypto's optional algorithm members given as `undefined` are absent (statewalker/cellb.dev#655).
+  "webcrypto-undefined": { steps: [{ path: "/" }], judge: "workerd-serve" },
   // The global `process` is a writable property of the global object: an assignment replaces it
   // for `process` and `self.process` too, not for `node:process` (statewalker/cellb.dev#583).
   "global-process": {
