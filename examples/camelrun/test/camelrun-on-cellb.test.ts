@@ -24,7 +24,10 @@ const load = () => loadProject(join(work, "project"), { data: join(work, "data")
 describe.skipIf(!hasBundle())("CamelRun on cellb in Node", () => {
   it("runs agents, their tools, streams and schedules, and keeps them over a restart", async () => {
     const secrets = await newSecrets();
-    writeProject(join(work, "project"), secrets);
+    writeProject(join(work, "project"), {
+      ...secrets,
+      TOOL_IDENTITY_ISSUER: "http://camelrun.local/v2",
+    });
     let project = await load();
     try {
       expect(notRun(project.unsupported)).toEqual([]);
@@ -40,6 +43,7 @@ describe.skipIf(!hasBundle())("CamelRun on cellb in Node", () => {
       expect(answers.callerTool).toContain("answered by the caller");
       expect(answers.scheduled).toBe(true);
       expect(answers.anthropic).toContain("hello from the SDK");
+      expect(answers.signingKeys).toEqual([expect.any(String)]);
 
       await project.close();
       project = await load();

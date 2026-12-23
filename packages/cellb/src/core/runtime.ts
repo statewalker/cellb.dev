@@ -408,6 +408,9 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
   // that release lands: the two would race on the record, the claim could lose, and the cell
   // would be refused as "owned by another node" (statewalker/statewalker-root#51).
   const releasing = new Map<string, Promise<void>>();
+  // Retired hosts' facets in isolates, letting their databases go: the cell's next host starts
+  // its facets after (statewalker/cellb.dev#646).
+  const facetsGoing = new Map<string, Promise<unknown>>();
   const retire = (cellKey: string, h = hosts.get(cellKey)) => {
     if (!h) return;
     if (hosts.get(cellKey) === h) hosts.delete(cellKey);
@@ -416,6 +419,12 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       if (releasing.get(cellKey) === done) releasing.delete(cellKey);
     });
     releasing.set(cellKey, done);
+    const gone: Promise<unknown> = Promise.all([facetsGoing.get(cellKey), h.facetsGone]).then(
+      () => {
+        if (facetsGoing.get(cellKey) === gone) facetsGoing.delete(cellKey);
+      },
+    );
+    facetsGoing.set(cellKey, gone);
   };
   // Under ownership a cell's container lives with the cell's lease on this node: once the lease
   // is lost (fenced: the node paused or was cut off, and another node may own the cell now) or
@@ -673,6 +682,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           cellKey,
           id: opts.ctxIdOf?.(cellKey) ?? id,
           facetsElsewhere: opts.facetsElsewhere,
+          facetsReady: facetsGoing.get(cellKey),
           cls,
           env: ownEnv ?? env,
           props: opts.ctxPropsOf?.(cellKey) ?? props,

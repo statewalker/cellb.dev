@@ -305,7 +305,10 @@ export function serveIsolate(
       if (m.op === "call") return stub[m.method](...m.args);
       if (m.op === "restart") return rt.restartObject(key);
       // The facet's next class runs elsewhere (#500): its database closes here, kept.
-      if (m.op === "close") return rt.closeObject(key);
+      if (m.op === "close") {
+        await rt.closeObject(key);
+        return (await sql)?.letGo?.(key);
+      }
       // Deleted in the host: the facet's database and its facets' close; the host removes their
       // files, and attaches it again when it is next used.
       if (m.op === "end") {

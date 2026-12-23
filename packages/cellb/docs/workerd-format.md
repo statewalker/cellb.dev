@@ -293,7 +293,7 @@ deleted class stay where they are, under their flat names.
 Facets of a Worker Loader's class (run in the loaded Worker's isolate) are laid out as facets of
 the project's own classes, the same numbers in the root's `<id>.facets`, and deleted the same way,
 their facets with them; their tables are the root's format's. In a browser the isolate keeps its
-facets in its own OPFS pool, outside the layout, and a deleted one is emptied there.
+facets in OPFS pools of their own, one per facet, outside the layout, and a deleted one is emptied there.
 
 `ctx.facets.delete(name)` removes the facet's database and its facets' (deepest first, each WAL
 before its database) and keeps their entries in `<id>.facets`, as workerd's `deleteFacet` does: a

@@ -21,6 +21,7 @@ test("CamelRun on cellb in Chromium", async ({ page }) => {
   expect(answers.callerTool).toContain("answered by the caller");
   expect(answers.scheduled).toBe(true);
   expect(answers.anthropic).toContain("hello from the SDK");
+  expect(answers.signingKeys).toEqual([expect.any(String)]);
   // The agents are there again after CamelRun was closed and loaded once more.
   expect(history).toContain("hello cellb");
   expect(history).toContain("scheduled hello");
