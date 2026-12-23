@@ -11,7 +11,16 @@ export class Fragment extends DurableObject {
       if (url.pathname === "/upper")
         return new Response(await this.env.API.upper(new Response("one two").body));
       if (url.pathname === "/fail") return Response.json(await this.env.API.fail());
-      if (url.pathname === "/function") return Response.json(await this.env.API.echo(() => 1));
+      if (url.pathname === "/function") {
+        const f = await this.env.API.echo((x) => x + 1);
+        return Response.json(await f(1));
+      }
+      if (url.pathname === "/keep") {
+        await this.ctx.storage.put("account", await this.env.API.account("kept"));
+        return new Response("kept");
+      }
+      if (url.pathname === "/kept")
+        return new Response(await (await this.ctx.storage.get("account")).who());
       return new Response("not found", { status: 404 });
     } catch (e) {
       return Response.json({ error: { name: e.name, message: e.message } }, { status: 500 });

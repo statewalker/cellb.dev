@@ -11,21 +11,25 @@
 //     request;
 //   - `unavailable`: the project (or the caller) is not active: `ServiceUnavailableError`, at once.
 //
-// Contracts between fragments carry only structured-cloneable values and streams, whatever the
-// placement, so a binding behaves the same when a fragment moves: a function, an `RpcTarget` or a
-// stub is refused in every placement, with an error naming the call. A request carries the values
-// (V8 serialization) and at most one ReadableStream after them; so does its answer.
+// In the runtime a call carries what JS RPC carries on workerd: functions, `RpcTarget`s, stubs and
+// class handles by reference, Requests, Responses and streams (statewalker/cellb.dev#651). A link
+// carries only structured-cloneable values and at most one ReadableStream after them, so there
+// anything else is refused, with an error naming the call; so it is in the answer.
 import { deserializeError, serializeError } from "@statewalker/webrun-streams";
 import { isRpcTarget } from "../core/durable-object.js";
 import {
   asyncStub,
+  cross,
   entrypointStub,
+  exportStub,
   isClassHandle,
   REFUSE,
   RPC_PROPERTY,
+  rpcCall,
   STUB,
   STUB_OF,
 } from "../core/handles.js";
+import type { StoredStubOrigins } from "../core/persistent-stub.js";
 import type { CellRuntime, WorkerModule } from "../core/runtime.js";
 import { H, type Send, withScheme } from "../transport/cells-link.js";
 import { v8Codec } from "../v8/codec.js";
@@ -56,9 +60,9 @@ export type ServicePlacement =
 /** The host's answer for a binding's `service`, asked per call. */
 export type ServiceResolver = (service: string) => ServicePlacement | Promise<ServicePlacement>;
 
-/** A binding as the configuration declares it. */
+/** A binding as the configuration declares it; without `binding`, a stub read from storage. */
 export interface ServiceBindingConfig {
-  readonly binding: string;
+  readonly binding?: string;
   readonly service: string;
   readonly entrypoint?: string;
   readonly props?: unknown;
@@ -106,11 +110,11 @@ function entrypointOf(
 
 /** `services[B] → "s"` and the method: how errors name a call. */
 const callName = (b: ServiceBindingConfig, method: string) =>
-  `services[${b.binding}] → "${b.service}"${b.entrypoint ? ` ${b.entrypoint}` : ""}.${method}()`;
+  `${b.binding === undefined ? "a stored stub" : `services[${b.binding}]`} → "${b.service}"${b.entrypoint ? ` ${b.entrypoint}` : ""}.${method}()`;
 
 const refuse = (what: string, path: string, call: string) => {
   const e = new DOMException(
-    `${call}: ${path} is ${what}; only structured-cloneable values and streams cross between fragments`,
+    `${call}: ${path} is ${what}; only structured-cloneable values and streams cross to a fragment on another host`,
     "DataCloneError",
   );
   return Object.defineProperty(e, "name", { value: e.name, enumerable: true });
@@ -121,7 +125,7 @@ const NativeRequest = globalThis.Request;
 const NativeResponse = globalThis.Response;
 
 /**
- * Checks what crosses between fragments: refuses functions, `RpcTarget`s, stubs and class
+ * Checks what crosses a link: refuses functions, `RpcTarget`s, stubs and class
  * handles, Requests and Responses (their bodies cross as streams), and more than one stream.
  * Returns the stream, if any.
  */
@@ -281,6 +285,20 @@ async function decodeFrame(body: ReadableStream<Uint8Array> | null): Promise<unk
   return putStream(value, path, stream);
 }
 
+/** Refuses props a link's header cannot carry: it holds JSON (a stored stub's may hold more). */
+function checkLinkProps(v: unknown, at: string, call: string): void {
+  if (v === null || v === undefined || typeof v === "string" || typeof v === "boolean") return;
+  if (typeof v === "number" && Number.isFinite(v)) return;
+  if (Array.isArray(v)) {
+    for (const [i, x] of v.entries()) checkLinkProps(x, `${at}[${i}]`, call);
+    return;
+  }
+  checkContract(v, at, call);
+  if (typeof v !== "object" || Object.getPrototypeOf(v) !== Object.prototype)
+    throw refuse("not JSON", at, call);
+  for (const [k, x] of Object.entries(v)) checkLinkProps(x, `${at}.${k}`, call);
+}
+
 /** The request kinds of a service link. */
 const SERVICE_RPC = "service-rpc";
 const SERVICE_FETCH = "service-fetch";
@@ -311,35 +329,34 @@ export function serviceBinding(
     return placement;
   };
   const props = config.props ?? {};
+  // `args` are the call's own copy. `refused`: why a link cannot carry what the caller passed.
+  const invoke = async (method: string, args: unknown[], refused?: Error) => {
+    const call = callName(config, method);
+    const placement = await where(method);
+    if (placement.kind === "runtime")
+      return entrypointOf(placement.runtime, config.entrypoint, props)[method](...args);
+    if (refused) throw refused;
+    checkLinkProps(props, "the props", call);
+    const body = encodeFrame(args, checkContract(args, "the arguments", call), call);
+    const res = await sendOver(
+      placement.send,
+      new Request("http://cellb.internal/", {
+        method: "POST",
+        headers: { [H.kind]: SERVICE_RPC, ...linkHeaders(config, method) },
+        body,
+        ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
+      } as RequestInit),
+      call,
+    );
+    return decodeFrame(res.body);
+  };
   const stub = asyncStub(
-    async (method, args) => {
-      const call = callName(config, method);
-      const stream = checkContract(args, "the arguments", call);
-      const placement = await where(method);
-      if (placement.kind === "runtime") {
-        const result = await entrypointOf(placement.runtime, config.entrypoint, props)[method](
-          ...args,
-        );
-        checkContract(result, "the result", call);
-        return result;
-      }
-      const body = encodeFrame(args, stream, call);
-      const res = await sendOver(
-        placement.send,
-        new Request("http://cellb.internal/", {
-          method: "POST",
-          headers: { [H.kind]: SERVICE_RPC, ...linkHeaders(config, method) },
-          body,
-          ...(body instanceof ReadableStream ? { duplex: "half" } : {}),
-        } as RequestInit),
-        call,
-      );
-      return decodeFrame(res.body);
-    },
+    (method, args) => invoke(method, args),
     async (req) => {
       const placement = await where("fetch");
       if (placement.kind === "runtime")
         return entrypointOf(placement.runtime, config.entrypoint, props).fetch(req);
+      checkLinkProps(props, "the props", callName(config, "fetch"));
       // The bytes the request holds (fetch-text.ts): Worker code's text as its UTF-8.
       const headers = copyHostHeaders(req.headers);
       for (const [k, v] of Object.entries(linkHeaders(config))) headers.set(k, v);
@@ -360,26 +377,75 @@ export function serviceBinding(
     true, // a ServiceStub, as on workerd
     redirects,
   );
-  // The contract is checked before the stub copies the arguments (structured clone would refuse
-  // some first, without naming the call).
-  return new Proxy(stub, {
+  // The caller's values are copied at the call, as on workerd, and where it goes is known only
+  // later: what a link would refuse is noted from the values as passed, which names them, before
+  // the copy (structured clone refuses some first, without naming the call).
+  const binding: Record<string, any> = new Proxy(stub, {
     get(target, prop) {
       const member = target[prop as string];
-      if (typeof prop === "symbol" || prop === "fetch" || prop === "dup") return member;
+      if (prop === "dup") return () => binding;
+      if (typeof prop === "symbol" || prop === "fetch") return member;
       if (typeof member !== "function") return member;
-      const method = (...args: unknown[]) => {
-        try {
-          checkContract(args, "the arguments", callName(config, prop));
-        } catch (err) {
-          return Promise.reject(err);
-        }
-        return member(...args);
-      };
+      const method = (...args: unknown[]) =>
+        rpcCall(() => {
+          let refused: Error | undefined;
+          try {
+            checkContract(args, "the arguments", callName(config, prop));
+          } catch (err) {
+            refused = err as Error;
+          }
+          let sent: unknown[];
+          try {
+            sent = cross(args);
+          } catch (err) {
+            // Refused everywhere, by the link's error where there is one: it names the value.
+            throw refused ?? err;
+          }
+          return invoke(prop, sent, refused);
+        }, cross);
       // An RpcProperty, as the stub's own methods are.
       Object.defineProperty(method, RPC_PROPERTY, { value: true });
       return method;
     },
   });
+  return binding;
+}
+
+/**
+ * Where a project's stored stubs of other projects lead (statewalker/cellb.dev#651): to the
+ * project `resolve` finds under the name kept with them, at each call, as its bindings do.
+ */
+export function storedStubOrigins(
+  self: string | undefined,
+  resolve: ServiceResolver = () => ({
+    kind: "unavailable",
+    reason: "this project was loaded without `services`",
+  }),
+  redirects?: RedirectPolicy,
+): StoredStubOrigins {
+  return {
+    self,
+    stub: (service, name, props) =>
+      exportStub(
+        serviceBinding(
+          { service, props, ...(name === "default" ? {} : { entrypoint: name }) },
+          resolve,
+          redirects,
+        ),
+        { name, props, of: service },
+      ),
+    async exports(service) {
+      const placement = await resolve(service);
+      if (placement.kind === "runtime") return placement.runtime.exports;
+      throw new ServiceUnavailableError(
+        `a stored stub → "${service}": ${
+          placement.kind === "link"
+            ? "it is on another host, where only its entrypoints are reached"
+            : placement.reason
+        }`,
+      );
+    },
+  };
 }
 
 function linkHeaders(config: ServiceBindingConfig, method?: string): Record<string, string> {

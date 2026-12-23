@@ -185,6 +185,7 @@ export function serveFragmentShard(opts: {
       ...(init.format ? { format: init.format } : {}),
       route,
       services: servicesOf(msg.id),
+      serviceName: msg.id,
     });
     // Closed while it loaded: it never serves here.
     if (closing) {

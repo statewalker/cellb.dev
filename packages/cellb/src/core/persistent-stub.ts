@@ -7,7 +7,15 @@
  */
 import { deserialize, type HostObjects, serialize } from "../v8/serialize.js";
 import { isRpcTarget } from "./durable-object.js";
-import { cross, EXPORT, getStubPrototype, rpcCall, STUB } from "./handles.js";
+import {
+  classHandle,
+  cross,
+  EXPORT,
+  type ExportRef,
+  getStubPrototype,
+  rpcCall,
+  STUB,
+} from "./handles.js";
 
 /** The `restore` symbol of `cloudflare:workers`: the key of a class's `[restore](params)`. */
 export const RESTORE: unique symbol = Symbol.for("cloudflare:workers.restore") as never;
@@ -37,7 +45,28 @@ export interface PersistentRef {
   /** The object's id, as `id.toString()`. */
   id: string;
   params: unknown;
+  /** The Worker whose object it is: its `ctx.exports`, or the name it is reached by. */
+  of: ExportRef["of"];
 }
+
+/**
+ * The Workers a runtime's stored stubs can come from (statewalker/cellb.dev#651): workerd's
+ * storage keeps the service a stub belongs to, so one Worker can store another's.
+ */
+export interface StoredStubOrigins {
+  /** The name other Workers reach this one by. */
+  readonly self?: string;
+  /** A stub of the entrypoint `name` of the Worker `service`, found at each call. */
+  stub(service: string, name: string, props: unknown): unknown;
+  /** The `ctx.exports` of the Worker `service`, where it runs now; rejects when it is not here. */
+  exports(service: string): Promise<Record<string, unknown>>;
+}
+
+// Of each runtime, by its `ctx.exports`: the name other Workers reach it by, and its class names.
+const workers = new WeakMap<
+  object,
+  { service: string | undefined; classOf: (storage: string) => string }
+>();
 
 /**
  * A persistent stub. `restoreTarget` runs the object's `[restore](params)` and gives the stub of
@@ -124,21 +153,79 @@ export function runRestore(obj: Record<symbol, unknown>, params: unknown): unkno
  * objects: a `ctx.exports.X({ props })` stub or class handle is stored as `[name, props]` and
  * read back as `ctx.exports[name]({ props })`. A persistent stub (`ctx.restore(params)`) is
  * stored as its object's class, id and params, and read back as a persistent stub of the same
- * object. Other stubs and `RpcTarget`s are refused rather than stored as `{}`.
+ * object. Those of another Worker, received through a service binding, are stored with that
+ * Worker's name before them, and reach it again through `origins` (statewalker/cellb.dev#651).
+ * Other stubs (a service binding itself, as on workerd) and `RpcTarget`s are refused rather than stored as `{}`.
  */
 /** The first element of a stored persistent stub (a class name cannot start with NUL). */
 const PERSISTENT_TAG = "\u0000restore";
+/** The first element of what is another Worker's: then its name, the kind, and the kind's own. */
+const SERVICE_TAG = "\u0000service";
+type ServiceKind = "entrypoint" | "class" | "restore";
 
 export function storedExports(
   exports: Record<string, unknown>,
-  classOf?: (storage: string) => string,
+  classOf: (storage: string) => string = (s) => s,
+  origins?: StoredStubOrigins,
 ): HostObjects {
+  workers.set(exports, { service: origins?.self, classOf });
+  /** The name of the Worker `of`, or `undefined` for this one. */
+  const serviceOf = (of: ExportRef["of"]): string | undefined => {
+    const service = typeof of === "string" ? of : workers.get(of)?.service;
+    if (of === exports || (service !== undefined && service === origins?.self)) return undefined;
+    if (service === undefined)
+      throw new DOMException(
+        "A stub of another Worker that has no service name cannot be stored: nothing could find that Worker again.",
+        "DataCloneError",
+      );
+    return service;
+  };
+  const foreign = (service: string, kind: ServiceKind, ...rest: unknown[]) =>
+    serialize([SERVICE_TAG, service, kind, ...rest], host);
+  const exportsOf = (service: string): Promise<Record<string, unknown>> =>
+    origins
+      ? origins.exports(service)
+      : Promise.reject(new Error(`a stored stub → "${service}": this Worker reaches no other`));
+  const readForeign = ([service, kind, ...rest]: unknown[]): unknown => {
+    const of = service as string;
+    if (kind === "restore") {
+      const [name, id, params] = rest as [string, string, unknown];
+      const ref: PersistentRef = { name, id, params, of };
+      return persistentStub(async () => {
+        const theirs = await exportsOf(of);
+        return restoreVia(theirs, ref, workers.get(theirs)?.classOf);
+      }, ref);
+    }
+    const [name, props] = rest as [string, unknown];
+    if (kind === "class")
+      return Object.assign(
+        classHandle(async () => {
+          const cls = (await exportsOf(of))[name];
+          if (typeof cls !== "function")
+            throw new TypeError(`a stored class handle → "${of}": it exports no class "${name}"`);
+          return cls({ props }).resolve();
+        }),
+        { [EXPORT]: { name, props, cls: true, of } satisfies ExportRef },
+      );
+    if (!origins) throw new Error(`a stored stub → "${of}": this Worker reaches no other`);
+    return origins.stub(of, name, props);
+  };
   const host: HostObjects = {
     encode(v) {
       const ref = persistentRef(v);
-      if (ref) return serialize([PERSISTENT_TAG, ref.name, ref.id, ref.params], host);
-      const e = (v as Record<symbol, { name: string; props: unknown } | undefined>)[EXPORT];
-      if (e) return serialize([e.name, e.props], host);
+      if (ref) {
+        const service = serviceOf(ref.of);
+        return service === undefined
+          ? serialize([PERSISTENT_TAG, ref.name, ref.id, ref.params], host)
+          : foreign(service, "restore", ref.name, ref.id, ref.params);
+      }
+      const e = (v as Record<symbol, ExportRef | undefined>)[EXPORT];
+      if (e) {
+        const service = serviceOf(e.of);
+        return service === undefined
+          ? serialize([e.name, e.props], host)
+          : foreign(service, e.cls ? "class" : "entrypoint", e.name, e.props);
+      }
       if ((v as Record<symbol, unknown>)[STUB] === true || isRpcTarget(v))
         throw new DOMException(
           "Only ctx.exports.<name>({ props }) stubs and class handles can be stored.",
@@ -149,9 +236,10 @@ export function storedExports(
     decode(bytes) {
       const v = deserialize(bytes, host) as unknown[];
       if (v[0] === PERSISTENT_TAG) {
-        const ref = { name: v[1] as string, id: v[2] as string, params: v[3] };
+        const ref = { name: v[1] as string, id: v[2] as string, params: v[3], of: exports };
         return persistentStub(() => restoreVia(exports, ref, classOf), ref);
       }
+      if (v[0] === SERVICE_TAG) return readForeign(v.slice(1));
       const [name, props] = v as [string, unknown];
       return (exports[name] as (o: { props: unknown }) => unknown)({ props });
     },

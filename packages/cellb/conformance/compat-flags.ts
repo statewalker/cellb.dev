@@ -692,7 +692,7 @@ export const STATUS: Record<string, FlagStatus> = {
   strip_bom_in_read_all_text: standard("`text()` drops a leading UTF-8 BOM", "it is kept"),
   allow_irrevocable_stub_storage: differsAs(
     "enabled",
-    "Stubs (`ctx.exports` ones, service bindings) are stored in Durable Object storage, and `ctx.restore()` gives persistent stubs, with or without the flag (core/persistent-stub.ts); workerd without it refuses to store them.",
+    "Stubs (`ctx.exports` ones, its own and those of the Workers it binds) are stored in Durable Object storage, and `ctx.restore()` gives persistent stubs, with or without the flag (core/persistent-stub.ts); workerd without it refuses to store them.",
   ),
   rpc_params_dup_stubs: differs(
     false,

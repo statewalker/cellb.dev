@@ -104,8 +104,8 @@ and are checked by CellB's own tests (`test/p91-do-class-migrations.test.ts`), n
 - **Names starting with `_cf_` are refused more strictly**, for example a column `_cf_col` or
   `ALTER TABLE … RENAME TO _cf_t2`. A `_cf_` name inside a string literal or a comment is allowed.
   An object that avoids `_cf_` names sees no difference.
-- **`ctx.exports.X({ props })` stubs and class handles can be stored**, as on workerd. celld refuses
-  to store them and cannot read them back.
+- **`ctx.exports.X({ props })` stubs and class handles can be stored**, as on workerd. One that came from another Worker reaches that Worker again. celld refuses to
+  store them and cannot read them back.
 - **Persistent stubs, as on workerd** (`allow_irrevocable_stub_storage`): `ctx.restore(params)`
   in an object with a `[restore](params)` method (`import { restore } from "cloudflare:workers"`)
   gives a stub that can be passed over RPC and stored. A call on it reaches what

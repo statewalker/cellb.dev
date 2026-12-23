@@ -225,6 +225,7 @@ function nodeHost(
     browser: options.browser,
     containers: options.containers,
     services: options.services,
+    serviceName: options.serviceName,
     processEnv: options.processEnv,
     hibernateAfterMs: options.hibernateAfterMs,
     ...(options.log ? { log: options.log } : {}),

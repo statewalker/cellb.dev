@@ -50,9 +50,14 @@ tables, which celld loads under its `sqlite_vec` flag and workerd has neither.
   cannot be sent to another node: they pass by reference only within one runtime.` Pass plain
   values instead. Details: such calls go over cells-http or celld's tunnel with V8-serialized
   arguments and results.
-- **Only `ctx.exports.X({ props })` stubs and class handles can be stored** in Durable Object
-  storage (as V8 host objects, `[name, props]`, restored against the Worker's `ctx.exports`). celld
-  cannot read such a value; other stubs and `RpcTarget`s are refused with `DataCloneError`.
+- **Stubs do not cross to a fragment on another host.** A service binding whose fragment is
+  reached over a link carries structured-cloneable values and one stream per call and per answer;
+  a function, an `RpcTarget`, a stub or a `Request` fails with a `DataCloneError` naming the call.
+  In one runtime they cross, as on workerd. Workaround: pass plain values where a fragment may
+  move to another host.
+- **Only `ctx.exports.X({ props })` stubs and class handles, and persistent stubs, can be stored** in Durable Object storage, the Worker's own and those of the Workers it binds
+  (as V8 host objects: the export's name and props, after the Worker's name when it is another).
+  celld cannot read such a value; other stubs and `RpcTarget`s are refused with `DataCloneError`.
 - A fetch into a loaded Worker crosses as HTTP/1.1, so hop-by-hop request headers (`Connection`,
   `TE`, `Keep-Alive`) do not reach it. WebSocket upgrades do: they cross on a channel of their own.
 

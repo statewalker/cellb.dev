@@ -118,6 +118,11 @@ export interface LoadProjectOptions<Bucket = unknown> {
    */
   services?: ServiceResolver;
   /**
+   * The name other projects reach this one by (a fragment's id): their Durable Objects store its
+   * stubs under it (#651). Default: the configuration's `name`.
+   */
+  serviceName?: string;
+  /**
    * Hibernate the project's Durable Objects once idle this long (ms): the instance goes, its
    * storage, alarms and hibernatable WebSockets stay, and the next event constructs it again.
    * Default `DEFAULT_HIBERNATE_AFTER_MS` (10 s, as workerd); `false` keeps objects in memory.
