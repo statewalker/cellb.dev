@@ -38,6 +38,8 @@ export default defineConfig({
         "util",
         "acorn",
         "capnp-es",
+        "pako",
+        "readable-stream",
         "@noble/hashes/hmac.js",
         "@noble/hashes/legacy.js",
         "@noble/hashes/sha2.js",
