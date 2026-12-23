@@ -1,7 +1,0 @@
----
-"@statewalker/cellb": minor
----
-
-`cellb serve` writes its answers on the wire as workerd serve's HTTP server does: a client that half-closes after its request gets the whole answer, then the end of the connection (it got none); the Worker's `Connection`, `Keep-Alive`, `TE`, `Trailer` and `Upgrade` headers are no longer passed on, so a `Connection: close` client gets `Connection: close` and the end of the connection after its answer, and a leaving node's `Connection: close` is no longer overridden; a body of known length (bytes, text, a Blob, a FormData, a `FixedLengthStream`'s, a `fetch()` answer with a `Content-Length`) goes with `Content-Length` and any other chunked (close-delimited to HTTP/1.0 clients), with workerd's rules for 204, 205, 304 and HEAD answers; no `Date` is added; an exception, `Response.error()` or a Worker that exports no `fetch()` is a bare `500 Internal Server Error` with `Connection: close`, and a body that fails drops the connection.
-
-An incoming request's `signal` now follows workerd's `enable_request_signal` (on from compatibility date 2026-11-17) and `request_signal_passthrough`: it aborts with `AbortError: The client has disconnected` when the client goes away before the handler is done (`cellb serve`, and page requests a browser host's ServiceWorker gives up on), and a subrequest made with the request takes it only with `request_signal_passthrough`. Both flags are honoured by date and flag, and no longer reported as unsupported. `createCellRuntime` takes them as `requestSignal: { enabled, passthrough }`.
