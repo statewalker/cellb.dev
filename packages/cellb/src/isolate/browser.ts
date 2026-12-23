@@ -18,22 +18,26 @@ export function browserIsolatedLoader(opts: {
   /** The isolate's script, or a function that starts a Dedicated Worker running it. */
   isolateScript: URL | (() => Worker);
   siteBaseUrl?: string;
-  /** Prefix of the OPFS SQLite pool each isolate keeps its facets in (one pool per loaded id). */
+  /**
+   * Prefix of the OPFS SQLite pools the facets of loaded code are kept in: one pool per facet of
+   * the host's objects, whatever loaded Worker runs it (statewalker/cellb.dev#646). A pool per
+   * loaded id, as CellB kept them before, is read once: its facets are copied to their own.
+   */
   storagePrefix?: string;
-  /** A former prefix: a pool under it is still opened, where no pool has the current name. */
+  /** A former prefix of the pools per loaded id: read where none has the current prefix. */
   legacyStoragePrefix?: string;
   /** The host's storage: facets of loaded code are logged and restored through it. */
   storage?: () => CellStorage | undefined;
 }): ModuleLoader {
-  const storageName = (id: string) =>
-    `${opts.storagePrefix ?? "isolate"}-${id}`.replace(/[^\w.-]/g, "_");
+  const storagePrefix = opts.storagePrefix ?? "isolate";
+  const storageName = (id: string) => `${storagePrefix}-${id}`.replace(/[^\w.-]/g, "_");
   const legacyStorageName = (id: string) =>
     opts.legacyStoragePrefix
       ? `${opts.legacyStoragePrefix}-${id}`.replace(/[^\w.-]/g, "_")
       : undefined;
   return isolatedModuleLoader({
     storage: opts.storage,
-    // Each isolate keeps its facets in an OPFS pool of its own (isolate-worker.ts).
+    // The isolates keep the facets in OPFS pools of their own (isolate-worker.ts).
     ownFacetFiles: true,
     spawn: () => {
       const script = opts.isolateScript;
@@ -49,6 +53,7 @@ export function browserIsolatedLoader(opts: {
           // The loaded code's own: they decide its globals in the isolate.
           compatibilityDate: code.compatibilityDate,
           compatibilityFlags: code.compatibilityFlags,
+          storagePrefix,
           storageName: storageName(id),
           legacyStorageName: legacyStorageName(id),
         } as never;
@@ -67,6 +72,7 @@ export function browserIsolatedLoader(opts: {
         // The loaded code's own: they decide its globals in the isolate, as above.
         compatibilityDate: code.compatibilityDate,
         compatibilityFlags: code.compatibilityFlags,
+        storagePrefix,
         storageName: storageName(id),
         legacyStorageName: legacyStorageName(id),
       } as never;
