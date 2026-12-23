@@ -1,3 +1,4 @@
+import type { ValueCodec } from "../ports.js";
 import { immutableHeaders, isImmutableHeaders, WorkersHeaders } from "../ws/fetch-text.js";
 import type { RequestSignalFlags } from "../ws/request-signal.js";
 import {
@@ -8,6 +9,7 @@ import {
   receivedRequest,
   rpcCopy,
 } from "../ws/workers-fetch.js";
+import type { AsyncRoot } from "./async-context.js";
 import { calledRequest } from "./closing-signal.js";
 import {
   asExecutionContext,
@@ -36,10 +38,34 @@ export type DurableObjectClass = new (ctx: DurableObjectState, env: any) => any;
 export interface ClassHandle {
   readonly __cellsClassHandle: true;
   resolve(): Promise<
-    | { cls: DurableObjectClass; env: unknown; props?: unknown }
+    | { cls: DurableObjectClass; env: unknown; props?: unknown; worker?: ClassWorker }
     | { isolated: IsolatedClass; props?: unknown }
     | { remote: ClassHandle }
   >;
+}
+
+/**
+ * What an object has from its class's Worker, wherever it runs: a facet of another Worker's class
+ * has that Worker's `ctx.exports`, flags and stored stubs, not its parent's
+ * (statewalker/cellb.dev#651).
+ */
+export interface ClassWorker {
+  exports: Record<string, unknown>;
+  classOf: (storage: string) => string;
+  codec: ValueCodec;
+  asyncRoot: AsyncRoot;
+  bindsAsyncLocalStorage: boolean;
+  enhancedErrors: boolean;
+  redirects: RedirectPolicy | undefined;
+  requestSignal: RequestSignalFlags | undefined;
+  sqlExtensions: string[] | undefined;
+  deleteAllPreservesAlarm: boolean | undefined;
+  sqlExperimental: boolean | undefined;
+}
+const classWorkers = new WeakMap<object, ClassWorker>();
+/** Records the Worker whose `ctx.exports` is `worker.exports`, for the class handles it gives. */
+export function registerClassWorker(worker: ClassWorker): void {
+  classWorkers.set(worker.exports, worker);
 }
 
 /** Key of the isolate's class factory on a module facade (see getDurableObjectClass). */
@@ -162,8 +188,18 @@ export const STUB = Symbol.for("cellb.stub");
 export const STUB_OF = Symbol.for("cellb.stub-of");
 /** Answered by a value that may not cross, with workerd's reason. */
 export const REFUSE = Symbol.for("cellb.refuse");
-/** Answered by a `ctx.exports.X({ props })` stub or class handle: `{ name, props }` (storable). */
+/** Answered by a stub or class handle that can be stored: the export it stands for. */
 export const EXPORT = Symbol.for("cellb.export");
+/** The export a storable stub or class handle stands for (`EXPORT`). */
+export interface ExportRef {
+  /** The export's name in its Worker (`ctx.exports[name]`). */
+  readonly name: string;
+  readonly props: unknown;
+  /** A Durable Object class, not an entrypoint. */
+  readonly cls?: boolean;
+  /** The Worker whose export it is: its `ctx.exports`, or the name it is reached by. */
+  readonly of: Record<string, unknown> | string;
+}
 
 // The realm's own classes (Worker code may see subclasses of them as its globals).
 const NativeRequest = globalThis.Request;
@@ -678,6 +714,17 @@ export function defaultHandler(def: unknown, name: string): DefaultHandler | und
   return (arg, env, ctx) => method.call(def, arg, env, ctx);
 }
 
+// The module each `ctx.exports` is of: a Worker may have several (its global scope's, and one for
+// each runtime of its isolate), and they are the same Worker's.
+const exportedModules = new WeakMap<object, object>();
+/** Whether two `ctx.exports` are of one Worker's module. */
+export const sameModule = (a: object, b: object): boolean =>
+  a === b || (exportedModules.has(a) && exportedModules.get(a) === exportedModules.get(b));
+
+/** `stub`, storable as the export `ref` names. */
+export const exportStub = (stub: Record<string, any>, ref: ExportRef): Record<string, any> =>
+  new Proxy(stub, { get: (t, prop) => (prop === EXPORT ? ref : t[prop as string]) });
+
 /** workerd's refusal of `ctx.exports.<Entrypoint>` passed on without `({ props })`. */
 const LOOPBACK =
   'Could not serialize object of type "LoopbackServiceStub". This type does not support serialization.';
@@ -706,6 +753,7 @@ export function ctxExports(
   scope?: EntrypointScope,
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
+  exportedModules.set(exports, worker);
   const entrypoint = (name: string, value: unknown) => {
     const withProps = (o: { props?: unknown } = {}) => {
       const stub = entrypointStub(
@@ -718,9 +766,7 @@ export function ctxExports(
         requestSignal,
         scope,
       );
-      return new Proxy(stub, {
-        get: (t, prop) => (prop === EXPORT ? { name, props: o.props } : t[prop as string]),
-      });
+      return exportStub(stub, { name, props: o.props, of: exports });
     };
     const stub = withProps();
     exports[name] = new Proxy(withProps, {
@@ -730,12 +776,21 @@ export function ctxExports(
   const actorClass = (name: string, value: unknown) => {
     const handle = (o: { props?: unknown } = {}) =>
       Object.assign(
-        classHandle(async () => ({ cls: value as DurableObjectClass, env, props: o.props })),
-        { [EXPORT]: { name, props: o.props } },
+        classHandle(async () => ({
+          cls: value as DurableObjectClass,
+          env,
+          props: o.props,
+          worker: classWorkers.get(exports),
+        })),
+        { [EXPORT]: { name, props: o.props, cls: true, of: exports } satisfies ExportRef },
       );
     exports[name] = Object.assign(
       handle,
-      classHandle(async () => ({ cls: value as DurableObjectClass, env })),
+      classHandle(async () => ({
+        cls: value as DurableObjectClass,
+        env,
+        worker: classWorkers.get(exports),
+      })),
     );
   };
   const named = Object.entries(worker).filter(

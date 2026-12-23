@@ -347,11 +347,14 @@ const b = createFragmentHost();
 serveAuthenticatedLink((request) => b.serveLink(request));
 ```
 
-Contracts between fragments carry only structured-cloneable values and streams, in every
-placement, so a binding behaves the same when a fragment moves: a function, an `RpcTarget`, a stub
-or a `Request` in an argument or a result fails with a `DataCloneError` naming the call
-(`services[API] → "org.example.search" Api.find(): the arguments[0].cb is a function; …`), and
-at most one `ReadableStream` crosses per call and per answer. A binding is resolved at each call:
+In one runtime, a call carries what it carries on workerd: functions, `RpcTarget`s, stubs and
+class handles by reference, Requests, Responses and streams. An object can store another
+fragment's `ctx.exports.X({ props })` stub, class handle or persistent stub: read back, after a restart too, it reaches the fragment it came from, by its id. Over a
+link to another host only structured-cloneable values cross, and at most one `ReadableStream` per
+call and per answer: anything else fails with a `DataCloneError` naming the call
+(`services[API] → "org.example.search" Api.find(): the arguments[0].cb is a function; …`). Keep to
+those values where a fragment may move to another host. Projects loaded one by one with
+`loadProject` do the same with its `services` and `serviceName` options. A binding is resolved at each call:
 it works once its target is added, and a call while the target or the caller is not active
 (removed, never added, or a host that cannot be reached) fails at once with
 `ServiceUnavailableError`. `host.fetch` never runs entrypoint calls; `serveLink` does, so mount it

@@ -25,6 +25,7 @@ import { InputGate, OutputGate } from "./gates.js";
 import {
   asyncStub,
   type ClassHandle,
+  type ClassWorker,
   cross,
   crossedError,
   type DurableObjectClass,
@@ -321,7 +322,15 @@ export class ObjectHost {
     // The object's tables as celld (rows under the cell's scope "Class:idhex") or workerd lays
     // them out, so its database reads the same in that runtime.
     this.#tables = objectTables(opts.format ?? "celld", scopeOf(opts.cellKey));
-    const kv = new SyncKvStorage(this.#sql, opts.codec, this.#tables);
+    // `opts` as they are now: a facet's next class may be another Worker's (`#replace`).
+    const codec: ValueCodec = {
+      encode: (v) => opts.codec.encode(v),
+      decode: (bytes) => opts.codec.decode(bytes),
+      get enhancedErrors() {
+        return opts.codec.enhancedErrors;
+      },
+    };
+    const kv = new SyncKvStorage(this.#sql, codec, this.#tables);
     if (!opts.facet) kv.actorName = opts.id.name;
     this.#kv = kv;
     const storage = new DurableObjectStorage(this.#sql, kv, this.#gate, () => this.#barrier());
@@ -329,10 +338,6 @@ export class ObjectHost {
     // workerd refuses setAlarm() to a class without an alarm() handler (its constructor too).
     storage.hasAlarmHandler = () =>
       typeof (this.#instance ?? opts.cls.prototype)?.alarm === "function";
-    storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
-    // workerd declares `ingest` only under the `experimental` flag (api/sql.h).
-    if (opts.sqlExperimental === false)
-      Object.defineProperty(this.#sql, "ingest", { value: undefined, configurable: true });
     const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
       this.#breakOn(e, "blockConcurrencyWhile"),
     );
@@ -354,7 +359,16 @@ export class ObjectHost {
       this.#breakOn(e, "abort");
       throw e;
     };
-    state.exports = opts.exports ?? {};
+    /** What the state and storage have from the class's Worker. */
+    const ofWorker = () => {
+      storage.deleteAllPreservesAlarm = !!opts.deleteAllPreservesAlarm;
+      // workerd declares `ingest` only under the `experimental` flag (api/sql.h).
+      if (opts.sqlExperimental === false)
+        Object.defineProperty(this.#sql, "ingest", { value: undefined, configurable: true });
+      else Reflect.deleteProperty(this.#sql, "ingest");
+      state.exports = opts.exports ?? {};
+    };
+    ofWorker();
     // ctx.restore(params): a persistent stub of the target [restore](params) returns. An object
     // reachable through ctx.exports by class and id gets a storable one, which runs [restore]
     // through its namespace; a facet's runs it on this host and cannot be stored.
@@ -367,7 +381,12 @@ export class ObjectHost {
       if (name && typeof ns?.get === "function") {
         // Stored under the class's storage name (the cell key's first segment), which a rename
         // keeps; the runtime maps it back to the class's current name.
-        const ref = { name: opts.cellKey.split("/")[0], id: opts.id.toString(), params };
+        const ref = {
+          name: opts.cellKey.split("/")[0],
+          id: opts.id.toString(),
+          params,
+          of: exportsObj,
+        };
         return persistentStub(
           () => restoreVia(exportsObj, ref, opts.classOf, this.enhancedErrors),
           ref,
@@ -396,12 +415,35 @@ export class ObjectHost {
         epoch: () => this.#epoch,
         removeStored: removesFacets ? (cellKey) => opts.openSql.deleteFacet?.(cellKey) : undefined,
         forget: (h) => this.#facets.delete(h),
+        classWorker: () => ({
+          exports: opts.exports ?? {},
+          classOf: opts.classOf ?? ((s) => s),
+          codec: opts.codec,
+          asyncRoot: root,
+          bindsAsyncLocalStorage: !!opts.bindsAsyncLocalStorage,
+          enhancedErrors: !!opts.enhancedErrors,
+          redirects: opts.redirects,
+          requestSignal: opts.requestSignal,
+          sqlExtensions: opts.sqlExtensions,
+          deleteAllPreservesAlarm: opts.deleteAllPreservesAlarm,
+          sqlExperimental: opts.sqlExperimental,
+        }),
+        get env() {
+          return opts.env;
+        },
+        get redirects() {
+          return opts.redirects;
+        },
+        get enhancedErrors() {
+          return opts.enhancedErrors;
+        },
         isolated: this.#isolated,
         closed: () => this.#closed,
       },
-      (name, cls, env, id, props, cellKey) => {
+      (name, cls, env, id, props, cellKey, worker) => {
         const facet = new ObjectHost({
           ...opts,
+          ...worker,
           // celld's facet stream: <parent>/facets/<SHA-256(name)[0..16] hex> (engine_api.rs);
           // workerd's facet lane: <parent's>/<name, URI-encoded>/ (cluster/log.rs facet_prefix)
           // (or beneath a facet that runs in an isolate: `cellKey`).
@@ -426,7 +468,7 @@ export class ObjectHost {
         return facet.close();
       },
     );
-    const root = opts.asyncRoot ?? ((fn) => fn());
+    const root: AsyncRoot = (fn) => (opts.asyncRoot ? opts.asyncRoot(fn) : fn());
     this.#root = root;
     let cls = opts.cls;
     let env = opts.env;
@@ -446,9 +488,15 @@ export class ObjectHost {
       }
     };
     this.#construct = construct;
-    this.#replace = (c, e, props) => {
+    this.#replace = (c, e, props, worker) => {
       cls = c;
       env = e;
+      const loaded = opts.sqlExtensions ?? [];
+      Object.assign(opts, worker, { env: e });
+      ofWorker();
+      if (!this.#dbClosed)
+        for (const ext of opts.sqlExtensions ?? [])
+          if (!loaded.includes(ext)) this.#db.loadExtension(ext);
       state.props = props;
       this.restart();
     };
@@ -868,7 +916,7 @@ export class ObjectHost {
   }
 
   #construct?: () => unknown;
-  #replace?: (cls: DurableObjectClass, env: unknown, props: unknown) => void;
+  #replace?: (cls: DurableObjectClass, env: unknown, props: unknown, worker: ClassWorker) => void;
   #root: AsyncRoot = (fn) => fn();
   /** The instance's I/O context (set as it is constructed). */
   #io: IoContext | undefined;
@@ -1125,9 +1173,9 @@ export class ObjectHost {
     return true;
   }
   /** A facet started again on another class (after its abort, #500): a fresh instance of `cls`
-   * over the SAME database. */
-  replaceClass(cls: DurableObjectClass, env: unknown, props: unknown): void {
-    this.#replace?.(cls, env, props);
+   * over the SAME database, with what its class's Worker gives it. */
+  replaceClass(cls: DurableObjectClass, env: unknown, props: unknown, worker: ClassWorker): void {
+    this.#replace?.(cls, env, props, worker);
   }
   /** Replaces the instance with a fresh one on the SAME database (facet abort/delete). */
   restart(): void {
@@ -1203,6 +1251,8 @@ function createFacets(
     removeStored?: (cellKey: string) => (() => void) | undefined;
     /** A facet's host closed for good: no longer closed with its root. */
     forget?: (h: ObjectHost) => void;
+    /** What a facet of a class that names no Worker has: the parent's own. */
+    classWorker: () => ClassWorker;
     /** The facets that hold a database in an isolate, for the object's host to end them. */
     isolated: Set<IsolatedFacetTarget>;
     /** The object's host is closed: none of its facets starts or is called. */
@@ -1224,6 +1274,8 @@ function createFacets(
     props?: unknown,
     /** The facet's cell key, when not the parent's own facet's (beneath an isolated facet). */
     cellKey?: string,
+    /** The class's Worker, when its handle says it: else the parent's. */
+    worker?: ClassWorker,
   ) => ObjectHost,
   closeHost: (h: ObjectHost) => Promise<void>,
 ) {
@@ -1343,7 +1395,7 @@ function createFacets(
       if (!facets) {
         facets = createFacets(
           { ...parent, cellKey: parentKey },
-          (name, cls, env, id, props) => {
+          (name, cls, env, id, props, _cellKey, worker) => {
             const h = spawn(
               name,
               cls,
@@ -1351,6 +1403,7 @@ function createFacets(
               id,
               props,
               `${parentKey}/facets/${facetSegment(name, parent.format)}`,
+              worker,
             );
             spawned.add(h);
             return h;
@@ -1489,6 +1542,7 @@ function createFacets(
         let cls: DurableObjectClass;
         let env = parent.env;
         let props: unknown;
+        let worker: ClassWorker | undefined;
         if (isClassHandle(info.class)) {
           const r = await info.class.resolve();
           if ("isolated" in r) {
@@ -1519,16 +1573,16 @@ function createFacets(
             away.add(name);
             return remember(name, elsewhere(name, r.remote));
           }
-          ({ cls, env, props } = r);
+          ({ cls, env, props, worker } = r);
         } else cls = info.class as DurableObjectClass;
         const id = info.id instanceof DurableObjectIdClass ? info.id : parent.id;
         await release(name);
         const kept = hosts.get(name);
         if (kept) {
-          kept.replaceClass(cls, env, props);
+          kept.replaceClass(cls, env, props, worker ?? parent.classWorker());
           return remember(name, local(kept));
         }
-        const h = spawn(name, cls, env, id, props);
+        const h = spawn(name, cls, env, id, props, undefined, worker);
         hosts.set(name, h);
         return remember(name, local(h));
       })();

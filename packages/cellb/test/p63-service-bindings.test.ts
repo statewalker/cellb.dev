@@ -2,8 +2,9 @@
 // project gives a binding whose transport follows placement. Its fragment DO on this shard: JS RPC
 // in the runtime; on another shard: a request over a MessagePort to that shard's link handler;
 // on another host: HTTP to its link endpoint, the fragment named in a header (no engine path,
-// statewalker/cellb.dev#447). Contracts carry only cloneable values and
-// streams, in every placement; a binding to a fragment that is not active fails at once.
+// statewalker/cellb.dev#447). Over a link, contracts carry only cloneable values and one stream;
+// in the runtime, whatever JS RPC carries (statewalker/cellb.dev#651, p651-*.test.ts). A binding
+// to a fragment that is not active fails at once.
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -75,17 +76,34 @@ async function contractChecks(env: Env) {
     { $cellbStream: 0 },
     { s: expect.any(ReadableStream) },
   ]);
-  // A stream crosses inside arrays and plain objects, not inside a Map or Set.
-  await expect(env.API.echo(new Map([["s", text("x")]]))).rejects.toMatchObject({
-    name: "DataCloneError",
-    message: expect.stringContaining("a stream inside a Map or Set"),
-  });
   // An error the call throws comes back as itself.
   await expect(env.API.fail()).rejects.toMatchObject({
     name: "RangeError",
     message: "gamma refused",
   });
-  // Functions and stubs cross no fragment boundary, in an argument or a result.
+  // fetch, to the default export: method, path, query, body, status and headers.
+  const res = await env.GAMMA.fetch("http://gamma/p?q=1", { method: "POST", body: "hi" });
+  expect(res.status).toBe(201);
+  expect(res.headers.get("x-from")).toBe("gamma");
+  expect(await res.text()).toBe("gamma default POST /p?q=1 hi");
+  // A status text and header values of any text, as the target set them (#530).
+  const t = await env.GAMMA.fetch("http://gamma/text");
+  expect([t.status, t.statusText, t.headers.get("x-text"), await t.text()]).toEqual([
+    299,
+    "€ é",
+    "€ 東京",
+    "t",
+  ]);
+}
+
+/** What a link refuses, naming the call: live objects, a second stream, a Request. */
+async function linkRefusals(env: Env) {
+  // A stream crosses inside arrays and plain objects, not inside a Map or Set.
+  await expect(env.API.echo(new Map([["s", text("x")]]))).rejects.toMatchObject({
+    name: "DataCloneError",
+    message: expect.stringContaining("a stream inside a Map or Set"),
+  });
+  // Functions and stubs cross no link, in an argument or a result.
   await expect(env.API.echo({ cb: () => 1 })).rejects.toMatchObject({
     name: "DataCloneError",
     message: expect.stringContaining(
@@ -108,23 +126,10 @@ async function contractChecks(env: Env) {
     name: "DataCloneError",
     message: expect.stringContaining("a Request (pass its body as a stream)"),
   });
-  // fetch, to the default export: method, path, query, body, status and headers.
-  const res = await env.GAMMA.fetch("http://gamma/p?q=1", { method: "POST", body: "hi" });
-  expect(res.status).toBe(201);
-  expect(res.headers.get("x-from")).toBe("gamma");
-  expect(await res.text()).toBe("gamma default POST /p?q=1 hi");
-  // A status text and header values of any text, as the target set them (#530).
-  const t = await env.GAMMA.fetch("http://gamma/text");
-  expect([t.status, t.statusText, t.headers.get("x-text"), await t.text()]).toEqual([
-    299,
-    "€ é",
-    "€ 東京",
-    "t",
-  ]);
 }
 
 describe("service bindings between projects of one fragment host (same shard)", () => {
-  test("fetch and JS RPC, with the contract checked", async () => {
+  test("fetch and JS RPC", async () => {
     const h = host();
     await h.add(G, GAMMA);
     const delta = await h.add(D, DELTA);
@@ -207,6 +212,7 @@ describe("service bindings to another shard (a MessagePort link)", () => {
     cleanup.push(() => delta.close());
     expect(delta.unsupported.filter((u) => u.startsWith("services"))).toEqual([]);
     await contractChecks(delta.runtime.env as Env);
+    await linkRefusals(delta.runtime.env as Env);
   });
 
   test("a shard that does not hold the fragment, or a lost link, is unavailable", async () => {
@@ -271,6 +277,7 @@ describe("service bindings to another host (HTTP, by the route table)", () => {
     await addRouter(a, [D]);
     await a.add(D, DELTA);
     await contractChecks(envOf(a, D));
+    await linkRefusals(envOf(a, D));
     // The caller's Worker code too.
     const res = await a.fetch(new Request(`http://localhost/fragments/${D}/hello`));
     expect(await res.json()).toBe('hello delta from gamma, props {"who":"delta"}');
