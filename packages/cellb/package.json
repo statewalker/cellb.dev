@@ -137,6 +137,7 @@
     "capnp-es": "0.0.17",
     "devalue": "^5.9.4",
     "events": "^3.3.0",
+    "ignore": "^5.3.2",
     "path-browserify": "^1.0.1",
     "sqlite-vec": "^0.1.9",
     "urlpattern-polyfill": "catalog:",

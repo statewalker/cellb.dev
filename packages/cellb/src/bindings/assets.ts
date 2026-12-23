@@ -815,25 +815,6 @@ class IgnoreMatcher {
   }
 }
 
-/** The files that say how assets are served: never served, but a build carries them. */
-const ASSET_RULE_FILES = ["/.assetsignore", "/_headers", "/_redirects"];
-
-/**
- * The files of an assets directory to publish: all but those its `.assetsignore` lists, which
- * `wrangler deploy` does not upload either.
- */
-export function publishedAssets<F extends { bytes: Uint8Array }>(
-  files: Map<string, F>,
-): Map<string, F> {
-  const text = files.get("/.assetsignore");
-  if (!text) return files;
-  // An unusable pattern is warned about where the assets are served.
-  const ignore = new IgnoreMatcher(new TextDecoder().decode(text.bytes), () => {});
-  return new Map(
-    [...files].filter(([path]) => ASSET_RULE_FILES.includes(path) || !ignore.ignored(path)),
-  );
-}
-
 // ---------------------------------------------------------------------------------------------
 // intent.rs: what the assets answer
 

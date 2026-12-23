@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CellRouter } from "../src/router/cell-router.js";
 import { servePageRequest } from "../src/transport/cells-http.js";
 import { H } from "../src/transport/cells-link.js";
 
@@ -39,6 +40,25 @@ describe("P08j fetch metadata through a ServiceWorker's ingress", () => {
       "same-origin",
     ]);
     expect([...h.keys()].filter((k) => k.startsWith("x-cellb"))).toEqual([]);
+  });
+
+  it("a public ingress' client cannot replace its own Origin with them", async () => {
+    const router = new CellRouter({ shards: 1, bindings: {} });
+    let got: Headers | undefined;
+    const shard = (req: Request) =>
+      servePageRequest(req, async (inner) => {
+        got = inner.headers;
+        return new Response("ok");
+      });
+    router.attach(0, shard, "tab");
+    const site = { origin: "http://evil", "sec-fetch-site": "cross-site" };
+    const forged = { [H.origin]: "http://site", [H.fetchSite]: "same-origin", [H.referer]: "x" };
+    await router.ingress(new Request("http://site/x", { headers: { ...site, ...forged } }));
+    expect([got?.get("origin"), got?.get("sec-fetch-site"), got?.get("referer")]).toEqual([
+      "http://evil",
+      "cross-site",
+      null,
+    ]);
   });
 
   it("with the page's cookies too", async () => {

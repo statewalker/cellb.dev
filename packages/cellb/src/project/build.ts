@@ -4,7 +4,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { publishedAssets } from "../bindings/assets.js";
+import ignore from "ignore";
 import { bundleWorkerForBrowser } from "./browser-bundle.js";
 import {
   BUILD_FORMAT,
@@ -16,6 +16,25 @@ import {
 } from "./built-project.js";
 import { readAssetDirectory, readWranglerConfig } from "./node-project.js";
 import { bundlesNodePolyfills, checkRunnableConfig } from "./wrangler.js";
+
+/** The files that say how assets are served: never served, but the folder carries them. */
+const ASSET_RULE_FILES = ["/.assetsignore", "/_headers", "/_redirects"];
+
+/**
+ * The files of an assets directory to publish: all but those its `.assetsignore` lists, matched
+ * with the `ignore` package as `wrangler deploy` does (letter case ignored), which does not upload
+ * them. Serving matches as workerd's own router does (bindings/assets.ts), which differs in places.
+ */
+function publishedAssets<F extends { bytes: Uint8Array }>(files: Map<string, F>): Map<string, F> {
+  const rules = files.get("/.assetsignore");
+  if (!rules) return files;
+  const ignorer = ignore.default().add(new TextDecoder().decode(rules.bytes).split("\n"));
+  return new Map(
+    [...files].filter(
+      ([path]) => ASSET_RULE_FILES.includes(path) || !ignorer.ignores(path.slice(1)),
+    ),
+  );
+}
 
 export interface BuildProjectOptions {
   /**

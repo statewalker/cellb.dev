@@ -16,8 +16,8 @@ beforeAll(() => {
       compatibility_date: "2026-03-24",
       assets: { directory: "public" },
     }),
-    // What the Cloudflare Vite plugin writes, and more.
-    "public/.assetsignore": "wrangler.json\n.dev.vars\nprivate/\n*.map\n!keep.map\n_headers\n",
+    // What the Cloudflare Vite plugin writes, and more. Wrangler ignores the patterns' case.
+    "public/.assetsignore": "wrangler.json\n.dev.vars\nprivate/\n*.MAP\n!keep.map\n_headers\n",
     "public/wrangler.json": "{}",
     "public/.dev.vars": "SECRET=1",
     "public/private/a.txt": "private",

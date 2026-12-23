@@ -226,9 +226,6 @@ const PAGE_HEADERS = {
   "sec-fetch-dest": H.fetchDest,
 };
 
-/** The control headers a page's request keeps on its way to the shard that serves it. */
-export const PAGE_CONTROL_HEADERS: string[] = [H.cookie, ...Object.values(PAGE_HEADERS)];
-
 /**
  * A page's request, as the ServiceWorker's router passes it on: its control headers dropped, and,
  * from a ServiceWorker, the page's cookies (H.cookie) back in `cookie` and the answer's
