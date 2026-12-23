@@ -125,6 +125,9 @@ export default defineConfig({
       "@statewalker/webrun-files",
       // The Worker Loader's CommonJS modules and import() routing parse loaded code with acorn.
       "acorn",
+      // node:zlib in a browser bundle.
+      "pako",
+      "readable-stream",
     ],
     entries: [
       "index.html",

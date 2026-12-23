@@ -19,6 +19,7 @@ import nodeModule from "./module.js";
 import * as os from "./os.js";
 import { process } from "./process.js";
 import { releaseUtilGuard } from "./util-guard.js";
+import * as zlib from "./zlib.js";
 
 releaseUtilGuard();
 
@@ -35,6 +36,7 @@ const modules: Record<string, unknown> = {
   "node:os": { ...os },
   "node:fs": { ...fs },
   "node:module": nodeModule,
+  "node:zlib": { ...zlib },
 };
 
 /** Registry entries: each module under its `node:*` name (a provided name wins over

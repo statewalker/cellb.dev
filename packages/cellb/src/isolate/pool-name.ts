@@ -1,7 +1,7 @@
 /**
- * The OPFS pool an isolate keeps its facets in (statewalker/cellb.dev#251): its current name, or
- * the former one where a pool of that name exists and none of the current. A former pool is kept
- * as it is, never renamed, so a rollback to a version reading only former names still finds it.
+ * The OPFS pool of a loaded id, where CellB kept its facets before each had a pool of its own
+ * (facet-pools.ts): its name (statewalker/cellb.dev#251), or the former one where a pool of that
+ * name exists and none of the other. It is kept as it is, so a rollback still finds it.
  */
 export async function isolatePoolName(
   load: { storageName?: string; legacyStorageName?: string } | undefined,
@@ -13,9 +13,13 @@ export async function isolatePoolName(
   return !(await exists(name)) && (await exists(legacy)) ? legacy : name;
 }
 
+/** The OPFS pool of the facet whose digest (facet-pools.ts) is `facet`. */
+export const facetPoolName = (prefix: string, facet: string) =>
+  `${prefix}-facet.${facet}`.replace(/[^\w.-]/g, "_");
+
 /**
  * Whether the OPFS entry `entry` is one of the isolate pools of the fragment pool `pool`: a
- * current `.<pool>-ISO-<id>` (fragment ids are lowercase, so no other fragment's name begins so),
+ * current `.<pool>-ISO-<id>` or `.<pool>-ISO-facet.<digest>` (fragment ids are lowercase, so no other fragment's name begins so),
  * or a former `.<pool>-iso-<id>` whose `<id>` holds no `-shard-` (every other fragment's pool name
  * holds its own `-shard-<n>` after its id, so none is taken for this one's).
  */

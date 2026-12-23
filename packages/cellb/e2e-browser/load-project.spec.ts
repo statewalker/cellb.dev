@@ -211,6 +211,59 @@ test("a deleted facet of a loaded class starts empty again, in workerd's storage
   }
 });
 
+// statewalker/cellb.dev#646: an isolate's OPFS pool was named after the loaded code's id.
+test("a facet of loaded code keeps its data when its code changes", async ({ page }) => {
+  const url = await build(page, "isolate-facet-code", "e2e-browser/projects/isolate-facet-code");
+  for (const format of ["workerd", "celld"] as const) {
+    const r = await load(
+      page,
+      url,
+      [
+        // another loaded Worker, another class name, back to the first, and a second facet
+        ["/v1/App/a", "/v2/App/a", "/v2/Renamed/a", "/v1/App/a", "/v1/App/b", "/v2/App/b"],
+        ["/v3/App/a", "/v3/App/b"],
+      ],
+      { format },
+    );
+    const n = (run: Run) =>
+      run.map((x) => {
+        const { version, n, inner } = JSON.parse(x.body);
+        return [version, n, inner];
+      });
+    expect(n(r.out[0]), format).toEqual([
+      ["v1", 1, 1],
+      ["v2", 2, 2],
+      ["v2", 3, 3],
+      ["v1", 4, 4],
+      ["v1", 1, 1],
+      ["v2", 2, 2],
+    ]);
+    // after a reload, on new code
+    expect(n(r.out[1]), format).toEqual([
+      ["v3", 5, 5],
+      ["v3", 3, 3],
+    ]);
+  }
+});
+
+// The isolate an object's facet ran in keeps no hold of its pool once the object is reset.
+test("a facet of loaded code keeps its data when its object resets and its code changes", async ({
+  page,
+}) => {
+  const url = await build(page, "isolate-facet-code", "e2e-browser/projects/isolate-facet-code");
+  const r = await load(page, url, [
+    ["/v1/App/a", "/reset", "/v2/App/a", "/reset", "/v2/App/a", "/v1/App/a"],
+  ]);
+  expect(r.out[0].map((x) => x.body)).toEqual([
+    JSON.stringify({ version: "v1", n: 1, inner: 1 }),
+    "reset",
+    JSON.stringify({ version: "v2", n: 2, inner: 2 }),
+    "reset",
+    JSON.stringify({ version: "v2", n: 3, inner: 3 }),
+    JSON.stringify({ version: "v1", n: 4, inner: 4 }),
+  ]);
+});
+
 test("an import() in code a loaded Worker builds with Function resolves against its modules", async ({
   page,
 }) => {

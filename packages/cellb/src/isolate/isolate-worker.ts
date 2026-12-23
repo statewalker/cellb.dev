@@ -2,7 +2,7 @@
 // One loaded Worker in its own realm (a Dedicated Worker), served over its port.
 
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-import { sahpoolOpener } from "../adapters/wasm-sqlite.js";
+import { sahpoolOpener, wasmMemoryOpener } from "../adapters/wasm-sqlite.js";
 import { loadedCompat, type WorkerCode } from "../bindings/worker-loader.js";
 import { browserModuleLoader, PROJECT_WORKERS_MODULE_SHIM } from "../project/browser-modules.js";
 import * as emailModule from "../project/cloudflare-email.js";
@@ -17,6 +17,7 @@ import {
 } from "../project/site-loader.js";
 import { realmWorkerScope } from "../project/worker-scope.js";
 import * as workersGlobals from "../project/workers-globals-module.js";
+import { facetPoolsOpener } from "./facet-pools.js";
 import { routeFunctionImports } from "./function-imports.js";
 import { serveIsolate } from "./isolate.js";
 import { isolatePoolName } from "./pool-name.js";
@@ -191,8 +192,8 @@ serveIsolate(
     patchConsole: false,
     // Its listeners' exceptions are reported at this realm's global scope, as a browser's own.
     global: globalThis,
-    // Facets of the loaded code: SQLite on OPFS, one sahpool per loaded Worker.
-    openSql: async (load: any) => {
+    // Facets of the loaded code: SQLite on OPFS, one sahpool per facet (facet-pools.ts).
+    openSql: async (load: any, hostKey) => {
       // sqlite3InitModule() starts fetching its wasm before it returns (Emscripten's
       // instantiateAsync): for that call alone, the global fetch is this realm's own.
       const global = globalThis.fetch;
@@ -210,7 +211,16 @@ serveIsolate(
           () => true,
           () => false,
         );
-      return sahpoolOpener(sqlite3, { name: await isolatePoolName(load, exists) });
+      return facetPoolsOpener({
+        prefix: load.storagePrefix,
+        hostKey,
+        openPool: (name, o) => sahpoolOpener(sqlite3, { name, ...o }),
+        temporary: wasmMemoryOpener(sqlite3),
+        former: async () => {
+          const name = await isolatePoolName(load, exists);
+          return (await exists(name)) ? name : undefined;
+        },
+      });
     },
   },
 );

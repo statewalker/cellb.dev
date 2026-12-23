@@ -108,6 +108,13 @@ this worker's realm. The package ships that worker as `@statewalker/cellb/isolat
 Vite, `import isolateWorker from "@statewalker/cellb/isolate-worker?worker&url"` and pass
 `isolateScript: new URL(isolateWorker, import.meta.url)`.
 
+A facet whose class comes from a loaded Worker keeps its data in an OPFS pool of its own, named by
+the facet (`<pool>-ISO-facet.<digest>`), with the facets beneath it. It keeps that data when its
+class comes from another loaded Worker or takes another name, as on workerd. Up to 0.30 there was a
+pool per loaded id (`<pool>-ISO-<id>`), so changed code started on empty storage. A facet with no
+pool of its own yet copies what the pool of the id now loaded holds of it, and leaves that pool as
+it was. Data that only the pool of an earlier id holds is not found.
+
 The host app in `e2e-browser/pages/host` uses this topology. Run `pnpm browser:dev` and open
 `/host/`, then pick a project folder, a node name and a bucket, and the project is served at its
 own URL.
