@@ -4,6 +4,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { publishedAssets } from "../bindings/assets.js";
 import { bundleWorkerForBrowser } from "./browser-bundle.js";
 import {
   BUILD_FORMAT,
@@ -50,7 +51,7 @@ export async function buildProject(
       })
     : null;
   const assets = config.assets?.directory
-    ? readAssetDirectory(resolve(dir, config.assets.directory))
+    ? publishedAssets(readAssetDirectory(resolve(dir, config.assets.directory)))
     : new Map<string, { bytes: Uint8Array; modified: bigint }>();
   // A fresh folder: files of an earlier build must not linger as assets.
   for (const name of [BUILD_MANIFEST, "wrangler.json", BUILT_WORKER, BUILT_ASSETS])

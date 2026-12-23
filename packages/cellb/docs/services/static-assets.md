@@ -31,6 +31,8 @@ copied unchanged and run by the conformance suite on Node and in Chromium.
   Node, `console.warn` in a browser, or the host's `log` option), as
   `service <name>-assets: <warning>`, never the Worker's console or its Tail Workers.
 - `.assetsignore` hides files; `_headers`, `_redirects` and `.assetsignore` are never served.
+  `cellb build` leaves the hidden files out of the folder it writes, as `wrangler deploy` does not
+  upload them.
 - `html_handling` defaults to `auto-trailing-slash` and redirects with a 307 to the canonical path;
   `force-trailing-slash`, `drop-trailing-slash` and `none` are supported too, and `base_path`
   serves the directory below a path.
