@@ -200,7 +200,10 @@ async function load(nodes: Node[], o: { names: number; clients: number; until: (
           list.push(JSON.parse(text).n);
           acks.set(name, list);
         } catch (e) {
-          const k = `${node.kind}: ${String((e as Error).message)
+          const { message, cause } = e as Error;
+          // A node killed in the middle of a body is "terminated": the cause names the cut.
+          const why = cause instanceof Error ? `${message} (${cause.message})` : message;
+          const k = `${node.kind}: ${String(why)
             .replace(/[0-9a-f]{64}/g, "<id>")
             .slice(0, 400)}`;
           errors.set(k, (errors.get(k) ?? 0) + 1);
