@@ -104,6 +104,8 @@ export interface Answers {
   callerTool: string;
   scheduled: boolean;
   anthropic: string;
+  /** The ids of the keys CamelRun publishes to check its tools' identity. */
+  signingKeys: string[];
 }
 
 export async function scenario(camel: Camel): Promise<Answers> {
@@ -153,6 +155,9 @@ export async function scenario(camel: Camel): Promise<Answers> {
     callerTool: await callerTool(camel),
     scheduled,
     anthropic: await anthropicSession(camel),
+    signingKeys: (
+      await camel.json<{ keys: { kid: string }[] }>("GET", "/v2/.well-known/jwks.json")
+    ).keys.map((key) => key.kid),
   };
 }
 
