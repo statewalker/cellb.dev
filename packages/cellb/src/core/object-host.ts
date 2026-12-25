@@ -480,7 +480,9 @@ export class ObjectHost {
       this.#io = io;
       setIoContextOf(state.storage, io);
       try {
-        root(() => inIoContext(io, () => (this.#instance = new cls(state, env))));
+        // The object is the current one in its constructor as in its events. Without async context
+        // (a browser) the one whose event creates it would be, and its own SQL cursors refused.
+        root(() => runAsObject(state.storage, () => (this.#instance = new cls(state, env))));
       } catch (e) {
         // workerd (worker.c++): a constructor that throws resets the object
         // ("broken.constructorFailed"), failing the events it was built for with what it threw.
