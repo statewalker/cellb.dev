@@ -1,5 +1,12 @@
 # @statewalker/cellb
 
+## 0.31.2
+
+### Patch Changes
+
+- 1cdf693: In a browser, a Durable Object that another object's event creates can read its own SQL storage in its constructor. CellB took the creating object for the current one, so the new object's cursors were refused ("Cannot perform I/O on behalf of a different Durable Object"). Node and Chromium with `AsyncContext` were not affected.
+- 1cdf693: `globalThis.fetch`, `self.Request` and the other Workers globals read through the global object are the globals in a module that declares the same name, as on workerd. Bundling replaced them by the bare name, so a module that exports its own `fetch()` and calls `globalThis.fetch()` called itself without end. In a browser it ran out of memory.
+
 ## 0.31.1
 
 ### Patch Changes
