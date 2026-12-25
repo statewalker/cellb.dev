@@ -154,17 +154,35 @@ export const TIMER_GLOBAL_NAMES = [
   "scheduler",
 ] as const;
 
+/** The module injected beside `workersGlobalDefines`: globalAliasesSource. */
+export const WORKERS_GLOBAL_ALIASES = "cellb:global-aliases";
+
+const aliasOf = (name: string) => `__cellbGlobal_${name}`;
+
+/**
+ * The source of a module giving each substituted Workers global a name of CellB's own, which
+ * `workersGlobalDefines` puts for `globalThis.X`: under the bare name, a module that declares it
+ * (a Git client's `fetch()` that calls `globalThis.fetch()`) would read its own. `globals` is the
+ * module that exports them; `fetchFrom` the one that exports `fetch`, where it is another.
+ */
+export function globalAliasesSource(globals: string, fetchFrom = globals): string {
+  return WORKERS_GLOBAL_NAMES.map(
+    (n) =>
+      `export { ${n} as ${aliasOf(n)} } from ${JSON.stringify(n === "fetch" ? fetchFrom : globals)};`,
+  ).join("\n");
+}
+
 /**
  * esbuild `define`s reading each Workers global through the global object (`globalThis.X`,
- * `self.X`) as the substituted global, so `inject` supplies it there too: on workerd they are
- * properties of the global object (statewalker/cellb.dev#458). `"X" in globalThis` and an
+ * `self.X`) as the substituted global, by its alias, so `inject` supplies it there too: on workerd
+ * they are properties of the global object (statewalker/cellb.dev#458). `"X" in globalThis` and an
  * assignment to `globalThis.X` are not rewritten. The writable ones are `writableGlobalDefines`'.
  */
 export function workersGlobalDefines(): Record<string, string> {
   const defines: Record<string, string> = writableGlobalDefines();
   for (const name of WORKERS_GLOBAL_NAMES) {
-    defines[`globalThis.${name}`] = name;
-    defines[`self.${name}`] = name;
+    defines[`globalThis.${name}`] = aliasOf(name);
+    defines[`self.${name}`] = aliasOf(name);
   }
   Object.assign(defines, ownGlobalDefines(OWN_GLOBAL_NAMES));
   // The injected globals module's own (statewalker/cellb.dev#339). `Promise` itself stays the

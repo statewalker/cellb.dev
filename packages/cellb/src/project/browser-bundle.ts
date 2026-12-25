@@ -26,10 +26,12 @@ import { nativeAsyncGenerators } from "./native-async-generators.js";
 import { ownModule } from "./own-module.js";
 import { timersModuleSource } from "./scheduler.js";
 import {
+  globalAliasesSource,
   OWN_GLOBAL_NAMES,
   ownGlobalsSource,
   PROCESS_GLOBAL_DEFINES,
   SELF_GLOBAL_SOURCE,
+  WORKERS_GLOBAL_ALIASES,
   WORKERS_GLOBAL_NAMES,
   WRITABLE_GLOBALS_SOURCE,
   workersGlobalDefines,
@@ -121,6 +123,7 @@ export async function bundleWorkerForBrowser(
     },
     inject: [
       "cells:globals",
+      WORKERS_GLOBAL_ALIASES,
       ...(opts.nodeCompat ? [ownModule(import.meta.dirname, "../node-compat/globals")] : []),
     ],
     plugins: [
@@ -155,12 +158,20 @@ export async function bundleWorkerForBrowser(
           b.onResolve({ filter: /^cloudflare:workflows$/ }, () => ({
             path: ownModule(import.meta.dirname, "cloudflare-workflows"),
           }));
-          b.onResolve({ filter: /^cloudflare:workers$|^cells:globals$/ }, (a) => ({
-            path: a.path,
-            namespace: "cells",
-          }));
+          b.onResolve(
+            { filter: /^cloudflare:workers$|^cells:globals$|^cellb:global-aliases$/ },
+            (a) => ({
+              path: a.path,
+              namespace: "cells",
+            }),
+          );
           b.onLoad({ filter: /.*/, namespace: "cells" }, (a) => ({
-            contents: a.path === "cloudflare:workers" ? PROJECT_WORKERS_MODULE_SHIM : GLOBALS_SHIM,
+            contents:
+              a.path === "cloudflare:workers"
+                ? PROJECT_WORKERS_MODULE_SHIM
+                : a.path === WORKERS_GLOBAL_ALIASES
+                  ? globalAliasesSource("cells:globals")
+                  : GLOBALS_SHIM,
             loader: "js",
           }));
         },

@@ -77,12 +77,14 @@ import {
 } from "./worker-globals-flags.js";
 import { afterMicrotasks, type WorkerScope, workerScope } from "./worker-scope.js";
 import {
+  globalAliasesSource,
   globalObjectDefines,
   globalObjectSource,
   ownGlobalDefines,
   ownGlobalsSource,
   PROCESS_GLOBAL_DEFINES,
   SELF_GLOBAL_SOURCE,
+  WORKERS_GLOBAL_ALIASES,
   workersGlobalDefines,
 } from "./workers-global-names.js";
 import { beaconSender, navigatorGlobals } from "./workers-navigator.js";
@@ -665,12 +667,25 @@ export async function bundleWorker(
       ...(nodeGlobals ? ["cellb:node-globals"] : []),
       ...(logs ? ["cellb:console"] : []),
       "cellb:fetch",
+      WORKERS_GLOBAL_ALIASES,
       ...("code" in entry && entry.code ? ["cellb:import-meta"] : []),
     ],
     plugins: [
       {
         name: "cells-modules",
         setup(b) {
+          b.onResolve({ filter: /^cellb:global-aliases$/ }, () => ({
+            path: "aliases",
+            namespace: "cells-global-aliases",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "cells-global-aliases" }, () => ({
+            contents: globalAliasesSource(
+              ownModule(import.meta.dirname, "workers-globals"),
+              "cellb:fetch",
+            ),
+            resolveDir: import.meta.dirname,
+            loader: "js",
+          }));
           b.onResolve({ filter: /^cellb:console$/ }, () => ({
             path: "console",
             namespace: "cells-console",
