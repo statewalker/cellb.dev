@@ -34,8 +34,8 @@ catalogs:
       specifier: 1.2.7
       version: 1.2.7
     '@statewalker/notebook-build':
-      specifier: ^0.5.0
-      version: 0.5.0
+      specifier: ^0.6.0
+      version: 0.6.0
     '@statewalker/notebook-site':
       specifier: ^0.3.0
       version: 0.3.0
@@ -55,11 +55,11 @@ catalogs:
       specifier: ^0.12.0
       version: 0.12.1
     '@statewalker/webrun-http-browser':
-      specifier: ^0.19.0
-      version: 0.19.0
+      specifier: ^0.20.0
+      version: 0.20.0
     '@statewalker/webrun-modules':
-      specifier: ^0.4.0
-      version: 0.4.0
+      specifier: ^0.5.2
+      version: 0.5.2
     '@statewalker/webrun-site-builder':
       specifier: ^0.3.0
       version: 0.3.1
@@ -287,17 +287,17 @@ importers:
         specifier: workspace:*
         version: link:../../packages/platform-core
       '@statewalker/httpeers-access':
-        specifier: ^0.1.4
-        version: 0.1.5
+        specifier: ^0.2.0
+        version: 0.2.0
       '@statewalker/httpeers-core':
         specifier: ^0.1.3
         version: 0.1.4
       '@statewalker/httpeers-member':
-        specifier: ^0.7.0
-        version: 0.7.0(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-http-browser@0.19.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)
+        specifier: ^0.9.2
+        version: 0.9.2(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.36)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-http-browser@0.20.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)
       '@statewalker/notebook-build':
         specifier: 'catalog:'
-        version: 0.5.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.4.0)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+        version: 0.6.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.5.2)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       '@statewalker/notebook-site':
         specifier: 'catalog:'
         version: 0.3.0(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-site-builder@0.3.1(@statewalker/webrun-files@0.12.1))
@@ -308,14 +308,14 @@ importers:
         specifier: ^0.13.0
         version: 0.13.0
       '@statewalker/vcs-store-files':
-        specifier: ^0.13.0
-        version: 0.13.0
+        specifier: ^0.20.1
+        version: 0.20.1
       '@statewalker/vcs-working-tree':
-        specifier: ^0.13.0
-        version: 0.13.0
+        specifier: ^0.20.1
+        version: 0.20.1
       '@statewalker/webrun-biscuit':
-        specifier: ^0.2.3
-        version: 0.2.3
+        specifier: ^0.3.1
+        version: 0.3.1
       '@statewalker/webrun-builder':
         specifier: 'catalog:'
         version: 0.5.1
@@ -339,10 +339,10 @@ importers:
         version: 0.12.2(@aws-sdk/client-s3@3.1179.0)
       '@statewalker/webrun-http-browser':
         specifier: 'catalog:'
-        version: 0.19.0
+        version: 0.20.0
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
       '@statewalker/webrun-site-builder':
         specifier: 'catalog:'
         version: 0.3.1(@statewalker/webrun-files@0.12.1)
@@ -471,20 +471,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/cellb
       '@statewalker/httpeers-access':
-        specifier: ^0.1.4
-        version: 0.1.5
+        specifier: ^0.2.0
+        version: 0.2.0
       '@statewalker/httpeers-core':
         specifier: ^0.1.3
         version: 0.1.4
       '@statewalker/httpeers-hub':
-        specifier: ^0.1.4
-        version: 0.1.6(@statewalker/webrun-files@0.12.1)
+        specifier: ^0.2.0
+        version: 0.2.0(@statewalker/webrun-files@0.12.1)
       '@statewalker/httpeers-libp2p':
-        specifier: ^0.7.0
-        version: 0.7.0(bufferutil@4.2.0)
+        specifier: ^0.8.1
+        version: 0.8.1(bufferutil@4.2.0)
       '@statewalker/httpeers-member':
-        specifier: ^0.7.0
-        version: 0.7.0(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-http-browser@0.17.2)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)
+        specifier: ^0.9.2
+        version: 0.9.2(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-http-browser@0.19.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)
       libp2p:
         specifier: ^3.5.1
         version: 3.5.2
@@ -527,7 +527,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
       esbuild-wasm:
         specifier: 'catalog:'
         version: 0.28.2
@@ -570,7 +570,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -616,7 +616,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-http-browser':
         specifier: 'catalog:'
-        version: 0.19.0
+        version: 0.20.0
       '@statewalker/webrun-http-streams':
         specifier: ^0.8.0
         version: 0.8.2
@@ -689,7 +689,7 @@ importers:
         version: 0.2.0(esbuild-wasm@0.28.2)
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
       '@statewalker/webrun-site-builder':
         specifier: 'catalog:'
         version: 0.3.1(@statewalker/webrun-files@0.12.1)
@@ -761,10 +761,10 @@ importers:
         version: 0.22.0
       '@statewalker/vcs-core':
         specifier: ^0.19.0
-        version: 0.19.2
+        version: 0.19.1
       '@statewalker/vcs-images':
         specifier: ^0.1.0
-        version: 0.1.2
+        version: 0.1.1
       '@statewalker/vcs-utils':
         specifier: ^0.15.0
         version: 0.15.0
@@ -782,7 +782,7 @@ importers:
         version: 0.3.1
       '@statewalker/webrun-http-browser':
         specifier: 'catalog:'
-        version: 0.19.0
+        version: 0.20.0
       '@statewalker/webrun-msgpack':
         specifier: ^0.17.0
         version: 0.17.0
@@ -804,7 +804,7 @@ importers:
         version: 1.65.1
       '@statewalker/vcs-store-files':
         specifier: ^0.20.0
-        version: 0.20.2
+        version: 0.20.1
       '@statewalker/vcs-utils-node':
         specifier: ^0.15.2
         version: 0.15.2
@@ -834,7 +834,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -874,7 +874,7 @@ importers:
         version: link:../platform-core
       '@statewalker/notebook-build':
         specifier: 'catalog:'
-        version: 0.5.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.4.0)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+        version: 0.6.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.5.2)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       '@statewalker/notebook-db':
         specifier: ^0.2.0
         version: 0.2.0(@statewalker/db-api@0.1.4)(@statewalker/webrun-files@0.12.1)
@@ -892,7 +892,7 @@ importers:
         version: 0.12.1
       '@statewalker/webrun-modules':
         specifier: 'catalog:'
-        version: 0.4.0
+        version: 0.5.2
       acorn:
         specifier: ^8.19.0
         version: 8.19.0
@@ -1070,24 +1070,28 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@astrojs/compiler-binding-linux-arm64-musl@0.5.3':
     resolution: {integrity: sha512-DRcjEOFWcMbaaTsbOEferYozr2zDUf/roDzcF6WxHSSto+rqZ1N87xxj/pjOpz0JtTBlZ3V59nZGONcNiQUSWw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@astrojs/compiler-binding-linux-x64-gnu@0.5.3':
     resolution: {integrity: sha512-8rIMmEFtuVe5mMvwBR59uSHZL7CaJ/CPm5Hh3r3Bd5JLoSPkBbl1xk8kwUkNKJ0QSbGEFdWkUnx73JRZq46i2A==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@astrojs/compiler-binding-linux-x64-musl@0.5.3':
     resolution: {integrity: sha512-+sZCsIXq/PQBiemALIr+GbERKQbQ82mHW2ibJUlCDtsjyFA/8Udm8WGZhS7AGjb2P9ekQ4j7Z8dbxb0f3E0oZw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@astrojs/compiler-binding-wasm32-wasi@0.5.3':
     resolution: {integrity: sha512-cEhZ7XAoZYffJdNYb3MDWci1UKhSEjPN+DMaLEB8X1tKlhlYNw9eVWUyNZTe1gb3nr7JJBVXdXDioqE00dyVLQ==}
@@ -1317,24 +1321,28 @@ packages:
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@biomejs/cli-linux-arm64@2.6.9':
     resolution: {integrity: sha512-x73OpQSuQLuvNfzXWEjf0mK95NxlJQX4eG/jmuSrGWOz+/jcLUE4N/21yBu3n0X+wa8bJ3NsWNvmNacLnyc2CQ==}
     engines: {node: '>=14.21.3'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@biomejs/cli-linux-x64-musl@2.6.9':
     resolution: {integrity: sha512-o73Sk1hCbGOFOrDlxtpHGIubnLwMXscT32+ujMwUyq9o0f4onxO7OznzkFgcZGbwKy1R3ohroOkqZDXqj1u29g==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@biomejs/cli-linux-x64@2.6.9':
     resolution: {integrity: sha512-uVrqS0HDjRzFlx88ZpfmlZvJ+xIwTU+110vunzrYvZQ5OqXl/1ugMTNvAs61hejH7jh7iequKJwagRVarrYcSQ==}
     engines: {node: '>=14.21.3'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@biomejs/cli-win32-arm64@2.6.9':
     resolution: {integrity: sha512-4yvNG4nQGJsJA/PTVAt8IBFXvY6hXk4UdjtPlTf4QTMIjH7ysOwBew78bKThkRv1eyRwH2mGLIk4lAZp8tfAdw==}
@@ -1375,21 +1383,25 @@ packages:
     resolution: {integrity: sha512-aeH365GHaqv01wRSiHaGUlpL28U8e9UnV9LxjIF6BOyTj71/M5bop4HKomcis4VxFZjd68fDqNyU22yFkF/h7A==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@bruits/satteri-linux-arm64-musl@0.11.7':
     resolution: {integrity: sha512-72WlBhuwOHm+2Nv4Qf1WzfS75PHOLz81sYkDJnmj0Rm2C4Xax5faSiTDt7vWo1IcK6rDlkuRDNnWIw8uIKWuVQ==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@bruits/satteri-linux-x64-gnu@0.11.7':
     resolution: {integrity: sha512-gDp4v1jjckeNCetLtrMUfDV4CKGYL6fayDPdoaQq09nkDCSrclxEFK7kAmRuHhoalgsao4bZMFqQr3HQtN2NEQ==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@bruits/satteri-linux-x64-musl@0.11.7':
     resolution: {integrity: sha512-zqzSpQLA6V3J/TO2Vjuc1VRQPIQQdoSYmzKKFL+3GwGlbXiFQP2ZUDSLw9xlm0tTKXkCM9ANr4jMiDASZ+JGUw==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@bruits/satteri-wasm32-wasi@0.11.7':
     resolution: {integrity: sha512-L46f6rtlaBR4fsTWGCTFcXtbtka2GyM3l9TsmE0FgTxjXGq+sndYg5X3hzlhWDkNvJpRtCHCmgTRJ5+cIi4o3A==}
@@ -1993,177 +2005,209 @@ packages:
     resolution: {integrity: sha512-JznefmcK9j1JKPz8AkQDh89kjojubyfOasWBPKfzMIhPwsgDy9evpE/naJTXXXmghS1iFwR8u/kTwh/I2/+GCw==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-arm64@1.3.4':
     resolution: {integrity: sha512-Y3dgX/6lE2QhQb+Gxy0WZxfg9MEm/JBjamZpS2IklP7xIQoKN4hzAm7KcMVGtaVDt3neE9OKBC7vAfonA/Lr1A==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-arm@1.3.1':
     resolution: {integrity: sha512-aGGy9aWzXgHBG7HNyQPWorZthlp7+x6fDRoPAQbGO3ThcttuTyKIx3NuSHb6zb4gBNq6/yNn9f1cy9nFKS/Vmg==}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-arm@1.3.4':
     resolution: {integrity: sha512-LmRtTsOHuvM2+wlO2Db37dx5MiZhB0FvSunciw48YjdOkZz9KAiRbm8ujeMOA1INqmei5NapFxYEK1D1ZSidmw==}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-ppc64@1.3.1':
     resolution: {integrity: sha512-1EkwGNCZk6iWNCMWqrvdJ+r1j0PT1zIz60CNPhYnJlK/zyeWqlsPZIe+ocBVqPF8k/Ssee/NCk+tE9Ryrko6ng==}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-ppc64@1.3.4':
     resolution: {integrity: sha512-Le6boB8Tai0Nis+gIxIpKx68UDVVIqdR8Tin5Yf1z2LJJQLDJvCDRqRu+jC2qCoD+eIomonmOwB4smBRxfVpYQ==}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-riscv64@1.3.1':
     resolution: {integrity: sha512-Ilays+w2bXdnxzxtQdmXR62u8o8GYa3eL4+Gr+1KiE4xperMZUslRaVPJwwPkzlHEjGfXAfRVAa/7CYCtSqsBw==}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-riscv64@1.3.4':
     resolution: {integrity: sha512-aHkkIEHPRdQEegJN20MLmGtxYD9R2wQr3Cwpddnu5+YKMt6Uzax7S9h5gpZTo8wyrGuZSlfQ63OevL5mTyOC7Q==}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-s390x@1.3.1':
     resolution: {integrity: sha512-VfBwVHQTbRoj4XlpA/KLZ7ltgMpz+4WSejFzQ+GnoImjo1PtEJ59QB2qR1xQEeRPYIkNrPIm2L4cICMvz4C2ew==}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-s390x@1.3.4':
     resolution: {integrity: sha512-ra/mB6MikESDUO7Yg+Mi95bFBb9GsObURuhnOv3OqknjGe9sZrG8tCe9q0xSIGrtLgvgw0gKnFWcK4blSgQOuQ==}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-x64@1.3.1':
     resolution: {integrity: sha512-+c8ukgwU62DS54nCAjw7keOfHUkmr0B5QHEdcOqRnodF/MNXJbVI8Eopoj4B/0H8Asr65I+A4Amrn7a85/md6A==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linux-x64@1.3.4':
     resolution: {integrity: sha512-GJ//SSXbnwSDes02umB3nDJLFcQzw8a18V8fyhqr6tV515tOEMdImjjxj1AoafMRz56F3PHgftnj1QEKSU1zkw==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-libvips-linuxmusl-arm64@1.3.1':
     resolution: {integrity: sha512-qlKb/pwbkAi1WMsJrYHk7CuDrd12s27U2QnRhFYUoJNrRCmkosMTttuRFat/DDB3IlDm5qE1TJgZ4JDnHX8Ldw==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-libvips-linuxmusl-arm64@1.3.4':
     resolution: {integrity: sha512-hvulFwtjUcagsis6BBxHwGFwWoNZjgYmULGVrZcyfNbjA8hKILbRxGg15/7w5HDyXHXUos/j6baAWqnCyQ2DWA==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-libvips-linuxmusl-x64@1.3.1':
     resolution: {integrity: sha512-yO21HwoUVLN8Qa+/SBjQLMYwBWAVJjeGPNe+hc0OUeMeifEtJqu5a1c4HayE1nNpDih9y3/KkoltfkDodmKAlg==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-libvips-linuxmusl-x64@1.3.4':
     resolution: {integrity: sha512-6zXKeE/p39I1AmA3cJG35eyBGNqNddLnUXjhwBnsGjFPWqf5VKkDBEqaEkPDoTEtkxwi2vv8Tcr2mDyP4So7Fg==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-linux-arm64@0.35.2':
     resolution: {integrity: sha512-af12Pnd0ZGu2HfP8NayB0kk6eC/lrfbQE6HlR4jD+34wdJ1Vw9TF6TMn6ZvffT+WgqVsl0hRbmNvz2u/23VmwA==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-arm64@0.35.5':
     resolution: {integrity: sha512-LYVx5JTsOM2CBzmxreh+nl64/3H6Xb09iSLknqH47z2T2DFFxDeFLP5y4dJwe6H7uGQlHPyEEtIqyo3DYsRwdQ==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-arm@0.35.2':
     resolution: {integrity: sha512-SE4kzF2mepn6z+6E7L6lsV8FzuLL6IPQdyX8ZiwROAG/G8td+hP/m7FsFPwidtrF19gvajuC9l6TxAVcsA4S7A==}
     engines: {node: '>=20.9.0'}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-arm@0.35.5':
     resolution: {integrity: sha512-LEaXK2WdXVK5ykcw0buWyPMsmLLL2vpHLD6yrNSW+JGEL3BZPA4tpKN6iaMc4AxTTAoaX/sU1rOL51lcIz48ZQ==}
     engines: {node: '>=20.9.0'}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-ppc64@0.35.2':
     resolution: {integrity: sha512-hYSBm7zcNtDCozCxQHYZJiu63b/bXsgRZuOxCIBZsStMM9Vap47iFHdbX4kCvQsblPB/k+clhELpdQJHQLSHvg==}
     engines: {node: '>=20.9.0'}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-ppc64@0.35.5':
     resolution: {integrity: sha512-QVxAAq8evVRI9ia2vqgwrmWucn5Dfv+JdWzj75pD8omHLPSP7f8p20O8jxzjCcuCEQEOtYOZUmX1hkiZ0kdevA==}
     engines: {node: '>=20.9.0'}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-riscv64@0.35.2':
     resolution: {integrity: sha512-qQt0Kc13+Hoan/Awq/qMSQw3L+RI1NCRPgD5cUJ/1WSSmIoysLOc72jlRM3E0OHN9Yr313jgeQ2T+zW+F03QFA==}
     engines: {node: '>=20.9.0'}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-riscv64@0.35.5':
     resolution: {integrity: sha512-LtdreXguaavKODPIfzJ4kffx7UNt1omwtK0rch4EBbbSTXPnxWmYSayXdLJw0fJzQ97kHt1gL/yh4tvU+nCyRQ==}
     engines: {node: '>=20.9.0'}
     cpu: [riscv64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-s390x@0.35.2':
     resolution: {integrity: sha512-E4fLLfRPzDLlEeDaTzI98OFLcv++WL5ChLLMwPoVd0CIoZQqupBSNbOisPL5am9XsbQ9T84+iiMpUvbFtkunbA==}
     engines: {node: '>=20.9.0'}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-s390x@0.35.5':
     resolution: {integrity: sha512-UZasTOFiYzotTsGOCu42BfUzP6Tu6Do/947iRm1RsLKvlllxwGcn4RN27LibGWceix4Y+Pmw3jsnTcCQIgWjqA==}
     engines: {node: '>=20.9.0'}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-x64@0.35.2':
     resolution: {integrity: sha512-gi0zFJJRLswfCZmHtJdikXPOc5u7qamSOS3NHedLqLd4W8Q0NqjdBr6TTRIgsfFjqfTsHFgdfvJ9LwqSgcHiAA==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linux-x64@0.35.5':
     resolution: {integrity: sha512-SxFtLTeJInhAA9Q836kux2vZNeOBQEx658qvbboZScr0wIARym3IcGmW7KpVD5sbVg0Ojy+udFQdayYIZyoNog==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@img/sharp-linuxmusl-arm64@0.35.2':
     resolution: {integrity: sha512-siWbOW1u6HFnFLrp0waKyW7VEf7jYvcDWdrXEFa8AkdAQgEvuu5Fz8/Y70w9EeqAdwDtfU012BhEHHaDqvQNzg==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-linuxmusl-arm64@0.35.5':
     resolution: {integrity: sha512-9HbMclmI1zlNkFRs3z9/eBtDjfD0sGlrX1z6b1qwmiFY5ElDLh4BC0LPBdVp7z1DXFiKlIcznf+ZlsuZzLxQqg==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-linuxmusl-x64@0.35.2':
     resolution: {integrity: sha512-YBqMMcjDi4QGYiSn4vNOYBhmlC4z5AXqkOUUqI2e0AFA4urNv4ESgOgwNl3K+4etQhha0twXlzeF20bbULm9Yg==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-linuxmusl-x64@0.35.5':
     resolution: {integrity: sha512-4KOphqB035HrVdqLZfCgMzzERrQkkzOwRhl4OAkRO1YCldbaFjySXMaK534Mo0V+LndnlJk+sbUyLeU0ULyD1A==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@img/sharp-wasm32@0.35.2':
     resolution: {integrity: sha512-Mrv4JQNYVQ94xH+jzZ9r+gowleN8mv2FTgKT+PI6bx5C0G8TdNYndu161pg2i7uoBwxy2ImPMHrJOM2LZef7Bw==}
@@ -2286,6 +2330,9 @@ packages:
   '@libp2p/crypto@5.2.0':
     resolution: {integrity: sha512-nLKTzyX6PKQoGFrb+OKds4NyFnedBcCgr50jYd5sIwFPVOEiQiCYBeQSdBbqjn9crFFca/l7dxBcFtXQ5qKiVw==}
 
+  '@libp2p/crypto@5.2.2':
+    resolution: {integrity: sha512-eRXv0OvzU0pYKKLPsD7hDicnH2cGI3brt5Asj7kkHpiOUF203na/W74G+CIflBooVPzP4SvCI0ut33DiPUA3rA==}
+
   '@libp2p/identify@4.1.19':
     resolution: {integrity: sha512-wY5bjJX5DK5QiQD7zBlwbVZ0R4I71zMwsYUmuFyV3dufg/nYBqCOR7B9osKkYNSDN2dLD1ndkeGJHlHk+XOTZA==}
 
@@ -2295,11 +2342,17 @@ packages:
   '@libp2p/interface@3.4.0':
     resolution: {integrity: sha512-WBBw0NyLAWZz2HYfG2bXjBB2Qa0Aa6ssrQQCLZXHaMEJTdXiEagmQDojqXpy2Y6uvn1C+c4vBJkUulrgV0nfsg==}
 
+  '@libp2p/interface@3.5.0':
+    resolution: {integrity: sha512-G3UZ2QuJvWSkNgc7A2pAtCxyy13sBiDPUv4ymwCZHasd8wSocmIx5fMVBLzSg/kUf3ouDz3VZXT0pJQ2gb5KnA==}
+
   '@libp2p/keychain@6.1.10':
     resolution: {integrity: sha512-PRZwNYDwrutTRVlA4JzTUfzLMQ5rkDKIl+eiCLN5DevrNg3hUXTFVNc1KgDQjMt5WongNh25L2peYKj9vB82YQ==}
 
   '@libp2p/logger@6.2.16':
     resolution: {integrity: sha512-dnSdu7/82qZ1IsB7WlcKsZyRcZGbzGGqYfUye5e9svLQ4kO3gsfI238Iw4nbrKHz2Cfcf0f6Jv1xc0uHFwSGwQ==}
+
+  '@libp2p/logger@6.2.18':
+    resolution: {integrity: sha512-oXOwlG8tIvC33bzXcV6PjWuTmFXsQp6Hdcwn+A2tYUA7PeGCJGEvRV7xgziAYVnP27LcXVxtXxzkv9TCYM/M1Q==}
 
   '@libp2p/multistream-select@7.0.33':
     resolution: {integrity: sha512-DlGS4uMxPaXQJGG27neD/viX1XRLbgqSDwVN2dWRJFB774fH4s6Nj+bwTOg8y9chnCVue53g6wy5lrlMyFjK8w==}
@@ -2313,6 +2366,9 @@ packages:
   '@libp2p/peer-id@6.0.18':
     resolution: {integrity: sha512-qQNWJbU+2g5TNjvbT58tTbI3oftSCea7rtcslRjFOD7KkmVi7YgNy9KVH8XbLra0K/f3sH6XOAIYIDsxwFm3ZQ==}
 
+  '@libp2p/peer-id@6.0.20':
+    resolution: {integrity: sha512-dac/WcEOeOllhmmxDvam8WWM+IMfUqqgLx/c1+gQY+lC9iyfDtE1W6hKxhrTF3k+pYY5AnUhLG3shyaOjVQMQQ==}
+
   '@libp2p/peer-record@9.0.19':
     resolution: {integrity: sha512-xlF/sVQzuYF18nNH85k1kkMmNPL7J/jY7p0NhUSE5/8hNEvkF+GJLueNWP18oyU6/O63XtAryga9w4irmWg45A==}
 
@@ -2322,11 +2378,17 @@ packages:
   '@libp2p/tcp@11.0.33':
     resolution: {integrity: sha512-1SLeQQfq1DTs+X6cg+q+aG4ryWvCvu6VGnVEqlrBWVqF/b3cUBNkHlt2bbr4Zy9IzkQ7gjpoCQ3azIMJMSPVrQ==}
 
+  '@libp2p/tcp@11.0.36':
+    resolution: {integrity: sha512-NLO0sz1IpmSNnFP3xqirVKb96LxcFs3NHfkKZGaJgGSUzr9n4xQWpbQkV3+mvy93IxOKXEG4FXyZRAXxW2Fbyg==}
+
   '@libp2p/utils@7.4.5':
     resolution: {integrity: sha512-R8657U2WD9tBtVrISa4gnMu0rkIZUQA8quT+RqIsxNQy4OzBYhXmnKr1zSC/xqnez0XrORpI3EaUwjVPgtcWBQ==}
 
   '@libp2p/utils@7.4.6':
     resolution: {integrity: sha512-Z4kYxfj66u09aIOmcqHaLcgGRRDc1Oqo5ccDufU4DqIif/9x++VC4wJol8yEy6CL+Py7miBlDb5ISnOX0xZ9hQ==}
+
+  '@libp2p/utils@7.4.8':
+    resolution: {integrity: sha512-ukB9pFVVogJcy/bJjALU2RXoToBMjHOn6DxKp3CpHv/25VZYRup9zhkxyLK7jpjdcQ/7I0mYDnrr7XenvlGqhQ==}
 
   '@libp2p/webrtc@7.0.3':
     resolution: {integrity: sha512-oxWW4An5QT/k4l6ndv+3idApGBirFYKA0YvZjVZXoFx1whzSCP+kwY4+ja786cs2LxYJqeldvMTKgFALJMmxQw==}
@@ -2440,8 +2502,16 @@ packages:
     resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/curves@2.5.1':
+    resolution: {integrity: sha512-1FShlPp+nntgIrpGmAShGLiF/hOJGFV7oP99Wckc1VQEXnt9NURZQqXwdAe9f/1lC3tbYs30ca3tiGI/Kg0wdQ==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
     engines: {node: '>= 20.19.0'}
 
   '@nodable/entities@3.1.0':
@@ -2466,21 +2536,25 @@ packages:
     resolution: {integrity: sha512-phMRjx8NEfW70i768LCQDEF2C6Q2vtYsS4DPXv/zbb2cJClaU5fjKFQfQ1XBCNIi1ClfpSd3Cl/rn/7SS+paTQ==}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@node-datachannel/linux-arm64-musl@0.33.6':
     resolution: {integrity: sha512-T9bqllJ9YkpgqgRFEfsPpfgfMDXdA7CIiJ4c1XXGPLSeqVFgDbf/WCewkE7q4xA+tKRLoOOtc2XgMGwVnlxXVQ==}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@node-datachannel/linux-x64-gnu@0.33.6':
     resolution: {integrity: sha512-NUTbne64++ZxwEJ9uppAAmYnFAfJAggf7gboioPdhr13P17GTQRCUgmipYrh1V0D4333x6NCBZyQaNv0n4WmpQ==}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@node-datachannel/linux-x64-musl@0.33.6':
     resolution: {integrity: sha512-dlWP4ycOJrTAl9UvxGofq0zwPhl6iAr1b0ZcBUgDfb2CXmbcJWCvg6OsJ6u8BVSV41eNXALmaRpU0wttas/f1g==}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@node-datachannel/win32-arm64-msvc@0.33.6':
     resolution: {integrity: sha512-ttly7XRUrSOcOOGJvtm9gh2beAPUNOBOUc3Hk82LfMHHP7jJMkXNDns/ML+UVGommAcNyPhoZkRH62O7tSVQYw==}
@@ -2879,36 +2953,42 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-arm64-musl@1.3.4':
     resolution: {integrity: sha512-Gr78X2ur/AgLCkmZgHffk/FerIX8S5zb/eII4bCcvJo0ANzeXhTShahdNbpnY6bpiszIAgIfiuKS9ziziWsamw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@rolldown/binding-linux-ppc64-gnu@1.3.4':
     resolution: {integrity: sha512-o9Wcn8nWrsQasaBRYM4d//FwhlBsTJYWkPVlhlt6FwzpwEoovY4IopRZjk5Fq3+ntRuSDORJjF/nA8sFeF2q6w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-s390x-gnu@1.3.4':
     resolution: {integrity: sha512-UDWu4jkVcx2kiBKm3Ec//4lVCbeTWj8gmJ9SyLWCdLWtTlyq7fQVeVV/14nXvRtSLErvJ2+yA/Ux5taS31Y17Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-x64-gnu@1.3.4':
     resolution: {integrity: sha512-W9mGtTa0w4fWh8RLMNPyaEhhcuqUfO07Q4I1bBc4PDMNg7gQSw0yPQNQ3D0qwbkXwxbyL4YrIzc8n6k1vuFExQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-x64-musl@1.3.4':
     resolution: {integrity: sha512-8B+ofyQZ7/aCmkqnyMonPr5zKLqMVNczhRGFNtdIuItiwNn8iQWJawMq2E58r7bxD1XEbtRRsULY/eCWwZQ01Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@rolldown/binding-openharmony-arm64@1.3.4':
     resolution: {integrity: sha512-TlD0FSZaC7o2B4NCe9V5N11ugTnhzTM9ksj4sgRLvrKosDzjEkvlsTX3ehkw4ZlPv8AADimZZTvJGEa16pfXug==}
@@ -2975,6 +3055,10 @@ packages:
     resolution: {integrity: sha512-KV321z5m/0nuAg83W1dPLy85HpHDk7Sdi4fJbwvacWsEhAh+rZUW4ZfGcXmUIvjZg4ss2bcwNlRhJ7GBEUG08w==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
+  '@sindresorhus/fnv1a@4.0.0':
+    resolution: {integrity: sha512-af0YajY4aVnezXbYy6ni/v0qeRQHsERAB5wkrHkwrhemdZVnwhLg/3qx8j3fcOtjeA+bXOC+Sf9tudq7A207Bg==}
+    engines: {node: '>=22'}
+
   '@sindresorhus/is@7.2.0':
     resolution: {integrity: sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw==}
     engines: {node: '>=18'}
@@ -3032,28 +3116,28 @@ packages:
   '@statewalker/db-api@0.1.4':
     resolution: {integrity: sha512-XqyQRE1CvJ8Ijv99u0eW8l/syARfuzhL3BGIFYC1375/KlvDJx+o4D4LNnMqCh97ScU/hERQaaJ0MeXYAngmvA==}
 
-  '@statewalker/httpeers-access@0.1.5':
-    resolution: {integrity: sha512-2bhBckKxGVFfxHVGkxHQcMJIg1VyBQdDa98y4gvLPMRY8bZjbzXZwyUvU5EUnAWjzWVnEdMYvPDEujR8SqnibA==}
+  '@statewalker/httpeers-access@0.2.0':
+    resolution: {integrity: sha512-SCnBx6AHLAfrUohGs7nEG1iVOIfHDiD9HOjljEG8k1H+hHpfUmleIsZ9xeeBUJh+osf7mbtyxu6GCgKULpX4Sw==}
 
-  '@statewalker/httpeers-bridge@0.4.0':
-    resolution: {integrity: sha512-loVPOS71zPqAnxvZ4LT5sxg/vVJLgSkdElJcQRPpNkmalfJdv8Oe1gsa3eQWiNBDAK/bzUQhM4JzwTOR2cc2Xw==}
+  '@statewalker/httpeers-bridge@0.5.0':
+    resolution: {integrity: sha512-Xz+z/y/WeAJ8uix+7KI97pP3tb1tNJVtQfiGz72xuf+ru1+yQPpAnaMsKTnSRBS0DROsxDfCQmG7uDtjedlMAA==}
 
   '@statewalker/httpeers-core@0.1.4':
     resolution: {integrity: sha512-PsZBkw4nem/JECkbNuzJfroH4M+N1Ohgz3LpwCyAkJcBkUrwtp1H4L9RrfvFe7OHKGjsR+sjhxLTGfjcF5BISA==}
 
-  '@statewalker/httpeers-hub@0.1.6':
-    resolution: {integrity: sha512-z/PRDe0n05NICN68Jxd8SuFQ2xR+ovJ2wTScMEMfCwl5+tR7oioK581w5EdjK+aTU/y40BcrQmpJqB7Qdl8jQw==}
+  '@statewalker/httpeers-hub@0.2.0':
+    resolution: {integrity: sha512-X+i31Oar5L4GWuXa9tlXzDSc+3SscshbaivlOzDmtrqRWn+LSK2Aw3J1bYPNdCBcv4cslDwLqSfJ5MsQcoYlKg==}
     peerDependencies:
       '@statewalker/webrun-files': ^0.9.0 || ^0.10.0 || ^0.12.0
     peerDependenciesMeta:
       '@statewalker/webrun-files':
         optional: true
 
-  '@statewalker/httpeers-libp2p@0.7.0':
-    resolution: {integrity: sha512-TE81TEjTuUNoH6Olhwx3eXvgW4bUG+Qz2RnmBZBJbyiWB5V4VTTx/xTnyOjsRk1TAHcoIhscfKXqNCG1pDdqAw==}
+  '@statewalker/httpeers-libp2p@0.8.1':
+    resolution: {integrity: sha512-EXmoJjYODyD5R/TDej5tNpqdIngeimJNegn9CIvzLD28LoPCOZeNr7q2JDm4cLAzk+M38aXKB5zSpo2P7OhO0Q==}
 
-  '@statewalker/httpeers-member@0.7.0':
-    resolution: {integrity: sha512-S7gwd2rbzGSFUbHAnBR12VVBtiVWppr+01CIZd6rARsJouh51leWPCeiew36X19BCrZd7s1QUm0Uegc7mtCXOw==}
+  '@statewalker/httpeers-member@0.9.2':
+    resolution: {integrity: sha512-NHYL/ImPoucIaxxDaeL0imKTIy0QStk394TFrrc58fGKO+T1yPHDdntcSb1szuJQh7YWPV+qQBWpA0fklCnzWQ==}
     peerDependencies:
       '@chainsafe/libp2p-noise': ^17.0.0
       '@chainsafe/libp2p-yamux': ^8.0.1
@@ -3062,7 +3146,7 @@ packages:
       '@libp2p/tcp': ^11.0.28
       '@libp2p/webrtc': ^7.0.2
       '@libp2p/websockets': ^10.1.21
-      '@statewalker/webrun-http-browser': ^0.7.1 || ^0.13.0 || ^0.16.0 || ^0.17.1
+      '@statewalker/webrun-http-browser': ^0.7.1 || ^0.13.0 || ^0.16.0 || ^0.17.1 || ^0.19.0
       idb-keyval: ^6.3.0
       libp2p: ^3.5.1
     peerDependenciesMeta:
@@ -3087,12 +3171,12 @@ packages:
       libp2p:
         optional: true
 
-  '@statewalker/notebook-build@0.5.0':
-    resolution: {integrity: sha512-M1PXIbKF9Y644niwW3k32P9bU5BIER4yF6tDYBH8B1Sxm5QtPG49d3P7t7hzPiHXnk0CgbYEkyHLnfcbyX+5vg==}
+  '@statewalker/notebook-build@0.6.0':
+    resolution: {integrity: sha512-RfU0ATiB7YRvx9Itq4cb7SUHeIm1jBVdwgcxGnVGl8cbkZmH2bDsZZLhVgyNpQ5vyuzp6GdYjUaglN5OU/0EMg==}
     peerDependencies:
       '@statewalker/webrun-builder': ^0.5.0
       '@statewalker/webrun-files': ^0.12.0
-      '@statewalker/webrun-modules': ^0.4.0
+      '@statewalker/webrun-modules': ^0.5.0
 
   '@statewalker/notebook-db@0.2.0':
     resolution: {integrity: sha512-nmffFkXHqNBkixYg4CC10VxrxvK3YvCfwPq+4roHEFRA60sSpWSR5aT1vt++IjX6560xplzSYxdfUdlbaSCHlg==}
@@ -3118,11 +3202,11 @@ packages:
   '@statewalker/vcs-core@0.18.1':
     resolution: {integrity: sha512-+sNC9AVnT08WZvqL5VYlnAmOv/2BvbcshsRPkyLxWZRCn+X5GUz67rCP7aWErFzeJwjDCRB3vqBwtLAKB2XeGg==}
 
-  '@statewalker/vcs-core@0.19.2':
-    resolution: {integrity: sha512-iSTZUnN20fEGUOf+vZdD47koSlSOE+nhhTf9sriw4yYeY4uyuYHFaXH8WXitQKbnWZaiZ5c2v1NUaGNXxfUpxQ==}
+  '@statewalker/vcs-core@0.19.1':
+    resolution: {integrity: sha512-t8TyXOeGKVQgCHtFqgQKZ0vWdrqOsvwzG8aSFrx2hRacErlaLrMO8tolpWps+rlgE7Ke2n/5TBx0ilqUEAOUrg==}
 
-  '@statewalker/vcs-images@0.1.2':
-    resolution: {integrity: sha512-EMaPODto53C1EDVhMepxZTA0VzX84sFScCiOu7lb7mSrGIPc85aI1BQrPZQL6mahAH/RjS8m7zhtTxCBuUEbYA==}
+  '@statewalker/vcs-images@0.1.1':
+    resolution: {integrity: sha512-H+c5XOr6YEOHGNknrLYycWPxwVs+PILI6j8R3khiglpnGdqbjEciTxc2BI5tSF9B5tIZPlxNwdscyELH8K/1Pg==}
 
   '@statewalker/vcs-store-files@0.13.0':
     resolution: {integrity: sha512-oSlUeS31KyPSujz0dSClGrOvK+Ov3pW8GiuBJg9GyTjKvf1NtRh0QsGAkZkqsWBqAJEQB/Ax4OPoSnQqBsSauQ==}
@@ -3130,8 +3214,8 @@ packages:
   '@statewalker/vcs-store-files@0.19.0':
     resolution: {integrity: sha512-c8ZF0U4kkZRaullV2wUt42rZeGzt11w3w0yjsxnkcByxyiflgW1VEycqEvtFhrjj7hRJv32BEjw4DbVlZQ3Pfg==}
 
-  '@statewalker/vcs-store-files@0.20.2':
-    resolution: {integrity: sha512-vag2RXH7YuTTRYuEXeAlBFORKaFXUZ8ZI1OUUUwD0jOSmFabZp1kLd795Aqu+KPwF5jJ+GsUnqfTi8as+Uaqgw==}
+  '@statewalker/vcs-store-files@0.20.1':
+    resolution: {integrity: sha512-d2pLB2Ejwp/192FWTIRk1VqvIqlTxAiGvdPxbYqjoi5cmw086D+agR/aLRCR1xDvb/uQd4bXldgA0cVKyofEUA==}
 
   '@statewalker/vcs-store-mem@0.13.0':
     resolution: {integrity: sha512-hWlHdr8ep/WcJSA04wQf7DA35i49fyW8JAhreHbRTs6Ktnx9/A96l6ft0alcJ+J9e1FgT6aG/wYpmFcVWGN6Jw==}
@@ -3163,11 +3247,11 @@ packages:
   '@statewalker/vcs-working-tree@0.19.0':
     resolution: {integrity: sha512-IvGDwZSfesiW6R8Sbu+mYuoEoOmcog4T1Pphkjk7zpD+XgwHdBnsP9dP3YGGBZ9N5VOv3C7nJM0OfIldPlKxjg==}
 
-  '@statewalker/vcs-working-tree@0.20.2':
-    resolution: {integrity: sha512-24a1ixjOG7gaFHdfWXl2brzhQ/ppeiqhhy9NoNHANeNhSydX07vrBa4ClWOtGueqkUHFthHaFFTUfCovWDRWyQ==}
+  '@statewalker/vcs-working-tree@0.20.1':
+    resolution: {integrity: sha512-uI2KzRt9ckbe0BICI/Np3HXA/G0AngOiAy1kyUiPoDfYBvIo1EEU8ljfjxY0UzYQK0OMg3Ex0/hccmQHAXJ04w==}
 
-  '@statewalker/webrun-biscuit@0.2.3':
-    resolution: {integrity: sha512-OgdQqAzzmDI2OQd8Mt1pWlEkAbshIbql0lbRitBqCVAZG0zuGtAS+K2qSoTEczdDGWUrAH+hm/cD9UdoDOXfJA==}
+  '@statewalker/webrun-biscuit@0.3.1':
+    resolution: {integrity: sha512-IVmGlnCWoCZKT7nMggUP2rCzkIyekPaOKbqGLx9DcOQERck7hRpiTe9dZSupgraPDgWtyYtGxRHpJUoaYv5i3g==}
 
   '@statewalker/webrun-builder@0.5.1':
     resolution: {integrity: sha512-p2Yu2BkGR7+vYiMFw9JYusaQnZ1/fSSby1HxVqnV/u0Y54oB7Hkyxap4PDVRl3G62tzYTyCnx33j/JyoVWKhIQ==}
@@ -3209,17 +3293,23 @@ packages:
   '@statewalker/webrun-http-browser@0.19.0':
     resolution: {integrity: sha512-WS86jZ9pc5B/E56FCJoFf92bV0BvW8rwETTCWnS8T8WMRUvr0rLlkPcURhvclaJDV/okne8FpquLobbpIw4kZQ==}
 
+  '@statewalker/webrun-http-browser@0.20.0':
+    resolution: {integrity: sha512-9LRZeiuiWFZtgdFFsT3DLdGnMtn3DOvHryrPhWPj1MINueTyunCJxVZw3xQX1+8hne3uA46YzOKDJhFRDN0pNQ==}
+
   '@statewalker/webrun-http-events@0.2.1':
     resolution: {integrity: sha512-s6yNKGPXJwcBngsKt2EnEJm+lyoJCnwEZX7Jlu3cl7BHSczcfcoqGNXXlr+qhyX3OmfiSd2OO+snRWPfIaKTVg==}
 
   '@statewalker/webrun-http-streams@0.8.2':
     resolution: {integrity: sha512-bCEmDUSmXJmduNsn6eLj0Yv7HmfBNpNR3DUqA2Zndtd4Ct+WYVWlcxtblTQXH/eBRDoekRj8xyR1sJo5O3SRYw==}
 
+  '@statewalker/webrun-http-streams@0.9.0':
+    resolution: {integrity: sha512-CuXH5b4PSJ3PlLgxU5Zhkf70ZqTc8KIZP4jwFGmUndQhgYzhNsFoSgomE7qk/oOOGsQn8cUpra0hwgb5biE+QQ==}
+
   '@statewalker/webrun-modules@0.4.0':
     resolution: {integrity: sha512-F0h6bHGQwxXiXBayjeWzMddf+5C9VGHfW8sRZCKGLeZB4Q71Dv2Jg+GOzz9zmwCDrNoEVZFk3G4UlskHFpqY8Q==}
 
-  '@statewalker/webrun-msgpack@0.14.2':
-    resolution: {integrity: sha512-5n5eRYVtEVK7L4Mm/xM5MkCUH4fbpOf0gVdirSGDXvl/YaI+UciglqcIlP1x9jtEd+a5HUW4RMaXddxtRsyjRg==}
+  '@statewalker/webrun-modules@0.5.2':
+    resolution: {integrity: sha512-d9DDI5mbtJHkzSJMl1nm9olg9x0Y3ZGWgrp/XOVqgkbzarVaUZ6KLtv3NrgMwWT6wB3O/sBtXGcqiGAk2RtKJw==}
 
   '@statewalker/webrun-msgpack@0.16.0':
     resolution: {integrity: sha512-DmEfFHwfI4bwjNlGd1FiQNUL2nus6Ja0QG9FYbMsH7/rXa9PUTjFnClgIHf6DH0Qc/5DUjvJDtDB9Atf2TXu3g==}
@@ -3249,8 +3339,8 @@ packages:
   '@statewalker/webrun-storage@0.3.0':
     resolution: {integrity: sha512-wesw3JZy4CAe3iaZESPAPPlfqhQOZ4gN2OGeD0jG9gU+6a+LU+mg0xN3HmDaM0ZBKUWDrVP+1BPEJnASgGvJHQ==}
 
-  '@statewalker/webrun-streams-libp2p@0.7.2':
-    resolution: {integrity: sha512-4Dhacc+DE6BLg6kVOu9BsHwl1UVqY9VdXf7ULkvPU9/IX88y2EDxL9dcA0fqeljbVmlJsbbPElz6XlNtISac6g==}
+  '@statewalker/webrun-streams-libp2p@0.9.0':
+    resolution: {integrity: sha512-UHtcXBX4nrfDDvI63WQsSZHifUozy+4U7qM3akrwbadq5Pv3KPzLrRHRlD8Aog+2TkIsIj+eAiZ9+0lC5DJiqQ==}
     peerDependencies:
       '@libp2p/interface': ^3.0.0
       '@multiformats/multiaddr': ^13.0.0
@@ -3311,24 +3401,28 @@ packages:
     engines: {node: '>= 20'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@tailwindcss/oxide-linux-arm64-musl@4.3.5':
     resolution: {integrity: sha512-H9lsvO4x9E4nE4Hi8h7NHHw0O/kcVSu+iOyFHNGdYzazGgDjFHZbE6S3hQ8kMcbNXSBlMdNi67LV5EVqtpaJtw==}
     engines: {node: '>= 20'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@tailwindcss/oxide-linux-x64-gnu@4.3.5':
     resolution: {integrity: sha512-4uxQvtBvPuIdl13WfUBj9xMZHH14PtHZ8OZdtLmdyDtG66sCa1t599NZT+jagkUzRtWhuul1qRZQ1nAJscXN5g==}
     engines: {node: '>= 20'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@tailwindcss/oxide-linux-x64-musl@4.3.5':
     resolution: {integrity: sha512-0JQAzs7jwbA7O6+z/adU+Jk3AXwsu3npAhtr5escXS7TqEqWcaDV7qHuI+0Vy/KQRuVGnLQREcSJWYauyV3oqg==}
     engines: {node: '>= 20'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@tailwindcss/oxide-wasm32-wasi@4.3.5':
     resolution: {integrity: sha512-OJhFmlEfdzMr+avACdi40RPtnkW0B6hXyxL/8r+tnEHBWZji36CYRjEXrrvgBmaYsD3oEOBqwYFRKsYvzFe7Bw==}
@@ -3621,9 +3715,6 @@ packages:
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
 
-  '@ungap/structured-clone@1.4.1':
-    resolution: {integrity: sha512-Xbfi8Fb8nlnv2fxnjYiTB2lBaeXxMK6v7n+mQsSAZ6F1I8GA8Bv5j01/rjIPswXU2tRL34ZdWBqMYDpGxPpNcA==}
-
   '@valibot/to-json-schema@1.8.0':
     resolution: {integrity: sha512-a0M+uwCuQZEPAo65NYkFSJ14O5c213KoSZmPdoCfuFvUhfULi4T2Z6Tpjv6lTVMW9RoLm74RpRAjNEa43KcN+g==}
     peerDependencies:
@@ -3862,6 +3953,10 @@ packages:
 
   cborg@6.2.1:
     resolution: {integrity: sha512-DwiF3Jd5RW6kJuTQMzQb/sdZD03utp15EcQNOMTvE/ZYCdDPzETsGOY5lj8imKxbsEuYvOzcMSiKLiT4C2/2Lw==}
+    hasBin: true
+
+  cborg@7.0.1:
+    resolution: {integrity: sha512-R4sMyRyL6ks4QsQBE4KD+NJFavdZO6zGLxJKxZuodUbzdv6PY492rUSMS8nMobEByDqS+geDCNGIGbaWvHEK3A==}
     hasBin: true
 
   ccount@2.0.1:
@@ -4453,12 +4548,12 @@ packages:
   hastscript@9.0.3:
     resolution: {integrity: sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA==}
 
-  hono@4.13.18:
-    resolution: {integrity: sha512-H9q/E1XizaWstJxUW881dmLxEj+t/TrGGnyxINkm4+sK0qUwsMtFdo2BWI9Vs3cIS19MU6b6iCijoUoEf4f3DA==}
-    engines: {node: '>=16.9.0'}
-
   hono@4.13.19:
     resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
+    engines: {node: '>=16.9.0'}
+
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@10.1.1:
@@ -4534,8 +4629,8 @@ packages:
     resolution: {integrity: sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  inline-style-parser@0.2.10:
-    resolution: {integrity: sha512-gotpeNUsfSJRZghUyeKSzzPDb4h4dbJlwyq5Obno2TkojUzJ0V83U8n9XJrApd1EBRmeE/2vVTfeT1sBJvJ2Pg==}
+  inline-style-parser@0.2.9:
+    resolution: {integrity: sha512-IttN8BqKLxzUrnTqHI+/hwAJQItBAUjdoHERCDv+oOuX48VP6bzW8+QjOXSfoevzq3YrYAwX1uLHp8TqO9yIeg==}
 
   interface-datastore@10.0.1:
     resolution: {integrity: sha512-DYMj/Og5Cz1Qwkx6/x5KRvR8SYEX7rVAv3KKCm2NzTwWSfpNAC4PahjcYbHyoZBP6zPWrhQv5n5wE+vaDdgSAg==}
@@ -4771,24 +4866,28 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   lightningcss-linux-arm64-musl@1.33.0:
     resolution: {integrity: sha512-yiO5ROMuYQgXbC60yjZU5CYSFZGKXL0HFATXt9mHJn1+zW55oCtMI9NfcVhYLMFDL7gV7oBPon/EmMMGg2OvtQ==}
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   lightningcss-linux-x64-gnu@1.33.0:
     resolution: {integrity: sha512-ar+Ju7LmcN0Jo4FpL4hpFybwNG9/3A/Br5KW2n2jyODg3MEZXaDYADdemoNS+BDNfMgKvylJLj4S5tyRActuAg==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   lightningcss-linux-x64-musl@1.33.0:
     resolution: {integrity: sha512-RYiYbkokw0trfKqqzfF55lginwEPrD3OJDfTuJzFs1MK6iFnDenaz1fqLLtX4ITG3OktJQXOeTaw1awrBAlZPw==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   lightningcss-wasm@1.33.0:
     resolution: {integrity: sha512-OLAtqEyInBSVWjPrTjpLzcZUMUHO0q+2PFBXKr86nxZOu0P38givj/ZMtRaZ0d38pMTb9wQx+LtaLtHclv+sEA==}
@@ -5831,8 +5930,8 @@ packages:
   style-mod@4.1.5:
     resolution: {integrity: sha512-WQ2llCZa9sZSkJA+aOwpg5DkfbAXFKGh//t3MRTBeruFiSBC+GXUmbBzrw3bXyboCWAbtCW9InDfBsXrRD/rAg==}
 
-  style-to-object@2.0.3:
-    resolution: {integrity: sha512-ZxUniUoZw9TC4d2lfubRncFpsKpNptMlXUo/Rn4kfuPUyBcQsEzrMcJ2oryqkZ2OIEo4KgZVcjzytK9s0SKjrA==}
+  style-to-object@2.0.2:
+    resolution: {integrity: sha512-QmbXPUylqU80HAgTOJeEOdbA40W9KtxmjMhQy+tq+b8F2aoh3aQLuy82hh2jm2qsC9hR9eI0+eQidTMydKcqRA==}
 
   sucrase@3.35.1:
     resolution: {integrity: sha512-DhuTmvZWux4H1UOnWMB3sk0sbaCVOoQZjv8u1rDoTV0HTdGem9hkAZtl4JZy8P2z4Bg0nT+YMeOFyVr4zcG5Tw==}
@@ -7864,6 +7963,16 @@ snapshots:
       uint8arraylist: 3.0.2
       uint8arrays: 6.1.1
 
+  '@libp2p/crypto@5.2.2':
+    dependencies:
+      '@libp2p/interface': 3.5.0
+      '@noble/curves': 2.5.1
+      '@noble/hashes': 2.5.1
+      multiformats: 14.0.8
+      protons-runtime: 7.1.2
+      uint8arraylist: 3.0.2
+      uint8arrays: 6.1.1
+
   '@libp2p/identify@4.1.19':
     dependencies:
       '@libp2p/crypto': 5.2.0
@@ -7897,6 +8006,15 @@ snapshots:
       progress-events: 1.1.0
       uint8arraylist: 3.0.2
 
+  '@libp2p/interface@3.5.0':
+    dependencies:
+      '@multiformats/dns': 1.0.15
+      '@multiformats/multiaddr': 13.0.3
+      main-event: 1.0.5
+      multiformats: 14.0.8
+      progress-events: 1.1.0
+      uint8arraylist: 3.0.2
+
   '@libp2p/keychain@6.1.10':
     dependencies:
       '@libp2p/crypto': 5.2.0
@@ -7910,7 +8028,15 @@ snapshots:
 
   '@libp2p/logger@6.2.16':
     dependencies:
-      '@libp2p/interface': 3.4.0
+      '@libp2p/interface': 3.5.0
+      '@multiformats/multiaddr': 13.0.3
+      interface-datastore: 10.0.1
+      multiformats: 14.0.8
+      weald: 1.1.3
+
+  '@libp2p/logger@6.2.18':
+    dependencies:
+      '@libp2p/interface': 3.5.0
       '@multiformats/multiaddr': 13.0.3
       interface-datastore: 10.0.1
       multiformats: 14.0.8
@@ -7918,7 +8044,7 @@ snapshots:
 
   '@libp2p/multistream-select@7.0.33':
     dependencies:
-      '@libp2p/interface': 3.4.0
+      '@libp2p/interface': 3.5.0
       '@libp2p/utils': 7.4.6
       it-length-prefixed: 11.0.1
       uint8arraylist: 3.0.2
@@ -7954,6 +8080,13 @@ snapshots:
       multiformats: 14.0.8
       uint8arrays: 6.1.1
 
+  '@libp2p/peer-id@6.0.20':
+    dependencies:
+      '@libp2p/crypto': 5.2.2
+      '@libp2p/interface': 3.5.0
+      multiformats: 14.0.8
+      uint8arrays: 6.1.1
+
   '@libp2p/peer-record@9.0.19':
     dependencies:
       '@libp2p/crypto': 5.2.0
@@ -7968,10 +8101,10 @@ snapshots:
 
   '@libp2p/peer-store@12.0.33':
     dependencies:
-      '@libp2p/crypto': 5.2.0
-      '@libp2p/interface': 3.4.0
+      '@libp2p/crypto': 5.2.2
+      '@libp2p/interface': 3.5.0
       '@libp2p/peer-collections': 7.0.33
-      '@libp2p/peer-id': 6.0.18
+      '@libp2p/peer-id': 6.0.20
       '@libp2p/peer-record': 9.0.19
       '@multiformats/multiaddr': 13.0.3
       interface-datastore: 10.0.1
@@ -7987,6 +8120,17 @@ snapshots:
     dependencies:
       '@libp2p/interface': 3.4.0
       '@libp2p/utils': 7.4.6
+      '@multiformats/multiaddr': 13.0.3
+      '@multiformats/multiaddr-matcher': 3.0.2
+      main-event: 1.0.5
+      p-event: 8.0.2
+      progress-events: 1.1.0
+      uint8arraylist: 3.0.2
+
+  '@libp2p/tcp@11.0.36':
+    dependencies:
+      '@libp2p/interface': 3.5.0
+      '@libp2p/utils': 7.4.8
       '@multiformats/multiaddr': 13.0.3
       '@multiformats/multiaddr-matcher': 3.0.2
       main-event: 1.0.5
@@ -8033,6 +8177,33 @@ snapshots:
       '@sindresorhus/fnv1a': 3.1.0
       any-signal: 4.2.0
       cborg: 6.2.1
+      delay: 7.0.0
+      is-loopback-addr: 2.1.0
+      it-length-prefixed: 11.0.1
+      it-pipe: 3.0.1
+      it-pushable: 3.2.4
+      it-stream-types: 2.0.4
+      main-event: 1.0.5
+      p-defer: 4.0.1
+      p-event: 8.0.2
+      progress-events: 1.1.0
+      protons-runtime: 7.1.2
+      race-signal: 2.0.2
+      uint8-varint: 3.0.0
+      uint8arraylist: 3.0.2
+      uint8arrays: 6.1.1
+
+  '@libp2p/utils@7.4.8':
+    dependencies:
+      '@chainsafe/is-ip': 2.1.0
+      '@chainsafe/netmask': 2.0.0
+      '@libp2p/interface': 3.5.0
+      '@libp2p/logger': 6.2.18
+      '@multiformats/multiaddr': 13.0.3
+      '@multiformats/multiaddr-matcher': 3.0.2
+      '@sindresorhus/fnv1a': 4.0.0
+      any-signal: 4.2.0
+      cborg: 7.0.1
       delay: 7.0.0
       is-loopback-addr: 2.1.0
       it-length-prefixed: 11.0.1
@@ -8205,7 +8376,7 @@ snapshots:
   '@multiformats/dns@1.0.15':
     dependencies:
       '@dnsquery/dns-packet': 6.1.1
-      '@libp2p/interface': 3.4.0
+      '@libp2p/interface': 3.5.0
       hashlru: 2.3.0
       p-queue: 9.3.5
       progress-events: 1.1.0
@@ -8252,7 +8423,13 @@ snapshots:
     dependencies:
       '@noble/hashes': 2.4.0
 
+  '@noble/curves@2.5.1':
+    dependencies:
+      '@noble/hashes': 2.5.1
+
   '@noble/hashes@2.4.0': {}
+
+  '@noble/hashes@2.5.1': {}
 
   '@nodable/entities@3.1.0': {}
 
@@ -8331,7 +8508,7 @@ snapshots:
 
   '@observablehq/parser@6.1.0':
     dependencies:
-      acorn: 8.19.0
+      acorn: 8.19.2
       acorn-walk: 8.3.5
 
   '@observablehq/runtime@6.1.0': {}
@@ -8764,6 +8941,8 @@ snapshots:
 
   '@sindresorhus/fnv1a@3.1.0': {}
 
+  '@sindresorhus/fnv1a@4.0.0': {}
+
   '@sindresorhus/is@7.2.0': {}
 
   '@sindresorhus/slugify@2.2.1':
@@ -8826,50 +9005,50 @@ snapshots:
 
   '@statewalker/db-api@0.1.4': {}
 
-  '@statewalker/httpeers-access@0.1.5':
+  '@statewalker/httpeers-access@0.2.0':
     dependencies:
       '@statewalker/httpeers-core': 0.1.4
-      '@statewalker/webrun-biscuit': 0.2.3
-      multiformats: 14.0.5
+      '@statewalker/webrun-biscuit': 0.3.1
+      multiformats: 14.0.8
 
-  '@statewalker/httpeers-bridge@0.4.0':
+  '@statewalker/httpeers-bridge@0.5.0':
     dependencies:
       '@statewalker/httpeers-core': 0.1.4
       '@statewalker/webrun-http-streams': 0.8.2
-      '@statewalker/webrun-rpc': 0.15.2
+      '@statewalker/webrun-rpc': 0.17.0
       '@statewalker/webrun-streams': 0.6.2
 
   '@statewalker/httpeers-core@0.1.4': {}
 
-  '@statewalker/httpeers-hub@0.1.6(@statewalker/webrun-files@0.12.1)':
+  '@statewalker/httpeers-hub@0.2.0(@statewalker/webrun-files@0.12.1)':
     dependencies:
-      '@statewalker/httpeers-access': 0.1.5
+      '@statewalker/httpeers-access': 0.2.0
       '@statewalker/httpeers-core': 0.1.4
-      hono: 4.13.18
+      hono: 4.13.27
     optionalDependencies:
       '@statewalker/webrun-files': 0.12.1
 
-  '@statewalker/httpeers-libp2p@0.7.0(bufferutil@4.2.0)':
+  '@statewalker/httpeers-libp2p@0.8.1(bufferutil@4.2.0)':
     dependencies:
       '@chainsafe/libp2p-noise': 17.0.0
       '@chainsafe/libp2p-yamux': 8.0.1
       '@libp2p/circuit-relay-v2': 4.2.18
-      '@libp2p/crypto': 5.2.0
+      '@libp2p/crypto': 5.2.2
       '@libp2p/identify': 4.1.19
-      '@libp2p/interface': 3.4.0
-      '@libp2p/peer-id': 6.0.18
-      '@libp2p/tcp': 11.0.33
-      '@libp2p/utils': 7.4.5
+      '@libp2p/interface': 3.5.0
+      '@libp2p/peer-id': 6.0.20
+      '@libp2p/tcp': 11.0.36
+      '@libp2p/utils': 7.4.8
       '@libp2p/webrtc': 7.0.3
       '@libp2p/websockets': 10.1.26(bufferutil@4.2.0)
       '@multiformats/multiaddr': 13.0.3
-      '@statewalker/httpeers-bridge': 0.4.0
+      '@statewalker/httpeers-bridge': 0.5.0
       '@statewalker/httpeers-core': 0.1.4
       '@statewalker/webrun-http-streams': 0.8.2
-      '@statewalker/webrun-msgpack': 0.14.2
-      '@statewalker/webrun-rpc': 0.15.2
+      '@statewalker/webrun-msgpack': 0.16.0
+      '@statewalker/webrun-rpc': 0.17.0
       '@statewalker/webrun-streams': 0.6.2
-      '@statewalker/webrun-streams-libp2p': 0.7.2(@libp2p/interface@3.4.0)(@multiformats/multiaddr@13.0.3)(libp2p@3.5.2)
+      '@statewalker/webrun-streams-libp2p': 0.9.0(@libp2p/interface@3.5.0)(@multiformats/multiaddr@13.0.3)(libp2p@3.5.2)
       libp2p: 3.5.2
       node-datachannel: 0.33.6
     transitivePeerDependencies:
@@ -8877,40 +9056,16 @@ snapshots:
       - react-native-webrtc
       - utf-8-validate
 
-  '@statewalker/httpeers-member@0.7.0(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-http-browser@0.17.2)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)':
+  '@statewalker/httpeers-member@0.9.2(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-http-browser@0.19.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)':
     dependencies:
-      '@libp2p/crypto': 5.2.0
-      '@libp2p/interface': 3.4.0
-      '@libp2p/peer-id': 6.0.18
+      '@libp2p/crypto': 5.2.2
+      '@libp2p/interface': 3.5.0
+      '@libp2p/peer-id': 6.0.20
       '@multiformats/multiaddr': 13.0.3
-      '@statewalker/httpeers-access': 0.1.5
+      '@statewalker/httpeers-access': 0.2.0
       '@statewalker/httpeers-core': 0.1.4
-      '@statewalker/httpeers-libp2p': 0.7.0(bufferutil@4.2.0)
-    optionalDependencies:
-      '@chainsafe/libp2p-noise': 17.0.0
-      '@chainsafe/libp2p-yamux': 8.0.1
-      '@libp2p/circuit-relay-v2': 4.2.18
-      '@libp2p/identify': 4.1.19
-      '@libp2p/tcp': 11.0.33
-      '@libp2p/webrtc': 7.0.3
-      '@libp2p/websockets': 10.1.26(bufferutil@4.2.0)
-      '@statewalker/webrun-http-browser': 0.17.2
-      idb-keyval: 6.3.0
-      libp2p: 3.5.2
-    transitivePeerDependencies:
-      - bufferutil
-      - react-native-webrtc
-      - utf-8-validate
-
-  '@statewalker/httpeers-member@0.7.0(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.33)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-http-browser@0.19.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)':
-    dependencies:
-      '@libp2p/crypto': 5.2.0
-      '@libp2p/interface': 3.4.0
-      '@libp2p/peer-id': 6.0.18
-      '@multiformats/multiaddr': 13.0.3
-      '@statewalker/httpeers-access': 0.1.5
-      '@statewalker/httpeers-core': 0.1.4
-      '@statewalker/httpeers-libp2p': 0.7.0(bufferutil@4.2.0)
+      '@statewalker/httpeers-hub': 0.2.0(@statewalker/webrun-files@0.12.1)
+      '@statewalker/httpeers-libp2p': 0.8.1(bufferutil@4.2.0)
     optionalDependencies:
       '@chainsafe/libp2p-noise': 17.0.0
       '@chainsafe/libp2p-yamux': 8.0.1
@@ -8923,17 +9078,45 @@ snapshots:
       idb-keyval: 6.3.0
       libp2p: 3.5.2
     transitivePeerDependencies:
+      - '@statewalker/webrun-files'
       - bufferutil
       - react-native-webrtc
       - utf-8-validate
 
-  '@statewalker/notebook-build@0.5.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.4.0)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)':
+  '@statewalker/httpeers-member@0.9.2(@chainsafe/libp2p-noise@17.0.0)(@chainsafe/libp2p-yamux@8.0.1)(@libp2p/circuit-relay-v2@4.2.18)(@libp2p/identify@4.1.19)(@libp2p/tcp@11.0.36)(@libp2p/webrtc@7.0.3)(@libp2p/websockets@10.1.26(bufferutil@4.2.0))(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-http-browser@0.20.0)(bufferutil@4.2.0)(idb-keyval@6.3.0)(libp2p@3.5.2)':
+    dependencies:
+      '@libp2p/crypto': 5.2.2
+      '@libp2p/interface': 3.5.0
+      '@libp2p/peer-id': 6.0.20
+      '@multiformats/multiaddr': 13.0.3
+      '@statewalker/httpeers-access': 0.2.0
+      '@statewalker/httpeers-core': 0.1.4
+      '@statewalker/httpeers-hub': 0.2.0(@statewalker/webrun-files@0.12.1)
+      '@statewalker/httpeers-libp2p': 0.8.1(bufferutil@4.2.0)
+    optionalDependencies:
+      '@chainsafe/libp2p-noise': 17.0.0
+      '@chainsafe/libp2p-yamux': 8.0.1
+      '@libp2p/circuit-relay-v2': 4.2.18
+      '@libp2p/identify': 4.1.19
+      '@libp2p/tcp': 11.0.36
+      '@libp2p/webrtc': 7.0.3
+      '@libp2p/websockets': 10.1.26(bufferutil@4.2.0)
+      '@statewalker/webrun-http-browser': 0.20.0
+      idb-keyval: 6.3.0
+      libp2p: 3.5.2
+    transitivePeerDependencies:
+      - '@statewalker/webrun-files'
+      - bufferutil
+      - react-native-webrtc
+      - utf-8-validate
+
+  '@statewalker/notebook-build@0.6.0(@statewalker/webrun-builder@0.5.1)(@statewalker/webrun-files@0.12.1)(@statewalker/webrun-modules@0.5.2)(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)':
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@observablehq/notebook-kit': 2.11.0(@types/markdown-it@14.2.0)(@types/node@26.6.11)(bufferutil@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       '@statewalker/webrun-builder': 0.5.1
       '@statewalker/webrun-files': 0.12.1
-      '@statewalker/webrun-modules': 0.4.0
+      '@statewalker/webrun-modules': 0.5.2
       magic-string: 1.4.5
       markdown-it: 15.0.3
       sucrase: 3.35.1
@@ -9002,14 +9185,14 @@ snapshots:
       '@statewalker/vcs-utils': 0.14.1
       '@statewalker/webrun-storage': 0.3.0
 
-  '@statewalker/vcs-core@0.19.2':
+  '@statewalker/vcs-core@0.19.1':
     dependencies:
       '@statewalker/vcs-utils': 0.15.0
       '@statewalker/webrun-storage': 0.3.0
 
-  '@statewalker/vcs-images@0.1.2':
+  '@statewalker/vcs-images@0.1.1':
     dependencies:
-      '@statewalker/vcs-core': 0.19.2
+      '@statewalker/vcs-core': 0.19.1
       '@statewalker/vcs-utils': 0.15.0
       '@statewalker/webrun-files-composite': 0.13.0
 
@@ -9025,11 +9208,11 @@ snapshots:
       '@statewalker/vcs-utils': 0.14.1
       '@statewalker/vcs-working-tree': 0.19.0
 
-  '@statewalker/vcs-store-files@0.20.2':
+  '@statewalker/vcs-store-files@0.20.1':
     dependencies:
-      '@statewalker/vcs-core': 0.19.2
+      '@statewalker/vcs-core': 0.19.1
       '@statewalker/vcs-utils': 0.15.0
-      '@statewalker/vcs-working-tree': 0.20.2
+      '@statewalker/vcs-working-tree': 0.20.1
 
   '@statewalker/vcs-store-mem@0.13.0':
     dependencies:
@@ -9068,14 +9251,14 @@ snapshots:
 
   '@statewalker/vcs-utils@0.11.1':
     dependencies:
-      '@noble/hashes': 2.4.0
+      '@noble/hashes': 2.5.1
       '@statewalker/webrun-files': 0.12.1
       '@statewalker/webrun-files-mem': 0.12.1
       pako: 3.0.3
 
   '@statewalker/vcs-utils@0.14.1':
     dependencies:
-      '@noble/hashes': 2.4.0
+      '@noble/hashes': 2.5.1
       '@statewalker/webrun-files': 0.12.1
       '@statewalker/webrun-files-mem': 0.12.1
       pako: 3.0.3
@@ -9097,15 +9280,15 @@ snapshots:
       '@statewalker/vcs-core': 0.18.1
       '@statewalker/vcs-utils': 0.14.1
 
-  '@statewalker/vcs-working-tree@0.20.2':
+  '@statewalker/vcs-working-tree@0.20.1':
     dependencies:
-      '@statewalker/vcs-core': 0.19.2
+      '@statewalker/vcs-core': 0.19.1
       '@statewalker/vcs-utils': 0.15.0
 
-  '@statewalker/webrun-biscuit@0.2.3':
+  '@statewalker/webrun-biscuit@0.3.1':
     dependencies:
-      '@noble/curves': 2.4.0
-      '@noble/hashes': 2.4.0
+      '@noble/curves': 2.5.1
+      '@noble/hashes': 2.5.1
 
   '@statewalker/webrun-builder@0.5.1':
     dependencies:
@@ -9162,12 +9345,24 @@ snapshots:
       '@statewalker/webrun-rpc': 0.17.0
       '@statewalker/webrun-streams': 0.6.2
       idb-keyval: 6.3.0
+    optional: true
+
+  '@statewalker/webrun-http-browser@0.20.0':
+    dependencies:
+      '@statewalker/webrun-http-streams': 0.9.0
+      '@statewalker/webrun-rpc': 0.18.0
+      '@statewalker/webrun-streams': 0.7.0
+      idb-keyval: 6.3.0
 
   '@statewalker/webrun-http-events@0.2.1': {}
 
   '@statewalker/webrun-http-streams@0.8.2':
     dependencies:
       '@statewalker/webrun-streams': 0.6.2
+
+  '@statewalker/webrun-http-streams@0.9.0':
+    dependencies:
+      '@statewalker/webrun-streams': 0.7.0
 
   '@statewalker/webrun-modules@0.4.0':
     dependencies:
@@ -9184,9 +9379,20 @@ snapshots:
       semver: 7.8.6
       sucrase: 3.35.1
 
-  '@statewalker/webrun-msgpack@0.14.2':
+  '@statewalker/webrun-modules@0.5.2':
     dependencies:
-      '@statewalker/webrun-rpc': 0.15.2
+      '@jspm/core': 2.1.0
+      '@statewalker/webrun-files': 0.12.1
+      '@statewalker/webrun-files-mem': 0.12.1
+      acorn: 8.19.2
+      acorn-globals: 7.0.1
+      cjs-module-lexer: 2.3.0
+      fflate: 0.8.3
+      lightningcss-wasm: 1.33.0
+      npm-package-arg: 14.0.0
+      resolve.exports: 2.0.4
+      semver: 7.8.6
+      sucrase: 3.35.1
 
   '@statewalker/webrun-msgpack@0.16.0':
     dependencies:
@@ -9223,12 +9429,12 @@ snapshots:
     dependencies:
       '@statewalker/webrun-files': 0.12.1
 
-  '@statewalker/webrun-streams-libp2p@0.7.2(@libp2p/interface@3.4.0)(@multiformats/multiaddr@13.0.3)(libp2p@3.5.2)':
+  '@statewalker/webrun-streams-libp2p@0.9.0(@libp2p/interface@3.5.0)(@multiformats/multiaddr@13.0.3)(libp2p@3.5.2)':
     dependencies:
-      '@libp2p/interface': 3.4.0
+      '@libp2p/interface': 3.5.0
       '@multiformats/multiaddr': 13.0.3
-      '@statewalker/webrun-msgpack': 0.14.2
-      '@statewalker/webrun-rpc': 0.15.2
+      '@statewalker/webrun-msgpack': 0.16.0
+      '@statewalker/webrun-rpc': 0.17.0
       '@statewalker/webrun-streams': 0.6.2
     optionalDependencies:
       libp2p: 3.5.2
@@ -9244,6 +9450,10 @@ snapshots:
   '@sveltejs/acorn-typescript@1.0.13(acorn@8.19.0)':
     dependencies:
       acorn: 8.19.0
+
+  '@sveltejs/acorn-typescript@1.0.13(acorn@8.19.2)':
+    dependencies:
+      acorn: 8.19.2
 
   '@tailwindcss/node@4.3.5':
     dependencies:
@@ -9513,9 +9723,6 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@ungap/structured-clone@1.4.1':
-    optional: true
-
   '@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@7.0.2))':
     dependencies:
       valibot: 1.5.0(typescript@7.0.2)
@@ -9557,7 +9764,7 @@ snapshots:
 
   acorn-globals@7.0.1:
     dependencies:
-      acorn: 8.19.0
+      acorn: 8.19.2
       acorn-walk: 8.3.5
 
   acorn-jsx@5.3.2(acorn@8.19.2):
@@ -9567,12 +9774,11 @@ snapshots:
 
   acorn-walk@8.3.5:
     dependencies:
-      acorn: 8.19.0
+      acorn: 8.19.2
 
   acorn@8.19.0: {}
 
-  acorn@8.19.2:
-    optional: true
+  acorn@8.19.2: {}
 
   agent-base@7.1.4: {}
 
@@ -9758,8 +9964,8 @@ snapshots:
 
   browser-metro@1.5.23:
     dependencies:
-      '@sveltejs/acorn-typescript': 1.0.13(acorn@8.19.0)
-      acorn: 8.19.0
+      '@sveltejs/acorn-typescript': 1.0.13(acorn@8.19.2)
+      acorn: 8.19.2
       sucrase: 3.35.1
 
   bs58@6.0.0:
@@ -9809,6 +10015,8 @@ snapshots:
   capnweb@0.6.1: {}
 
   cborg@6.2.1: {}
+
+  cborg@7.0.1: {}
 
   ccount@2.0.1: {}
 
@@ -10443,7 +10651,7 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
       '@types/unist': 3.0.3
-      '@ungap/structured-clone': 1.4.1
+      '@ungap/structured-clone': 1.4.0
       hast-util-from-parse5: 8.0.4
       hast-util-to-parse5: 8.0.2
       html-void-elements: 3.0.0
@@ -10471,7 +10679,7 @@ snapshots:
       mdast-util-mdxjs-esm: 2.0.1
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
-      style-to-object: 2.0.3
+      style-to-object: 2.0.2
       unist-util-position: 5.0.0
       zwitch: 2.0.4
     transitivePeerDependencies:
@@ -10506,7 +10714,7 @@ snapshots:
       mdast-util-mdxjs-esm: 2.0.1
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
-      style-to-object: 2.0.3
+      style-to-object: 2.0.2
       unist-util-position: 5.0.0
       vfile-message: 4.0.4
     transitivePeerDependencies:
@@ -10542,9 +10750,9 @@ snapshots:
       space-separated-tokens: 2.0.2
     optional: true
 
-  hono@4.13.18: {}
-
   hono@4.13.19: {}
+
+  hono@4.13.27: {}
 
   hosted-git-info@10.1.1:
     dependencies:
@@ -10626,7 +10834,7 @@ snapshots:
 
   ini@6.0.0: {}
 
-  inline-style-parser@0.2.10:
+  inline-style-parser@0.2.9:
     optional: true
 
   interface-datastore@10.0.1:
@@ -12433,9 +12641,9 @@ snapshots:
 
   style-mod@4.1.5: {}
 
-  style-to-object@2.0.3:
+  style-to-object@2.0.2:
     dependencies:
-      inline-style-parser: 0.2.10
+      inline-style-parser: 0.2.9
     optional: true
 
   sucrase@3.35.1:
