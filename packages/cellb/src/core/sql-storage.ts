@@ -399,8 +399,9 @@ const DDL = /^\s*(CREATE|ALTER|DROP)\b/i;
 /** Errors after which SQLite may roll the whole transaction back by itself. */
 const ROLLS_BACK =
   /SQLITE_(IOERR|FULL|NOMEM|BUSY|INTERRUPT|CORRUPT)|disk I\/O error|database or disk is full|out of memory|interrupted/i;
-/** Statements that may write (a conservative test: WITH … and PRAGMAs count as writes). */
-const WRITES = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|WITH|PRAGMA)\b/i;
+/** Statements that may write (a conservative test, past leading comments: WITH … and PRAGMAs count as writes). */
+const WRITES =
+  /^(?:\s|--[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|WITH|PRAGMA)\b/i;
 /** Statements that surely write, for the warning of `checkWrite()`. */
 const SURE_WRITES = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i;
 const WRITE_TARGET =

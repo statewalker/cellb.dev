@@ -24,10 +24,10 @@ class Slow {
   }
   // Writes in every turn until the storage closes, so a commit always waits; then ends as if all
   // were saved.
-  async busy() {
+  async busy(comment: string) {
     try {
       for (;;) {
-        this.ctx.storage.sql.exec("INSERT INTO t VALUES ('busy')");
+        this.ctx.storage.sql.exec(`${comment}INSERT INTO t VALUES ('busy')`);
         await new Promise((r) => setImmediate(r));
       }
     } catch {
@@ -126,28 +126,34 @@ describe("P34 close() with events in flight", () => {
 
   // The commit scheduled after the turn found the database closed and threw where nothing could
   // catch it: Node ends the process.
-  it("past the grace period, a turn not yet committed fails its call, and throws nowhere else", async () => {
-    const uncaught: unknown[] = [];
-    const seen = (e: unknown) => void uncaught.push(e);
-    const others = process.listeners("uncaughtException");
-    process.removeAllListeners("uncaughtException");
-    process.on("uncaughtException", seen);
-    try {
-      const rt = runtime(mkdtempSync(join(tmpdir(), "p34-")), 30);
-      const stub = (rt.env.SLOW as any).getByName("busy");
-      await stub.rows();
-      const call = stub.busy();
-      call.catch(() => {});
-      await new Promise((r) => setTimeout(r, 10));
-      await rt.close();
-      await expect(call).rejects.toThrow(/was closed/);
-      await new Promise((r) => setTimeout(r, 10));
-    } finally {
-      process.off("uncaughtException", seen);
-      for (const l of others) process.on("uncaughtException", l);
-    }
-    expect(uncaught).toEqual([]);
-  });
+  it.each([
+    "",
+    "-- one; more\n /* two **/ ", // a write all the same
+  ])(
+    "past the grace period, a turn not yet committed fails its call, and throws nowhere else (%#)",
+    async (comment) => {
+      const uncaught: unknown[] = [];
+      const seen = (e: unknown) => void uncaught.push(e);
+      const others = process.listeners("uncaughtException");
+      process.removeAllListeners("uncaughtException");
+      process.on("uncaughtException", seen);
+      try {
+        const rt = runtime(mkdtempSync(join(tmpdir(), "p34-")), 30);
+        const stub = (rt.env.SLOW as any).getByName("busy");
+        await stub.rows();
+        const call = stub.busy(comment);
+        call.catch(() => {});
+        await new Promise((r) => setTimeout(r, 10));
+        await rt.close();
+        await expect(call).rejects.toThrow(/was closed/);
+        await new Promise((r) => setTimeout(r, 10));
+      } finally {
+        process.off("uncaughtException", seen);
+        for (const l of others) process.on("uncaughtException", l);
+      }
+      expect(uncaught).toEqual([]);
+    },
+  );
 
   it("aborts the signal of a request in flight: a long poll ends, within the grace period", async () => {
     const dir = mkdtempSync(join(tmpdir(), "p34-"));
