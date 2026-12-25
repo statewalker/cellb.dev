@@ -761,6 +761,7 @@ export class ObjectHost {
   close(): Promise<void> {
     this.shutdown();
     this.#closed = true;
+    this.#sql.abandon(new ObjectClosedError(this.cellKey));
     for (const facet of this.#facets) void facet.close();
     this.#facets.clear();
     // The facets in isolates end with it too, as on workerd: a store may let one worker alone

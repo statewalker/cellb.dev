@@ -399,8 +399,9 @@ const DDL = /^\s*(CREATE|ALTER|DROP)\b/i;
 /** Errors after which SQLite may roll the whole transaction back by itself. */
 const ROLLS_BACK =
   /SQLITE_(IOERR|FULL|NOMEM|BUSY|INTERRUPT|CORRUPT)|disk I\/O error|database or disk is full|out of memory|interrupted/i;
-/** Statements that may write (a conservative test: WITH … and PRAGMAs count as writes). */
-const WRITES = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|WITH|PRAGMA)\b/i;
+/** Statements that may write (a conservative test, past leading comments: WITH … and PRAGMAs count as writes). */
+const WRITES =
+  /^(?:\s|--[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP|WITH|PRAGMA)\b/i;
 /** Statements that surely write, for the warning of `checkWrite()`. */
 const SURE_WRITES = /^\s*(INSERT|REPLACE|UPDATE|DELETE|CREATE|ALTER|DROP)\b/i;
 const WRITE_TARGET =
@@ -789,7 +790,7 @@ export class SqlStorage {
     return () => {
       if (released) return;
       released = true;
-      if (--this.#holds === 0) afterTurn(() => this.commit());
+      if (--this.#holds === 0) afterTurn(() => this.#commitLater());
     };
   }
 
@@ -798,8 +799,28 @@ export class SqlStorage {
     return this.#holds > 0;
   }
 
+  /** Set once the database closed: why, and whether the last turn's writes went with it. */
+  #abandoned: { cause: Error; dropped: boolean } | undefined;
+
+  /**
+   * The database closes. What the last turn wrote and did not commit is dropped, and an event that
+   * waits for it fails with `cause`.
+   */
+  abandon(cause: Error): void {
+    this.#abandoned ??= { cause, dropped: this.#wrote || this.#lost !== undefined };
+    this.#inTxn = false;
+    this.#wrote = false;
+    this.#lost = undefined;
+  }
+
+  /** The commit after a turn: none once the database closed (nothing could catch its error). */
+  #commitLater(): void {
+    if (!this.#abandoned) this.commit();
+  }
+
   /** Commits the implicit transaction now (no-op if none, or if held). */
   commit(): void {
+    if (this.#abandoned?.dropped) throw this.#abandoned.cause;
     if (this.#lost !== undefined && this.#holds === 0) {
       const cause = this.#lost;
       this.#lost = undefined;
@@ -865,7 +886,7 @@ export class SqlStorage {
       this.#schemaAtBegin = this.#schemaVersion();
     }
     this.#inTxn = true;
-    afterTurn(() => this.commit());
+    afterTurn(() => this.#commitLater());
   }
 }
 
