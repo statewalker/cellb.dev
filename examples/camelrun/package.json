@@ -24,7 +24,7 @@
     "@playwright/test": "^1.65.2",
     "@sparticuz/chromium": "^158.0.1",
     "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
-    "@statewalker/cellb": "~0.31.0",
+    "@statewalker/cellb": "~0.29.0",
     "@statewalker/fake-openai": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "^8.18.2",
