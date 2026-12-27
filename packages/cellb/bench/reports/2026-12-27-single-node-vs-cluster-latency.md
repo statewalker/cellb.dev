@@ -112,10 +112,11 @@ the drain write for 4.07–4.08 s.
    on a local RustFS. A remote R2 or S3 bucket adds its own latency to each.
 2. **A lone CellB node is close to workerd.** Reads and writes take 0.38 ms against 0.25. CellB's
    request path is JavaScript, through a `node:http` bridge.
-3. **A CellB durable write costs 2.5× workerd's**: 8.6–10 ms median, p95 about 17 ms
+3. **A CellB durable write costs 2–2.5× workerd's**: 7.9–10 ms median, p95 about 17 ms
    ([#684](https://github.com/statewalker/cellb.dev/issues/684)). The bucket count shows why:
    CellB compacts the object (uploads a snapshot and deletes the files it covers) on about every
-   second write of this small object, and the next write waits for that compaction. workerd
+   second write of this small object, and the write that triggers it waits for it (moving the
+   compaction off the acknowledgement only made the next write wait for it instead). workerd
    compacted once in about 400 writes. Writes without a compaction take about 5–6 ms (CellB's min:
    5.1 ms, workerd's: 3.5 ms).
 4. **Mixed clusters work in both directions.** Every request reached the object's one leader,
