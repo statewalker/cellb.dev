@@ -12,6 +12,7 @@ import {
   REFUSE,
   rpcPromise,
 } from "../core/handles.js";
+import { isMemoryLimit } from "../core/memory-limit.js";
 import {
   type CompatConfig,
   enhancedErrorSerialization,
@@ -235,7 +236,18 @@ export type ModuleLoader = (
   logs?: LogSink,
   /** Aborted when the handle is disposed: a loader that runs code in an isolate ends it. */
   signal?: AbortSignal,
+  limits?: LoadedLimits,
 ) => Promise<Record<string, unknown>>;
+
+/** What each Worker a loader binding loads may use (`worker_loaders[].limits`). */
+export interface LoadedLimits {
+  /**
+   * The memory of one loaded Worker, in MiB: its heap, and its ArrayBuffers and Wasm memories. Over
+   * it, the Worker ends as on workerd (its calls reject with `MEMORY_LIMIT_EXCEEDED`); its loader
+   * and the other Workers go on. 0: no limit. Absent: the host's default.
+   */
+  memoryMb?: number;
+}
 
 /**
  * The Worker Loader binding (`worker_loaders` in wrangler config): runtime-loaded code,
@@ -301,6 +313,7 @@ export function workerLoader(
     enhancedErrors?: boolean;
     /** The loading Worker's compatibility flags its entrypoints' `fetch` follows redirects under. */
     redirects?: RedirectPolicy;
+    limits?: LoadedLimits;
   } = {},
 ) {
   const parentEnhanced = !!opts.enhancedErrors;
@@ -327,6 +340,9 @@ export function workerLoader(
     cache.delete(id);
     generations.set(id, generation(id) + 1);
   };
+  // The last generation of each id that ended over its memory limit: a handle taken by then keeps
+  // failing, as on workerd, where a handle is of the one isolate; a new get() loads the code again.
+  const overMemory = new Map<string, { generation: number; error: Error }>();
   let anonymous = 0;
   const loader = {
     /** Compiles and runs code without the id cache (a fresh Worker per call). */
@@ -341,8 +357,21 @@ export function workerLoader(
       let own: Promise<Loaded> | undefined; // load(): memoized per handle, not in the id cache
       let disposed: Error | undefined; // load(): its handle was disposed, so it is not loaded again
       let gen = generation(id); // get(): the id's generation this handle last used
+      /** The load `p` failed, or its isolate ended, for `reason`. */
+      const ended = (p: Promise<Loaded>, reason: unknown) => {
+        if (cached) {
+          if (isMemoryLimit(reason) && cache.get(id) === p)
+            overMemory.set(id, { generation: generation(id), error: reason as Error });
+          return forget(id, p);
+        }
+        if (own !== p) return;
+        if (isMemoryLimit(reason)) disposed = reason as Error;
+        own = undefined;
+      };
       const loaded = () => {
         if (disposed) return Promise.reject(disposed);
+        const over = cached ? overMemory.get(id) : undefined;
+        if (over && gen <= over.generation) return Promise.reject(over.error);
         gen = generation(id);
         let p = cached ? cache.get(id) : own;
         if (!p) {
@@ -353,16 +382,13 @@ export function workerLoader(
             const logs: TailLog[] = [];
             const sink: LogSink = (level, message) =>
               logs.push({ level, message, timestamp: Date.now() });
-            const module = await load(id, code, sink, ctl.signal);
+            const module = await load(id, code, sink, ctl.signal, opts.limits);
             // Its isolate ended (`abortIsolate()`, out of memory): the next get() of this id loads it again.
             (
               (module as Record<symbol, unknown>)[ON_ABORT] as
-                | ((forget: () => void) => void)
+                | ((forget: (reason: unknown) => void) => void)
                 | undefined
-            )?.(() => {
-              forget(id, p!);
-              if (own === p) own = undefined;
-            });
+            )?.((reason) => ended(p!, reason));
             const isolated = (module as Record<symbol, unknown>)[ISOLATED] !== undefined;
             const env = isolated ? (code.env ?? {}) : inRealmEnv(code);
             // Its own Fetchers follow its own date and flags too (statewalker/cellb.dev#609).
@@ -376,7 +402,7 @@ export function workerLoader(
             return { module, env, exports, code, logs };
           })();
           ending.set(p, ctl);
-          p.catch(() => forget(id, p!));
+          p.catch((e) => ended(p!, e));
           if (cached) cache.set(id, p);
           else own = p;
         }

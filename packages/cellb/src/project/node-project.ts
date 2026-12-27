@@ -10,7 +10,8 @@ import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Worker as NodeWorker } from "node:worker_threads";
+import { setFlagsFromString } from "node:v8";
+import { Worker as NodeWorker, type ResourceLimits } from "node:worker_threads";
 import { type BuildOptions, build, type PluginBuild } from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
 import { loadedWorkerEvents } from "../bindings/loaded-worker-events.js";
@@ -41,6 +42,7 @@ import {
 } from "../core/dispatch-exceptions.js";
 import { ctxExports, setLoadedEventScope } from "../core/handles.js";
 import { inIoContext } from "../core/io-context.js";
+import { checkMemoryMb, MEMORY_LIMIT_EXCEEDED } from "../core/memory-limit.js";
 import { NETWORK_OPTIONS, type NetworkOptions } from "../core/network.js";
 import type { WorkerModule } from "../core/runtime.js";
 import { setRealmCloudflare } from "../core/workerd-extensions.js";
@@ -1269,6 +1271,95 @@ const ISOLATE_GLOBAL_DEFINES = {
   ...ownGlobalDefines(["self"]),
 };
 
+/**
+ * workerd's environment variable of the memory limit, in MiB, of the loaded Workers whose loader
+ * sets none (`worker_loaders[].limits.memory_mb`); without it, or 0, they have none.
+ */
+function isolateMemoryMb(): number {
+  const name = "WORKERD_ISOLATE_MEMORY_MB";
+  const value = process.env[name];
+  if (!value) return 0;
+  checkMemoryMb(name, Number(value));
+  return Number(value);
+}
+
+let loopsStoppable = false;
+/**
+ * Node.js 24's V8 unrolls loops without their interrupt check: `terminate()` never stops a loop
+ * such as `for (;;) kept.push(new Array(1000).fill(0))`, and one that fills the heap aborts the
+ * process instead of ending its thread. So no code of this process has its loops unrolled once it runs loaded Workers.
+ */
+function keepLoopsStoppable(): void {
+  if (loopsStoppable) return;
+  loopsStoppable = true;
+  setFlagsFromString("--no-turboshaft-loop-unrolling");
+}
+
+/**
+ * The heap of the thread of a loaded Worker with a memory limit. V8 counts garbage only by
+ * collecting it, which nothing outside a busy thread can ask for, so code that never yields ends by
+ * this heap: V8 collects, and if that does not help Node ends the thread. The room above the limit
+ * holds one large allocation (a Map's table that grows, `new Array(n).fill()`), without which V8
+ * aborts the process. The young generation is small, since what survives of it must fit in what
+ * Node adds as it ends the thread. (statewalker/cellb.dev#687.)
+ */
+const HEAP_ROOM_MB = 512;
+const YOUNG_GENERATION_MB = 8;
+/** ArrayBuffers and Wasm memories are outside the heap: read this often (ms), and ended past the
+ * limit by more than the garbage V8 lets them keep. */
+const EXTERNAL_WATCH_MS = 25;
+const EXTERNAL_ROOM_MB = 256;
+
+/** `--max-old-space-size` of this process, in MiB, once taken from V8 (`heapLimits`). */
+let heapFlag: number | undefined;
+/**
+ * `resourceLimits` of a loaded Worker's thread. A `--max-old-space-size` of the process wins over
+ * them in V8: it is taken back as the first limit is set (this process has its heap already), and
+ * given to the other threads as their own.
+ */
+function heapLimits(memoryMb: number): ResourceLimits | undefined {
+  if (memoryMb && heapFlag === undefined) {
+    const options = [process.env.NODE_OPTIONS ?? "", ...process.execArgv].join(" ");
+    const flags = [...options.matchAll(/--max[-_]old[-_]space[-_]size[= ](\d+)/g)];
+    heapFlag = Number(flags.at(-1)?.[1] ?? 0);
+    if (heapFlag) setFlagsFromString("--max-old-space-size=0");
+  }
+  if (memoryMb)
+    return {
+      maxOldGenerationSizeMb: memoryMb + HEAP_ROOM_MB,
+      maxYoungGenerationSizeMb: YOUNG_GENERATION_MB,
+    };
+  return heapFlag ? { maxOldGenerationSizeMb: heapFlag } : undefined;
+}
+
+/** Calls `over` once the ArrayBuffers and Wasm memories of `port`'s thread exceed `memoryMb`. */
+function watchExternalMemory(port: NodeWorker, memoryMb: number, over: () => void): void {
+  // Node.js 22.16 and later; before, only the end of a call is checked.
+  if (typeof port.getHeapStatistics !== "function") return;
+  const most = (memoryMb + EXTERNAL_ROOM_MB) * 2 ** 20;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  // Not before: a thread that is starting may never answer.
+  port.once("online", () => {
+    let checking = false;
+    let last = 0;
+    timer = setInterval(async () => {
+      const { active } = port.performance.eventLoopUtilization();
+      if (checking || active - last < 1) return; // idle since: nothing was allocated
+      last = active;
+      checking = true;
+      try {
+        // The thread answers from the middle of a loop too.
+        if ((await port.getHeapStatistics()).external_memory > most) over();
+      } catch {
+        // The thread ended.
+      }
+      checking = false;
+    }, EXTERNAL_WATCH_MS);
+    timer.unref();
+  });
+  port.once("exit", () => clearInterval(timer));
+}
+
 export function nodeIsolatedLoader(
   storage?: () => CellStorage | undefined,
   /** The project's data directory: facets of loaded code keep their files there (#438). */
@@ -1278,15 +1369,26 @@ export function nodeIsolatedLoader(
     storage,
     dataDir,
     ready: () => (isolateEntry ??= buildIsolateEntry()),
-    spawn: () => {
-      const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
+    defaultMemoryMb: isolateMemoryMb,
+    spawn: (_id, memoryMb) => {
+      keepLoopsStoppable();
+      const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`), {
+        resourceLimits: heapLimits(memoryMb),
+      });
       port.unref(); // an idle isolate never keeps the process alive
       // Node ends the process on an `error` event nobody listens to: a thread out of memory
       // (statewalker/cellb.dev#686). `exit` follows it, once the thread and its files are gone.
       let error: Error | undefined;
       port.on("error", (e) => {
-        error = e instanceof Error ? e : new Error(String(e));
+        error ??= e instanceof Error ? e : new Error(String(e));
+        if (memoryMb && (error as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY")
+          error = new Error(MEMORY_LIMIT_EXCEEDED);
       });
+      if (memoryMb)
+        watchExternalMemory(port, memoryMb, () => {
+          error ??= new Error(MEMORY_LIMIT_EXCEEDED);
+          void port.terminate();
+        });
       const ended = new Promise<Error>((resolve) => {
         port.once("exit", (code) =>
           resolve(error ?? new Error(`its thread exited with code ${code}`)),

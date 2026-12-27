@@ -1,4 +1,5 @@
 import {
+  type LoadedLimits,
   type LogSink,
   loadedCompat,
   loadedEnhancedErrors,
@@ -7,6 +8,7 @@ import {
   type WorkerCode,
 } from "../bindings/worker-loader.js";
 import { FORWARDS_CALLS, ISOLATED, type IsolatedClass, ON_ABORT } from "../core/handles.js";
+import { isMemoryLimit, MEMORY_LIMIT_EXCEEDED } from "../core/memory-limit.js";
 import type { CellStorage } from "../ports.js";
 import {
   bindsAsyncLocalStorageSnapshot,
@@ -40,14 +42,20 @@ export function isolatedModuleLoader(opts: {
   ownFacetFiles?: boolean;
   /**
    * `terminate()` may answer once the isolate has ended (a Node worker thread's exit). `ended`
-   * answers why once it ended, by itself (out of memory, `process.exit()`, a failed start) or not.
+   * answers why once it ended, by itself (out of memory, `process.exit()`, a failed start) or not:
+   * `MEMORY_LIMIT_EXCEEDED` when it went over `memoryMb`, its loaded Worker's memory limit (0: none).
    */
-  spawn(id: string): SpawnedIsolate;
+  spawn(id: string, memoryMb: number): SpawnedIsolate;
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
   /** How long (ms) a spare isolate nothing took stays before it ends (default 1 s). */
   spareIdleMs?: number;
   /** The most spare isolates kept started through a burst of loads (default 4). */
   maxSpares?: number;
+  /**
+   * The memory limit of a loaded Worker whose loader sets none (Node: the environment's). Set
+   * where the isolates apply a limit; absent, no loaded Worker has one.
+   */
+  defaultMemoryMb?(): number;
   /** What must be done before an isolate can be spawned (Node: the isolate entry, built). */
   ready?(): Promise<unknown>;
 }): IsolatedModuleLoader {
@@ -66,19 +74,28 @@ export function isolatedModuleLoader(opts: {
   /** Spares started behind a load, or by warm(), until a burst asks for more. */
   const SPARES = 2;
   type Spare = { isolate: ReturnType<typeof opts.spawn>; timer: ReturnType<typeof setTimeout> };
-  const spares: Spare[] = [];
-  let burst = 0;
-  let lastTake = Number.NEGATIVE_INFINITY;
+  /** The spares of one memory limit: an isolate is started with its own. */
+  type Pool = { spares: Spare[]; burst: number; lastTake: number };
+  const pools = new Map<number, Pool>();
+  const poolOf = (memoryMb: number): Pool => {
+    let pool = pools.get(memoryMb);
+    if (!pool) {
+      pool = { spares: [], burst: 0, lastTake: Number.NEGATIVE_INFINITY };
+      pools.set(memoryMb, pool);
+    }
+    return pool;
+  };
   let closed = false;
-  const takeSpare = () => {
+  const takeSpare = ({ spares }: Pool) => {
     const taken = spares.shift();
     if (taken) clearTimeout(taken.timer);
     return taken?.isolate;
   };
-  const startSpares = (id: string, count: number) => {
+  const startSpares = (id: string, memoryMb: number, count: number) => {
+    const { spares } = poolOf(memoryMb);
     while (!closed && spares.length < count) {
       const spare: Spare = {
-        isolate: opts.spawn(id),
+        isolate: opts.spawn(id, memoryMb),
         timer: setTimeout(() => {
           const at = spares.indexOf(spare);
           if (at >= 0) void spares.splice(at, 1)[0].isolate.terminate();
@@ -95,15 +112,25 @@ export function isolatedModuleLoader(opts: {
       });
     }
   };
-  const takeIsolate = (id: string) => {
+  const takeIsolate = (id: string, memoryMb: number) => {
+    const pool = poolOf(memoryMb);
     const now = performance.now();
-    burst = now - lastTake <= spareIdleMs ? burst + 1 : 1;
-    lastTake = now;
-    const isolate = takeSpare() ?? opts.spawn(id);
-    startSpares(id, Math.min(maxSpares, Math.max(SPARES, burst + 1)));
+    pool.burst = now - pool.lastTake <= spareIdleMs ? pool.burst + 1 : 1;
+    pool.lastTake = now;
+    const isolate = takeSpare(pool) ?? opts.spawn(id, memoryMb);
+    startSpares(id, memoryMb, Math.min(maxSpares, Math.max(SPARES, pool.burst + 1)));
     return isolate;
   };
-  const load = async (id: string, code: WorkerCode, logs?: LogSink, signal?: AbortSignal) => {
+  const memoryLimit = (limits?: LoadedLimits) =>
+    opts.defaultMemoryMb ? (limits?.memoryMb ?? opts.defaultMemoryMb()) : 0;
+  const load = async (
+    id: string,
+    code: WorkerCode,
+    logs?: LogSink,
+    signal?: AbortSignal,
+    limits?: LoadedLimits,
+  ) => {
+    const memoryMb = memoryLimit(limits);
     // The env crosses as any call does: bindings and other stubs by reference.
     const env: Record<string, unknown> = { ...code.env };
     // The loaded code's global fetch(): blocked in the isolate, or sent back here to the Fetcher.
@@ -117,7 +144,7 @@ export function isolatedModuleLoader(opts: {
     signal?.throwIfAborted();
     const where = await opts.prepare(id, code);
     signal?.throwIfAborted();
-    const isolate = takeIsolate(id);
+    const isolate = takeIsolate(id, memoryMb);
     const running: { terminate(): void | Promise<unknown>; goAway?(): Promise<unknown> } = {
       terminate: () => isolate.terminate(),
     };
@@ -143,6 +170,16 @@ export function isolatedModuleLoader(opts: {
         close(reason).finally(() => isolate.terminate()),
       );
     };
+    // Over its memory limit (seen here, or in the isolate at the end of a call): the thread ends at
+    // once, and the calls in flight and later ones reject with workerd's error.
+    const overMemory = () => {
+      if (!isolates.delete(running)) return;
+      const reason = new Error(MEMORY_LIMIT_EXCEEDED);
+      console.error(`cellb: loaded Worker "${id}" ended: over its memory limit (${memoryMb} MiB)`);
+      const gone = Promise.resolve(isolate.terminate());
+      void closePort?.(reason);
+      ended(reason, gone);
+    };
     // Its handle was disposed (`signal` aborted), loaded or still loading: the thread (or
     // Dedicated Worker) ends at once, so code that never yields stops too, at the top level as
     // in a method; then the calls in flight, the load among them, reject.
@@ -157,6 +194,7 @@ export function isolatedModuleLoader(opts: {
     // It ended by itself (statewalker/cellb.dev#686), loaded or still loading: nothing answers
     // its calls in flight any more, so they reject, and the loader forgets this module.
     void isolate.ended?.then((why) => {
+      if (isMemoryLimit(why)) return overMemory();
       if (!isolates.delete(running)) return;
       const reason = new Error(`loaded Worker "${id}" ended: ${why.message}`, { cause: why });
       console.error(`cellb: ${reason.message}`);
@@ -167,6 +205,7 @@ export function isolatedModuleLoader(opts: {
       isolate.port,
       async (m) => {
         if (m.type === "abort") return abort(m);
+        if (m.type === "overMemory") return overMemory();
         if (m.type === "durable") {
           const st = opts.storage?.() ?? {};
           if (m.op === "load") return st.backup?.load?.(m.cellKey);
@@ -213,6 +252,7 @@ export function isolatedModuleLoader(opts: {
       dispatchExceptions: dispatchExceptionPolicyOf(loadedCompat(code)),
       bindsAsyncLocalStorage: bindsAsyncLocalStorageSnapshot(loadedCompat(code)),
       requests,
+      memoryMb,
     });
     const facade = (name: string) =>
       new Proxy(
@@ -286,25 +326,27 @@ export function isolatedModuleLoader(opts: {
     return module as Record<string, unknown>;
   };
   return Object.assign(load, {
+    limitsMemory: !!opts.defaultMemoryMb,
     /**
      * Starts spare isolates now, before any load (a project with Worker Loaders, as it loads):
-     * its first loaded Workers then do not wait for one to boot.
+     * its first loaded Workers then do not wait for one to boot. `limits`: of the first loader.
      */
-    warm(): void {
-      if (closed || spares.length) return;
-      void Promise.resolve(opts.ready?.()).then(
-        () => {
-          if (!spares.length) startSpares("spare", SPARES);
-        },
-        () => {}, // the first load reports what failed
-      );
+    warm(limits?: LoadedLimits): void {
+      if (closed || pools.size) return;
+      void Promise.resolve(opts.ready?.())
+        .then(() => {
+          if (!pools.size) startSpares("spare", memoryLimit(limits), SPARES);
+        })
+        .catch(() => {}); // the first load reports what failed
     },
     close(): Promise<void> {
       closed = true;
-      const unused = spares.splice(0).map((spare) => {
-        clearTimeout(spare.timer);
-        return spare.isolate;
-      });
+      const unused = [...pools.values()].flatMap(({ spares }) =>
+        spares.splice(0).map((spare) => {
+          clearTimeout(spare.timer);
+          return spare.isolate;
+        }),
+      );
       const ending = [...isolates];
       isolates.clear();
       // Each isolate closes its sockets (1001), within a second; then it ends.
@@ -337,4 +379,9 @@ export interface SpawnedIsolate {
 }
 
 /** A Worker Loader's module loader whose isolates end with `close()`. */
-export type IsolatedModuleLoader = ModuleLoader & { warm(): void; close(): Promise<void> };
+export type IsolatedModuleLoader = ModuleLoader & {
+  warm(limits?: LoadedLimits): void;
+  close(): Promise<void>;
+  /** Whether the isolates apply `LoadedLimits.memoryMb`. */
+  limitsMemory: boolean;
+};

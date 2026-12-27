@@ -1,0 +1,12 @@
+{
+  "name": "loaded-worker-memory",
+  "main": "index.js",
+  "compatibility_date": "2026-01-01",
+  "worker_loaders": [
+    { "binding": "LOADER", "limits": { "memory_mb": 64 } },
+    { "binding": "UNLIMITED", "limits": { "memory_mb": 0 } },
+    { "binding": "DEFAULT" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "HOLDER", "class_name": "Holder" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Holder"] }]
+}

@@ -156,8 +156,15 @@ An isolate can also end by itself: `abortIsolate()`, a thread out of memory, `pr
 loaded code. The process and its other Workers go on. Its calls in flight reject (`loaded Worker
 "<id>" ended: …`; after `abortIsolate()`, workerd's `internal error; reference = …`), and the next `get(id)` loads the code again. A facet of one of its classes ends
 with it: its stubs fail with the same error, and the next `ctx.facets.get()` calls its start callback
-again, over the same database. V8 can abort the whole process first, when a thread runs out
-of memory ([Known gaps](gaps.md#other-gaps)).
+again, over the same database. Without a memory limit, V8 can abort the whole process first, when a
+thread runs out of memory ([Known gaps](gaps.md#other-gaps)).
+
+A loader with `limits.memory_mb` ([Dynamic Workers](services/dynamic-workers.md#memory-limit)) ends
+an isolate over it on Node, in one of three ways. As a call ends, the isolate compares its heap and
+ArrayBuffers with the limit, after a full garbage collection if they are over it. Code that never
+yields ends by its thread's own V8 heap, set 512 MiB above the limit; V8 collects before it gives
+up, so garbage never counts. ArrayBuffers are outside that heap, so the main thread reads their
+size every 25 ms.
 
 - Plain values in its `env` are copied; anything that cannot be cloned (a stub, a binding) becomes a
   stub whose calls go back to the parent runtime instance.
