@@ -162,6 +162,23 @@ acknowledgements its peer sends. Until webrun-http-browser 0.12.2 that count was
 characters in JavaScript, about 0.26 ms per 64 KiB string, and it held 64 KiB echoes at about
 75 MB/s on Node. It now runs natively (`TextEncoder.encodeInto`).
 
+## Single node vs cluster latency
+
+`cluster-latency.mjs` repeats the measurements of
+[Self-hosting Durable Objects](https://flaviocopes.com/self-host-durable-objects/) on workerd, on
+CellB and on clusters that mix them, all on one bucket of a local RustFS:
+- warm GET and POST latency to one SQLite object, sequential, to its leader and through a peer;
+- graceful (SIGTERM) and hard (SIGKILL) failover of the leader, with no acknowledged write lost.
+
+`COUNT_S3=1` also counts the bucket requests each request makes. The dated report is in
+[`reports/`](reports/2026-12-27-single-node-vs-cluster-latency.md), and its runs are in
+`results/cluster-latency*.json`.
+
+```sh
+pnpm bench:latency
+WORKERD_BIN=…/workerd SAMPLES=50 ROUNDS=5 BENCH_JSON=bench/results/cluster-latency.json pnpm bench:latency
+```
+
 ## Hybrid clusters
 
 `cluster-bench.mjs` runs celld fleet nodes and `cellb serve` nodes on one bucket of a local RustFS
