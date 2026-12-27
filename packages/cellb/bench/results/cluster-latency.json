@@ -1,0 +1,595 @@
+{
+  "date": "2026-12-27T13:27:38.078Z",
+  "machine": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "cpus": 8,
+    "memGB": 31,
+    "os": "Linux 7.0.0-48-generic",
+    "node": "v24.21.0"
+  },
+  "workerd": "workerd 2026-12-23",
+  "cellb": "0.31.2",
+  "samples": 50,
+  "rounds": 5,
+  "warmup": 5,
+  "latency": [
+    {
+      "rows": [
+        {
+          "setup": "workerd, single node (local disk)",
+          "method": "GET",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.24,
+          "p95": 0.4,
+          "min": 0.21,
+          "max": 1.27,
+          "roundMedians": [
+            0.22,
+            0.27
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd, single node (local disk)",
+          "method": "POST",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.25,
+          "p95": 0.35,
+          "min": 0.22,
+          "max": 1.84,
+          "roundMedians": [
+            0.24,
+            0.25
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "CellB, single node (local disk)",
+          "method": "GET",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 0.38,
+          "p95": 0.71,
+          "min": 0.26,
+          "max": 1.53,
+          "roundMedians": [
+            0.33,
+            0.43
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB, single node (local disk)",
+          "method": "POST",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 0.38,
+          "p95": 0.67,
+          "min": 0.23,
+          "max": 2.29,
+          "roundMedians": [
+            0.35,
+            0.56
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "workerd, 1-node cluster",
+          "method": "GET",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.25,
+          "p95": 0.31,
+          "min": 0.19,
+          "max": 1.32,
+          "roundMedians": [
+            0.2,
+            0.26
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd, 1-node cluster",
+          "method": "POST",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 3.73,
+          "p95": 4.77,
+          "min": 3.45,
+          "max": 7.79,
+          "roundMedians": [
+            3.65,
+            3.78
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "CellB, 1-node cluster",
+          "method": "GET",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 0.45,
+          "p95": 0.63,
+          "min": 0.35,
+          "max": 1.8,
+          "roundMedians": [
+            0.39,
+            0.52
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB, 1-node cluster",
+          "method": "POST",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 9.13,
+          "p95": 17.29,
+          "min": 5.08,
+          "max": 20.49,
+          "roundMedians": [
+            7.41,
+            9.89
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "workerd × 3",
+          "method": "GET",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.2,
+          "p95": 0.28,
+          "min": 0.19,
+          "max": 1.19,
+          "roundMedians": [
+            0.2,
+            0.23
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd × 3",
+          "method": "POST",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 3.76,
+          "p95": 4.84,
+          "min": 3.48,
+          "max": 9.02,
+          "roundMedians": [
+            3.72,
+            3.78
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd × 3",
+          "method": "GET",
+          "to": "via peer",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.29,
+          "p95": 0.43,
+          "min": 0.27,
+          "max": 1.35,
+          "roundMedians": [
+            0.29,
+            0.32
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd × 3",
+          "method": "POST",
+          "to": "via peer",
+          "entry": "workerd",
+          "n": 250,
+          "median": 4.08,
+          "p95": 24,
+          "min": 3.82,
+          "max": 38.61,
+          "roundMedians": [
+            3.96,
+            4.23
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "CellB × 3",
+          "method": "GET",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 0.5,
+          "p95": 0.84,
+          "min": 0.35,
+          "max": 2.59,
+          "roundMedians": [
+            0.41,
+            0.53
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB × 3",
+          "method": "POST",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 10.05,
+          "p95": 17.65,
+          "min": 5.34,
+          "max": 23.19,
+          "roundMedians": [
+            8.13,
+            11.48
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB × 3",
+          "method": "GET",
+          "to": "via peer",
+          "entry": "cellb",
+          "n": 250,
+          "median": 1.09,
+          "p95": 2.22,
+          "min": 0.75,
+          "max": 5.17,
+          "roundMedians": [
+            0.92,
+            1.61
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB × 3",
+          "method": "POST",
+          "to": "via peer",
+          "entry": "cellb",
+          "n": 250,
+          "median": 8.6,
+          "p95": 16.91,
+          "min": 6.09,
+          "max": 25.87,
+          "roundMedians": [
+            7.72,
+            11.56
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "workerd leads, CellB peers",
+          "method": "GET",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.19,
+          "p95": 0.27,
+          "min": 0.18,
+          "max": 1.24,
+          "roundMedians": [
+            0.19,
+            0.2
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd leads, CellB peers",
+          "method": "POST",
+          "to": "leader",
+          "entry": "workerd",
+          "n": 250,
+          "median": 4.09,
+          "p95": 5.35,
+          "min": 3.58,
+          "max": 7.4,
+          "roundMedians": [
+            3.91,
+            4.18
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd leads, CellB peers",
+          "method": "GET",
+          "to": "via peer",
+          "entry": "cellb",
+          "n": 250,
+          "median": 1.29,
+          "p95": 5.58,
+          "min": 0.48,
+          "max": 12.01,
+          "roundMedians": [
+            0.67,
+            3.96
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "workerd leads, CellB peers",
+          "method": "POST",
+          "to": "via peer",
+          "entry": "cellb",
+          "n": 250,
+          "median": 4.79,
+          "p95": 6.46,
+          "min": 4.25,
+          "max": 10.06,
+          "roundMedians": [
+            4.6,
+            5.29
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    },
+    {
+      "rows": [
+        {
+          "setup": "CellB leads, workerd peers",
+          "method": "GET",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 0.49,
+          "p95": 0.66,
+          "min": 0.37,
+          "max": 1.75,
+          "roundMedians": [
+            0.44,
+            0.53
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB leads, workerd peers",
+          "method": "POST",
+          "to": "leader",
+          "entry": "cellb",
+          "n": 250,
+          "median": 9.5,
+          "p95": 18.38,
+          "min": 5.05,
+          "max": 56.03,
+          "roundMedians": [
+            8.37,
+            12.88
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB leads, workerd peers",
+          "method": "GET",
+          "to": "via peer",
+          "entry": "workerd",
+          "n": 250,
+          "median": 0.76,
+          "p95": 1.48,
+          "min": 0.55,
+          "max": 4.9,
+          "roundMedians": [
+            0.67,
+            1.09
+          ],
+          "instances": 1
+        },
+        {
+          "setup": "CellB leads, workerd peers",
+          "method": "POST",
+          "to": "via peer",
+          "entry": "workerd",
+          "n": 250,
+          "median": 7.89,
+          "p95": 16.78,
+          "min": 5.79,
+          "max": 22.42,
+          "roundMedians": [
+            6.54,
+            10.21
+          ],
+          "instances": 1
+        }
+      ],
+      "anomalies": []
+    }
+  ],
+  "failover": [
+    {
+      "setup": "workerd × 3",
+      "kinds": [
+        "workerd",
+        "workerd",
+        "workerd"
+      ],
+      "ids": [
+        "5b05fb78",
+        "6a783783",
+        "932d5917"
+      ],
+      "graceful": {
+        "stopped": "workerd",
+        "stopMs": 5006,
+        "duringDrain": {
+          "ackedAfterMs": 291,
+          "requestMs": 30.72,
+          "failedRequests": 1,
+          "servedBy": "workerd 2"
+        },
+        "afterStop": {
+          "ackedAfterMs": 18,
+          "requestMs": 18.22,
+          "failedRequests": 0,
+          "servedBy": "workerd 2"
+        }
+      },
+      "hard": {
+        "killed": "workerd",
+        "ackedAfterMs": 18108,
+        "requestMs": 36.4,
+        "failedRequests": 71,
+        "servedBy": "workerd 3"
+      },
+      "finalCount": 6,
+      "anomalies": []
+    },
+    {
+      "setup": "CellB × 3",
+      "kinds": [
+        "cellb",
+        "cellb",
+        "cellb"
+      ],
+      "ids": [
+        "c7e6c41c",
+        "6396a413",
+        "877033f5"
+      ],
+      "graceful": {
+        "stopped": "cellb",
+        "stopMs": 1111,
+        "duringDrain": {
+          "ackedAfterMs": 10,
+          "requestMs": 10.29,
+          "failedRequests": 0,
+          "servedBy": "cellb 1"
+        },
+        "afterStop": {
+          "ackedAfterMs": 59,
+          "requestMs": 59.21,
+          "failedRequests": 0,
+          "servedBy": "cellb 2"
+        }
+      },
+      "hard": {
+        "killed": "cellb",
+        "ackedAfterMs": 18556,
+        "requestMs": 73.29,
+        "failedRequests": 70,
+        "servedBy": "cellb 3"
+      },
+      "finalCount": 6,
+      "anomalies": []
+    },
+    {
+      "setup": "workerd leads, CellB peers",
+      "kinds": [
+        "workerd",
+        "cellb",
+        "cellb"
+      ],
+      "ids": [
+        "bd137086",
+        "4f0b2eb9",
+        "5bc1e9e7"
+      ],
+      "graceful": {
+        "stopped": "workerd",
+        "stopMs": 5005,
+        "duringDrain": {
+          "ackedAfterMs": 4083,
+          "requestMs": 4082.84,
+          "failedRequests": 0,
+          "servedBy": "cellb 2"
+        },
+        "afterStop": {
+          "ackedAfterMs": 20,
+          "requestMs": 19.87,
+          "failedRequests": 0,
+          "servedBy": "cellb 2"
+        }
+      },
+      "hard": {
+        "killed": "cellb",
+        "ackedAfterMs": 14699,
+        "requestMs": 65.34,
+        "failedRequests": 55,
+        "servedBy": "cellb 3"
+      },
+      "finalCount": 6,
+      "anomalies": []
+    },
+    {
+      "setup": "CellB leads, workerd peers",
+      "kinds": [
+        "cellb",
+        "workerd",
+        "workerd"
+      ],
+      "ids": [
+        "eebffa7a",
+        "fc82c1a6",
+        "a3422ccf"
+      ],
+      "graceful": {
+        "stopped": "cellb",
+        "stopMs": 1110,
+        "duringDrain": {
+          "ackedAfterMs": 13,
+          "requestMs": 12.93,
+          "failedRequests": 0,
+          "servedBy": "cellb 1"
+        },
+        "afterStop": {
+          "ackedAfterMs": 280,
+          "requestMs": 28.18,
+          "failedRequests": 1,
+          "servedBy": "workerd 2"
+        }
+      },
+      "hard": {
+        "killed": "workerd",
+        "ackedAfterMs": 18549,
+        "requestMs": 36,
+        "failedRequests": 73,
+        "servedBy": "workerd 3"
+      },
+      "finalCount": 6,
+      "anomalies": []
+    }
+  ]
+}
