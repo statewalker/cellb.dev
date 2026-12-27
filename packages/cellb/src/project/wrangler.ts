@@ -4,7 +4,7 @@ import { type BrowserRunOptions, browserRun } from "../bindings/browser-run.js";
 import { setCacheService } from "../bindings/cache.js";
 import { CacheDirectory } from "../bindings/cache-directory.js";
 import { type ImageCodec, imagesBinding } from "../bindings/images.js";
-import type { ModuleLoader } from "../bindings/worker-loader.js";
+import type { LoadedLimits, ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
@@ -12,6 +12,7 @@ import { workerDispatch } from "../core/dispatch-exceptions.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
 import { idFromName } from "../core/id.js";
+import { checkMemoryMb } from "../core/memory-limit.js";
 import {
   guardedFetch,
   hostFetch,
@@ -109,7 +110,11 @@ export interface WranglerConfig {
   triggers?: { crons?: string[] };
   assets?: AssetsConfig;
   services?: { binding: string; service: string; entrypoint?: string; props?: unknown }[];
-  worker_loaders?: { binding: string }[];
+  /**
+   * `limits.memory_mb`: the most memory of each Worker the binding loads, in MiB (workerd's
+   * `workerLoader.limits.memoryMb`); 0, no limit.
+   */
+  worker_loaders?: { binding: string; limits?: { memory_mb?: number } }[];
   /** Workers AI: served by the host's OpenAI-compatible endpoint (`ProjectHost.ai`), if any. */
   ai?: { binding: string };
   /** Browser Run: served on the host's CDP browser endpoint (`ProjectHost.browser`), if any. */
@@ -970,10 +975,19 @@ export function createProjectRuntime(
   // The isolates of loaded Workers end with the runtime (on Node, a worker thread's port would
   // keep the process alive; in a browser, a Dedicated Worker would outlive the runtime).
   const isolated = host.isolatedModules as
-    | (ModuleLoader & { warm?(): void; close?(): void | Promise<void> })
+    | (ModuleLoader & {
+        warm?(limits?: LoadedLimits): void;
+        close?(): void | Promise<void>;
+        limitsMemory?: boolean;
+      })
     | undefined;
+  for (const l of config.worker_loaders ?? [])
+    checkMemoryMb(`worker_loaders binding "${l.binding}" limits.memory_mb`, l.limits?.memory_mb);
   // An isolate started as the project loads: the first loaded Worker does not wait for one (#460).
-  if (config.worker_loaders?.length) isolated?.warm?.();
+  if (config.worker_loaders?.length) {
+    const memoryMb = config.worker_loaders[0].limits?.memory_mb;
+    isolated?.warm?.(memoryMb === undefined ? undefined : { memoryMb });
+  }
   if (config.worker_loaders?.length && isolated?.close) {
     const close = runtime.close.bind(runtime);
     runtime.close = async () => {
@@ -993,9 +1007,19 @@ export function createProjectRuntime(
       continue;
     }
     const { workerLoader } = binding(host, "workerLoader", "worker_loaders");
+    const memoryMb = l.limits?.memory_mb;
+    if (memoryMb && !isolated?.limitsMemory)
+      warnings.push(
+        `worker_loaders binding "${l.binding}" sets limits.memory_mb (${memoryMb}), which this host does not apply: its loaded Workers have no memory limit of their own.`,
+      );
+    const limits = memoryMb === undefined ? undefined : { memoryMb };
     const enhancedErrors = enhancedErrorSerialization(config);
     env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet), { enhancedErrors, redirects }) // facets of loaded code run in the isolate as well
+      ? workerLoader(withInternet(host.isolatedModules, internet), {
+          enhancedErrors,
+          redirects,
+          limits,
+        }) // facets of loaded code run in the isolate as well
       : workerLoader(withInternet(host.loadModules, internet), { enhancedErrors, redirects });
   }
   const runScheduled = (c: unknown, x: unknown) =>
@@ -1706,12 +1730,13 @@ async function moveCelldCells(
  * own methods (`warm`, `close`).
  */
 function withInternet(load: ModuleLoader, internet: { fetch: typeof fetch }): ModuleLoader {
-  const wrapped: ModuleLoader = (id, code, logs, signal) =>
+  const wrapped: ModuleLoader = (id, code, logs, signal, limits) =>
     load(
       id,
       code.globalOutbound === undefined ? { ...code, globalOutbound: internet } : code,
       logs,
       signal,
+      limits,
     );
   return Object.assign(wrapped, load);
 }

@@ -1,5 +1,7 @@
 // A worker thread hosting ONE loaded Worker (an isolate); see src/isolate/protocol.ts.
 import * as nodeModule from "node:module";
+import { getHeapStatistics } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
 import { findObjectDir } from "../adapters/workerd-data-dir.js";
@@ -136,6 +138,26 @@ function unloaded(): never {
   },
 };
 
+const usedMemory = () => {
+  const { used_heap_size, external_memory } = getHeapStatistics();
+  return used_heap_size + external_memory;
+};
+/**
+ * V8's full garbage collection, in the contexts made while its flag is set: the host sets it, for
+ * good, before it starts the first thread with a memory limit (one flag for all threads). The
+ * loaded code does not see it.
+ */
+let collect: (() => void) | undefined;
+if ("gc" in globalThis) Reflect.set(globalThis, "gc", undefined); // it cannot be deleted
+function liveMemory(): number {
+  collect ??= runInNewContext("globalThis.gc") as typeof collect;
+  if (!collect) return 0; // what is garbage is not known: no Worker ends for it
+  // The first frees the ArrayBuffers it finds unused on another thread; the second waits for that.
+  collect();
+  collect();
+  return usedMemory();
+}
+
 serveIsolate(
   parentPort as unknown as PortLike,
   async ({ source }) =>
@@ -149,6 +171,7 @@ serveIsolate(
   // isolate's other databases (its runtime's alarm index) have no key in the host: they stay
   // temporary, never the host's own files of the same name.
   {
+    memory: { used: usedMemory, live: liveMemory },
     openSql: (load, hostKey, host) => {
       const temporary = nodeSqliteOpener(undefined, { pageCapture: true });
       if (!load?.dataDir) return temporary;

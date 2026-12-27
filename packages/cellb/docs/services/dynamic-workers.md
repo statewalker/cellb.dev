@@ -86,6 +86,33 @@ its `WorkerCode` declares. Plain values are copied, and bindings become stubs wh
 the parent runtime instance. [Security & isolation](../security.md) explains what this isolation does and
 does not protect.
 
+## Memory limit
+
+On Node, a loader can limit the memory of each Worker it loads, as workerd's
+`workerLoader.limits.memoryMb` does:
+
+```jsonc
+{ "worker_loaders": [{ "binding": "LOADER", "limits": { "memory_mb": 128 } }] }
+```
+
+The limit is in MiB, at most 3584, and counts the Worker's heap, its ArrayBuffers and its Wasm
+memories; garbage does not count. A Worker over it ends alone: its calls reject with workerd's
+`Worker has exceeded memory limit.`, and the project and its other Workers go on. The next
+`get(id)` loads the code again; a handle or entrypoint taken before keeps failing. Facets of its
+classes start again over their storage.
+
+`0` means no limit. Without `limits.memory_mb`, the limit is the environment variable
+`WORKERD_ISOLATE_MEMORY_MB`, and none when that is not set. A Worker without a limit that fills its
+memory can end the whole process, in workerd as in CellB, so set one for code you do not trust.
+
+The first limited Worker takes `--max-old-space-size` back from V8 for the whole process: the main
+thread keeps its heap and loaded Workers without a limit get the same size, but other threads
+the program starts later get Node's default heap. Give those their own `resourceLimits`.
+
+CellB stops code that never yields later than workerd does, at about 512 MiB above the limit: plan
+the machine's memory for it. A browser and Bun apply no limit, and the project's `warnings` say so
+([Gaps](../gaps.md#other-gaps)).
+
 ## What a loaded Worker can do
 
 - Modules can be source code (`js`), CommonJS (`cjs`), `text`, `json`, `data` bytes (an

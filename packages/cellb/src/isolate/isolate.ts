@@ -12,6 +12,7 @@ import {
 import { ctxExports, entrypointStub, type HostedFacets } from "../core/handles.js";
 import type { DurableObjectId } from "../core/id.js";
 import { GLOBAL_SCOPE_MESSAGE, inIoContext, newIoContext } from "../core/io-context.js";
+import { MEMORY_LIMIT_EXCEEDED } from "../core/memory-limit.js";
 import { runInDurableObject } from "../core/namespace.js";
 import type { StorageFormat } from "../core/object-tables.js";
 import { type CellRuntime, createCellRuntime, type WorkerModule } from "../core/runtime.js";
@@ -48,6 +49,8 @@ export function serveIsolate(
       hostKey: (cellKey: string) => string | undefined,
       host: { removesFacets(cellKey: string): boolean },
     ) => OpenCellSql | Promise<OpenCellSql>;
+    /** This realm's memory in bytes, `live` after a full garbage collection; for a memory limit. */
+    memory?: { used(): number; live(): number };
   } = {},
 ) {
   let module: Record<string, unknown> = {};
@@ -227,12 +230,36 @@ export function serveIsolate(
     if (target === undefined) throw new Error(`Loaded worker does not export "${name}"`);
     return entrypointStub(target, env, props, exports, undefined, enhancedErrors);
   };
-  const fetchTarget = async (t: FetchTarget, req: Request): Promise<Response> =>
-    "className" in t
-      ? (await facet(t.className, t.cellKey)).stub.fetch(req)
-      : asEvent(() => exported(t.name, t.props).fetch(req));
+  // The most this realm may hold, once a load with a memory limit says so.
+  let memoryBytes = Number.POSITIVE_INFINITY;
+  /**
+   * As a call of loaded code ends, as workerd as it leaves the isolate: over the limit, garbage
+   * not counted, the host ends this isolate, and the call rejects. Code that does not yield ends
+   * by what the realm itself was started with (`spawn`).
+   */
+  const withinMemory = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } finally {
+      if (opts.memory && opts.memory.used() > memoryBytes && opts.memory.live() > memoryBytes) {
+        void call({ type: "overMemory" }).catch(() => {});
+        // biome-ignore lint/correctness/noUnsafeFinally: over its limit, the call has no other end
+        throw new Error(MEMORY_LIMIT_EXCEEDED);
+      }
+    }
+  };
+  const fetchTarget = (t: FetchTarget, req: Request): Promise<Response> =>
+    withinMemory(async () =>
+      "className" in t
+        ? (await facet(t.className, t.cellKey)).stub.fetch(req)
+        : asEvent(() => exported(t.name, t.props).fetch(req)),
+    );
   const handle = async (m: any) => {
     if (m.type === "load") {
+      if (m.memoryMb && opts.memory) {
+        // What the realm uses before the loaded code is not the Worker's.
+        memoryBytes = opts.memory.used() + m.memoryMb * 2 ** 20;
+      }
       loadMsg = m;
       env = m.env; // host bindings arrive as stubs: every call goes back to the host
       enhancedErrors = !!m.enhancedErrors;
@@ -332,7 +359,11 @@ export function serveIsolate(
     if (m.type === "call") return asEvent(() => exported(m.name, m.props)[m.method](...m.args));
     throw new Error(`unknown isolate message ${m.type}`);
   };
-  const { call, outbound } = isolatePort(port, handle, fetchTarget);
+  const { call, outbound } = isolatePort(
+    port,
+    (m: any) => withinMemory(() => handle(m)),
+    fetchTarget,
+  );
   // `abortIsolate()`: the host ends this isolate. The caller sees workerd's error: the call that
   // aborted rejects with it, as do the host's calls in flight (the host closes the port with it).
   (globalThis as Record<symbol, unknown>)[ABORT_ISOLATE] = (reason: unknown): never => {
