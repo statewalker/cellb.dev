@@ -71,7 +71,7 @@ export function registerClassWorker(worker: ClassWorker): void {
 /** Key of the isolate's class factory on a module facade (see getDurableObjectClass). */
 export const ISOLATED = Symbol.for("cellb.isolated-classes");
 /**
- * On a loaded Worker's module whose isolate can end (`abortIsolate`): registers what to do when
+ * On a loaded Worker's module whose isolate can end (`abortIsolate`, out of memory): registers what to do when
  * it does (the Worker Loader forgets the module, so the next `get()` loads the code again).
  */
 export const ON_ABORT = Symbol.for("cellb.on-abort");
@@ -165,6 +165,12 @@ export interface IsolatedClass {
    * close (the host then removes their files, as for a facet of its own class).
    */
   end?(cellKey: string): Promise<void>;
+  /**
+   * Registers what to do once the isolate ended (out of memory, aborted, disposed), at once if it
+   * has: none of its facets answers any more. Their databases are closed once `gone` settles.
+   * Returns what unregisters it.
+   */
+  ended?(f: (reason: unknown, gone: Promise<unknown>) => void): () => void;
 }
 
 export function classHandle(resolve: ClassHandle["resolve"]): ClassHandle {

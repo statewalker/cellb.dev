@@ -42,7 +42,20 @@ export function browserIsolatedLoader(opts: {
     spawn: () => {
       const script = opts.isolateScript;
       const w = typeof script === "function" ? script() : new Worker(script, { type: "module" });
-      return { port: w as unknown as PortLike, terminate: () => w.terminate() };
+      // Its realm reports the loaded code's own exceptions itself (isolate-worker.ts): an error
+      // here is a Worker that could not start, or that the browser ended. It answers nothing.
+      const ended = new Promise<Error>((resolve) => {
+        w.addEventListener(
+          "error",
+          (e) => {
+            e.preventDefault(); // its calls report it; not this realm's own uncaught error
+            w.terminate();
+            resolve(new Error(e.message || "its Dedicated Worker failed"));
+          },
+          { once: true },
+        );
+      });
+      return { port: w as unknown as PortLike, terminate: () => w.terminate(), ended };
     },
     prepare: async (id: string, code: WorkerCode) => {
       if (!opts.siteBaseUrl)

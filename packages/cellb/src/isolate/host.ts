@@ -38,8 +38,11 @@ export function isolatedModuleLoader(opts: {
    * isolate instead (`IsolatedClass.delete`), as where the host keeps a log of it.
    */
   ownFacetFiles?: boolean;
-  /** `terminate()` may answer once the isolate has ended (a Node worker thread's exit). */
-  spawn(id: string): { port: PortLike; terminate(): void | Promise<unknown> };
+  /**
+   * `terminate()` may answer once the isolate has ended (a Node worker thread's exit). `ended`
+   * answers why once it ended, by itself (out of memory, `process.exit()`, a failed start) or not.
+   */
+  spawn(id: string): SpawnedIsolate;
   prepare(id: string, code: WorkerCode): Promise<{ source?: string; url?: string }>;
   /** How long (ms) a spare isolate nothing took stays before it ends (default 1 s). */
   spareIdleMs?: number;
@@ -84,6 +87,12 @@ export function isolatedModuleLoader(opts: {
       // A spare's timer never keeps the process alive (Node; a browser's has no unref).
       (spare.timer as { unref?(): void }).unref?.();
       spares.push(spare);
+      // One that ended by itself is no spare: the next load must not take it.
+      void spare.isolate.ended?.then(() => {
+        clearTimeout(spare.timer);
+        const at = spares.indexOf(spare);
+        if (at >= 0) spares.splice(at, 1);
+      });
     }
   };
   const takeIsolate = (id: string) => {
@@ -113,18 +122,26 @@ export function isolatedModuleLoader(opts: {
       terminate: () => isolate.terminate(),
     };
     isolates.add(running);
-    const onAbort: (() => void)[] = [];
-    let aborted = false;
+    type WhenEnded = (reason: unknown, gone: Promise<unknown>) => void;
+    const onEnded = new Set<WhenEnded>();
+    /** Why it ended, and when its thread is gone (its facets' files closed). */
+    let aborted: { reason: unknown; gone: Promise<unknown> } | undefined;
+    const ended = (reason: unknown, gone: Promise<unknown>) => {
+      aborted = { reason, gone };
+      const told = [...onEnded];
+      onEnded.clear();
+      for (const f of told) f(reason, gone);
+    };
     // The loaded code called `abortIsolate()`: calls in flight and later ones reject with
     // workerd's error, the isolate ends, and the loader forgets this module.
     const abort = (m: { reason: string; reference: string }) => {
       if (!isolates.delete(running)) return;
-      aborted = true;
+      const reason = new Error(`internal error; reference = ${m.reference}`);
       console.error(`cellb: loaded Worker "${id}" aborted its isolate: ${m.reason}`);
-      void close(new Error(`internal error; reference = ${m.reference}`)).finally(() =>
-        isolate.terminate(),
+      ended(
+        reason,
+        close(reason).finally(() => isolate.terminate()),
       );
-      for (const f of onAbort.splice(0)) f();
     };
     // Its handle was disposed (`signal` aborted), loaded or still loading: the thread (or
     // Dedicated Worker) ends at once, so code that never yields stops too, at the top level as
@@ -132,12 +149,20 @@ export function isolatedModuleLoader(opts: {
     let closePort: ((reason: unknown) => Promise<void>) | undefined;
     const end = () => {
       if (!isolates.delete(running)) return;
-      aborted = true;
-      isolate.terminate();
+      const gone = Promise.resolve(isolate.terminate());
       void closePort?.(signal!.reason);
-      for (const f of onAbort.splice(0)) f();
+      ended(signal!.reason, gone);
     };
     signal?.addEventListener("abort", end, { once: true });
+    // It ended by itself (statewalker/cellb.dev#686), loaded or still loading: nothing answers
+    // its calls in flight any more, so they reject, and the loader forgets this module.
+    void isolate.ended?.then((why) => {
+      if (!isolates.delete(running)) return;
+      const reason = new Error(`loaded Worker "${id}" ended: ${why.message}`, { cause: why });
+      console.error(`cellb: ${reason.message}`);
+      void closePort?.(reason);
+      ended(reason, Promise.resolve());
+    });
     const { call, fetch, close } = await hostPort(
       isolate.port,
       async (m) => {
@@ -167,9 +192,10 @@ export function isolatedModuleLoader(opts: {
       { requests },
     );
     closePort = close;
-    if (signal?.aborted) {
-      void close(signal.reason);
-      throw signal.reason;
+    if (aborted) {
+      const { reason } = aborted as { reason: unknown };
+      void close(reason);
+      throw reason;
     }
     // Before it ends, the isolate tells its sockets' clients it is going away (1001): their
     // frames go straight to the isolate (protocol.ts), so only it can.
@@ -212,6 +238,12 @@ export function isolatedModuleLoader(opts: {
     const module: Record<string | symbol, unknown> = Object.fromEntries(
       Object.keys(exports).map((k) => [k, facade(k)]),
     );
+    // At once if it ended already: while its code was evaluated, say.
+    const whenEnded = (f: WhenEnded) => {
+      if (aborted) f(aborted.reason, aborted.gone);
+      else onEnded.add(f);
+      return () => void onEnded.delete(f);
+    };
     // Durable Object classes of the loaded code run in the isolate too (facets).
     // one object per class: a facet that starts again on the same class knows its isolate (#500)
     const isolatedClasses = new Map<string, IsolatedClass>();
@@ -222,6 +254,7 @@ export function isolatedModuleLoader(opts: {
       restart: (cellKey) => call({ type: "object", op: "restart", className, cellKey }),
       close: (cellKey) => call({ type: "object", op: "close", className, cellKey }),
       delete: (cellKey) => call({ type: "object", op: "delete", className, cellKey }),
+      ended: whenEnded,
       // Ended for good before the host removes the facet's files: only where the host keeps them.
       ...(opts.ownFacetFiles
         ? {}
@@ -249,9 +282,7 @@ export function isolatedModuleLoader(opts: {
       }
       return c;
     };
-    // Registered after the load: an isolate that ended while its code was evaluated is forgotten
-    // at once.
-    module[ON_ABORT] = (f: () => void) => (aborted ? f() : onAbort.push(f));
+    module[ON_ABORT] = whenEnded;
     return module as Record<string, unknown>;
   };
   return Object.assign(load, {
@@ -296,6 +327,13 @@ export function isolatedModuleLoader(opts: {
       });
     },
   });
+}
+
+/** An isolate a loader started (`isolatedModuleLoader`'s `spawn`). */
+export interface SpawnedIsolate {
+  port: PortLike;
+  terminate(): void | Promise<unknown>;
+  ended?: Promise<Error>;
 }
 
 /** A Worker Loader's module loader whose isolates end with `close()`. */

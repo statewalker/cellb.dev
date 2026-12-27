@@ -80,6 +80,14 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 
 ## Other gaps
 
+- **A loaded Worker that fills its memory can still end the process.** On Node, a loaded Worker's
+  thread that reaches its heap limit ends alone, its calls rejected
+  ([architecture](architecture.md#loaded-workers-run-in-a-realm-of-their-own)), when Node stops it
+  in time. Code that allocates faster makes V8 abort the whole process (`FATAL ERROR: Reached heap
+  limit`), which nothing can catch; it is rare with a heap of 256 MB or less, and common with Node's
+  default of about 2 GB. CellB sets no limit, where Cloudflare's is 128 MB; `node
+  --max-old-space-size=<MB>` sets one for every thread, the main one too. In Chromium, a Dedicated
+  Worker that fills its heap crashes the page (statewalker/cellb.dev#687).
 - **Errors cross as the Worker's compatibility settings choose, with a few exceptions.** CellB
   follows `enhanced_error_serialization` (on from 2026-04-21; `legacy_error_serialization` turns
   it off) wherever workerd serializes an error: JS RPC (results, arguments, what a callee throws,
