@@ -13,8 +13,7 @@ import type { PortLike } from "../src/isolate/protocol.js";
 import { loadProject } from "../src/node.js";
 
 // A small heap for the worker threads started from here on (this process has its own already):
-// Node's default takes gigabytes to fill, and V8 often aborts the process at such a size, whoever
-// listens (docs/gaps.md). A flag, not `resourceLimits`: one in NODE_OPTIONS wins over those.
+// Node's default takes gigabytes to fill. A flag, not `resourceLimits`: one in NODE_OPTIONS wins over those.
 setFlagsFromString("--max-old-space-size=64");
 
 const project = join(import.meta.dirname, "fixtures/loaded-worker-ends");

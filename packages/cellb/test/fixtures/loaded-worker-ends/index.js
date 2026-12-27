@@ -6,8 +6,9 @@ const LOADED = `
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 let calls = 0;
 function fill() {
+  // Large arrays: with smaller ones V8 often aborts the process before Node ends the thread (#687).
   const kept = [];
-  for (;;) kept.push(new Array(10_000).fill(kept.length + 0.5));
+  for (;;) kept.push(new Array(200_000).fill(kept.length + 0.5));
 }
 export default class extends WorkerEntrypoint {
   ping() { return ++calls; }
