@@ -105,8 +105,12 @@ classes start again over their storage.
 `WORKERD_ISOLATE_MEMORY_MB`, and none when that is not set. A Worker without a limit that fills its
 memory can end the whole process, in workerd as in CellB, so set one for code you do not trust.
 
+The first limited Worker takes `--max-old-space-size` back from V8 for the whole process: the main
+thread keeps its heap and loaded Workers without a limit get the same size, but other threads
+the program starts later get Node's default heap. Give those their own `resourceLimits`.
+
 CellB stops code that never yields later than workerd does, at about 512 MiB above the limit: plan
-the machine's memory for it. A browser applies no limit, and the project's `warnings` say so
+the machine's memory for it. A browser and Bun apply no limit, and the project's `warnings` say so
 ([Gaps](../gaps.md#other-gaps)).
 
 ## What a loaded Worker can do

@@ -114,6 +114,13 @@ const RUNS = {
       fresh: await w().count(),
     };
   },
+  // Eight Workers at once, each making more garbage than its limit.
+  async together(env) {
+    const calls = Array.from({ length: 8 }, (_, i) =>
+      settled(loaded(env.LOADER, `t${i}`).getEntrypoint().temporary(100)),
+    );
+    return Promise.all(calls);
+  },
   async startup(env, how) {
     const prefix =
       how === "loop"

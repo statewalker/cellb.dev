@@ -1,6 +1,6 @@
 // A worker thread hosting ONE loaded Worker (an isolate); see src/isolate/protocol.ts.
 import * as nodeModule from "node:module";
-import { getHeapStatistics, setFlagsFromString } from "node:v8";
+import { getHeapStatistics } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { parentPort } from "node:worker_threads";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
@@ -142,17 +142,19 @@ const usedMemory = () => {
   const { used_heap_size, external_memory } = getHeapStatistics();
   return used_heap_size + external_memory;
 };
-/** V8's full garbage collection, which only a flag exposes, to the contexts made under it. */
+/**
+ * V8's full garbage collection, in the contexts made while its flag is set: the host sets it, for
+ * good, before it starts the first thread with a memory limit (one flag for all threads). The
+ * loaded code does not see it.
+ */
 let collect: (() => void) | undefined;
+if ("gc" in globalThis) Reflect.set(globalThis, "gc", undefined); // it cannot be deleted
 function liveMemory(): number {
-  if (!collect) {
-    setFlagsFromString("--expose-gc");
-    collect = runInNewContext("globalThis.gc") as typeof collect;
-    setFlagsFromString("--no-expose-gc");
-  }
+  collect ??= runInNewContext("globalThis.gc") as typeof collect;
+  if (!collect) return 0; // what is garbage is not known: no Worker ends for it
   // The first frees the ArrayBuffers it finds unused on another thread; the second waits for that.
-  collect?.();
-  collect?.();
+  collect();
+  collect();
   return usedMemory();
 }
 

@@ -89,7 +89,7 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
   code within the limit; CellB checks it at the end of each call, and code that never yields ends at
   about 512 MiB above it (256 MiB for ArrayBuffers and Wasm memories, read from Node.js 22.16 on).
   A single allocation larger than what is left of that (an array of some 70 million numbers) still
-  aborts the process; workerd ends the Worker. A browser applies no limit, and in Chromium a
+  aborts the process; workerd ends the Worker. A browser and Bun apply no limit, and in Chromium a
   Dedicated Worker that fills its heap crashes the page.
 - **Errors cross as the Worker's compatibility settings choose, with a few exceptions.** CellB
   follows `enhanced_error_serialization` (on from 2026-04-21; `legacy_error_serialization` turns

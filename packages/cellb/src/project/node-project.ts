@@ -1310,26 +1310,31 @@ const YOUNG_GENERATION_MB = 8;
 const EXTERNAL_WATCH_MS = 25;
 const EXTERNAL_ROOM_MB = 256;
 
-/** `--max-old-space-size` of this process, in MiB, once taken from V8 (`heapLimits`). */
-let heapFlag: number | undefined;
+/** `--max-old-space-size` of this process, in MiB; 0, none. */
+function heapFlag(): number {
+  const options = [process.env.NODE_OPTIONS ?? "", ...process.execArgv].join(" ");
+  const flags = [...options.matchAll(/--max[-_]old[-_]space[-_]size[= ](\d+)/g)];
+  return Number(flags.at(-1)?.[1] ?? 0);
+}
+
+let limitFlagsSet = false;
 /**
  * `resourceLimits` of a loaded Worker's thread. A `--max-old-space-size` of the process wins over
  * them in V8: it is taken back as the first limit is set (this process has its heap already), and
- * given to the other threads as their own.
+ * given to the other threads of loaded Workers as their own.
  */
 function heapLimits(memoryMb: number): ResourceLimits | undefined {
-  if (memoryMb && heapFlag === undefined) {
-    const options = [process.env.NODE_OPTIONS ?? "", ...process.execArgv].join(" ");
-    const flags = [...options.matchAll(/--max[-_]old[-_]space[-_]size[= ](\d+)/g)];
-    heapFlag = Number(flags.at(-1)?.[1] ?? 0);
-    if (heapFlag) setFlagsFromString("--max-old-space-size=0");
+  const flag = heapFlag();
+  if (!memoryMb) return flag ? { maxOldGenerationSizeMb: flag } : undefined;
+  if (!limitFlagsSet) {
+    limitFlagsSet = true;
+    if (flag) setFlagsFromString("--max-old-space-size=0");
+    setFlagsFromString("--expose-gc"); // for the threads' own check (isolate/node-entry.ts)
   }
-  if (memoryMb)
-    return {
-      maxOldGenerationSizeMb: memoryMb + HEAP_ROOM_MB,
-      maxYoungGenerationSizeMb: YOUNG_GENERATION_MB,
-    };
-  return heapFlag ? { maxOldGenerationSizeMb: heapFlag } : undefined;
+  return {
+    maxOldGenerationSizeMb: memoryMb + HEAP_ROOM_MB,
+    maxYoungGenerationSizeMb: YOUNG_GENERATION_MB,
+  };
 }
 
 /** Calls `over` once the ArrayBuffers and Wasm memories of `port`'s thread exceed `memoryMb`. */
@@ -1369,7 +1374,8 @@ export function nodeIsolatedLoader(
     storage,
     dataDir,
     ready: () => (isolateEntry ??= buildIsolateEntry()),
-    defaultMemoryMb: isolateMemoryMb,
+    // Bun's threads neither take these heap limits nor count their ArrayBuffers.
+    defaultMemoryMb: process.versions.bun ? undefined : isolateMemoryMb,
     spawn: (_id, memoryMb) => {
       keepLoopsStoppable();
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`), {

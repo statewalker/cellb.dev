@@ -56,6 +56,11 @@ describe("P687 a loaded Worker over its loader's memory limit", () => {
     });
   }, 30_000);
 
+  it("does not count garbage in several Workers at once either", async () => {
+    for (let round = 0; round < 4; round++)
+      expect(await answer("/together")).toEqual(Array(8).fill(100));
+  }, 30_000);
+
   it.each(["buffer", "loop"])(
     "fails its load when its start is over it (%s); the next get() loads other code",
     async (how) => {
