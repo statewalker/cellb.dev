@@ -80,6 +80,15 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
 
 ## Other gaps
 
+- **A loaded Worker that fills its memory can still end the process.** On Node, a loaded Worker's
+  thread that reaches its heap limit ends alone, its calls rejected
+  ([architecture](architecture.md#loaded-workers-run-in-a-realm-of-their-own)), when Node stops it
+  in time. Often it does not, and V8 aborts the whole process (`FATAL ERROR: Reached heap limit`),
+  which nothing can catch. It depends on how the code allocates and on the Node version: the same
+  loop of small arrays ended its thread alone on Node 22 with a 64 MB heap, and the process on
+  Node 24. A smaller heap does not prevent it. In Chromium, a Dedicated Worker that fills its heap
+  crashes the page. Do not count on a loaded Worker's thread to contain code that may use all its
+  memory (statewalker/cellb.dev#687).
 - **Errors cross as the Worker's compatibility settings choose, with a few exceptions.** CellB
   follows `enhanced_error_serialization` (on from 2026-04-21; `legacy_error_serialization` turns
   it off) wherever workerd serializes an error: JS RPC (results, arguments, what a callee throws,

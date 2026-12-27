@@ -354,7 +354,7 @@ export function workerLoader(
             const sink: LogSink = (level, message) =>
               logs.push({ level, message, timestamp: Date.now() });
             const module = await load(id, code, sink, ctl.signal);
-            // Its isolate ended (`abortIsolate()`): the next get() of this id loads it again.
+            // Its isolate ended (`abortIsolate()`, out of memory): the next get() of this id loads it again.
             (
               (module as Record<symbol, unknown>)[ON_ABORT] as
                 | ((forget: () => void) => void)

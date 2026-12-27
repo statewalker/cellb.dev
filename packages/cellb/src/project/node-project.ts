@@ -1281,8 +1281,20 @@ export function nodeIsolatedLoader(
     spawn: () => {
       const port = new NodeWorker(new URL(`file://${isolateEntryPathSync()}`));
       port.unref(); // an idle isolate never keeps the process alive
+      // Node ends the process on an `error` event nobody listens to: a thread out of memory
+      // (statewalker/cellb.dev#686). `exit` follows it, once the thread and its files are gone.
+      let error: Error | undefined;
+      port.on("error", (e) => {
+        error = e instanceof Error ? e : new Error(String(e));
+      });
+      const ended = new Promise<Error>((resolve) => {
+        port.once("exit", (code) =>
+          resolve(error ?? new Error(`its thread exited with code ${code}`)),
+        );
+      });
       return {
         port: port as unknown as PortLike,
+        ended,
         terminate: () => port.terminate().catch(() => {}),
       };
     },

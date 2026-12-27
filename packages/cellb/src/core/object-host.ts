@@ -1238,6 +1238,12 @@ interface IsolatedFacetTarget extends FacetTarget {
    * realm's classes close here.
    */
   letGo(): Promise<void>;
+  /** Its isolate ended (out of memory, aborted, disposed): what its calls fail with. */
+  broken?: { reason: unknown };
+  /** No longer told when its isolate ends (another target took its facet). */
+  unwatch(): void;
+  /** Called when its isolate ends: `gone` settles once the facet's database is closed. */
+  onBroken?(gone: Promise<unknown>): void;
 }
 
 function createFacets(
@@ -1292,6 +1298,15 @@ function createFacets(
   // An aborted facet, settling: its next start waits for it, so a new instance (maybe of another
   // class, maybe in another isolate) never opens the database while the old one holds it.
   const settling = new Map<string, Promise<void>>();
+  const settle = (name: string, after: Promise<unknown>) => {
+    const settled: Promise<void> = Promise.all([settling.get(name), after])
+      .then(() => {})
+      .catch(() => {})
+      .finally(() => {
+        if (settling.get(name) === settled) settling.delete(name);
+      });
+    settling.set(name, settled);
+  };
   // Each facet's host in this realm, kept across an abort: the facet's next class, if it runs in
   // this realm too, takes the same host and database (one in memory would not survive a close).
   const hosts = new Map<string, ObjectHost>();
@@ -1307,6 +1322,9 @@ function createFacets(
   // Each facet's last target: what a delete after an abort reaches (the host or isolated class
   // that still holds the database, or the realm the facet runs in).
   const last = new Map<string, FacetTarget>();
+  // Each facet's last start callback: a delete that must empty the database of a facet whose
+  // isolate ended starts it again to do so.
+  const starts = new Map<string, () => unknown>();
   const remember = <T extends FacetTarget>(name: string, target: T): T => {
     last.set(name, target);
     return target;
@@ -1466,7 +1484,18 @@ function createFacets(
       if (parent.closed()) throw new ObjectClosedError(cellKey);
     };
     const end = iso.end;
-    return {
+    // An isolate that ended holds nothing to close.
+    const inIsolate = async (op: () => Promise<void>) => {
+      await ready().catch(() => {});
+      if (!target.broken)
+        await op().catch((e) => {
+          if (!target.broken) throw e;
+        });
+      unwatch?.();
+      await beneath.end();
+    };
+    let unwatch: (() => void) | undefined;
+    const target: IsolatedFacetTarget = {
       call: async (method, args) => (await open(), iso.call(cellKey, method, args)),
       fetch: async (req) => (await open(), iso.fetch(cellKey, req)),
       // A fresh instance in the isolate: the facets it started here close (they start again on
@@ -1477,22 +1506,16 @@ function createFacets(
         await beneath.end();
       },
       delete: async () => (await ready(), iso.delete(cellKey)),
-      letGo: async () => {
-        await ready().catch(() => {});
-        await (iso.close ? iso.close(cellKey) : iso.restart(cellKey));
-        await beneath.end();
-      },
+      letGo: () => inIsolate(() => (iso.close ? iso.close(cellKey) : iso.restart(cellKey))),
       // Its files go as a facet's of the parent's own class: the isolate closes them first.
-      ...(end
-        ? {
-            end: async () => {
-              await ready().catch(() => {});
-              await end(cellKey);
-              await beneath.end();
-            },
-          }
-        : {}),
+      ...(end ? { end: () => inIsolate(() => end(cellKey)) } : {}),
+      unwatch: () => unwatch?.(),
     };
+    unwatch = iso.ended?.((reason, gone) => {
+      target.broken = { reason };
+      target.onBroken?.(Promise.all([gone, beneath.end()]));
+    });
+    return target;
   };
   /**
    * A class of another realm (the host's, in an isolate's runtime): the facet runs there, beneath
@@ -1538,6 +1561,7 @@ function createFacets(
     let p = running.get(name);
     if (!p) {
       if (!start) return Promise.reject(new Error(`Facet "${name}" is not running`));
+      starts.set(name, start);
       p = (async () => {
         await parent.facetsReady;
         await settling.get(name);
@@ -1557,7 +1581,10 @@ function createFacets(
             // the same isolated class as before its abort: a fresh instance in that isolate
             if (prev?.iso === r.isolated) await prev.target.restart();
             if (parent.closed()) throw new ObjectClosedError(cellKey);
-            if (prev) parent.isolated.delete(prev.target);
+            if (prev) {
+              prev.target.unwatch();
+              parent.isolated.delete(prev.target);
+            }
             const target = isolated(
               r.isolated,
               cellKey,
@@ -1567,6 +1594,13 @@ function createFacets(
             );
             isolates.set(name, { iso: r.isolated, cellKey, target });
             parent.isolated.add(target);
+            // Forgotten once its isolate ended, as a facet its own code reset: a new stub's call
+            // starts it again, when nothing holds its database any more.
+            if (target.broken) throw target.broken.reason;
+            target.onBroken = (gone) => {
+              if (running.get(name) === self) running.delete(name);
+              settle(name, gone);
+            };
             return remember(name, target);
           }
           if ("remote" in r) {
@@ -1619,6 +1653,8 @@ function createFacets(
       // facet holds it): once its code reset it, the stub's calls fail with what broke it, and a
       // new stub (or one not used yet) reaches the next instance.
       let bound: { h: ObjectHost; resets: number } | undefined;
+      // As much for a facet of isolated loaded code, once its isolate ended.
+      let boundIsolated: IsolatedFacetTarget | undefined;
       const reach = async () => {
         live();
         if (bound && bound.h.resets !== bound.resets)
@@ -1626,10 +1662,12 @@ function createFacets(
             remote: false,
             durableObjectReset: true,
           });
+        if (boundIsolated?.broken) throw boundIsolated.broken.reason;
         const p = targetOf(name, start);
         const now = started.has(p);
         const target = await p;
         if (!bound && target.host) bound = { h: target.host, resets: target.host.resets };
+        if ("letGo" in target) boundIsolated = target as IsolatedFacetTarget;
         return { target, started: now };
       };
       return asyncStub(
@@ -1654,16 +1692,10 @@ function createFacets(
       const prev = running.get(name);
       running.delete(name);
       if (!prev) return;
-      const settled: Promise<void> = Promise.all([
-        settling.get(name),
+      settle(
+        name,
         prev.then((t) => t.aborted?.(reason)),
-      ])
-        .then(() => {})
-        .catch(() => {})
-        .finally(() => {
-          if (settling.get(name) === settled) settling.delete(name);
-        });
-      settling.set(name, settled);
+      );
     },
     /**
      * Facet `name`'s next class runs in the realm that started it from here (a class of another
@@ -1711,11 +1743,14 @@ function createFacets(
         if (ended) parent.isolated.delete(ended.target);
         isolates.delete(name);
         last.delete(name);
+        starts.delete(name);
         await target?.end?.();
         remove();
         return;
       }
-      if (target) await target.delete();
+      const start = starts.get(name);
+      const ended = !!(target as IsolatedFacetTarget | undefined)?.broken;
+      if (target) await (ended && start ? await targetOf(name, start) : target).delete();
     },
   };
 }

@@ -152,6 +152,13 @@ terminated, so a Worker that never yields stops too, and its calls in flight rej
 (`load()` per run) disposes each handle when the run ends, or after its own timeout. Isolates still
 running end with the runtime instance's `close()`.
 
+An isolate can also end by itself: `abortIsolate()`, a thread out of memory, `process.exit()` in the
+loaded code. The process and its other Workers go on. Its calls in flight reject (`loaded Worker
+"<id>" ended: …`; after `abortIsolate()`, workerd's `internal error; reference = …`), and the next `get(id)` loads the code again. A facet of one of its classes ends
+with it: its stubs fail with the same error, and the next `ctx.facets.get()` calls its start callback
+again, over the same database. V8 can abort the whole process first, when a thread runs out
+of memory ([Known gaps](gaps.md#other-gaps)).
+
 - Plain values in its `env` are copied; anything that cannot be cloned (a stub, a binding) becomes a
   stub whose calls go back to the parent runtime instance.
 - Calls cross the port with `@statewalker/webrun-rpc` (`callPort`/`listenPort` on a multiplexed
