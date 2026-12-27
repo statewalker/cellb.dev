@@ -1322,6 +1322,9 @@ function createFacets(
   // Each facet's last target: what a delete after an abort reaches (the host or isolated class
   // that still holds the database, or the realm the facet runs in).
   const last = new Map<string, FacetTarget>();
+  // Each facet's last start callback: a delete that must empty the database of a facet whose
+  // isolate ended starts it again to do so.
+  const starts = new Map<string, () => unknown>();
   const remember = <T extends FacetTarget>(name: string, target: T): T => {
     last.set(name, target);
     return target;
@@ -1558,6 +1561,7 @@ function createFacets(
     let p = running.get(name);
     if (!p) {
       if (!start) return Promise.reject(new Error(`Facet "${name}" is not running`));
+      starts.set(name, start);
       p = (async () => {
         await parent.facetsReady;
         await settling.get(name);
@@ -1739,11 +1743,14 @@ function createFacets(
         if (ended) parent.isolated.delete(ended.target);
         isolates.delete(name);
         last.delete(name);
+        starts.delete(name);
         await target?.end?.();
         remove();
         return;
       }
-      if (target) await target.delete();
+      const start = starts.get(name);
+      const ended = !!(target as IsolatedFacetTarget | undefined)?.broken;
+      if (target) await (ended && start ? await targetOf(name, start) : target).delete();
     },
   };
 }
