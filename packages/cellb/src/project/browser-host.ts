@@ -227,6 +227,13 @@ export interface BrowserProjectOptions {
    * a form bundlers follow).
    */
   isolateScript?: URL | (() => Worker);
+  /**
+   * With `isolateScript`: whether the Worker loaded under `id` (`LOADER.get(id, …)`) gets a Dedicated
+   * Worker. One that does not runs in this realm, as without `isolateScript`: the facets of its
+   * classes keep their data in `pool`, and code that never yields stops this realm. For a host whose
+   * loaded code is partly its own. Default: every loaded Worker gets one.
+   */
+  isolates?(id: string): boolean;
   /** An initialized SQLite WASM module (`@sqlite.org/sqlite-wasm`). */
   sqlite3: unknown;
   /** OPFS sahpool name for this host's SQLite files (one pool per worker). */
@@ -844,6 +851,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
           storage: () => shared, // facets of loaded code are logged like the root's own
         })
       : undefined,
+    isolates: opts.isolates,
     storage: shared, // R2 objects in the fleet bucket too, as celld keeps them
     ...(servicesBucket && { servicesBucket }),
     ...(cacheService && { sharedServices: { cache: cacheService } }),

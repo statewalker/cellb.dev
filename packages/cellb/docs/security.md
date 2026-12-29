@@ -68,7 +68,7 @@ Some loaders set one for you:
 | `loadProject` from `@statewalker/cellb/node` | yes, a worker thread each |
 | `loadNodeProject` | yes, a worker thread each |
 | `loadProject` from `@statewalker/cellb/browser` | yes, a Dedicated Worker each (the package's isolate worker); `isolateScript: false` turns it off |
-| `browserProjectRuntime` (also with `site`) | no: only with `isolateScript` |
+| `browserProjectRuntime` (also with `site`) | no: only with `isolateScript`, and then all but those its `isolates(id)` leaves in the project's realm |
 | `startProjectShards`, `joinProjectShards` | no: only when the shard worker calls `serveProjectShard({ isolateScript })` |
 | `createProjectRuntime` | no: only when the host adapter passes `isolatedModules` (the loaders above do) |
 
