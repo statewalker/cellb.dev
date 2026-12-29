@@ -1,5 +1,11 @@
 # @statewalker/cellb
 
+## 0.33.0
+
+### Minor Changes
+
+- 424c807: `browserProjectRuntime({ isolateScript, isolates: (id) => boolean })` chooses which loaded Workers get a Dedicated Worker; the others stay in the host's realm, the data of their facets with them. A browser host that ran without `isolateScript` can isolate the code it does not trust to yield, and keep what its own loaded code stored (#700).
+
 ## 0.32.0
 
 ### Minor Changes
