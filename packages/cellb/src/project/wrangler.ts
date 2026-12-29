@@ -283,6 +283,9 @@ export interface ProjectHost
   formatChosen?(format: StorageFormat): void;
   /** Runs each loaded Worker in its own realm (celld isolates); classes still use `loadModules`. */
   isolatedModules?: ModuleLoader;
+  /** With `isolatedModules`: whether the Worker loaded under `id` gets a realm of its own; one that
+   * does not is loaded into this realm, its classes too (#700). Default: every one does. */
+  isolates?(id: string): boolean;
   /** Compiles code given to a Worker Loader binding (esbuild on Node, webrun-modules in browsers). */
   loadModules?: ModuleLoader;
   /**
@@ -1000,6 +1003,15 @@ export function createProjectRuntime(
     fetch: workersFetch(host.workerFetch ?? guardedFetch(hostFetch, workerNetwork(host.network))),
     [NETWORK_OPTIONS]: host.network,
   };
+  // Its properties say what the isolates do (`warm`, `close`, `limitsMemory`): kept.
+  const { isolates, loadModules } = host;
+  const isolating =
+    isolated && isolates && loadModules
+      ? Object.assign(
+          ((id, ...rest) => (isolates(id) ? isolated : loadModules)(id, ...rest)) as ModuleLoader,
+          isolated,
+        )
+      : isolated;
   for (const l of config.worker_loaders ?? []) {
     // support.worker_loaders is host.loadModules' presence (host-support.ts)
     if (!support.worker_loaders.supported || !host.loadModules) {
@@ -1014,8 +1026,8 @@ export function createProjectRuntime(
       );
     const limits = memoryMb === undefined ? undefined : { memoryMb };
     const enhancedErrors = enhancedErrorSerialization(config);
-    env[l.binding] = host.isolatedModules
-      ? workerLoader(withInternet(host.isolatedModules, internet), {
+    env[l.binding] = isolating
+      ? workerLoader(withInternet(isolating, internet), {
           enhancedErrors,
           redirects,
           limits,

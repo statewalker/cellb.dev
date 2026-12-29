@@ -108,6 +108,11 @@ this worker's realm. The package ships that worker as `@statewalker/cellb/isolat
 Vite, `import isolateWorker from "@statewalker/cellb/isolate-worker?worker&url"` and pass
 `isolateScript: new URL(isolateWorker, import.meta.url)`.
 
+With `isolates: (id) => boolean` as well, only the loaded Workers it answers `true` for get a
+Dedicated Worker; the others run in this worker's realm, as all do without `isolateScript`. A host
+whose loaded code is partly its own keeps that part, and the data of its facets, in place, and
+isolates the rest. A facet's data does not follow its Worker from one realm to the other.
+
 A facet whose class comes from a loaded Worker keeps its data in an OPFS pool of its own, named by
 the facet (`<pool>-ISO-facet.<digest>`), with the facets beneath it. It keeps that data when its
 class comes from another loaded Worker or takes another name, as on workerd. Up to 0.30 there was a
