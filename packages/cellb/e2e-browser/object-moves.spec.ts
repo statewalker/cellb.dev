@@ -1,7 +1,9 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
+import { idFromName } from "../src/core/id.ts";
 import type { MovedObjects } from "../src/core/object-moves.ts";
 import { buildProject } from "../src/project/build.ts";
 import { loadProject } from "../src/project/node-load.ts";
@@ -33,7 +35,7 @@ async function built(page: Page, project: string) {
 }
 
 /** A tab's host: what `runtime.moves` offers there, and calls to the project. */
-async function tab(page: Page, url: string, data: string) {
+async function tab(page: Page, url: string, data: string, first: object = {}) {
   const start = async (options = {}) => {
     await page.goto("/object-moves/");
     await page.waitForFunction(() => document.body.dataset.ready === "true");
@@ -43,7 +45,7 @@ async function tab(page: Page, url: string, data: string) {
   const run = (op: string, ...args: unknown[]): Promise<any> =>
     // biome-ignore lint/suspicious/noExplicitAny: set by the page
     page.evaluate(([o, a]) => (window as any).__host(o, ...(a as unknown[])), [op, args] as const);
-  await start();
+  await start(first);
   return {
     data,
     run,
@@ -245,6 +247,44 @@ test("a facet that ran in the host's realm before it was isolated is refused too
       /keeps its data in the Dedicated/,
     );
   } finally {
+    project.remove();
+  }
+});
+
+// statewalker/statewalker-root#1220; on Node: test/p1220-workflow-namespace.test.ts.
+test("a Workflow's instance kept under CellB 0.34's key moves in, and goes on", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const project = await built(page, PROJECT);
+  const dir = mkdtempSync(join(tmpdir(), "cellb-former-"));
+  try {
+    const p = await loadProject(PROJECT, { data: dir, format: "workerd", closeGraceMs: 100 });
+    const post = (path: string, ...args: unknown[]) =>
+      p.fetch(new Request(`http://x${path}`, { method: "POST", body: JSON.stringify(args) }));
+    await post("/workflow/start", "job", { log: "alice", pause: 3000 });
+    await expect
+      .poll(async () => (await (await post("/workflow/status", "job")).json()).status)
+      .toBe("waiting");
+    await p.close();
+    const key = "miniflare-workflows-export";
+    const [now, old] = [key, `object-moves-${key}`].map((k) => idFromName(k, "job").toString());
+    const index = new DatabaseSync(join(dir, "workflows", key, "metadata.sqlite"));
+    index.prepare("UPDATE _cf_ALARM SET actor_id = ?").run(old);
+    index.close();
+    const cells = readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.(sqlite|facets)$/.test(f) && !f.startsWith("__"))
+      .map((f) => [
+        f.replace(`workflows/${key}`, `object-moves-${key}`).replace(now, old),
+        readFileSync(join(dir, f)).toString("base64"),
+      ]);
+    const browser = await tab(page, project.url, `moves-e-${Date.now().toString(36)}`, { cells });
+    await expect
+      .poll(() => browser.call("alice", "list"), { timeout: 15_000 })
+      .toEqual(["first", "second"]);
+    expect((await browser.call("workflow", "status", "job")).status).toBe("complete");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
     project.remove();
   }
 });

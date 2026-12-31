@@ -26,6 +26,9 @@ function memoryFiles(): LayoutFiles & { map: Map<string, Uint8Array> } {
     remove: (p) => void map.delete(p),
     mkdir() {},
     topFiles: () => [...map.keys()].filter((p) => !p.includes("/")),
+    filesIn: (dir) =>
+      [...map.keys()].filter((p) => p.startsWith(`${dir}/`)).map((p) => p.slice(dir.length + 1)),
+    rmdir() {},
     moveDatabase(from, to) {
       for (const s of ["-wal", ""]) {
         const b = map.get(from + s);

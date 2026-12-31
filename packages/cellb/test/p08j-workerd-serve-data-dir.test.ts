@@ -745,3 +745,48 @@ describe.skipIf(!esbuild)("P08j cron triggers' schedules, as workerd serve keeps
     ]);
   }, 60_000);
 });
+
+// statewalker/statewalker-root#1220: a Workflow's instances in `workflows/`, by workerd's ids.
+describe.skipIf(!esbuild)("P08j a Workflow's instances, as workerd serve keeps them", () => {
+  const project = () =>
+    writeProject(
+      {
+        name: "flows",
+        main: "index.js",
+        compatibility_date: "2026-01-01",
+        workflows: [{ binding: "FLOW", name: "flow", class_name: "Flow" }],
+      },
+      `import { WorkflowEntrypoint } from "cloudflare:workers";
+export class Flow extends WorkflowEntrypoint {
+  async run(event, step) {
+    await step.do("before", async () => 1);
+    const { payload } = await step.waitForEvent("go", { type: "go", timeout: "1 hour" });
+    return payload;
+  }
+}
+export default {
+  async fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    if (path === "/start") await env.FLOW.create({ id: "job" });
+    const job = await env.FLOW.get("job");
+    if (path === "/go") await job.sendEvent({ type: "go", payload: "went" });
+    const until = path === "/go" ? "complete" : "waiting";
+    let status;
+    for (let i = 0; i < 100; i++) {
+      status = await job.status();
+      if (status.status === until) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return Response.json([status.status, status.output ?? null]);
+  },
+};`,
+    );
+  it("the same names, and each goes on with the other's instance", async () => {
+    const [wd, cb] = [temp("p08j-workerd-"), temp("p08j-cellb-")];
+    expect(await onWorkerd(project(), wd, ["/start"])).toEqual(['["waiting",null]']);
+    expect(await onCellb(project(), cb, ["/start"])).toEqual(['["waiting",null]']);
+    expect(entries(cb)).toEqual(entries(wd));
+    expect(await onWorkerd(project(), cb, ["/go"])).toEqual(['["complete","went"]']);
+    expect(await onCellb(project(), wd, ["/go"])).toEqual(['["complete","went"]']);
+  });
+});

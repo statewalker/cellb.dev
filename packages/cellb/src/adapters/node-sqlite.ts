@@ -20,9 +20,15 @@ import type { DatabaseSync as DatabaseSyncT } from "node:sqlite";
 
 import { splitSqlStatements } from "../core/sql-split.js";
 import { type StoredFormat, storedFormatOf } from "../core/storage-format.js";
-import { moveLegacyAlarms, openAlarmTable, removeLegacyRecord } from "../core/workerd-layout.js";
+import {
+  heldUnder,
+  moveFromFormerKey,
+  moveLegacyAlarms,
+  openAlarmTable,
+  removeLegacyRecord,
+} from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
-import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
+import type { FormerKey, OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import { nodeSqliteBytes, requireNodeSqlite } from "./node-sqlite-module.js";
 import { isPathComponent, moveLegacyDatabases, WorkerdDataLayout } from "./workerd-data-dir.js";
 
@@ -499,37 +505,39 @@ export function nodeSqliteOpener(
       : {}),
     ...(layout
       ? {
-          namespace(
+          namespace: function namespace(
             storage: string,
             uniqueKey: string,
             o: {
               dir?: string;
               formerStorages?: readonly string[];
+              formerKey?: FormerKey;
               adopt?: boolean;
               cluster?: boolean;
               service?: boolean;
             } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
+            // Under its earlier key first: what is older than that goes there, then all moves.
+            const formerKey = o.adopt ? undefined : o.formerKey;
+            const former = formerKey && heldUnder(layout.inner, storage, formerKey.key);
+            if (former) namespace(storage, formerKey.key, { ...o, formerKey: undefined });
             if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
             // Placed where another opener of the directory placed it, which moved what it held.
             if (o.adopt) return true;
             // CellB's earlier names (statewalker/cellb.dev#274): its databases move in, its
             // alarms into the namespace's metadata.sqlite, its class record goes.
-            const former = [storage, ...(o.formerStorages ?? [])];
-            const moved = moveLegacyDatabases(layout, storage, former);
+            const storages = [storage, ...(o.formerStorages ?? [])];
+            const moved = moveLegacyDatabases(layout, storage, storages);
             // A service's namespace, placed in either format: the project's alarm index and
             // class record stay (live in celld's format; the project's namespaces retire them).
             if (o.service) return true;
             const open = (path: string) => new NodeSqliteDriver(join(layout.root, path), {});
-            moveLegacyAlarms(
-              layout.inner,
-              storage,
-              moved,
-              open,
-              () => openAlarmTable(open(layout.inner.metadataPath(storage) as string)),
-              former,
-            );
+            const metadata = () =>
+              openAlarmTable(open(layout.inner.metadataPath(storage) as string));
+            moveLegacyAlarms(layout.inner, storage, moved, open, metadata, storages);
+            if (former)
+              moveFromFormerKey(layout.inner, storage, uniqueKey, formerKey, open, metadata);
             removeLegacyRecord(layout.inner.files);
             return true;
           },

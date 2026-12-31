@@ -90,6 +90,12 @@ export function poolLayoutFiles(sqlite3: Sqlite3, vfsName: string, pool: PoolFil
     remove: (path) => void pool.unlink(poolName(path)),
     mkdir() {}, // the pool has names, not directories
     topFiles: () => [...names()].map(layoutPath).filter((p) => p !== "" && !p.includes("/")),
+    filesIn: (dir) =>
+      [...names()]
+        .map(layoutPath)
+        .filter((p) => p.startsWith(`${dir}/`) && !p.slice(dir.length + 1).includes("/"))
+        .map((p) => p.slice(dir.length + 1)),
+    rmdir() {},
     moveDatabase(from, to) {
       const bytes = pool.exportFile(poolName(from));
       // An empty file holds no data (the pool refuses it as a database).

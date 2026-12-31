@@ -111,17 +111,27 @@ export function mergeShardFiles(
   return [...out].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
+/** A Workflow instance's database under the key a single runtime keeps it by, workerd's own. */
+const SINGLE_RUNTIME_INSTANCE = /^workflows\/(miniflare-workflows-.+)\/[0-9a-f]{64}\.sqlite$/;
+
 /**
  * An export split into the shards whose pools take each file (`shardOfCellFile`): a cell's
  * database to its object's shard, each `metadata.sqlite` to every shard owning one of its alarms
  * with only those rows (to shard 0 when it holds none), and `__cellb_alarms.sqlite`'s rows by the
- * shard of each object (`alarms`, written into that shard's own index).
+ * shard of each object (`alarms`, written into that shard's own index). Throws on Workflow
+ * instances a single runtime kept (statewalker/statewalker-root#1220): shards know them by other
+ * ids, so they would be stored here and never run again.
  */
 export function splitShardFiles(
   files: readonly [string, Uint8Array][],
   shards: number,
   open: () => MemoryDatabase,
 ): { files: Map<number, [string, Uint8Array][]>; alarms: Map<number, unknown[][]> } {
+  const instances = files.flatMap(([name]) => SINGLE_RUNTIME_INSTANCE.exec(name)?.[1] ?? []);
+  if (instances.length)
+    throw new Error(
+      `shards cannot take ${instances.length} Workflow instance(s) of a single runtime (${[...new Set(instances)].join(", ")}): nothing was imported`,
+    );
   const byShard = new Map<number, [string, Uint8Array][]>();
   const alarms = new Map<number, unknown[][]>();
   const add = (shard: number, file: [string, Uint8Array]) =>

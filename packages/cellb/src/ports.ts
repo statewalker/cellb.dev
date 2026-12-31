@@ -113,6 +113,12 @@ export interface ObjectFiles {
   incomplete?(storage: string, id: string): Promise<string | undefined>;
 }
 
+/** An earlier `uniqueKey` of a namespace, and how to read an object's name in its database. */
+export interface FormerKey {
+  key: string;
+  nameOf(db: SyncSqlDriver): string | undefined;
+}
+
 /** Opens (or creates) the SQLite database of a cell. */
 export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
   /**
@@ -149,6 +155,11 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
     opts?: {
       dir?: string;
       formerStorages?: readonly string[];
+      /**
+       * An earlier `uniqueKey` of the namespace: the objects kept under it move in, each with the
+       * id its name (its alarm's, or what `nameOf` reads in its database) has under `uniqueKey`.
+       */
+      formerKey?: FormerKey;
       /** Placed already by another opener of the same store: nothing moved in. */
       adopt?: boolean;
       /**

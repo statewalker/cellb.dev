@@ -15,7 +15,8 @@
  * are the same paths.
  */
 import { percentDecode } from "../bucket/workerd-format.js";
-import type { ObjectFiles, SyncSqlDriver } from "../ports.js";
+import type { FormerKey, ObjectFiles, SyncSqlDriver } from "../ports.js";
+import { idFromName } from "./id.js";
 import { legacyCellKey } from "./workerd-state.js";
 
 /**
@@ -35,6 +36,10 @@ export interface LayoutFiles {
   mkdir(dir: string): void;
   /** The names of the files directly in the data directory (CellB's earlier flat names). */
   topFiles(): string[];
+  /** The names of the files directly in directory `dir`. */
+  filesIn(dir: string): string[];
+  /** Removes a directory if it is empty (a store without directories does nothing). */
+  rmdir(dir: string): void;
   /** Moves a database (`-wal` with it, where there is one) to `to`. */
   moveDatabase(from: string, to: string): void;
 }
@@ -418,6 +423,100 @@ export function moveLegacyDatabases(
     moved.push(key);
   }
   return moved;
+}
+
+const sameBytes = (a?: Uint8Array, b?: Uint8Array) =>
+  a?.byteLength === b?.byteLength && !!a?.every((x, i) => x === b?.[i]);
+
+/** Whether the store holds objects of `storage` placed under `formerKey`, or older flat ones. */
+export const heldUnder = (layout: DataDirLayout, storage: string, formerKey: string) =>
+  layout.files.filesIn(formerKey).length > 0 ||
+  layout.files.topFiles().some((f) => legacyCellKey(f, storage) !== undefined);
+
+/**
+ * The objects of namespace `storage`, placed now (`place`), that CellB kept in the directory of
+ * another key, `formerKey` (Workflows' instances: statewalker/statewalker-root#1220): each gets the
+ * id its name has under `uniqueKey`, its alarm with it. An object's name is its alarm's, else what
+ * `nameOf` reads in its database. One that cannot move stays where it was, and is logged. Run again after a stop in the middle, it goes on.
+ */
+export function moveFromFormerKey(
+  layout: DataDirLayout,
+  storage: string,
+  uniqueKey: string,
+  { key: formerKey, nameOf }: FormerKey,
+  open: (path: string) => SyncSqlDriver,
+  metadata: () => SyncSqlDriver,
+  log: (message: string) => void = console.warn,
+): void {
+  const { files } = layout;
+  const held = files.filesIn(formerKey);
+  if (!held.length) return;
+  const index = `${formerKey}/metadata.sqlite`;
+  const former = held.includes("metadata.sqlite")
+    ? openAlarmTable(open(index), { wal: false })
+    : undefined;
+  let target: SyncSqlDriver | undefined;
+  let kept = 0;
+  try {
+    const alarms = new Map(
+      former
+        ?.exec("SELECT actor_id, CAST(scheduled_time AS TEXT), actor_name FROM _cf_ALARM", [])
+        .rows.map(([id, at, name]) => [
+          String(id),
+          { at: String(at), name: name as string | null },
+        ]),
+    );
+    const ids = new Set([
+      ...alarms.keys(),
+      ...held.flatMap((f) => /^([0-9a-f]{64})\.sqlite$/.exec(f)?.[1] ?? []),
+    ]);
+    for (const id of ids) {
+      const from = `${formerKey}/${id}.sqlite`;
+      const alarm = alarms.get(id);
+      let name = alarm?.name ?? undefined;
+      try {
+        if (files.exists(from)) {
+          // Opened whatever its name's source: what an earlier run left in its WAL or journal is
+          // folded into the file, which moves alone.
+          const db = open(from);
+          try {
+            db.exec("SELECT count(*) FROM sqlite_master", []);
+            name ??= nameOf(db);
+          } finally {
+            db.close();
+          }
+        }
+        if (name === undefined) throw new Error("its name is unknown");
+        const now = idFromName(uniqueKey, name).toString();
+        const to = layout.databasePath(`${storage}/${now}`) as string;
+        if (files.exists(from)) {
+          if (!files.exists(to)) files.moveDatabase(from, to);
+          else if (!sameBytes(files.read(from), files.read(to)))
+            throw new Error(`"${name}" exists under its new id`);
+          for (const s of DB_SUFFIXES) files.remove(from + s);
+        }
+        // After its database: an alarm would wake an empty object. Its old row goes last.
+        if (alarm) {
+          target ??= metadata();
+          target.exec("INSERT OR IGNORE INTO _cf_ALARM VALUES(?, ?, ?)", [
+            now,
+            BigInt(alarm.at),
+            name,
+          ]);
+          former?.exec("DELETE FROM _cf_ALARM WHERE actor_id = ?", [id]);
+        }
+      } catch (e) {
+        kept++;
+        log(`${from} stays where it was: ${(e as Error)?.message ?? e}`);
+      }
+    }
+  } finally {
+    former?.close();
+    target?.close();
+  }
+  if (kept) return;
+  for (const s of DB_SUFFIXES) files.remove(index + s);
+  files.rmdir(formerKey);
 }
 
 /** CellB's own alarm index before workerd's layout (`__cellb/alarms`, flat). */
