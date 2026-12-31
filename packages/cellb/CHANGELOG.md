@@ -1,5 +1,13 @@
 # @statewalker/cellb
 
+## 0.34.0
+
+### Minor Changes
+
+- c11f899: `runtime.moves` works in a browser too: chosen Durable Objects and Workflow instances move between a running tab and a running Node host, both ways (statewalker/statewalker-root#1219).
+- 06c9d00: `runtime.moves` moves chosen Durable Objects and Workflow instances from one running Node host to another, with their facets and alarms, while both hosts go on serving their other objects (`stop`, `receive`, `handOver`, `open`, and `cancel`, `takeBack`, `deleteCopy`). An object is active in one place at a time, and every step can be repeated after a restart (statewalker/statewalker-root#1218).
+- cbf1251: A Workflow's instances are kept where `workerd serve` keeps them, `workflows/miniflare-workflows-<name>/`, with the ids it gives them: each goes on with the other's instances, and an instance can move between them. Instances stored under the earlier key, which held the Worker's name, move in at the next start with their alarms (on a bucket and over shards they keep it, so a browser fragment host refuses to import instances of a single runtime) (statewalker/statewalker-root#1220).
+
 ## 0.33.0
 
 ### Minor Changes
