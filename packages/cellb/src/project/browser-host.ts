@@ -756,7 +756,10 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         // The pool's first size is sahpoolOpener's (16 slots): it grows as cells open, ahead of
         // need. Starting with 64 cost a fresh project ~130 ms of its ~0.6 s start in a tab, and
         // growing to 64 in the background then slowed its first requests as much (#468).
-        await sahpoolOpener(opts.sqlite3 as never, { name: opts.pool }).catch((e) => {
+        await sahpoolOpener(opts.sqlite3 as never, {
+          name: opts.pool,
+          ...(opts.isolateScript ? { isolatePools: `${opts.pool}-ISO` } : {}),
+        }).catch((e) => {
           if (!(opts.bucket && "idb" in opts.bucket)) throw e;
           // No OPFS synchronous access here (outside a worker, say): in memory, restored from
           // the bucket on every open.

@@ -10,6 +10,7 @@ import {
   removeLegacyRecord,
 } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
+import { facetDigest, facetPoolName } from "../isolate/pool-name.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import {
   layoutPath,
@@ -327,6 +328,8 @@ export async function sahpoolOpener(
      * (SQLite WASM would delete the pool) and may be tried again.
      */
     retryable?: boolean;
+    /** Prefix of the pools where isolates keep facets (isolate/browser.ts's `storagePrefix`). */
+    isolatePools?: string;
   } = {},
 ): Promise<
   OpenCellSql & {
@@ -648,6 +651,45 @@ export async function sahpoolOpener(
             const target = needed();
             if (target <= pool.getCapacity()) return undefined;
             return growTo(() => target);
+          },
+          objectFiles: (() => {
+            const files = layout.objectFiles(openFile);
+            return {
+              read: (storage: string, id: string) => {
+                flushWrites?.();
+                return files.read(storage, id);
+              },
+              write: (
+                storage: string,
+                id: string,
+                given: readonly [name: string, bytes: Uint8Array][],
+              ) => {
+                flushWrites?.();
+                files.write(storage, id, given);
+              },
+              /** Each file with its journal. */
+              room: (n: number) => growTo(() => needed() + 2 * n),
+              async elsewhere(storage: string, id: string) {
+                if (!opts.isolatePools) return [];
+                const out: string[] = [];
+                const root = await navigator.storage.getDirectory();
+                for (const facet of layout.facetsWithoutDatabase(`${storage}/${id}`)) {
+                  const pool = facetPoolName(opts.isolatePools, facetDigest(facet));
+                  await root.getDirectoryHandle(`.${pool}`).then(
+                    () => out.push(facet),
+                    () => {}, // it stored nothing, or its database was deleted here
+                  );
+                }
+                return out;
+              },
+            };
+          })(),
+          isolatedFacet(cellKey: string, moved: boolean) {
+            const path = layout.databasePath(cellKey); // numbered from now on
+            if (moved && path && layout.files.exists(path))
+              throw new Error(
+                `${cellKey} came here by a move, with data its loaded Worker cannot read from a Dedicated Worker of its own: run that Worker in the host's realm (\`isolates\`)`,
+              );
           },
           deleteFacet(cellKey: string) {
             const remove = layout.facetDeleter(cellKey);

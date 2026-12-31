@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>cellb — moving chosen objects of a running browser host</title>
+<script type="module">
+  // One worker runs the project until the page goes; `__host(op, ...args)` asks it.
+  const worker = new Worker(new URL("./moves-worker.ts", import.meta.url), { type: "module" });
+  window.__host = (op, ...args) =>
+    new Promise((resolve, reject) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) =>
+        data.error ? reject(new Error(data.error)) : resolve(data.value);
+      worker.postMessage({ op, args }, [port2]);
+    });
+  document.body.dataset.ready = "true";
+</script>

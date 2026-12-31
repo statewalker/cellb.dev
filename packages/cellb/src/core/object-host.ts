@@ -40,6 +40,7 @@ import { persistentStub, RESTORE, restoreVia, runRestore } from "./persistent-st
 import { SqlStorage } from "./sql-storage.js";
 import { DurableObjectState } from "./state.js";
 import { DurableObjectStorage, runAsObject, SyncKvStorage, setObjectIdOf } from "./storage.js";
+import { facetKeySegment } from "./workerd-layout.js";
 
 export { type ClosingOptions, calledRequest, calledWith, closingWith } from "./closing-signal.js";
 
@@ -200,6 +201,8 @@ export class ObjectHost {
     backup?: CellBackup;
     /** The stored alarm changed (null = cleared). */
     onAlarmChange?: (at: number | null) => void;
+    /** Facet `cellKey` is about to start in an isolate; what it throws fails the start. */
+    isolatedFacet?: (cellKey: string) => void;
     /** `ctx.exports` (loopback handles of the Worker's exports). */
     exports?: Record<string, unknown>;
     /**
@@ -1258,6 +1261,8 @@ function createFacets(
      * undefined when the store keeps no such files (the facet is emptied instead).
      */
     removeStored?: (cellKey: string) => (() => void) | undefined;
+    /** Facet `cellKey` is about to start in an isolate (ObjectHost's option). */
+    isolatedFacet?: (cellKey: string) => void;
     /** A facet's host closed for good: no longer closed with its root. */
     forget?: (h: ObjectHost) => void;
     /** What a facet of a class that names no Worker has: the parent's own. */
@@ -1585,6 +1590,7 @@ function createFacets(
               prev.target.unwatch();
               parent.isolated.delete(prev.target);
             }
+            parent.isolatedFacet?.(cellKey);
             const target = isolated(
               r.isolated,
               cellKey,
@@ -1787,14 +1793,6 @@ export class DurableObjectRoutingError extends Error {
  * name, `[^\w.-]` as `_`, one per facet.)
  */
 export function facetSegment(name: string, format: StorageFormat = "celld"): string {
-  if (format === "workerd") {
-    let out = "";
-    for (const b of new TextEncoder().encode(name))
-      out +=
-        (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
-          ? String.fromCharCode(b)
-          : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
-    return out;
-  }
+  if (format === "workerd") return facetKeySegment(name);
   return bytesToHex(sha256(new TextEncoder().encode(name)).subarray(0, 16));
 }

@@ -1,3 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+
 /**
  * The OPFS pool of a loaded id, where CellB kept its facets before each had a pool of its own
  * (facet-pools.ts): its name (statewalker/cellb.dev#251), or the former one where a pool of that
@@ -12,6 +15,9 @@ export async function isolatePoolName(
   if (!legacy || legacy === name) return name;
   return !(await exists(name)) && (await exists(legacy)) ? legacy : name;
 }
+
+/** What names a facet's pool, by the facet's cell key in the host. */
+export const facetDigest = (hostKey: string) => bytesToHex(sha256(utf8ToBytes(hostKey)));
 
 /** The OPFS pool of the facet whose digest (facet-pools.ts) is `facet`. */
 export const facetPoolName = (prefix: string, facet: string) =>
