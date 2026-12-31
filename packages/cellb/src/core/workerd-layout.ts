@@ -15,8 +15,7 @@
  * are the same paths.
  */
 import { percentDecode } from "../bucket/workerd-format.js";
-import type { SyncSqlDriver } from "../ports.js";
-import type { ObjectFiles } from "./object-moves.js";
+import type { ObjectFiles, SyncSqlDriver } from "../ports.js";
 import { legacyCellKey } from "./workerd-state.js";
 
 /**

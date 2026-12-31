@@ -4,7 +4,6 @@
  */
 
 import type { ObjectStore } from "./bucket/object-store.js";
-import type { ObjectFiles } from "./core/object-moves.js";
 import type { StoredData } from "./core/storage-format.js";
 
 /** Result of one SQL statement, in array-of-arrays form (cheap to copy across ports). */
@@ -98,6 +97,14 @@ export const systemClock: Clock = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
+
+/** The files of a store's objects, all databases of the object closed (`OpenCellSql.objectFiles`). */
+export interface ObjectFiles {
+  /** Its files, by their name after the object's id; none when it stored nothing. */
+  read(storage: string, id: string): [name: string, bytes: Uint8Array][];
+  /** Replaces its files with `files`. */
+  write(storage: string, id: string, files: readonly [name: string, bytes: Uint8Array][]): void;
+}
 
 /** Opens (or creates) the SQLite database of a cell. */
 export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {

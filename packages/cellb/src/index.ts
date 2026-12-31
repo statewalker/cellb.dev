@@ -50,7 +50,6 @@ export {
   type MovedObjects,
   type MoveRecord,
   type MoveState,
-  type ObjectFiles,
   ObjectMovedError,
   type ObjectMoves,
   type StopOptions,

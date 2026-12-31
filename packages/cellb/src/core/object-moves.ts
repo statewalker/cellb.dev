@@ -13,7 +13,7 @@
  * runtime refuses. Each object carries its history, the ids of the moves it went through, and a
  * runtime takes an object it handed over only when that history continues its own.
  */
-import type { OpenCellSql, SyncSqlDriver } from "../ports.js";
+import type { ObjectFiles, OpenCellSql, SyncSqlDriver } from "../ports.js";
 import { type DurableObjectId, idFromName, validateId } from "./id.js";
 import { objectTables } from "./object-tables.js";
 
@@ -132,27 +132,21 @@ export interface ObjectMoves {
 /** The object is closed here: it is moving, or it moved to another place. */
 export class ObjectMovedError extends Error {
   override name = "ObjectMovedError";
-  constructor(
-    readonly cellKey: string,
-    /** True while the move is under way: the object may answer here again. */
-    readonly moving: boolean,
-    /** Where it went, if the mover said. */
-    readonly to?: string,
-  ) {
+  readonly cellKey: string;
+  /** True while the move is under way: the object may answer here again. */
+  readonly moving: boolean;
+  /** Where it went, if the mover said. */
+  readonly to?: string;
+  constructor(cellKey: string, moving: boolean, to?: string) {
     super(
       moving
         ? `Durable Object ${cellKey} is being moved`
         : `Durable Object ${cellKey} was moved${to ? ` to ${to}` : ""}`,
     );
+    this.cellKey = cellKey;
+    this.moving = moving;
+    this.to = to;
   }
-}
-
-/** The files of a store's objects, all databases of the object closed (`OpenCellSql.objectFiles`). */
-export interface ObjectFiles {
-  /** Its files, by their name after the object's id; none when it stored nothing. */
-  read(storage: string, id: string): [name: string, bytes: Uint8Array][];
-  /** Replaces its files with `files`. */
-  write(storage: string, id: string, files: readonly [name: string, bytes: Uint8Array][]): void;
 }
 
 /** What the moves need of their runtime. */
