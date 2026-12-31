@@ -471,7 +471,10 @@ await tabs.reactivate("notes"); // rollback: enabled again on the data it kept
   its object (`shardOf(id)`), and each alarm into that shard's index (a namespace's
   `metadata.sqlite` to each shard with only its own rows). It runs before the fragment
   is added, or while no tab has it enabled. It refuses a fragment that holds cells, or that was
-  handed over, unless `overwrite`.
+  handed over, unless `overwrite`. It also refuses files that hold a Workflow's instances under
+  `workflows/miniflare-workflows-<name>/`, where a single runtime (Node's fragment host) keeps them:
+  shards keep theirs under another key, with other ids, and would never run them. The other way,
+  from shards to a single runtime, the instances move in at its start.
 - Not moved: R2 objects and the fragment's files directory.
 
 ## A fleet bucket on S3

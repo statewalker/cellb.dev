@@ -116,3 +116,16 @@ describe("P261b a fragment's files across browser shards in workerd's layout", (
     expect(rowsOf(meta(1))).toEqual([[b, "b"]]);
   });
 });
+
+it("refuses a single runtime's Workflow instances, which no shard would run (statewalker-root#1220)", () => {
+  const id = "a".repeat(64);
+  const bytes = new Uint8Array(1);
+  expect(() =>
+    splitShardFiles([[`workflows/miniflare-workflows-export/${id}.sqlite`, bytes]], 2, open),
+  ).toThrow(/cannot take 1 Workflow instance\(s\) .*miniflare-workflows-export/);
+  // the shards' own, exported from another tab's
+  const own = `notes-miniflare-workflows-export/${id}.sqlite`;
+  expect([...splitShardFiles([[own, bytes]], 2, open).files.values()].flat()).toEqual([
+    [own, bytes],
+  ]);
+});
