@@ -3,7 +3,9 @@ import { type StoredData, storedFormatOf } from "../core/storage-format.js";
 import {
   DataDirLayout,
   FACET_INDEX_MAGIC,
+  heldUnder,
   isPathComponent,
+  moveFromFormerKey,
   moveLegacyAlarms,
   moveLegacyDatabases,
   openAlarmTable,
@@ -11,7 +13,7 @@ import {
 } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
 import { facetDigest, facetPoolName, isIsolatePoolOf } from "../isolate/pool-name.js";
-import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
+import type { FormerKey, OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import {
   layoutPath,
   type PoolFiles,
@@ -607,37 +609,38 @@ export async function sahpoolOpener(
            * the cells CellB kept under its earlier flat names (and `formerStorages`') move in, its
            * alarms into the namespace's metadata.sqlite, its class record goes.
            */
-          namespace(
+          namespace: function namespace(
             storage: string,
             uniqueKey: string,
             o: {
               dir?: string;
               formerStorages?: readonly string[];
+              formerKey?: FormerKey;
               adopt?: boolean;
               cluster?: boolean;
               service?: boolean;
             } = {},
           ) {
             if (!o.dir && !isPathComponent(uniqueKey)) return false;
+            // Under its earlier key first: what is older than that goes there, then all moves.
+            const formerKey = o.adopt ? undefined : o.formerKey;
+            const former = formerKey && heldUnder(layout, storage, formerKey.key);
+            if (former) namespace(storage, formerKey.key, { ...o, formerKey: undefined });
             if (!layout.place(storage, uniqueKey, o.dir, { cluster: o.cluster })) return false;
             if (o.adopt) return true;
             const metadata = layout.metadataPath(storage);
             if (metadata) metadataFiles.add(poolName(metadata));
             flushWrites?.();
-            const former = [storage, ...(o.formerStorages ?? [])];
-            const moved = moveLegacyDatabases(layout, storage, former);
+            const storages = [storage, ...(o.formerStorages ?? [])];
+            const moved = moveLegacyDatabases(layout, storage, storages);
             // A service's namespace, placed in either format: the project's alarm index and
             // class record stay (live in celld's format; the project's namespaces retire them).
             if (o.service) return true;
-            moveLegacyAlarms(
-              layout,
-              storage,
-              moved,
-              openFile,
-              () =>
-                openAlarmTable(openFile(layout.metadataPath(storage) as string), { wal: false }),
-              former,
-            );
+            const metadataOf = () =>
+              openAlarmTable(openFile(layout.metadataPath(storage) as string), { wal: false });
+            moveLegacyAlarms(layout, storage, moved, openFile, metadataOf, storages);
+            if (former)
+              moveFromFormerKey(layout, storage, uniqueKey, formerKey, openFile, metadataOf);
             removeLegacyRecord(layout.files);
             return true;
           },

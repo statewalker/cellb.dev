@@ -11,6 +11,7 @@ import {
   type CellDurability,
   type CellStorage,
   type Clock,
+  type FormerKey,
   type OpenCellSql,
   systemClock,
   type ValueCodec,
@@ -219,6 +220,8 @@ export interface CellRuntimeOptions {
   telemetry?: Telemetry;
   /** Namespace keys overriding the script-scoped default, per class (celld's fleet-wide ones). */
   namespaceKeys?: Record<string, string>;
+  /** Keys that namespaces had before (`OpenCellSql.namespace`), per class. */
+  formerKeys?: Record<string, FormerKey>;
   /**
    * Routing between nodes (celld's peer routing): when this node cannot own a cell
    * (`CellOwnedElsewhereError`), the call goes to the owner's node over an internal link
@@ -841,6 +844,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       const own = placing.namespace?.(storage, nsKey, {
         dir: workerdState?.dir ?? (cluster ? `${objectsDir}/${nsKey}` : undefined),
         formerStorages: workerdState?.formerStorages,
+        formerKey: opts.formerKeys?.[storage],
         ...(cluster ? { cluster } : {}),
         ...(workerdState ? { service: true } : {}),
       });

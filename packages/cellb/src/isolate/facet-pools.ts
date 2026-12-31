@@ -53,6 +53,8 @@ function memoryFiles(): LayoutFiles {
     remove: (path) => void files.delete(path),
     mkdir() {},
     topFiles: () => [],
+    filesIn: () => [],
+    rmdir() {},
     moveDatabase() {},
   };
 }

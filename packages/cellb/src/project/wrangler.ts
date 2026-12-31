@@ -11,7 +11,7 @@ import type { ContainerEngine, ContainerSpec } from "../container.js";
 import { workerDispatch } from "../core/dispatch-exceptions.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
-import { idFromName } from "../core/id.js";
+import { idFromName, namespaceKey } from "../core/id.js";
 import { checkMemoryMb } from "../core/memory-limit.js";
 import {
   guardedFetch,
@@ -30,7 +30,7 @@ import {
 import { chooseStorageFormat } from "../core/storage-format.js";
 import { cloudflareGlobal } from "../core/workerd-extensions.js";
 import { workerdStateStorage } from "../core/workerd-state.js";
-import { type ServicesBucket, systemClock } from "../ports.js";
+import { type FormerKey, type ServicesBucket, systemClock } from "../ports.js";
 import { type RedirectPolicy, sentResponse, workersFetch } from "../ws/workers-fetch.js";
 import { applyClassMigrations, workerdClassMigrations } from "./class-migrations.js";
 import {
@@ -733,6 +733,9 @@ export function createProjectRuntime(
   const workflowProps = new Map<string, Record<string, unknown>>();
   /** The `workflows` entries kept: several of one name are bindings of one Workflow. */
   let workflowBindings: WorkflowConfig[] = [];
+  /** The namespace keys of the Workflows' instances, by storage name, where they are workerd's. */
+  const workflowKeys: Record<string, string> = {};
+  const formerWorkflowKeys: Record<string, FormerKey> = {};
   /** `ctx.exports.<Class>` of each Workflow's class: a binding of the Workflow, not env's. */
   const workflowExports: Record<string, unknown> = {};
   if (config.workflows?.length) {
@@ -763,6 +766,16 @@ export function createProjectRuntime(
       const className = workflows.namespaceClass(w.name);
       // `workflowClass` is set once the runtime is (a loopback stub of the class).
       const props = workflows.props(w, undefined);
+      // As workerd (`workflow_namespace_key`): with no Worker's name, in `workflows/`. On a bucket
+      // and over shards the instances keep the key CellB gave them first: other nodes and other
+      // shards hold them by it.
+      if (workerdFormat && !host.storage && !host.route) {
+        workflowKeys[className] = className;
+        formerWorkflowKeys[className] = {
+          key: namespaceKey(config.name ?? "worker", className, "workerd"),
+          nameOf: impl.instanceIdIn,
+        };
+      }
       workflowProps.set(w.name, props);
       worker[className] = workflows.Engine as never;
       // The engine is a bundled Worker dated 2026-01-01: its objects serialize errors legacy.
@@ -902,7 +915,9 @@ export function createProjectRuntime(
       __Queue: "cells:v1:queue:__Queue",
       // Its workerd uniqueKey (bucket/workerd-format.ts), of no script: one mover per R2 bucket.
       __R2Move: "CellbR2Move",
+      ...workflowKeys,
     },
+    formerKeys: formerWorkflowKeys,
     storage: host.storage,
     format,
     log: host.log,

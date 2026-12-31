@@ -274,7 +274,11 @@ rows in other pages. Cron Triggers run workerd's own cron service (its `cron.js`
 unchanged): each Worker's schedule is the `Schedule` object `idFromName(<name>)` in
 `cron/Schedule/` (`name`, `at`, `owed`, `fired`), its alarm in that namespace's
 `metadata.sqlite`, byte for byte as workerd serve keeps it ([Cron Triggers](services/cron-triggers.md)).
-Workflows' instances are objects of their namespace in `workflows/`.
+Workflows' instances are objects of namespace `miniflare-workflows-<name>` in `workflows/`, a key
+without the Worker's name (`p08j`, both ways). CellB 0.34 and earlier put that name first
+(`<script>-miniflare-workflows-<name>/`): such instances move in at the next start, with their
+alarms, and go on. On a bucket and over shards the instances keep that earlier key, so a workerd
+node does not find them there.
 
 A node of workerd's cluster (`workerdBucket`, as `workerd serve --cluster-addr`) keeps its
 objects in `do/<uniqueKey>/` instead, each such directory marked with workerd's empty `.cluster`

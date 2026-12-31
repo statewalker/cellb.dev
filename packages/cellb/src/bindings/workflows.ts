@@ -1,8 +1,11 @@
 // @ts-expect-error — vendored JS (scripts/vendor-workerd-workflows.mjs)
+
 import { workflowsEngine } from "../../vendor/workerd-workflows/workflows.js";
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "../core/durable-object.js";
 import { stubWithModes } from "../core/rpc-stub.js";
 import { WrappedBinding } from "../miniflare-compat/shims/workerd-internal.js";
+import type { SyncSqlDriver } from "../ports.js";
+import { deserialize } from "../v8/serialize.js";
 
 /**
  * Workflows as workerd runs them: workerd's own engine (`/workerd/workflows.js`, vendored
@@ -377,3 +380,19 @@ export class WorkflowImpl extends WrappedBinding {
 // classes, and Worker code reads `constructor.name` (test/p274-minified-names).
 Object.defineProperty(InstanceImpl, "name", { value: "InstanceImpl" });
 Object.defineProperty(WorkflowImpl, "name", { value: "WorkflowImpl" });
+
+/** The id of the instance whose database `db` is, as the engine's history names it. */
+export function instanceIdIn(db: SyncSqlDriver): string | undefined {
+  const kv = db.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cf_KV'", []);
+  if (!kv.rows.length) return undefined;
+  for (const [value] of db.exec(
+    "SELECT value FROM _cf_KV WHERE key >= 'l:' AND key < 'l;' LIMIT 1",
+    [],
+  ).rows) {
+    const { instanceId } = deserialize(new Uint8Array(value as ArrayBuffer)) as {
+      instanceId?: unknown;
+    };
+    if (typeof instanceId === "string") return instanceId;
+  }
+  return undefined;
+}

@@ -34,8 +34,22 @@ const fromWire = (m: Wire) =>
 
 // biome-ignore lint/suspicious/noExplicitAny: the test's own calls
 const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
-  load: async (url: string, data: string, options: object = {}) => {
-    project = await loadProject(url, { data, format: "workerd", closeGraceMs: 100, ...options });
+  load: async (
+    url: string,
+    data: string,
+    { cells, ...options }: { cells?: [name: string, base64: string][] } = {},
+  ) => {
+    const files = cells?.map(([name, bytes]): [string, Uint8Array] => [
+      name,
+      Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)),
+    ]);
+    project = await loadProject(url, {
+      data,
+      format: "workerd",
+      closeGraceMs: 100,
+      ...(files ? { importCells: { files } } : {}),
+      ...options,
+    });
   },
   close: () => project.close(),
   call: async (path: string, args: unknown[]) =>

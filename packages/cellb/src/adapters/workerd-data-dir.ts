@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   writeSync,
@@ -73,6 +74,17 @@ export function nodeLayoutFiles(root: string): LayoutFiles {
             .filter((d) => d.isFile())
             .map((d) => d.name)
         : [],
+    filesIn: (dir) =>
+      existsSync(at(dir))
+        ? readdirSync(at(dir), { withFileTypes: true })
+            .filter((d) => d.isFile())
+            .map((d) => d.name)
+        : [],
+    rmdir(dir) {
+      try {
+        rmdirSync(at(dir));
+      } catch {} // not empty
+    },
     moveDatabase(from, to) {
       for (const s of ["-wal", ""])
         if (existsSync(at(from + s))) renameSync(at(from + s), at(to + s));
