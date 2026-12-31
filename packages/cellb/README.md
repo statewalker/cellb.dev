@@ -295,10 +295,10 @@ and `reactivateCellFiles(dir)` do the same with a `loadProject(dir, { data })` d
 `exportCells()` of a browser project imports on Node as it is, and Node's `*.sqlite` files load in
 a browser with `loadProject(url, { importCells: { files } })`.
 
-**Moving chosen objects between two running hosts**: `runtime.moves` takes a set of Durable Objects
-and Workflow instances out of a runtime and adds it to another, while both go on serving their
-other objects. An object moves with its facets, its alarm and its history, and is active in one
-place at a time:
+**Moving chosen objects between two running hosts**, Node or a browser tab: `runtime.moves` takes a
+set of Durable Objects and Workflow instances out of a runtime and adds it to another, while both
+go on serving their other objects. An object moves with its facets, its alarm and its history, and
+is active in one place at a time:
 
 ```ts
 const objects = [
@@ -323,9 +323,16 @@ await target.runtime.moves.open("move-1"); // active: due alarms fire with no ca
 - A runtime refuses an object it already has. It takes back one it handed over only if the object
   went on from that copy, so work done elsewhere after a `takeBack` never replaces the newer data.
 - Both hosts run the same project (name and classes), keep their objects in workerd's format in a
-  data directory of their own (`data`), and share no bucket. KV, R2 and queues do not move with
-  the objects. A browser host does not move single objects yet
-  (statewalker/statewalker-root#1219).
+  data directory of their own (`data`; in a browser, an OPFS pool), and share no bucket. KV, R2 and
+  queues do not move with the objects.
+- The project runs in one worker (`loadProject`, `browserProjectRuntime`): a runtime whose objects
+  are spread over shards refuses to move them.
+- In a browser, a facet of a loaded Worker with a Dedicated Worker of its own keeps its data there,
+  and cannot move yet (statewalker/cellb.dev#710). `stop` refuses its object, and any object while
+  an OPFS pool of loaded code is there whose owner is not known (made by CellB 0.33 or earlier):
+  the error names the pool, and says whether to run that code once or to remove the pool. The
+  other way, an object whose facets run loaded code moves from Node to a tab only if the tab's
+  host has `isolateScript: false`: else the facet fails to start, with its data kept.
 
 **In a browser**, the fragment host is one pool of shard workers shared by the origin's tabs, each
 worker holding every fragment, each fragment in OPFS pools of its own. The pool is a project of

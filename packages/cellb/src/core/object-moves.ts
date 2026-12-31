@@ -236,6 +236,11 @@ export class RuntimeMoves implements ObjectMoves {
     return this.#blocked.has(cellKey);
   }
 
+  /** Whether the object came here by a move. */
+  received(cellKey: string): boolean {
+    return !!this.#db && this.#row(cellKey) !== undefined;
+  }
+
   close(): void {
     this.#closed = true;
     this.#db?.close();
@@ -259,6 +264,10 @@ export class RuntimeMoves implements ObjectMoves {
       const at = this.#at();
       try {
         for (const key of keys) await this.#host.close(key);
+        for (const key of keys) {
+          const why = await this.#files().incomplete?.(...split(key));
+          if (why) throw new Error(`move "${moveId}": ${why}`);
+        }
         this.#transaction((db) => {
           db.exec("INSERT INTO moves VALUES (?, 'out', 'stopped', ?, ?, ?, ?, ?)", [
             moveId,
@@ -370,6 +379,8 @@ export class RuntimeMoves implements ObjectMoves {
         "SELECT cell_key, history, alarm, name FROM incoming WHERE move_id = ?",
         [moveId],
       ).rows;
+      const count = db.exec("SELECT count(*) FROM incoming_files", []).rows[0][0];
+      await this.#files().room?.(Number(count));
       // From the first file written there is no way back: what an earlier copy held is gone.
       this.#transaction((db) => this.#set(db, moveId, "opening"));
       for (const [key] of rows)

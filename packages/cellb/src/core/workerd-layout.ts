@@ -192,6 +192,20 @@ export function parseCellKey(
   return { storage, id, facets };
 }
 
+/**
+ * A facet's segment in a cell key, in workerd's format: its name with every byte but `A-Za-z0-9`
+ * written `%XX` (`parseCellKey` decodes it).
+ */
+export function facetKeySegment(name: string): string {
+  let out = "";
+  for (const b of new TextEncoder().encode(name))
+    out +=
+      (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        ? String.fromCharCode(b)
+        : `%${b.toString(16).toUpperCase().padStart(2, "0")}`;
+  return out;
+}
+
 /** A database's companion files, the WAL first (one left behind would be replayed). */
 export const DB_SUFFIXES = ["-wal", "-shm", "-journal", ""];
 
@@ -334,6 +348,31 @@ export class DataDirLayout {
         for (const [name, bytes] of files) this.files.write(base + name, 0, bytes, true);
       },
     };
+  }
+  /** The cell keys of the numbered facets of object `cellKey`. */
+  numberedFacets(cellKey: string): string[] {
+    const o = this.#object(cellKey);
+    const index = o && `${o.dir}/${o.key.id}.facets`;
+    if (!index || !this.files.exists(index)) return [];
+    const tree = new FacetTreeIndex(this.files, index);
+    const out: string[] = [];
+    const walk = (parent: number, key: string) => {
+      for (const [n, name] of tree.children(parent)) {
+        const facet = `${key}/facets/${facetKeySegment(name)}`;
+        out.push(facet);
+        walk(n, facet);
+      }
+    };
+    walk(0, cellKey);
+    return out;
+  }
+  /** The cell key of the object whose facet tree index is at `path`, in a placed namespace. */
+  ownerOfIndex(path: string): string | undefined {
+    const at = path.lastIndexOf("/");
+    const id = /^([0-9a-f]{64})\.facets$/.exec(path.slice(at + 1))?.[1];
+    for (const [storage, { dir }] of this.#places)
+      if (id && dir === path.slice(0, at)) return `${storage}/${id}`;
+    return undefined;
   }
   /** The path of a placed namespace's `metadata.sqlite`. */
   metadataPath(storage: string): string | undefined {

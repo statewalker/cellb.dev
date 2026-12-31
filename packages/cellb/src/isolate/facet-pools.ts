@@ -8,13 +8,11 @@
  * Before, a pool held every facet of one loaded id. A facet with no pool yet takes what the pool
  * of the id now loaded holds of it (`former`), which is left as it is.
  */
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { sahpoolOpener } from "../adapters/wasm-sqlite.js";
 import { DataDirLayout, type LayoutFiles } from "../core/workerd-layout.js";
 import { legacyCellKey } from "../core/workerd-state.js";
 import type { OpenCellSql } from "../ports.js";
-import { facetPoolName } from "./pool-name.js";
+import { facetDigest, facetPoolName } from "./pool-name.js";
 
 type Pool = Awaited<ReturnType<typeof sahpoolOpener>>;
 type PoolOptions = { initialCapacity?: number; retryable?: boolean };
@@ -163,7 +161,7 @@ export function facetPoolsOpener(opts: FacetPoolsOptions): OpenCellSql {
     return pool;
   };
   const open = (top: string, hostKey: string): Entry => {
-    const digest = bytesToHex(sha256(utf8ToBytes(hostKey)));
+    const digest = facetDigest(hostKey);
     const key = `${FACET}/${digest}`;
     const entry: Entry = { key, ready: start(top, key, digest) };
     entry.ready = entry.ready.then((pool) => {

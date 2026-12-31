@@ -574,11 +574,13 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         ? "it runs facets of another runtime's objects"
         : opts.storage
           ? "its objects are kept in a storage that several nodes may share"
-          : opts.openSql.objectFiles
-            ? format === "workerd"
-              ? undefined
-              : "they are in celld's storage format, and only workerd's can move"
-            : "its store (memory, or a browser's) gives no files of single objects",
+          : opts.route
+            ? "several workers share its objects (shards)"
+            : opts.openSql.objectFiles
+              ? format === "workerd"
+                ? undefined
+                : "they are in celld's storage format, and only workerd's can move"
+              : "its store (memory, or a log's) gives no files of single objects",
     storageOf: (binding) => bindingClasses[binding],
     uniqueKeyOf: (storage) => uniqueKeys.get(storage),
     idle: (key) => !work.has(key) && (hosts.get(key)?.idle ?? true),
@@ -795,6 +797,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
               at,
             );
           },
+          isolatedFacet: (facet) => opts.openSql.isolatedFacet?.(facet, moves.received(cellKey)),
           exports: exportsObj,
           exportName: className,
           classOf,

@@ -104,6 +104,13 @@ export interface ObjectFiles {
   read(storage: string, id: string): [name: string, bytes: Uint8Array][];
   /** Replaces its files with `files`. */
   write(storage: string, id: string, files: readonly [name: string, bytes: Uint8Array][]): void;
+  /** Settles when the store has room for `files` more files (an OPFS pool grows first). */
+  room?(files: number): Promise<void>;
+  /**
+   * Why the object's files here may not be all its data: in a browser, a facet of a loaded Worker
+   * with a Dedicated Worker of its own keeps its data in a pool of that worker.
+   */
+  incomplete?(storage: string, id: string): Promise<string | undefined>;
 }
 
 /** Opens (or creates) the SQLite database of a cell. */
@@ -211,6 +218,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * (memory, or a layout of its own) moves no single object.
    */
   objectFiles?: ObjectFiles;
+  /**
+   * Facet `cellKey` starts in an isolate that keeps its data in a store of its own: this store
+   * notes it, for `objectFiles.incomplete`. Throws when this store holds the facet's data and its
+   * object came by a move (`moved`): the isolate would not find it.
+   */
+  isolatedFacet?(cellKey: string, moved: boolean): void;
 };
 
 /**

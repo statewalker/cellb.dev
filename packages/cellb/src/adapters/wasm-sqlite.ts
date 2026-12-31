@@ -10,6 +10,7 @@ import {
   removeLegacyRecord,
 } from "../core/workerd-layout.js";
 import { isWorkerdAlarmIndex, workerdStatePath } from "../core/workerd-state.js";
+import { facetDigest, facetPoolName, isIsolatePoolOf } from "../isolate/pool-name.js";
 import type { OpenCellSql, SqlResult, SyncSqlDriver } from "../ports.js";
 import {
   layoutPath,
@@ -327,6 +328,8 @@ export async function sahpoolOpener(
      * (SQLite WASM would delete the pool) and may be tried again.
      */
     retryable?: boolean;
+    /** Prefix of the pools where isolates keep facets (isolate/browser.ts's `storagePrefix`). */
+    isolatePools?: string;
   } = {},
 ): Promise<
   OpenCellSql & {
@@ -648,6 +651,64 @@ export async function sahpoolOpener(
             const target = needed();
             if (target <= pool.getCapacity()) return undefined;
             return growTo(() => target);
+          },
+          objectFiles: (() => {
+            const files = layout.objectFiles(openFile);
+            const isolatePoolBase = opts.isolatePools
+              ?.replace(/-ISO$/, "")
+              .replace(/[^\w.-]/g, "_");
+            return {
+              read: (storage: string, id: string) => {
+                flushWrites?.();
+                return files.read(storage, id);
+              },
+              write: (
+                storage: string,
+                id: string,
+                given: readonly [name: string, bytes: Uint8Array][],
+              ) => {
+                flushWrites?.();
+                files.write(storage, id, given);
+              },
+              /** Each file with its journal. */
+              room: (n: number) => growTo(() => needed() + 2 * n),
+              async incomplete(storage: string, id: string) {
+                if (!opts.isolatePools) return undefined;
+                const pools = new Set<string>();
+                const root = await navigator.storage.getDirectory();
+                for await (const entry of (
+                  root as unknown as { keys(): AsyncIterable<string> }
+                ).keys())
+                  if (isIsolatePoolOf(isolatePoolBase as string, entry)) pools.add(entry);
+                if (!pools.size) return undefined;
+                const poolOf = (facet: string) =>
+                  `.${facetPoolName(opts.isolatePools as string, facetDigest(facet))}`;
+                for (const facet of layout.numberedFacets(`${storage}/${id}`))
+                  if (pools.has(poolOf(facet)))
+                    return `${facet} keeps its data in the Dedicated Worker of its loaded Worker, which cannot move yet`;
+                // The pools of the other objects' facets. One that is nobody's was made before
+                // facets were numbered here, or before each had a pool: it may be this object's.
+                for (const path of pool.getFileNames?.() ?? []) {
+                  const owner = layout.ownerOfIndex(layoutPath(path));
+                  if (owner)
+                    for (const facet of layout.numberedFacets(owner)) pools.delete(poolOf(facet));
+                }
+                const [unknown] = pools;
+                if (!unknown) return undefined;
+                // A pool per loaded id is copied from and never removed: a call does not settle it.
+                const remedy = unknown.includes("-ISO-facet.")
+                  ? "call the objects that run loaded code once, or remove the pool if its data is not needed"
+                  : "call every object that runs loaded code once, which copies its data, then remove the pool";
+                return `the OPFS pool "${unknown}" holds data of loaded code from an earlier version of CellB, and may be ${storage}/${id}'s: ${remedy}`;
+              },
+            };
+          })(),
+          isolatedFacet(cellKey: string, moved: boolean) {
+            const path = layout.databasePath(cellKey); // numbered from now on
+            if (moved && path && layout.files.exists(path))
+              throw new Error(
+                `${cellKey} came here by a move, with data its loaded Worker cannot read from a Dedicated Worker of its own: run loaded code in the host's realm (\`isolateScript: false\` of loadProject, or \`isolates\`)`,
+              );
           },
           deleteFacet(cellKey: string) {
             const remove = layout.facetDeleter(cellKey);
