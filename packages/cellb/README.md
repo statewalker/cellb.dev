@@ -317,6 +317,7 @@ await target.runtime.moves.open("move-1"); // active: due alarms fire with no ca
   its step finish. The clients of the objects' hibernatable WebSockets see them close (1012).
 - Each step is stored (`__cellb_moves.sqlite`), so after a lost answer or a restart it is called
   again with the same id. Before `handOver`, `cancel(id)` on both sides undoes the move.
+  An `open` that failed in the middle is called again until it succeeds.
 - The source keeps its copy, closed, until the objects come back or `deleteCopy(id)`. If the target
   is lost, `takeBack(id)` makes the copy active again.
 - A runtime refuses an object it already has. It takes back one it handed over only if the object

@@ -1,8 +1,17 @@
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AlarmScheduler } from "../src/core/alarms.js";
 import type { LoadedProject, MovedObjects } from "../src/node.js";
 import { loadProject } from "../src/node.js";
 
@@ -127,6 +136,83 @@ describe("P1217 moving chosen objects between running hosts", () => {
         output: "done",
       }),
     );
+  }, 60_000);
+
+  it("a Workflow stopped in a step goes on at once: the step runs again", async () => {
+    const [a, b] = [await start(), await start()];
+    await a.call("workflow", "start", "job", { log: "alice", pause: 50 });
+    await move("m1", a, b, ["alice"], [{ workflow: "export", instance: "job" }]);
+    // No call reaches the instance: its own alarm is minutes away.
+    await vi.waitFor(
+      async () => expect((await b.call("alice", "list")).at(-1)).toBe("second"),
+      5_000,
+    );
+  }, 60_000);
+
+  it("an open that fails in the middle can only be repeated, alarms included", async () => {
+    const [a, b] = [await start(), await start()];
+    await a.call("alice", "add", "one");
+    await a.call("alice", "later", 300);
+    await a.call("bob", "add", "bob's");
+    const moved = await a.moves.stop("m1", [notes("alice"), notes("bob")]);
+    await b.moves.receive(moved);
+    await a.moves.handOver("m1");
+    // Bob's file cannot be written.
+    const bob = `${moved.objects[1].cellKey.split("/")[1]}.sqlite`;
+    const obstacle = join(b.data, "object-moves-Notes", bob);
+    mkdirSync(obstacle);
+    await expect(b.moves.open("m1")).rejects.toThrow();
+    expect((await b.call("alice", "list")).error).toMatch(/is being moved/);
+    await expect(b.moves.cancel("m1")).rejects.toThrow(/cannot be cancelled: it is opening/);
+    rmdirSync(obstacle);
+    // Then the alarm index fails once.
+    const set = vi.spyOn(AlarmScheduler.prototype, "set").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
+    await expect(b.moves.open("m1")).rejects.toThrow(/disk full/);
+    set.mockRestore();
+    await b.stop();
+    const again = await start(b.data);
+    expect((await again.moves.open("m1")).state).toBe("opened");
+    expect(await again.call("bob", "list")).toEqual(["bob's"]);
+    await vi.waitFor(async () =>
+      expect(await again.call("alice", "list")).toEqual(["one", "alarm of alice"]),
+    );
+  }, 60_000);
+
+  it("a host that ends right after an open or a takeBack still has the alarms at its next start", async () => {
+    const [a, b] = [await start(), await start()];
+    await a.call("alice", "later", 60_000);
+    const alarms = (h: Host) => {
+      const db = new DatabaseSync(join(h.data, "object-moves-Notes", "metadata.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        return db.prepare("SELECT actor_name FROM _cf_ALARM").all();
+      } finally {
+        db.close();
+      }
+    };
+    // The process ends once the new state is committed: nothing after it runs.
+    const dies = async (h: Host, step: () => Promise<unknown>) => {
+      const set = AlarmScheduler.prototype.set;
+      let calls = 0;
+      const spy = vi.spyOn(AlarmScheduler.prototype, "set").mockImplementation(function (
+        this: AlarmScheduler,
+        ...args
+      ) {
+        if (++calls > 1) throw new Error("the process ended");
+        return set.apply(this, args);
+      });
+      await expect(step()).rejects.toThrow(/the process ended/);
+      spy.mockRestore();
+      expect(alarms(h)).toEqual([{ actor_name: "alice" }]);
+    };
+    await b.moves.receive(await a.moves.stop("m1", [notes("alice")]));
+    await a.moves.handOver("m1");
+    expect(alarms(a)).toEqual([]);
+    await dies(b, () => b.moves.open("m1"));
+    await dies(a, () => a.moves.takeBack("m1"));
   }, 60_000);
 
   it("waits for calls under way, those among the moved objects included, and waitUntil work", async () => {
@@ -271,8 +357,19 @@ describe("P1217 moving chosen objects between running hosts", () => {
     const files = () =>
       readdirSync(join(a.data, "object-moves-Notes")).filter((f) => !f.startsWith("metadata"));
     expect(files().length).toBeGreaterThan(0);
+    // A deletion that failed is done by the next call.
+    const index = join(
+      a.data,
+      "object-moves-Notes",
+      files().find((f) => f.endsWith(".facets")) as string,
+    );
+    const whole = readFileSync(index);
+    writeFileSync(index, "not a facet tree index");
+    await expect(a.moves.deleteCopy("m1")).rejects.toThrow(/magic number/);
+    writeFileSync(index, whole);
     await a.moves.deleteCopy("m1");
     expect(files()).toEqual([]);
+    expect(a.moves.get("m1")?.state).toBe("handed-over");
     await expect(a.moves.takeBack("m1")).rejects.toThrow(/was deleted/);
     expect((await a.call("alice", "list")).error).toMatch(/was moved/);
     await move("m2", b, a, ["alice"]);

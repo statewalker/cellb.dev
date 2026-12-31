@@ -72,6 +72,8 @@ export type MoveState =
   | "taken-back"
   /** Target: stored, closed. */
   | "received"
+  /** Target: `open` stopped in the middle; only `open` again goes on from here. */
+  | "opening"
   /** Target: active here. */
   | "opened"
   /** Either side: undone before the hand-over. */
@@ -169,6 +171,11 @@ export interface MovesHost {
   /** The name kept with the object's alarm. */
   alarmName(cellKey: string): string | undefined;
   setAlarm(cellKey: string, at: number | null, name?: string): void;
+  /**
+   * Wakes an object whose work goes on from its storage (a Workflow's instance): its alarm may be
+   * far off when it was stopped in a step.
+   */
+  resume(cellKey: string, name?: string): void;
   now(): number;
 }
 
@@ -309,7 +316,8 @@ export class RuntimeMoves implements ObjectMoves {
       const known = this.get(moveId);
       if (known) {
         // A copy of the answer that got lost.
-        if (known.direction === "in" && ["received", "opened"].includes(known.state)) return known;
+        if (known.direction === "in" && ["received", "opening", "opened"].includes(known.state))
+          return known;
         if (known.state !== "cancelled" || known.direction !== "in")
           throw this.#wrong(known, "received");
       }
@@ -356,13 +364,14 @@ export class RuntimeMoves implements ObjectMoves {
     return this.#step(moveId, async () => {
       const move = this.#move(moveId);
       if (move.state === "opened") return move;
-      if (move.state !== "received") throw this.#wrong(move, "opened");
+      if (move.state !== "received" && move.state !== "opening") throw this.#wrong(move, "opened");
       const db = this.#open();
       const rows = db.exec(
         "SELECT cell_key, history, alarm, name FROM incoming WHERE move_id = ?",
         [moveId],
       ).rows;
-      // The files first: a stop in the middle leaves the move received, and it is opened again.
+      // From the first file written there is no way back: what an earlier copy held is gone.
+      this.#transaction((db) => this.#set(db, moveId, "opening"));
       for (const [key] of rows)
         this.#files().write(
           ...split(String(key)),
@@ -370,6 +379,8 @@ export class RuntimeMoves implements ObjectMoves {
             .exec("SELECT name, bytes FROM incoming_files WHERE cell_key = ?", [key])
             .rows.map(([name, bytes]) => [String(name), new Uint8Array(bytes as ArrayBuffer)]),
         );
+      for (const [key, , alarm, name] of rows)
+        this.#index(String(key), alarm as number | null, name as string | null);
       this.#transaction((db) => {
         for (const [key, history] of rows) {
           db.exec("INSERT OR REPLACE INTO objects VALUES (?, 'here', ?, ?, NULL, NULL, 1)", [
@@ -404,6 +415,7 @@ export class RuntimeMoves implements ObjectMoves {
       }
       if (move.state !== "stopped") throw this.#wrong(move, "cancelled");
       const rows = move.objects.map((key) => [key, this.#row(key)] as const);
+      for (const [key, row] of rows) this.#index(key, row?.alarm, row?.name);
       this.#transaction((db) => {
         for (const key of move.objects)
           db.exec("UPDATE objects SET state = 'here' WHERE cell_key = ?", [key]);
@@ -425,6 +437,7 @@ export class RuntimeMoves implements ObjectMoves {
           throw new Error(`move "${moveId}": ${key} has moved again since`);
         if (!row.kept) throw new Error(`move "${moveId}": the copy of ${key} was deleted`);
       }
+      for (const [key, row] of rows) this.#index(key, row.alarm, row.name);
       this.#transaction((db) => {
         for (const [key, row] of rows)
           db.exec("UPDATE objects SET state = 'here', history = ? WHERE cell_key = ?", [
@@ -445,7 +458,7 @@ export class RuntimeMoves implements ObjectMoves {
       // An object that came back and is here, or left again, is not this move's copy any more.
       const keys = move.objects.filter((key) => {
         const row = this.#row(key);
-        return row?.state === "away" && row.moveId === moveId && row.kept;
+        return row?.state === "away" && row.moveId === moveId;
       });
       // Marked first: a copy half deleted must not be taken back.
       this.#transaction((db) => {
@@ -586,9 +599,18 @@ export class RuntimeMoves implements ObjectMoves {
     return key;
   }
 
+  /**
+   * Writes an object's alarm into its namespace's index before its new state is committed: a stop
+   * after the commit then finds it at the next start. A closed object's alarm does not run.
+   */
+  #index(cellKey: string, alarm?: number | null, name?: string | null): void {
+    if (alarm != null) this.#host.setAlarm(cellKey, alarm, name ?? undefined);
+  }
   #activate(cellKey: string, alarm?: number | null, name?: string | null): void {
     this.#blocked.delete(cellKey);
-    if (alarm != null) this.#host.setAlarm(cellKey, alarm, name ?? undefined);
+    if (alarm == null) return;
+    this.#host.setAlarm(cellKey, alarm, name ?? undefined); // armed: it may have come due closed
+    this.#host.resume(cellKey, name ?? undefined);
   }
 
   /** The alarm in a closed object's own database, which decides (the index is a hint). */

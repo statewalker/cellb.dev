@@ -563,6 +563,8 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       });
     own.add(t);
   };
+  /** The storage names of the namespaces whose objects' work goes on from storage (`resumes`). */
+  const resuming = new Set<string>();
   /** The keys of the namespaces in workerd's layout, by storage name. */
   const uniqueKeys = new Map<string, string>();
   const moves = new RuntimeMoves({
@@ -610,6 +612,17 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         },
         at,
       );
+    },
+    resume(cellKey, name) {
+      const slash = cellKey.lastIndexOf("/");
+      const storage = cellKey.slice(0, slash);
+      if (!resuming.has(storage)) return;
+      const id = new DurableObjectId(cellKey.slice(slash + 1), name);
+      // A failure leaves its stored alarm, which wakes it later.
+      void hostsByClass
+        .get(storage)?.(id)
+        .deliver((obj) => obj.alarm?.())
+        .catch(() => {});
     },
     now: () => clock.now(),
   });
@@ -810,6 +823,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       return h;
     };
     hostsByClass.set(storage, hostFor);
+    if (resumes) resuming.add(storage);
     const nsKey =
       workerdState?.uniqueKey ??
       opts.namespaceKeys?.[storage] ??
