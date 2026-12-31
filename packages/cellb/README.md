@@ -295,6 +295,37 @@ and `reactivateCellFiles(dir)` do the same with a `loadProject(dir, { data })` d
 `exportCells()` of a browser project imports on Node as it is, and Node's `*.sqlite` files load in
 a browser with `loadProject(url, { importCells: { files } })`.
 
+**Moving chosen objects between two running hosts**: `runtime.moves` takes a set of Durable Objects
+and Workflow instances out of a runtime and adds it to another, while both go on serving their
+other objects. An object moves with its facets, its alarm and its history, and is active in one
+place at a time:
+
+```ts
+const objects = [
+  { binding: "NOTES", name: "alice" },
+  { workflow: "export", instance: "job-1" },
+];
+const moved = await source.runtime.moves.stop("move-1", objects, { from: "tab", to: "server" });
+await target.runtime.moves.receive(moved); // plain data, checked and stored; still closed
+await source.runtime.moves.handOver("move-1"); // from here only the target may open them
+await target.runtime.moves.open("move-1"); // active: due alarms fire with no call
+```
+
+- `stop` waits for the objects' calls and `waitUntil()` work (`graceMs`, 2 s by default), then
+  refuses calls to them with `ObjectMovedError` and cuts what still runs. A Workflow step that runs
+  at that moment runs again on the target, as after a crash: `pause()` the instance first to let
+  its step finish. The clients of the objects' hibernatable WebSockets see them close (1012).
+- Each step is stored (`__cellb_moves.sqlite`), so after a lost answer or a restart it is called
+  again with the same id. Before `handOver`, `cancel(id)` on both sides undoes the move.
+- The source keeps its copy, closed, until the objects come back or `deleteCopy(id)`. If the target
+  is lost, `takeBack(id)` makes the copy active again.
+- A runtime refuses an object it already has. It takes back one it handed over only if the object
+  went on from that copy, so work done elsewhere after a `takeBack` never replaces the newer data.
+- Both hosts run the same project (name and classes), keep their objects in workerd's format in a
+  data directory of their own (`data`), and share no bucket. KV, R2 and queues do not move with
+  the objects. A browser host does not move single objects yet
+  (statewalker/statewalker-root#1219).
+
 **In a browser**, the fragment host is one pool of shard workers shared by the origin's tabs, each
 worker holding every fragment, each fragment in OPFS pools of its own. The pool is a project of
 the ServiceWorker's router (`installProjectRouter`) under the `name` the pages give it: the router

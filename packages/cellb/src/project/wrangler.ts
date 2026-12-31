@@ -771,6 +771,7 @@ export function createProjectRuntime(
         env: workflows.env,
         props,
         enhancedErrors: false,
+        resumes: true,
       };
       // ctx.exports' binding of the Workflow: the Worker's calls in its mode, the engine's legacy.
       workflowExports[w.class_name] ??= workflows.binding(

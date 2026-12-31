@@ -16,6 +16,7 @@
  */
 import { percentDecode } from "../bucket/workerd-format.js";
 import type { SyncSqlDriver } from "../ports.js";
+import type { ObjectFiles } from "./object-moves.js";
 import { legacyCellKey } from "./workerd-state.js";
 
 /**
@@ -127,6 +128,10 @@ export class FacetTreeIndex {
     }
     this.#offset = at;
     if (at < bytes.byteLength) files.truncate(path, at); // the damaged tail
+  }
+  /** How many facets are numbered. */
+  get size(): number {
+    return this.#entries.length;
   }
   /** The number of facet `name` of facet `parent`, or undefined when it has none yet. */
   find(parent: number, name: string): number | undefined {
@@ -273,6 +278,62 @@ export class DataDirLayout {
       };
       remove(n);
       return removed;
+    };
+  }
+  /**
+   * The files of a placed namespace's objects (`OpenCellSql.objectFiles`). `open(path)` opens a
+   * database of the directory, to fold what an earlier run left in its WAL or journal into it.
+   */
+  objectFiles(open: (path: string) => SyncSqlDriver): ObjectFiles {
+    const baseOf = (storage: string, id: string) => {
+      const o = this.#object(`${storage}/${id}`);
+      if (!o) throw new Error(`${storage}/${id}: its namespace is not laid out as workerd's`);
+      return `${o.dir}/${id}`;
+    };
+    /** The object's facet index and the paths of its databases that exist. */
+    const held = (base: string) => {
+      const index = `${base}.facets`;
+      const facets = this.files.exists(index)
+        ? new FacetTreeIndex(this.files, index).size
+        : undefined;
+      const names = [".sqlite"];
+      for (let n = 1; n <= (facets ?? 0); n++) names.push(`.${n}.sqlite`);
+      return {
+        databases: names.filter((n) => this.files.exists(base + n)),
+        index: facets === undefined ? [] : [".facets"],
+      };
+    };
+    return {
+      read: (storage, id) => {
+        const base = baseOf(storage, id);
+        const { databases, index } = held(base);
+        for (const name of databases) {
+          if (!DB_SUFFIXES.some((s) => s && this.files.exists(base + name + s))) continue;
+          const db = open(base + name);
+          try {
+            db.exec("SELECT count(*) FROM sqlite_master", []); // rolls a journal left hot back
+            db.exec("PRAGMA wal_checkpoint(TRUNCATE)", []);
+          } finally {
+            db.close();
+          }
+        }
+        return [...databases, ...index].flatMap((name): [string, Uint8Array][] => {
+          const bytes = this.files.read(base + name);
+          if (!bytes?.byteLength) return []; // a database nothing was written to
+          // A rollback journal's header: a store without WAL (an OPFS pool) opens it, and the
+          // others set WAL again.
+          if (name !== ".facets") bytes.fill(1, 18, 20);
+          return [[name, bytes]];
+        });
+      },
+      write: (storage, id, files) => {
+        const base = baseOf(storage, id);
+        const { databases, index } = held(base);
+        for (const name of databases)
+          for (const s of DB_SUFFIXES) this.files.remove(base + name + s);
+        for (const name of index) this.files.remove(base + name);
+        for (const [name, bytes] of files) this.files.write(base + name, 0, bytes, true);
+      },
     };
   }
   /** The path of a placed namespace's `metadata.sqlite`. */

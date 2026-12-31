@@ -4,6 +4,7 @@
  */
 
 import type { ObjectStore } from "./bucket/object-store.js";
+import type { ObjectFiles } from "./core/object-moves.js";
 import type { StoredData } from "./core/storage-format.js";
 
 /** Result of one SQL statement, in array-of-arrays form (cheap to copy across ports). */
@@ -197,6 +198,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * objects, and its name in messages. A store without it (memory) holds none.
    */
   storedData?(scriptName: string): StoredData;
+  /**
+   * The files of the objects of placed namespaces, for a move to another runtime
+   * (core/object-moves.ts). Used with every database of the object closed. A store without it
+   * (memory, or a layout of its own) moves no single object.
+   */
+  objectFiles?: ObjectFiles;
 };
 
 /**

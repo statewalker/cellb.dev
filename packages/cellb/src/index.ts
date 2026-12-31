@@ -43,6 +43,18 @@ export {
   DurableObjectRoutingError,
   ObjectClosedError,
 } from "./core/object-host.js";
+export {
+  type MovableObject,
+  type MovedFile,
+  type MovedObject,
+  type MovedObjects,
+  type MoveRecord,
+  type MoveState,
+  type ObjectFiles,
+  ObjectMovedError,
+  type ObjectMoves,
+  type StopOptions,
+} from "./core/object-moves.js";
 export type { StorageFormat } from "./core/object-tables.js";
 export {
   type CellRuntime,

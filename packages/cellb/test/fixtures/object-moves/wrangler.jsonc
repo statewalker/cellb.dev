@@ -1,0 +1,8 @@
+{
+  "name": "object-moves",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": { "bindings": [{ "name": "NOTES", "class_name": "Notes" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Notes"] }],
+  "workflows": [{ "binding": "EXPORT", "name": "export", "class_name": "Export" }]
+}
