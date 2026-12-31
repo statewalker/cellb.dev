@@ -34,10 +34,10 @@ async function built(page: Page, project: string) {
 
 /** A tab's host: what `runtime.moves` offers there, and calls to the project. */
 async function tab(page: Page, url: string, data: string) {
-  const start = async () => {
+  const start = async (options = {}) => {
     await page.goto("/object-moves/");
     await page.waitForFunction(() => document.body.dataset.ready === "true");
-    await run("load", url, data);
+    await run("load", url, data, options);
   };
   // biome-ignore lint/suspicious/noExplicitAny: answers of the page's worker
   const run = (op: string, ...args: unknown[]): Promise<any> =>
@@ -64,9 +64,9 @@ async function tab(page: Page, url: string, data: string) {
         })),
       }),
     /** The tab goes without closing its host, and comes back on the same data. */
-    crash: async () => {
+    crash: async (options = {}) => {
       await page.goto("about:blank");
-      await start();
+      await start(options);
     },
   };
 }
@@ -200,6 +200,42 @@ test("an object with a facet in a Dedicated Worker of its own is refused, and go
     // Also when the facet has not run since the tab opened.
     await browser.crash();
     await expect(browser.stop("m2", [holder])).rejects.toThrow(/keeps its data in the Dedicated/);
+    // An object without facets may move, but not while a pool of loaded code has no known owner.
+    const other = { binding: "HOLDER", name: "other" };
+    await browser.run("stop", "m3", [other]);
+    await browser.run("cancel", "m3");
+    const facetPool = (await browser.run("pools")).find((n: string) => n.includes("-ISO-facet."));
+    for (const orphan of [
+      facetPool.replace(/facet\..*/, `facet.${"0".repeat(64)}`),
+      facetPool.replace(/ISO-facet\..*/, "iso-v1"),
+    ]) {
+      await browser.run("orphan", orphan);
+      await expect(browser.stop("m4", [other])).rejects.toThrow(/may be Holder/);
+      await page.evaluate(
+        async (n) => (await navigator.storage.getDirectory()).removeEntry(n),
+        orphan,
+      );
+    }
+    await browser.run("stop", "m4", [other]);
+  } finally {
+    project.remove();
+  }
+});
+
+test("a facet that ran in the host's realm before it was isolated is refused too", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const project = await built(page, join(PKG, "conformance/projects/isolation-api"));
+  try {
+    const browser = await tab(page, project.url, `moves-d-${Date.now().toString(36)}`);
+    await browser.crash({ isolateScript: false });
+    await browser.run("call", "/facet", []);
+    await browser.crash();
+    await browser.run("call", "/facet", []);
+    await expect(browser.stop("m1", [{ binding: "HOLDER", name: "h" }])).rejects.toThrow(
+      /keeps its data in the Dedicated/,
+    );
   } finally {
     project.remove();
   }

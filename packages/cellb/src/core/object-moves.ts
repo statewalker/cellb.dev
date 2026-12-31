@@ -265,11 +265,8 @@ export class RuntimeMoves implements ObjectMoves {
       try {
         for (const key of keys) await this.#host.close(key);
         for (const key of keys) {
-          const [facet] = (await this.#files().elsewhere?.(...split(key))) ?? [];
-          if (facet)
-            throw new Error(
-              `move "${moveId}": ${facet} keeps its data in the Dedicated Worker of its loaded Worker, which cannot move yet`,
-            );
+          const why = await this.#files().incomplete?.(...split(key));
+          if (why) throw new Error(`move "${moveId}": ${why}`);
         }
         this.#transaction((db) => {
           db.exec("INSERT INTO moves VALUES (?, 'out', 'stopped', ?, ?, ?, ?, ?)", [

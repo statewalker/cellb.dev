@@ -34,8 +34,8 @@ const fromWire = (m: Wire) =>
 
 // biome-ignore lint/suspicious/noExplicitAny: the test's own calls
 const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
-  load: async (url: string, data: string) => {
-    project = await loadProject(url, { data, format: "workerd", closeGraceMs: 100 });
+  load: async (url: string, data: string, options: object = {}) => {
+    project = await loadProject(url, { data, format: "workerd", closeGraceMs: 100, ...options });
   },
   close: () => project.close(),
   call: async (path: string, args: unknown[]) =>
@@ -51,6 +51,18 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   open: (id) => project.runtime.moves.open(id),
   cancel: (id) => project.runtime.moves.cancel(id),
   takeBack: (id) => project.runtime.moves.takeBack(id),
+  // The pool of a facet no object of this host numbered, as CellB 0.33 left them.
+  orphan: async (name: string) => {
+    await (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true });
+  },
+  pools: async () => {
+    const root = (await navigator.storage.getDirectory()) as unknown as {
+      keys(): AsyncIterable<string>;
+    };
+    const names: string[] = [];
+    for await (const name of root.keys()) names.push(name);
+    return names;
+  },
   get: async (id) => project.runtime.moves.get(id),
 };
 
