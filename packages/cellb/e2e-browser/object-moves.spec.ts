@@ -205,12 +205,15 @@ test("an object with a facet in a Dedicated Worker of its own is refused, and go
     await browser.run("stop", "m3", [other]);
     await browser.run("cancel", "m3");
     const facetPool = (await browser.run("pools")).find((n: string) => n.includes("-ISO-facet."));
-    for (const orphan of [
-      facetPool.replace(/facet\..*/, `facet.${"0".repeat(64)}`),
-      facetPool.replace(/ISO-facet\..*/, "iso-v1"),
-    ]) {
+    for (const [orphan, remedy] of [
+      [
+        facetPool.replace(/facet\..*/, `facet.${"0".repeat(64)}`),
+        /may be Holder.*loaded code once, or/,
+      ],
+      [facetPool.replace(/ISO-facet\..*/, "iso-v1"), /may be Holder.*then remove the pool/],
+    ] as const) {
       await browser.run("orphan", orphan);
-      await expect(browser.stop("m4", [other])).rejects.toThrow(/may be Holder/);
+      await expect(browser.stop("m4", [other])).rejects.toThrow(remedy);
       await page.evaluate(
         async (n) => (await navigator.storage.getDirectory()).removeEntry(n),
         orphan,
@@ -234,6 +237,11 @@ test("a facet that ran in the host's realm before it was isolated is refused too
     await browser.crash();
     await browser.run("call", "/facet", []);
     await expect(browser.stop("m1", [{ binding: "HOLDER", name: "h" }])).rejects.toThrow(
+      /keeps its data in the Dedicated/,
+    );
+    // Also in a tab that does not isolate loaded code any more.
+    await browser.crash({ isolateScript: false });
+    await expect(browser.stop("m2", [{ binding: "HOLDER", name: "h" }])).rejects.toThrow(
       /keeps its data in the Dedicated/,
     );
   } finally {

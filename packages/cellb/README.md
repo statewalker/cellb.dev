@@ -329,10 +329,10 @@ await target.runtime.moves.open("move-1"); // active: due alarms fire with no ca
   are spread over shards refuses to move them.
 - In a browser, a facet of a loaded Worker with a Dedicated Worker of its own keeps its data there,
   and cannot move yet (statewalker/cellb.dev#710). `stop` refuses its object, and any object while
-  an OPFS pool of loaded code is there whose owner is not known (made by CellB 0.33 or earlier, until
-  that code runs again). The other way, an object whose facets run loaded code moves from Node to a
-  tab only if the tab's host has `isolateScript: false`: else the facet fails to start, with its
-  data kept.
+  an OPFS pool of loaded code is there whose owner is not known (made by CellB 0.33 or earlier):
+  the error names the pool, and says whether to run that code once or to remove the pool. The
+  other way, an object whose facets run loaded code moves from Node to a tab only if the tab's
+  host has `isolateScript: false`: else the facet fails to start, with its data kept.
 
 **In a browser**, the fragment host is one pool of shard workers shared by the origin's tabs, each
 worker holding every fragment, each fragment in OPFS pools of its own. The pool is a project of

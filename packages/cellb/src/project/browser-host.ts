@@ -758,7 +758,8 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
         // growing to 64 in the background then slowed its first requests as much (#468).
         await sahpoolOpener(opts.sqlite3 as never, {
           name: opts.pool,
-          ...(opts.isolateScript ? { isolatePools: `${opts.pool}-ISO` } : {}),
+          // Also without `isolateScript`: an earlier start with it may have left pools.
+          isolatePools: `${opts.pool}-ISO`,
         }).catch((e) => {
           if (!(opts.bucket && "idb" in opts.bucket)) throw e;
           // No OPFS synchronous access here (outside a worker, say): in memory, restored from

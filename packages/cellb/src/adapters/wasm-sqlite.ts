@@ -694,10 +694,12 @@ export async function sahpoolOpener(
                     for (const facet of layout.numberedFacets(owner)) pools.delete(poolOf(facet));
                 }
                 const [unknown] = pools;
-                return (
-                  unknown &&
-                  `the OPFS pool "${unknown}" holds data of loaded code from an earlier version of CellB, and may be ${storage}/${id}'s: call the objects that run loaded code once, or remove the pool if its data is not needed`
-                );
+                if (!unknown) return undefined;
+                // A pool per loaded id is copied from and never removed: a call does not settle it.
+                const remedy = unknown.includes("-ISO-facet.")
+                  ? "call the objects that run loaded code once, or remove the pool if its data is not needed"
+                  : "call every object that runs loaded code once, which copies its data, then remove the pool";
+                return `the OPFS pool "${unknown}" holds data of loaded code from an earlier version of CellB, and may be ${storage}/${id}'s: ${remedy}`;
               },
             };
           })(),
