@@ -1,6 +1,14 @@
 export { nodeSqliteOpener } from "./adapters/node-sqlite.js";
 export { sqliteObjectStore } from "./bucket/sqlite-object-store.js";
 export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
+export {
+  type MovableObject,
+  type MovedObject,
+  type MovedObjects,
+  type MoveRecord,
+  ObjectMovedError,
+  type ObjectMoves,
+} from "./core/object-moves.js";
 export { type CelldPeerServer, celldPeers, startCelldPeerServer } from "./peer/celld-peer.js";
 export {
   type FleetNode,

@@ -54,6 +54,7 @@ import {
   ObjectClosedError,
   ObjectHost,
 } from "./object-host.js";
+import { type ObjectMoves, RuntimeMoves } from "./object-moves.js";
 import { type StoredStubOrigins, storedExports } from "./persistent-stub.js";
 import { installRequestBody } from "./request-body.js";
 import { chooseStorageFormat, type StorageFormat } from "./storage-format.js";
@@ -155,6 +156,11 @@ export interface CellRuntimeOptions {
        * service of workerd's own, dated 2026-01-01: legacy, as a Workflows engine's instances).
        */
       enhancedErrors?: boolean;
+      /**
+       * Its objects' `waitUntil()` work goes on from their storage when they start again (a
+       * Workflows engine's instances): a move does not wait for it.
+       */
+      resumes?: boolean;
       /**
        * Kept as `workerd serve` keeps a bundled service's actors (kv.js, queues.js): in workerd's
        * format whatever the runtime's, under `<state dir>/<dir>/<id>.sqlite`, ids derived from
@@ -382,6 +388,11 @@ export interface CellRuntime {
    * (CellOwnedElsewhereError when another node owns the cell).
    */
   openObject(binding: string, id: DurableObjectId): Promise<void>;
+  /**
+   * Moves chosen objects to and from another running runtime (core/object-moves.ts): for objects
+   * in workerd's layout, on a store of this runtime's own (a data directory).
+   */
+  readonly moves: ObjectMoves;
   /** Final backup of changed cells, then stops timers, closes every database and the storage. */
   close(): Promise<void>;
 }
@@ -537,6 +548,84 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       : {}),
     fire: (e) => fireAlarm(e),
   });
+  /** The `waitUntil()` work of each object under way, which a move of the object waits for. */
+  const work = new Map<string, Set<Promise<unknown>>>();
+  const objectWork = (cellKey: string, p: Promise<unknown>) => {
+    const own = work.get(cellKey) ?? new Set();
+    work.set(cellKey, own);
+    const t = p
+      .catch(() => {})
+      // One more turn: what it wrote last, outside any event, commits in it.
+      .then(() => new Promise((r) => setTimeout(r, 0)))
+      .finally(() => {
+        own.delete(t);
+        if (!own.size && work.get(cellKey) === own) work.delete(cellKey);
+      });
+    own.add(t);
+  };
+  /** The storage names of the namespaces whose objects' work goes on from storage (`resumes`). */
+  const resuming = new Set<string>();
+  /** The keys of the namespaces in workerd's layout, by storage name. */
+  const uniqueKeys = new Map<string, string>();
+  const moves = new RuntimeMoves({
+    openSql: opts.openSql,
+    refusal: () =>
+      opts.facets
+        ? "it runs facets of another runtime's objects"
+        : opts.storage
+          ? "its objects are kept in a storage that several nodes may share"
+          : opts.openSql.objectFiles
+            ? format === "workerd"
+              ? undefined
+              : "they are in celld's storage format, and only workerd's can move"
+            : "its store (memory, or a browser's) gives no files of single objects",
+    storageOf: (binding) => bindingClasses[binding],
+    uniqueKeyOf: (storage) => uniqueKeys.get(storage),
+    idle: (key) => !work.has(key) && (hosts.get(key)?.idle ?? true),
+    settled: async (key) => {
+      await Promise.all([hosts.get(key)?.settled(), ...(work.get(key) ?? [])]);
+    },
+    shutdown: (key) => hosts.get(key)?.shutdown(),
+    async close(key) {
+      const h = hosts.get(key);
+      // The clients of its WebSockets hear of it, and connect where the object goes.
+      if (h && !h.broken)
+        for (const ws of h.state.getWebSockets()) {
+          try {
+            ws.close(1012, "the object is being moved");
+          } catch {} // closed already
+        }
+      dropContainer(key);
+      retire(key);
+      await releasing.get(key);
+      await facetsGoing.get(key);
+    },
+    alarmName: (key) => alarms.nameOf(key) ?? wakeNames.get(key),
+    setAlarm: (cellKey, at, name) => {
+      const slash = cellKey.lastIndexOf("/");
+      alarms.set(
+        {
+          cellKey,
+          className: cellKey.slice(0, slash),
+          idHex: cellKey.slice(slash + 1),
+          ...(name === undefined ? {} : { name }),
+        },
+        at,
+      );
+    },
+    resume(cellKey, name) {
+      const slash = cellKey.lastIndexOf("/");
+      const storage = cellKey.slice(0, slash);
+      if (!resuming.has(storage)) return;
+      const id = new DurableObjectId(cellKey.slice(slash + 1), name);
+      // A failure leaves its stored alarm, which wakes it later.
+      void hostsByClass
+        .get(storage)?.(id)
+        .deliver((obj) => obj.alarm?.())
+        .catch(() => {});
+    },
+    now: () => clock.now(),
+  });
   // One alarm() at a time per object (as on Cloudflare): a re-armed alarm that comes due
   // while the previous handler still runs waits for it.
   const alarmRuns = new Map<string, Promise<void>>();
@@ -560,7 +649,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
    */
   async function fireAlarmNow(e: AlarmEntry): Promise<void> {
     const hostFor = hostsByClass.get(e.className);
-    if (!hostFor) return;
+    if (!hostFor || moves.blocks(e.cellKey)) return;
     // The name a wake hint carried (workerd's index), for ctx.id.name of an object woken by id.
     const host = hostFor(new DurableObjectId(e.idHex, e.name ?? wakeNames.get(e.cellKey)));
     try {
@@ -655,6 +744,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       env: ownEnv,
       workerdState,
       enhancedErrors: ownEnhanced,
+      resumes,
     },
   ] of Object.entries(opts.durableObjects ?? {})) {
     const nsEnhanced = ownEnhanced ?? enhancedErrors;
@@ -675,6 +765,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // Once close() has closed the cells, none opens again: its storage is closed or handed to
       // the next runtime. Until then (the grace period), work in flight still reaches objects.
       if (cellsClosed) throw new ObjectClosedError(cellKey, { notStarted: true });
+      moves.check(cellKey); // closed here while it moves, or since it moved
       let h = hosts.get(cellKey);
       if (!h || h.broken) {
         if (h) retire(cellKey, h);
@@ -689,7 +780,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           openSql: opts.openSql,
           durability,
           codec: codecFor(nsEnhanced),
-          waitUntil,
+          waitUntil: resumes ? waitUntil : (p) => (objectWork(cellKey, p), waitUntil(p)),
           backup,
           onAlarmChange: (at) => {
             // A store without workerd's layout: the bundled service's index kept here.
@@ -732,6 +823,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       return h;
     };
     hostsByClass.set(storage, hostFor);
+    if (resumes) resuming.add(storage);
     const nsKey =
       workerdState?.uniqueKey ??
       opts.namespaceKeys?.[storage] ??
@@ -750,7 +842,10 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         ...(workerdState ? { service: true } : {}),
       });
       // Its alarms in its own metadata.sqlite, kept by the alarm scheduler.
-      if (own) placed.add(storage);
+      if (own) {
+        placed.add(storage);
+        uniqueKeys.set(storage, nsKey);
+      }
     }
     const endpointOf = (id: DurableObjectId): (() => ObjectEndpoint) => {
       const remote = opts.route?.(`${storage}/${id.toString()}`, id);
@@ -1082,6 +1177,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       // The releases reach the store before it closes.
       for (const key of [...hosts.keys()]) retire(key);
       await Promise.all([...releasing.values()]);
+      moves.close();
       alarms.close(); // every database of the runtime is closed now
       await containersDestroyed;
       await storage.close?.();
@@ -1218,6 +1314,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       while (background.size) await Promise.all([...background]);
     },
     waitUntil,
+    moves,
   };
   return runtime;
 }

@@ -98,6 +98,14 @@ export const systemClock: Clock = {
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
+/** The files of a store's objects, all databases of the object closed (`OpenCellSql.objectFiles`). */
+export interface ObjectFiles {
+  /** Its files, by their name after the object's id; none when it stored nothing. */
+  read(storage: string, id: string): [name: string, bytes: Uint8Array][];
+  /** Replaces its files with `files`. */
+  write(storage: string, id: string, files: readonly [name: string, bytes: Uint8Array][]): void;
+}
+
 /** Opens (or creates) the SQLite database of a cell. */
 export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
   /**
@@ -197,6 +205,12 @@ export type OpenCellSql = ((cellKey: string) => SyncSqlDriver) & {
    * objects, and its name in messages. A store without it (memory) holds none.
    */
   storedData?(scriptName: string): StoredData;
+  /**
+   * The files of the objects of placed namespaces, for a move to another runtime
+   * (core/object-moves.ts). Used with every database of the object closed. A store without it
+   * (memory, or a layout of its own) moves no single object.
+   */
+  objectFiles?: ObjectFiles;
 };
 
 /**

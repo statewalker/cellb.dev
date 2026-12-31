@@ -224,6 +224,12 @@ WebSockets do not move with it: a socket stays with the node whose instance acce
 node's writes are no longer accepted once the cell has a newer epoch.
 _Avoid_: migration (reserved for data or schema changes), failover
 
+**Move**:
+Chosen objects leaving one running runtime for another that shares no storage with it, as files,
+in steps that can be repeated (`runtime.moves`). An object is active in one of the two at a time.
+_Avoid_: hand-over for the whole of it (that is one of its steps, after which only the target may
+open the objects), copy
+
 ### Durability
 
 **Commit**:

@@ -122,6 +122,16 @@ export class AlarmScheduler {
       });
   }
 
+  /** The name kept with an object's alarm, in its namespace's index. */
+  nameOf(cellKey: string): string | undefined {
+    const slash = cellKey.lastIndexOf("/");
+    const name = this.#nsIndex(cellKey.slice(0, slash))?.exec(
+      "SELECT actor_name FROM _cf_ALARM WHERE actor_id = ?",
+      [cellKey.slice(slash + 1)],
+    ).rows[0]?.[0];
+    return name == null ? undefined : String(name);
+  }
+
   set(entry: Omit<AlarmEntry, "at">, at: number | null): void {
     this.#clear(entry.cellKey);
     const ns = this.#nsIndex(entry.className);

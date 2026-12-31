@@ -541,6 +541,9 @@ export function nodeSqliteOpener(
             const remove = layout.facetDeleter(cellKey);
             return remove && (() => void remove());
           },
+          objectFiles: layout.inner.objectFiles(
+            (path) => new NodeSqliteDriver(join(layout.root, path), {}),
+          ),
         }
       : {}),
     has(cellKey: string) {
