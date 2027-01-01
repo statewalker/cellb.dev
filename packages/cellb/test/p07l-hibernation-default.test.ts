@@ -46,6 +46,11 @@ class Counter extends DurableObject {
   }
   /** Holds the event open until `release()` is called. */
   static held?: Promise<void>;
+  /** Answers at once, and goes on in `waitUntil()`. */
+  goOn() {
+    this.ctx.waitUntil(Counter.held as Promise<void>);
+    return ++this.memory;
+  }
   async hold() {
     this.memory++;
     await Counter.held;
@@ -190,6 +195,26 @@ const reset = () => {
 describe("P07l hibernation on by default", () => {
   it("the default idle timeout is 10 s, as workerd's", () => {
     expect(DEFAULT_HIBERNATE_AFTER_MS).toBe(10_000);
+  });
+
+  it("waitUntil() work keeps the object in memory, as on workerd; the timeout counts from its end", async () => {
+    reset();
+    let release = () => {};
+    Counter.held = new Promise((r) => {
+      release = r;
+    });
+    const { rt, clock, ns } = setup();
+    const c = ns("COUNTER").getByName("w");
+    expect(await c.goOn()).toBe(1);
+    await idleFor(clock, 10 * DEFAULT_HIBERNATE_AFTER_MS);
+    expect(await c.hit()).toMatchObject({ memory: 2, constructed: 1 });
+    await idleFor(clock, 10 * DEFAULT_HIBERNATE_AFTER_MS);
+    release();
+    await idleFor(clock, DEFAULT_HIBERNATE_AFTER_MS / 2);
+    expect(await c.hit()).toMatchObject({ memory: 3, constructed: 1 });
+    await idleFor(clock, 2 * DEFAULT_HIBERNATE_AFTER_MS);
+    expect(await c.hit()).toMatchObject({ memory: 1, constructed: 2 });
+    await rt.close();
   });
 
   it("an idle object is evicted after the default timeout: memory goes, KV and SQL stay", async () => {

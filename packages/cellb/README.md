@@ -648,8 +648,9 @@ docs/               topic pages
   (default `DEFAULT_HIBERNATE_AFTER_MS`, 10 s, workerd's timeout; swept every max(1 s, half of it))
   loses its instance and its in-memory state. Storage, alarms and hibernatable WebSockets stay, and
   the next event, alarm or socket message constructs the class again (its
-  `blockConcurrencyWhile` holds the event back). An event in flight, a response body still
-  streaming or a standard (`accept()`ed) WebSocket keeps the object in memory. Set
+  `blockConcurrencyWhile` holds the event back). An event or `ctx.waitUntil()` work in
+  flight, a response body still streaming or a standard (`accept()`ed) WebSocket keeps the object in
+  memory. Set
   `hibernateAfterMs: false` on `createCellRuntime` or `loadProject` to keep objects until `close()`
   (before 0.25 that was the default). Tested on Node and in Chromium
   (`test/p07l-hibernation-default.test.ts`, `e2e-browser/hibernation.spec.ts`).

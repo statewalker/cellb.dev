@@ -567,6 +567,23 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       });
     own.add(t);
   };
+  /**
+   * How many `waitUntil()` promises of each object are not settled: it stays in memory until they
+   * are, as on workerd. Dropped before, a Workflow's engine would run a step again that still runs.
+   */
+  const waitedFor = new Map<string, number>();
+  const keepInMemory = (cellKey: string, p: Promise<unknown>) => {
+    waitedFor.set(cellKey, (waitedFor.get(cellKey) ?? 0) + 1);
+    const settled = () => {
+      const left = (waitedFor.get(cellKey) ?? 1) - 1;
+      if (left) waitedFor.set(cellKey, left);
+      else waitedFor.delete(cellKey);
+      // idle from now on
+      const h = hosts.get(cellKey);
+      if (h) h.lastActive = clock.now();
+    };
+    p.then(settled, settled);
+  };
   /** The storage names of the namespaces whose objects' work goes on from storage (`resumes`). */
   const resuming = new Set<string>();
   /** The keys of the namespaces in workerd's layout, by storage name. */
@@ -786,7 +803,11 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           openSql: opts.openSql,
           durability,
           codec: codecFor(nsEnhanced),
-          waitUntil: resumes ? waitUntil : (p) => (objectWork(cellKey, p), waitUntil(p)),
+          waitUntil: (p) => {
+            keepInMemory(cellKey, p);
+            if (!resumes) objectWork(cellKey, p);
+            waitUntil(p);
+          },
           backup,
           onAlarmChange: (at) => {
             // A store without workerd's layout: the bundled service's index kept here.
@@ -1127,7 +1148,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
       const closeMs = opts.closeDatabaseAfterMs;
       for (const h of hosts.values()) {
         const idle = now - h.lastActive;
-        if (idle >= idleMs && h.hibernate()) n++;
+        if (idle >= idleMs && !waitedFor.has(h.cellKey) && h.hibernate()) n++;
         if (closeMs !== undefined && idle >= closeMs) h.closeDatabase();
       }
       return n;
