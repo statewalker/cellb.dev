@@ -67,7 +67,7 @@ import { BUNDLE_IMPORT, registeredBuiltinModules, workerdDynamicImport } from ".
 import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
-import { type ModuleRule, moduleRulesPlugin, RULE_FILE } from "./module-rules.js";
+import { type ModuleRule, moduleRulesPlugin, type RuleFiles } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import { warnThroughInspector } from "./node-runtime-warnings.js";
 import { unbundledWorkerCode } from "./node-unbundled.js";
@@ -620,8 +620,20 @@ export async function bundleWorker(
   }
   const outDir = mkdtempSync(join(tmpdir(), "cells-worker-"));
   const out = join(outDir, "worker.mjs");
-  (globalThis as Record<string, unknown>)[RULE_FILE] ??= (path: string) =>
-    new Uint8Array(readFileSync(path));
+  // The WebAssembly and data files its modules take their bytes from, when they are evaluated.
+  const ruleFiles: RuleFiles = {
+    files: new Map(),
+    take: `globalThis.__cellsRuleFiles[${JSON.stringify(outboundKey)}]`,
+  };
+  {
+    const g = globalThis as Record<string, unknown>;
+    g.__cellsRuleFiles ??= {};
+    (g.__cellsRuleFiles as Record<string, unknown>)[outboundKey] = (name: string) => {
+      const bytes = new Uint8Array(ruleFiles.files.get(name) as Uint8Array);
+      ruleFiles.files.delete(name);
+      return bytes;
+    };
+  }
   const cfWorkers = ownModule(import.meta.dirname, "cloudflare-workers");
   // This bundle's `cloudflare:workers`: the runtime's classes plus its own `env` and `exports`.
   // A file of its own beside the bundle, kept out of it so it adds no names to the Worker's scope.
@@ -927,14 +939,15 @@ export async function bundleWorker(
           }));
         },
       },
-      moduleRulesPlugin(opts.rules, true),
+      moduleRulesPlugin(opts.rules, ruleFiles),
     ],
   };
   // A project's bundle, as one file.
   const flags = memory ? undefined : opts.compatibilityFlags;
   const prepared = flags && opts.prepared;
   const keys = [outboundKey, scopeKey, processKey].filter(Boolean);
-  const key = prepared ? preparedProjectKey((entry as { path: string }).path, opts) : "";
+  const main = (entry as { path: string }).path;
+  const key = prepared ? preparedProjectKey(main, opts) : "";
   const taken = prepared && takePrepared(prepared.folder, key, keys, out);
   if (!taken) {
     if (prepared && !prepared.make && holdsPrepared(prepared.folder))
@@ -954,13 +967,22 @@ export async function bundleWorker(
     }
     if (prepared && metafile) {
       try {
-        keepPrepared(prepared.folder, key, keys, out, { routed, metafile, started });
+        keepPrepared(prepared.folder, key, keys, out, {
+          routed,
+          metafile,
+          started,
+          main,
+          held: [...ruleFiles.files.keys()],
+        });
       } catch (err) {
         if (prepared.make) throw err;
         writeStderr(`cellb: the prepared bundle is not kept in ${prepared.folder}: ${err}`);
       }
     }
-  } else if (taken.routed && flags) registerBundleImports(out, outboundKey, flags);
+  } else {
+    ruleFiles.files = taken.held;
+    if (taken.routed && flags) registerBundleImports(out, outboundKey, flags);
+  }
   if (prepared?.make) {
     rmSync(outDir, { recursive: true, force: true });
     return {} as WorkerModule;

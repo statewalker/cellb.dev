@@ -6,6 +6,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -161,6 +163,46 @@ describe("a prepared project", () => {
     expect((await answer(dir, prepared)).version).toBe("one");
   });
 
+  it("is made again when a package is upgraded", async () => {
+    const { dir, write, prepared } = project();
+    for (const v of ["1", "2"]) {
+      mkdirSync(join(dir, `store/foo${v}`), { recursive: true });
+      write(`store/foo${v}/index.js`, `export const version = "foo ${v}";`);
+    }
+    mkdirSync(join(dir, "node_modules"));
+    write("version.js", 'export { version } from "foo";');
+    const upgrade = (v: string) => {
+      rmSync(join(dir, "node_modules/foo"), { force: true });
+      symlinkSync(join(dir, `store/foo${v}`), join(dir, "node_modules/foo"));
+      write("pnpm-lock.yaml", `foo: ${v}`);
+    };
+    upgrade("1");
+    await prepareProject(dir, { prepared });
+    expect((await answer(dir, prepared)).version).toBe("foo 1");
+    upgrade("2"); // the first one's files stay in the store
+    expect((await answer(dir, prepared)).version).toBe("foo 2");
+  });
+
+  it("holds the files of a module evaluated later, whatever becomes of them", async () => {
+    const { dir, write, prepared } = project({ durable_objects: undefined, migrations: undefined });
+    write(
+      "index.js",
+      `export default { fetch: async () => new Response((await import("./later.js")).sum) };`,
+    );
+    write(
+      "later.js",
+      `import add from "./add.wasm";
+export const sum = String(new WebAssembly.Instance(add).exports.add(2, 40));`,
+    );
+    for (const kept of [undefined, prepared, prepared]) {
+      write("add.wasm", ADD_WASM);
+      const p = await loadProject(dir, { prepared: kept });
+      opened.push(p);
+      rmSync(join(dir, "add.wasm"));
+      expect(await (await p.fetch(new Request("http://localhost/"))).text()).toBe("42");
+    }
+  });
+
   it("loads from a folder that is damaged, or cannot be written", async () => {
     const { dir, prepared } = project();
     await prepareProject(dir, { prepared });
@@ -185,13 +227,14 @@ describe("a prepared project", () => {
     const started = 1_000_000;
     mkdirSync(folder);
     utimesSync(module, started / 1000, started / 1000 + 1);
-    keepPrepared(folder, "k", [key], out, { routed: false, metafile, started });
+    const made = { metafile, started, main: module, held: [] };
+    keepPrepared(folder, "k", [key], out, { ...made, routed: false });
     expect(readdirSync(folder)).toEqual([]);
 
     utimesSync(module, started / 1000, started / 1000 - 1);
-    keepPrepared(folder, "k", [key], out, { routed: true, metafile, started });
+    keepPrepared(folder, "k", [key], out, { ...made, routed: true });
     const other = loadKey("o");
-    expect(takePrepared(folder, "k", [other], out)).toEqual({ routed: true });
+    expect(takePrepared(folder, "k", [other], out)).toMatchObject({ routed: true });
     expect(readFileSync(out, "utf8")).toBe(`globalThis.x["${other}"]`);
     expect(takePrepared(folder, "another", [other], out)).toBeUndefined();
   });

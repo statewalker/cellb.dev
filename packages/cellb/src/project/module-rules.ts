@@ -3,9 +3,9 @@
  * `CompiledWasm` (default export a `WebAssembly.Module`), `Data` (an `ArrayBuffer`) and `Text` (a
  * string), matched on the import specifier by `globs`, as wrangler bundles. `cellb build` inlines
  * the bytes as base64 (about 1.33 times their size), so a bundle stays one self-contained module
- * (a browser loads it by URL). On Node, a project's bundle runs where its files are and reads them
- * when it is evaluated (RULE_FILE): a large WebAssembly module would pass through esbuild and be
- * parsed as text at every start (statewalker/cellb.dev#720).
+ * (a browser loads it by URL). On Node, the host holds the bytes beside a project's bundle, which
+ * asks for them when the module is evaluated (RuleFiles): a large WebAssembly module would pass
+ * through esbuild and be parsed as text at every start (statewalker/cellb.dev#720).
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -27,8 +27,13 @@ export const DEFAULT_MODULE_RULES: ModuleRule[] = [
   { type: "CompiledWasm", globs: ["**/*.wasm", "**/*.wasm?module"] },
 ];
 
-/** The global by which a bundle on Node reads a matched file: `(path) => its bytes`. */
-export const RULE_FILE = "__cellsRuleFile";
+/** The matched files a bundle does not hold itself, as they were when it was made: their bytes by
+ * `<rule type>:<path>`, each taken once, by its module. */
+export interface RuleFiles {
+  files: Map<string, Uint8Array>;
+  /** The JavaScript expression of `(name) => its bytes` in the bundle. */
+  take: string;
+}
 
 /** The rule types the bundles apply; ESModule and CommonJS are esbuild's own business. */
 const TYPES = new Set(["CompiledWasm", "Data", "Text"]);
@@ -98,10 +103,10 @@ export const bytes = (s) => {
 
 /**
  * The module a matched file becomes. It also registers the file as workerd's `/bundle/<name>`,
- * named as wrangler uploads it: `<sha1 of its bytes>-<file name>`. `read`: its bytes are read from
- * `path` when the bundle is evaluated (RULE_FILE), not written into it.
+ * named as wrangler uploads it: `<sha1 of its bytes>-<file name>`. With `held`, its bytes go
+ * there, not into the bundle.
  */
-function ruleModule(type: string, file: Buffer, path: string, read: boolean): string {
+function ruleModule(type: string, file: Buffer, path: string, held?: RuleFiles): string {
   const name = JSON.stringify(`${createHash("sha1").update(file).digest("hex")}-${basename(path)}`);
   // A BOM stays part of the text, as wrangler uploads the file's bytes.
   if (type === "Text")
@@ -111,8 +116,9 @@ function ruleModule(type: string, file: Buffer, path: string, read: boolean): st
       `bundleFile(${name}, () => new TextEncoder().encode(text));`,
       "export default text;",
     ].join("\n");
-  const data = read
-    ? `globalThis.${RULE_FILE}(${JSON.stringify(path)})`
+  held?.files.set(`${type}:${path}`, file);
+  const data = held
+    ? `${held.take}(${JSON.stringify(`${type}:${path}`)})`
     : `bytes(${JSON.stringify(file.toString("base64"))})`;
   return [
     'import { bundleFile, bytes } from "cellb-rule:decode";',
@@ -127,9 +133,9 @@ function ruleModule(type: string, file: Buffer, path: string, read: boolean): st
   ].join("\n");
 }
 
-/** The esbuild plugin applying `rules` (with the defaults) to a bundle's imports. `read`: the
- * bundle reads the matched files where they are (RULE_FILE), for a bundle that runs on this host. */
-export function moduleRulesPlugin(userRules?: ModuleRule[], read = false): Plugin {
+/** The esbuild plugin applying `rules` (with the defaults) to a bundle's imports. `held`: where
+ * the bytes of WebAssembly and data files go, for a bundle that runs on this host. */
+export function moduleRulesPlugin(userRules?: ModuleRule[], held?: RuleFiles): Plugin {
   return {
     name: "cellb-module-rules",
     setup(b) {
@@ -164,7 +170,7 @@ export function moduleRulesPlugin(userRules?: ModuleRule[], read = false): Plugi
       }));
       for (const type of TYPES)
         b.onLoad({ filter: /.*/, namespace: `cellb-rule-${type}` }, (a) => ({
-          contents: ruleModule(type, readFileSync(a.path), a.path, read),
+          contents: ruleModule(type, readFileSync(a.path), a.path, held),
           loader: "js",
         }));
     },
