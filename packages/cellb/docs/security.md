@@ -93,6 +93,15 @@ Some loaders set one for you:
   seen before, and is addressed to this node
   ([celld compatibility](celld-compatibility.md#a-mixed-fleet-cellb-as-a-celld-peer-node)).
 
+## Cloudflare Access in front of a host
+
+With `access: { team, aud }` ([Workers](services/workers.md#cloudflare-access-who-the-visitor-is)) a
+host answers only requests that Access let through: it checks the JWT Access adds to each of them. The
+`Cf-Access-Jwt-Assertion` header proves nothing by itself: without the option CellB passes it to the
+Worker unchecked, as anybody may have sent it. The check covers the public ingress (`runtime.fetch`), not
+the links between a cluster's nodes, which have keys of their own. A JWT holds until it expires:
+somebody removed from the team gets in until then.
+
 ## App images in containers
 
 `ctx.container` can start from an app image (`cellb.containers.<class>.image`, a commit id),

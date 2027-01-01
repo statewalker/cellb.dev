@@ -9,11 +9,13 @@
  *
  * Platform-neutral: it reads through a `ProjectReader` (Node's fs, `fetch` of a URL, a FilesApi).
  */
+
 import type { FilesApi } from "@statewalker/webrun-files";
 import type { AssetFile, AssetFiles } from "../bindings/assets.js";
 import type { BrowserRunOptions } from "../bindings/browser-run.js";
 import type { WorkersAiOptions } from "../bindings/workers-ai.js";
 import type { ContainerEngine } from "../container.js";
+import type { AccessOptions } from "../core/access.js";
 import type { NetworkOptions } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { parseJsonc } from "./jsonc.js";
@@ -143,6 +145,13 @@ export interface LoadProjectOptions<Bucket = unknown> {
    * cannot open it. Bindings and CellB's own traffic are not filtered.
    */
   network?: NetworkOptions;
+  /**
+   * Cloudflare Access, which fills the Worker's `ctx.access`: `{ team, aud }` for a host real
+   * Access stands in front of (each request needs Access's JWT, checked here, else 403), or
+   * `"dev"` for the identity the project's `access.dev` invents, as `wrangler dev`. A host's
+   * option only. Default: none, and `ctx.access` is undefined.
+   */
+  access?: AccessOptions;
   /**
    * The host's own log: what `workerd serve` prints about the config (the assets service's
    * warnings about `_redirects` and `_headers`), and CellB's (data kept in celld's deprecated

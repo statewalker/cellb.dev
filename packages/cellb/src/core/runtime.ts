@@ -29,6 +29,7 @@ import {
 } from "../ws/server.js";
 import { withUpgrade } from "../ws/upgrade.js";
 import { type RedirectPolicy, receivedRequest, sentResponse } from "../ws/workers-fetch.js";
+import { accessOf } from "./access.js";
 import { type AlarmEntry, AlarmScheduler } from "./alarms.js";
 import { type AsyncRoot, asyncRoot } from "./async-context.js";
 import { warnIfAsyncHooks } from "./async-mode.js";
@@ -1228,6 +1229,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
         endEvent(io);
         leave?.(LEFT);
       });
+      const access = accessOf(req); // before `req` becomes the Worker's own
       // Its signal aborts when the runtime closes: a long poll or an SSE stream ends then; and,
       // with workerd's `enable_request_signal`, when the request's own signal does (a front-end's,
       // when the client goes away). Without `request_signal_passthrough`, subrequests made with
@@ -1247,6 +1249,7 @@ export function createCellRuntime(opts: CellRuntimeOptions): CellRuntime {
           passThrough = true;
         },
         exports: exportsObj,
+        access,
       }) as ExecutionContext;
       // workerd serve's ingress: an inbound request has a `cf` object describing its peer
       // (listen/mod.rs's peer_cf_blob), the client's socket address and nothing of the edge's.

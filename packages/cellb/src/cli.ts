@@ -21,6 +21,7 @@ const USAGE = `Usage:
               [--node NAME] [--lease-ttl MS] [--data DIR] [--durability fleet|bucket]
               [--containers MODULE] [--format workerd|celld] [--cluster-key KEY]
               [--migrate-from WORKER_URL] [--allow-private-network]
+              [--access-team TEAM --access-aud AUD[,AUD]]
 
     Runs the project as a node of a workerd cluster (\`workerd serve --cluster-addr\`):
     workerd's bucket layout, and workerd's cluster port at --internal-listen, keyed by
@@ -44,6 +45,9 @@ const USAGE = `Usage:
     WebSocket to a loopback or private address (127.0.0.1, 10.0.0.5, localhost) fail.
     --allow-private-network lets it reach them, as workerd's network = (allow = ["public",
     "private"]). The bucket, the peers and the bindings are not filtered.
+    --access-team and --access-aud (CELLB_ACCESS_TEAM, CELLB_ACCESS_AUD): Cloudflare Access stands
+    in front of the node. A request without the team's JWT for that application is refused (403),
+    and the Worker reads who the visitor is from ctx.access.
 
   cellb migrate backfill --node URL --binding BINDING --class CLASS --script SCRIPT
                          [--state FILE] [--concurrency N]

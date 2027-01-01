@@ -310,6 +310,53 @@ CIDRs such as `10.1.0.0/16`); `cellb serve --allow-private-network` sets
 `PRIVATE_NETWORK`. On Node a name is checked after DNS; in a tab, only IP literals and `localhost`
 ([Gaps](../gaps.md#other-gaps)).
 
+## Cloudflare Access: who the visitor is
+
+On Cloudflare, [Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
+signs visitors in before the Worker runs, and the Worker reads who they are from `ctx.access`:
+
+```js
+export default {
+  async fetch(request, env, ctx) {
+    const visitor = await ctx.access?.getIdentity(); // { email, name, groups, … }
+    return new Response(`Hello, ${visitor?.email ?? "whoever you are"}`);
+  },
+};
+```
+
+`ctx.access` is undefined unless the host says what fills it. As with `network`, that is the host's
+option and never the project's configuration. There are two:
+
+```ts
+// Real Access stands in front of this host (a Cloudflare Tunnel, or a proxied DNS record).
+await loadProject("./app", { access: { team: "acme", aud: "<the application's AUD tag>" } });
+// Local development: every visitor is the one `access.dev` in wrangler.json invents.
+await loadProject("./app", { access: "dev" });
+```
+
+- **With a team**, every request needs the JWT Access adds to it (`Cf-Access-Jwt-Assertion`), static
+  assets and WebSocket upgrades included. CellB checks its signature against the team's keys
+  (`https://acme.cloudflareaccess.com/cdn-cgi/access/certs`), its team, its application and its dates,
+  and answers `403` to any other request: somebody who finds the host's own address cannot go around
+  Access. `getIdentity()` asks Access (`/cdn-cgi/access/get-identity`) at each call, and gives
+  `undefined` when Access does not answer with an identity (a service token may have none).
+  `aud` may be a list, for several applications in front of one host. `required: false` lets
+  requests without a JWT in, with no `ctx.access`, for hosts whose Access application has a Bypass
+  policy on some paths; a JWT that does not hold is refused all the same. When the team's keys cannot
+  be read, the answer is `503`; a key read before goes on being used. On the command line:
+  `cellb serve --access-team acme --access-aud <AUD>` (`CELLB_ACCESS_TEAM`, `CELLB_ACCESS_AUD`).
+- **With `"dev"`**, `ctx.access` is what `wrangler dev` makes of `access.dev` (`aud`, `identity`).
+  Without this option the block does nothing but give a warning, so a configuration written for
+  development never signs anybody in on a server.
+- As on Cloudflare, only the Worker the visitor's request reaches has it: Durable Objects, service
+  bindings, `ctx.exports` and loaded Workers do not. Pass them what they need.
+- Unlike on Cloudflare, a Worker with static assets has it too. There, the assets' router does not
+  pass it on, and a Worker checks the header itself.
+
+`workerd serve` has no setting for Access (its `wrangler.json` refuses `access`), so there is no
+recording of it to compare with: CellB follows Cloudflare's documentation and what `wrangler dev` gives.
+It has not been run behind a real Access account.
+
 ## Node and browsers give a Worker different globals
 
 - **In Node the project's Worker shares the host's realm and process.** `process.env` is the
@@ -331,7 +378,8 @@ CIDRs such as `10.1.0.0/16`); `cellb serve --allow-private-network` sets
 ## How it is checked
 
 celld's `hello`, `webapi`, `router` and `body` examples, and CellB's `worker-details`,
-`runtime-api` and `node-compat` projects, on Node and in Chromium.
+`runtime-api` and `node-compat` projects, on Node and in Chromium. `ctx.access` is checked on Node
+against a stand-in for an Access team (`test/p102-cloudflare-access.test.ts`).
 
 ## What breaks
 

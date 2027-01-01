@@ -19,6 +19,7 @@ export {
 } from "./bucket/object-store.js";
 export { type S3Options, s3ObjectStore } from "./bucket/s3-object-store.js";
 export { type WorkerdBucketOptions, workerdBucket } from "./bucket/workerd-cells.js";
+export type { AccessIdentity, AccessOptions, AccessTeam } from "./core/access.js";
 export type {
   CellSeed,
   CellSeedState,
