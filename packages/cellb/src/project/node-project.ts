@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -12,7 +13,13 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { Worker as NodeWorker, type ResourceLimits } from "node:worker_threads";
-import { type BuildOptions, build, type PluginBuild } from "esbuild";
+import {
+  type BuildOptions,
+  build,
+  version as esbuildVersion,
+  type Metafile,
+  type PluginBuild,
+} from "esbuild";
 import { applyD1Migrations } from "../bindings/d1-migrations.js";
 import { loadedWorkerEvents } from "../bindings/loaded-worker-events.js";
 import {
@@ -60,7 +67,7 @@ import { BUNDLE_IMPORT, registeredBuiltinModules, workerdDynamicImport } from ".
 import { importMetaShaper } from "./import-meta.js";
 import { bundleIsolateEntry, prebuiltIsolateEntry } from "./isolate-entry.js";
 import { parseJsonc } from "./jsonc.js";
-import { type ModuleRule, moduleRulesPlugin } from "./module-rules.js";
+import { type ModuleRule, moduleRulesPlugin, RULE_FILE } from "./module-rules.js";
 import { nodeWorkerFetch, nodeWorkerNetwork } from "./node-network.js";
 import { warnThroughInspector } from "./node-runtime-warnings.js";
 import { unbundledWorkerCode } from "./node-unbundled.js";
@@ -72,6 +79,7 @@ import {
   preparedCacheDir,
   preparedCacheKey,
 } from "./prepared-cache.js";
+import { holdsPrepared, keepPrepared, loadKey, takePrepared } from "./prepared-project.js";
 import {
   globalsFlagsModuleSource,
   type WorkerGlobalsFlags,
@@ -510,6 +518,12 @@ export async function bundleWorker(
     compatibilityFlags?: ReadonlySet<string>;
     /** The bundle's `Cloudflare` (cloudflareGlobalOf). */
     cloudflare?: object;
+    /**
+     * A project's `main`: the folder its bundle is kept in (prepared-project.ts). `make`: the
+     * bundle is made and kept there, unless it is there already, and not evaluated (the result is
+     * empty).
+     */
+    prepared?: { folder: string; make?: boolean };
   } = {},
 ): Promise<WorkerModule> {
   // The Worker's listener exceptions: the bundle's global scope (registered below).
@@ -517,7 +531,7 @@ export async function bundleWorker(
   // A process of the bundle's own: the real one, but for its version (workerd's for the code's
   // flags), `nextTick`, which is workerd's (its exceptions the Worker's,
   // statewalker/cellb.dev#594), and, given one, its `env`.
-  const processKey = opts.nodeCompat ? `p${Math.random().toString(36).slice(2)}` : "";
+  const processKey = opts.nodeCompat ? loadKey("p") : "";
   if (processKey) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsProcesses ??= {};
@@ -533,7 +547,7 @@ export async function bundleWorker(
   const nodeGlobals = !!opts.nodeCompat && !opts.hideNodeGlobals;
   // `env` and `exports` of `cloudflare:workers` belong to one Worker: the bundle reads them
   // from its own scope (empty objects for code that has none).
-  const scopeKey = opts.scope ? `s${Math.random().toString(36).slice(2)}` : "";
+  const scopeKey = opts.scope ? loadKey("s") : "";
   if (opts.scope) {
     const g = globalThis as Record<string, unknown>;
     g.__cellsWorkerScopes ??= {};
@@ -541,7 +555,7 @@ export async function bundleWorker(
   }
   // The bundle's own `fetch` (loaded code's globalOutbound, else the internet service: public
   // addresses only unless the host opens more) and its WebSocket clients' internet service…
-  const outboundKey = `o${Math.random().toString(36).slice(2)}`;
+  const outboundKey = loadKey("o");
   {
     const g = globalThis as Record<string, unknown>;
     g.__cellsOutbound ??= {};
@@ -606,12 +620,14 @@ export async function bundleWorker(
   }
   const outDir = mkdtempSync(join(tmpdir(), "cells-worker-"));
   const out = join(outDir, "worker.mjs");
+  (globalThis as Record<string, unknown>)[RULE_FILE] ??= (path: string) =>
+    new Uint8Array(readFileSync(path));
   const cfWorkers = ownModule(import.meta.dirname, "cloudflare-workers");
   // This bundle's `cloudflare:workers`: the runtime's classes plus its own `env` and `exports`.
-  // A file of its own, kept out of the bundle so it adds no names to the Worker's scope.
-  const workersModule = join(outDir, "cloudflare-workers.mjs");
+  // A file of its own beside the bundle, kept out of it so it adds no names to the Worker's scope.
+  const workersModule = "./cloudflare-workers.mjs";
   writeFileSync(
-    workersModule,
+    join(outDir, workersModule),
     [
       `export * from ${JSON.stringify(cfWorkers)};`,
       `const scope = globalThis.__cellsWorkerScopes?.[${JSON.stringify(scopeKey)}];`,
@@ -911,18 +927,43 @@ export async function bundleWorker(
           }));
         },
       },
-      moduleRulesPlugin(opts.rules),
+      moduleRulesPlugin(opts.rules, true),
     ],
   };
-  await build(options);
-  // A project's bundle: an `import()` esbuild left to run time gets what workerd serve's one
-  // module gets (statewalker/cellb.dev#557).
-  if (!memory && opts.compatibilityFlags) {
-    await routeBundleImports(options, out, outboundKey, opts.compatibilityFlags);
-    // Its node:module's require() finds the bundle itself (statewalker/cellb.dev#558).
-    const text = readFileSync(out, "utf8");
-    if (text.includes("__cellsBundleModules"))
-      writeFileSync(out, ownBundleModule(text, basename(out), outboundKey));
+  // A project's bundle, as one file.
+  const flags = memory ? undefined : opts.compatibilityFlags;
+  const prepared = flags && opts.prepared;
+  const keys = [outboundKey, scopeKey, processKey].filter(Boolean);
+  const key = prepared ? preparedProjectKey((entry as { path: string }).path, opts) : "";
+  const taken = prepared && takePrepared(prepared.folder, key, keys, out);
+  if (!taken) {
+    if (prepared && !prepared.make && holdsPrepared(prepared.folder))
+      writeStderr(`cellb: ${prepared.folder} holds another version of the project: bundling it`);
+    const started = Date.now();
+    let { metafile } = await build({ ...options, metafile: !!prepared });
+    let routed = false;
+    if (flags) {
+      // An `import()` esbuild left to run time gets what workerd serve's one module gets
+      // (statewalker/cellb.dev#557).
+      const again = await routeBundleImports(options, out, outboundKey, flags, !!prepared);
+      if (again) ({ routed, metafile } = again);
+      // Its node:module's require() finds the bundle itself (statewalker/cellb.dev#558).
+      const text = readFileSync(out, "utf8");
+      if (text.includes("__cellsBundleModules"))
+        writeFileSync(out, ownBundleModule(text, basename(out), outboundKey));
+    }
+    if (prepared && metafile) {
+      try {
+        keepPrepared(prepared.folder, key, keys, out, { routed, metafile, started });
+      } catch (err) {
+        if (prepared.make) throw err;
+        writeStderr(`cellb: the prepared bundle is not kept in ${prepared.folder}: ${err}`);
+      }
+    }
+  } else if (taken.routed && flags) registerBundleImports(out, outboundKey, flags);
+  if (prepared?.make) {
+    rmSync(outDir, { recursive: true, force: true });
+    return {} as WorkerModule;
   }
   // Its top level runs in no request (as workerd's, at startup), even when the code is loaded
   // during one (a Worker Loader's): what it binds there runs in any (core/io-context.ts).
@@ -947,12 +988,13 @@ async function routeBundleImports(
   out: string,
   key: string,
   flags: ReadonlySet<string>,
-): Promise<void> {
+  metafile: boolean,
+): Promise<{ routed: boolean; metafile?: Metafile } | undefined> {
   if (routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT) === undefined) return;
-  const g = globalThis as Record<string, unknown>;
   const target = `(globalThis.__cellsBundleBuiltins ??= {})[${JSON.stringify(key)}]`;
-  await build({
+  const made = await build({
     ...options,
+    metafile,
     inject: [...(options.inject ?? []), BUNDLE_BUILTINS],
     plugins: [
       bundleBuiltinsPlugin(registeredBuiltinModules(flags), target),
@@ -960,7 +1002,21 @@ async function routeBundleImports(
     ],
   });
   const routed = routeComputedImports(readFileSync(out, "utf8"), BUNDLE_IMPORT);
-  if (routed === undefined) return;
+  if (routed === undefined) return { routed: false, metafile: made.metafile };
+  registerBundleImports(out, key, flags);
+  writeFileSync(
+    out,
+    prefixModule(
+      routed,
+      `const ${BUNDLE_IMPORT} = globalThis.__cellsBundleImports[${JSON.stringify(key)}]((u) => import(u));\n`,
+    ),
+  );
+  return { routed: true, metafile: made.metafile };
+}
+
+/** How the routed `import()` calls of the bundle at `out` are answered (routeBundleImports). */
+function registerBundleImports(out: string, key: string, flags: ReadonlySet<string>): void {
+  const g = globalThis as Record<string, unknown>;
   g.__cellsBundleImports ??= {};
   (g.__cellsBundleImports as Record<string, unknown>)[key] = (
     load: (url: string) => Promise<unknown>,
@@ -978,13 +1034,31 @@ async function routeBundleImports(
     // `import(specifier, options)`: workerd's resolution reads the specifier alone.
     return (specifier: unknown) => resolve(specifier);
   };
-  writeFileSync(
-    out,
-    prefixModule(
-      routed,
-      `const ${BUNDLE_IMPORT} = globalThis.__cellsBundleImports[${JSON.stringify(key)}]((u) => import(u));\n`,
-    ),
-  );
+}
+
+/**
+ * All that decides the text of the bundle of the project's `main` at `path`, but its files: the
+ * options (each unless it is known to stay out of the text, in the realm's registries), this
+ * CellB and its esbuild.
+ */
+function preparedProjectKey(path: string, opts: NonNullable<Parameters<typeof bundleWorker>[3]>) {
+  const {
+    scope,
+    dispatch: _dispatch,
+    cloudflare: _cloudflare,
+    network: _network,
+    navigator: _navigator,
+    processEnv: _processEnv,
+    processVersion: _processVersion,
+    prepared: _prepared,
+    compatibilityFlags,
+    ...text
+  } = opts;
+  return JSON.stringify([
+    [BUILD_ID, import.meta.dirname, esbuildVersion, path],
+    [!!scope, [...(compatibilityFlags ?? [])].sort()],
+    Object.entries(text).sort(([a], [b]) => (a < b ? -1 : 1)),
+  ]);
 }
 
 /**
@@ -1086,14 +1160,14 @@ export async function loadNodeProject(
        * classes, run in their isolate) keep theirs there too. None: temporary files.
        */
       dataDir?: string;
+      /** The folder the project's bundle is kept in between loads (prepared-project.ts). */
+      prepared?: string;
     },
 ): Promise<ProjectRuntime & { config: WranglerConfig }> {
-  const { processEnv: processEnvMode, dataDir, ...host } = hostOptions;
+  const { processEnv: processEnvMode, dataDir, prepared, ...host } = hostOptions;
   const config = readWranglerConfig(dir);
   checkRunnableConfig(config);
   const nodeCompat = hasNodeCompat(config);
-  const nodeAls = hasNodeAls(config);
-  const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
   // workerd's warnings about the Worker's code (a listener returning a value) go to the
   // process's inspector, as workerd's go to its own (statewalker/cellb.dev#601).
   warnThroughInspector();
@@ -1125,22 +1199,12 @@ export async function loadNodeProject(
   setRealmCloudflare(cloudflare);
   const module = config.main
     ? await bundleWorker(projectEntry(dir, config), undefined, undefined, {
-        compatibilityFlags,
+        ...projectBundleOptions(config),
         cloudflare,
-        nodeCompat,
-        nodeAls,
-        bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(config),
-        standardBinaryType,
-        pedanticWpt,
-        crossRequestPromises: handlesCrossRequestPromises(config),
-        closeReasonByteLimit: reasonByteLimit,
-        enhancedErrors: enhancedErrorSerialization(config),
         navigator: navigatorFlagsOf(config),
-        globalsFlags: workerGlobalsFlagsOf(config),
-        requestPolicy: redirectsOf(config),
         scope,
         dispatch,
-        rules: config.rules,
+        ...(prepared ? { prepared: { folder: prepared } } : {}),
         network: host.network,
         ...(ownEnv ? { processEnv: textVars } : {}),
         processVersion: processVersionOf(config),
@@ -1164,6 +1228,42 @@ export async function loadNodeProject(
   });
   scope.bind(project.runtime);
   return { ...project, config };
+}
+
+/** What the configuration says of its bundle's text: the same for a load and for prepareProject. */
+function projectBundleOptions(config: WranglerConfig) {
+  const { standardBinaryType, pedanticWpt, reasonByteLimit } = webSocketFlagsOf(config);
+  return {
+    compatibilityFlags: compatibilityFlagsOf(config),
+    nodeCompat: hasNodeCompat(config),
+    nodeAls: hasNodeAls(config),
+    bindAsyncLocalStorageSnapshot: bindsAsyncLocalStorageSnapshot(config),
+    standardBinaryType,
+    pedanticWpt,
+    crossRequestPromises: handlesCrossRequestPromises(config),
+    closeReasonByteLimit: reasonByteLimit,
+    enhancedErrors: enhancedErrorSerialization(config),
+    globalsFlags: workerGlobalsFlagsOf(config),
+    requestPolicy: redirectsOf(config),
+    rules: config.rules,
+  };
+}
+
+/**
+ * Bundles the project in `dir` (`wrangler.json(c)` and its `main`) into the folder `prepared`
+ * without running it, so that the first `loadProject(dir, { prepared })` finds it done: a step of
+ * a container image's build, say. Nothing to do when the folder holds the project as it is, or for
+ * a project without a `main` or with `no_bundle`.
+ */
+export async function prepareProject(dir: string, options: { prepared: string }): Promise<void> {
+  const config = readWranglerConfig(resolve(dir));
+  checkRunnableConfig(config);
+  if (!config.main || config.no_bundle) return;
+  await bundleWorker({ path: resolve(dir, config.main) }, undefined, undefined, {
+    ...projectBundleOptions(config),
+    scope: workerScope({}),
+    prepared: { folder: resolve(options.prepared), make: true },
+  });
 }
 
 /**
