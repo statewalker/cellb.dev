@@ -231,6 +231,7 @@ function nodeHost(
     ...(options.log ? { log: options.log } : {}),
     closeGraceMs: options.closeGraceMs,
     network: options.network,
+    access: options.access,
     workerFetch: nodeWorkerFetch(options.network),
     // Facets of loaded code (in their isolates) keep their files here too (#438).
     ...(options.data ? { dataDir: resolve(options.data) } : {}),

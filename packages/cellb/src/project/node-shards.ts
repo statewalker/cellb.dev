@@ -16,6 +16,7 @@
  * on its coordinator thread (statewalker/cellb.dev#540, #565): in `files` (`services/r2/`,
  * `cache/`), else in `data` (`r2/`, `cache/`), else in memory.
  */
+
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,6 +27,7 @@ import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { dataDirFormatOf } from "../adapters/node-sqlite.js";
 import { adoptCacheEntries, CacheDirectory } from "../bindings/cache-directory.js";
 import { workerdR2 } from "../bindings/r2-workerd.js";
+import type { AccessOptions } from "../core/access.js";
 import type { NetworkOptions } from "../core/network.js";
 import { chooseStorageFormat, combinedFormat, type StorageFormat } from "../core/storage-format.js";
 import { serveFilesApi } from "../ltx/files-rpc.js";
@@ -54,6 +56,13 @@ export interface NodeProjectShardsOptions {
   files?: FilesApi;
   /** The addresses the Worker's fetch(), connect() and WebSocket may reach (public by default). */
   network?: NetworkOptions;
+  /**
+   * Cloudflare Access, which fills the Worker's `ctx.access`: `{ team, aud }` for a host real
+   * Access stands in front of (each request needs Access's JWT, checked here, else 403), or
+   * `"dev"` for the identity the project's `access.dev` invents, as `wrangler dev`. A host's
+   * option only. Default: none, and `ctx.access` is undefined.
+   */
+  access?: AccessOptions;
   /**
    * The objects' storage format, every thread's. Default: the one the threads' directories hold
    * (celld's, deprecated, kept with one warning through `log`), else `CELLB_STORAGE_FORMAT`,
@@ -145,6 +154,7 @@ export async function startProjectShards(
           dir: opts.dir,
           data: opts.data && join(opts.data, `s${i}`),
           network: opts.network,
+          access: opts.access,
           format,
         },
       }),

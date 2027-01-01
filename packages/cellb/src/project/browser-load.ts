@@ -141,6 +141,7 @@ async function run(
     closeGraceMs: options.closeGraceMs,
     isolateScript,
     network: options.network,
+    access: options.access,
   });
   const { runtime } = project;
   return {

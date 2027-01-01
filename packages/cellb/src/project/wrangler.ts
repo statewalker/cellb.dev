@@ -8,6 +8,7 @@ import type { LoadedLimits, ModuleLoader } from "../bindings/worker-loader.js";
 import type { CelldCellsEnv, QueueConsumerConfig } from "../bindings/workerd-services.js";
 import { type WorkersAiOptions, workersAi } from "../bindings/workers-ai.js";
 import type { ContainerEngine, ContainerSpec } from "../container.js";
+import { type AccessConfig, type AccessOptions, withAccess } from "../core/access.js";
 import { workerDispatch } from "../core/dispatch-exceptions.js";
 import { asExecutionContext } from "../core/durable-object.js";
 import { defaultHandler, entrypointStub } from "../core/handles.js";
@@ -115,6 +116,8 @@ export interface WranglerConfig {
    * `workerLoader.limits.memoryMb`); 0, no limit.
    */
   worker_loaders?: { binding: string; limits?: { memory_mb?: number } }[];
+  /** The identity `wrangler dev` invents for `ctx.access`; here, with the host's `access: "dev"`. */
+  access?: AccessConfig;
   /** Workers AI: served by the host's OpenAI-compatible endpoint (`ProjectHost.ai`), if any. */
   ai?: { binding: string };
   /** Browser Run: served on the host's CDP browser endpoint (`ProjectHost.browser`), if any. */
@@ -346,6 +349,8 @@ export interface ProjectHost
    * itself (Node) gives its `fetch` and `WebSocket`. Default: public addresses only.
    */
   network?: NetworkOptions;
+  /** Cloudflare Access in front of the host, or `"dev"` (core/access.ts). */
+  access?: AccessOptions;
 }
 
 /**
@@ -876,6 +881,11 @@ export function createProjectRuntime(
         `compatibility_date: ${off.flag} is off until ${off.from}${off.with ? ` (implied by ${off.with})` : ""}, but CellB behaves as with it on`,
       );
 
+  if (config.access?.dev && !host.access)
+    warnings.push(
+      'access.dev invents a signed-in visitor for local development only: ctx.access is undefined. A host gives it with access: "dev"',
+    );
+
   const runtime = createCellRuntime({
     worker,
     // ctx.exports: the Worker's own exports, not the classes of the services added to `worker`.
@@ -1287,6 +1297,13 @@ export function createProjectRuntime(
       }),
   );
   inBindingOrder(env);
+  // Before everything that answers a request, the static assets too, as Access is on Cloudflare.
+  if (host.access)
+    runtime.fetch = withAccess(runtime.fetch.bind(runtime), host.access, config.access, {
+      fetch: hostFetch,
+      now: () => (host.clock ?? systemClock).now(),
+      log: host.log ?? console.warn,
+    });
   return { runtime, unsupported, warnings };
 }
 

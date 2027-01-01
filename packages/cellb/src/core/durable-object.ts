@@ -1,3 +1,4 @@
+import type { AccessContext } from "./access.js";
 import { type DurableObjectState, isDurableObjectState } from "./state.js";
 
 export { DURABLE_OBJECT_STATE, isDurableObjectState } from "./state.js";
@@ -109,6 +110,8 @@ Object.defineProperty(WorkerEntrypoint, ENTRYPOINT, { value: true });
 export interface ExecutionContext {
   waitUntil(p: Promise<unknown>): void;
   passThroughOnException(): void;
+  /** Who Cloudflare Access signed in, for a request the host checked (`access`, core/access.ts). */
+  readonly access?: AccessContext;
 }
 
 /**

@@ -12,6 +12,7 @@ import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { sqliteObjectStore } from "../bucket/sqlite-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import { type AccessOptions, type AccessTeam, accessIssuer } from "../core/access.js";
 import { type NetworkOptions, PRIVATE_NETWORK } from "../core/network.js";
 import type { CellRuntime } from "../core/runtime.js";
 import { bucketFormatOf, chooseStorageFormat } from "../core/storage-format.js";
@@ -123,6 +124,13 @@ export interface FleetNodeOptions {
    * bucket, the peers and the bindings are not filtered.
    */
   network?: NetworkOptions;
+  /**
+   * Cloudflare Access, which fills the Worker's `ctx.access`: `{ team, aud }` for a host real
+   * Access stands in front of (each request needs Access's JWT, checked here, else 403), or
+   * `"dev"` for the identity the project's `access.dev` invents, as `wrangler dev`. A host's
+   * option only. Default: none, and `ctx.access` is undefined.
+   */
+  access?: AccessOptions;
 }
 
 export interface FleetNode {
@@ -255,6 +263,7 @@ export async function startFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    access: o.access,
     ...(o.log ? { log: o.log } : {}),
   });
   const { runtime } = project;
@@ -359,6 +368,7 @@ async function startWorkerdFleetNode(o: FleetNodeOptions): Promise<FleetNode> {
     containers: o.containers,
     seedCell: o.migrateFrom ? cloudflareImport(o.migrateFrom) : undefined,
     network: o.network,
+    access: o.access,
     sharedServices: { cache: cache.service },
     ...(o.log ? { log: o.log } : {}),
   });
@@ -447,12 +457,15 @@ export interface ServeArgs {
   telemetry?: TelemetrySettings;
   /** `--allow-private-network`: the Worker may reach private and loopback addresses too. */
   network?: NetworkOptions;
+  /** `--access-team` and `--access-aud`: Cloudflare Access stands in front of the node. */
+  access?: AccessTeam;
 }
 
 /**
  * `cellb serve [PROJECT] --bucket s3://NAME[/PREFIX] [--endpoint URL] [--region R]
  * [--listen IP:PORT] [--internal-listen IP:PORT] [--advertise ADDR:PORT] [--node NAME]
- * [--lease-ttl MS] [--data DIR] [--format workerd|celld] [--cluster-key KEY]`, with workerd's
+ * [--lease-ttl MS] [--data DIR] [--format workerd|celld] [--cluster-key KEY]
+ * [--access-team TEAM --access-aud AUD]`, with workerd's
  * and celld's environment variables as defaults (WORKERD_CLUSTER_BUCKET or CELLD_BUCKET,
  * WORKERD_CLUSTER_KEY, S3_ENDPOINT or AWS_ENDPOINT_URL, AWS_REGION / AWS_DEFAULT_REGION). Without
  * `--format` the node takes the bucket's when it starts.
@@ -468,6 +481,8 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
     "advertise",
     "node",
     "lease-ttl",
+    "access-team",
+    "access-aud",
     "data",
     "durability",
     "containers",
@@ -553,6 +568,13 @@ export function parseServeArgs(args: string[], env: Record<string, string | unde
   const telemetry = telemetryFromEnvironment(env);
   if (telemetry.kind !== "off") out.telemetry = telemetry;
   if (allowPrivateNetwork) out.network = PRIVATE_NETWORK;
+  const team = flags["access-team"] ?? env.CELLB_ACCESS_TEAM;
+  const aud = flags["access-aud"] ?? env.CELLB_ACCESS_AUD;
+  if (team || aud) {
+    if (!team || !aud) throw new Error("--access-team and --access-aud go together");
+    accessIssuer(team); // refused now rather than at the project's load
+    out.access = { team, aud: aud.split(",").map((a) => a.trim()) };
+  }
   if (out.endpoint === undefined) delete out.endpoint;
   return out;
 }

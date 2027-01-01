@@ -11,6 +11,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { filesApiLtxLog } from "../adapters/files-ltx.js";
 import { nodeSqliteOpener } from "../adapters/node-sqlite.js";
+import type { AccessOptions } from "../core/access.js";
 import type { NetworkOptions } from "../core/network.js";
 import { shardOf } from "../core/shard.js";
 import { rpcFilesClient } from "../ltx/files-rpc.js";
@@ -18,12 +19,13 @@ import { linkOverPort, serveRuntime } from "../transport/port.js";
 import { loadNodeProject } from "./node-project.js";
 import { sharedServicesOver } from "./shared-services.js";
 
-const { shard, shards, dir, data, network, format } = workerData as {
+const { shard, shards, dir, data, network, access, format } = workerData as {
   shard: number;
   shards: number;
   dir: string;
   data?: string;
   network?: NetworkOptions;
+  access?: AccessOptions;
   /** Every thread's, chosen by the main thread (node-shards.ts). */
   format?: "celld" | "workerd";
 };
@@ -55,6 +57,7 @@ parent.once("message", async (m: Wiring) => {
     }
     const { runtime } = await loadNodeProject(dir, {
       network,
+      access,
       format,
       // With the main thread's FilesApi, its log is the cells' truth: they are restored into
       // temporary files at each run. A cell file kept in `data` from an earlier run (another

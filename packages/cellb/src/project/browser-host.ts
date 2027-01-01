@@ -25,6 +25,7 @@ import { filesApiObjectStore, type ObjectStore } from "../bucket/object-store.js
 import { s3ObjectStore } from "../bucket/s3-object-store.js";
 import { workerdBucket } from "../bucket/workerd-cells.js";
 import type { ContainerEngine } from "../container.js";
+import type { AccessOptions } from "../core/access.js";
 import {
   setRealmWorkerDispatch,
   type WorkerDispatch,
@@ -294,6 +295,13 @@ export interface BrowserProjectOptions {
    * knows the addresses of IP literals and `localhost` only; other names pass.
    */
   network?: NetworkOptions;
+  /**
+   * Cloudflare Access, which fills the Worker's `ctx.access`: `{ team, aud }` for a host real
+   * Access stands in front of (each request needs Access's JWT, checked here, else 403), or
+   * `"dev"` for the identity the project's `access.dev` invents, as `wrangler dev`. A host's
+   * option only. Default: none, and `ctx.access` is undefined.
+   */
+  access?: AccessOptions;
 }
 
 /** An OPFS directory beside a pool, recording its databases' sessions (workerdBucket). */
@@ -835,6 +843,7 @@ export async function browserProjectRuntime(opts: BrowserProjectOptions) {
   const { runtime, unsupported, warnings } = createProjectRuntime(opts.config, module, {
     hibernateAfterMs: opts.hibernateAfterMs,
     closeGraceMs: opts.closeGraceMs,
+    access: opts.access,
     log: opts.log,
     peers: cluster?.peers,
     format,

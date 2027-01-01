@@ -1,5 +1,6 @@
 export { nodeSqliteOpener } from "./adapters/node-sqlite.js";
 export { sqliteObjectStore } from "./bucket/sqlite-object-store.js";
+export type { AccessOptions, AccessTeam } from "./core/access.js";
 export { type NetworkOptions, PRIVATE_NETWORK } from "./core/network.js";
 export {
   type MovableObject,
