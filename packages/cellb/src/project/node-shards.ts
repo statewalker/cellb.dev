@@ -32,6 +32,7 @@ import type { NetworkOptions } from "../core/network.js";
 import { chooseStorageFormat, combinedFormat, type StorageFormat } from "../core/storage-format.js";
 import { serveFilesApi } from "../ltx/files-rpc.js";
 import type { RemoteRuntime } from "../transport/cells-http.js";
+import { stripControl } from "../transport/cells-http.js";
 import { connectRuntime, serveHandlerOverPort } from "../transport/port.js";
 import { readWranglerConfig } from "./node-project.js";
 import { ownModule } from "./own-module.js";
@@ -212,7 +213,11 @@ export async function startProjectShards(
     );
     const failed = started.find((r) => !r.ok);
     if (failed) throw new Error(`a project shard did not start: ${failed.error}`);
-    const remotes = await Promise.all(ingress.map((c) => connectRuntime(c.port1 as never)));
+    // Public ingress: a client's own control headers would address objects and entrypoints past the
+    // Worker, and past `access` (transport/cells-http.ts, "TRUST MODEL").
+    const remotes = (await Promise.all(ingress.map((c) => connectRuntime(c.port1 as never)))).map(
+      (r) => ({ ...r, fetch: (req: Request) => r.fetch(stripControl(req)) }),
+    );
     let next = 0;
     return {
       fetch: (req) => remotes[next++ % remotes.length].fetch(req),

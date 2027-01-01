@@ -211,6 +211,22 @@ describe("P102 Cloudflare Access: ctx.access", () => {
       const res = await p.fetch(new Request("http://app/", { headers }));
       expect(await res.json()).toMatchObject({ aud: AUD, object: "undefined" });
     }
+    // the headers of CellB's own links, sent by a client, open nothing
+    const object = {
+      "x-cellb-binding": "OBJ",
+      "x-cellb-target": "name:a",
+      "x-cellb-method": "seen",
+    };
+    const service = { "x-cellb-entrypoint": "", "x-cellb-service-url": "http://app/" };
+    for (const forged of [
+      { "x-cellb": "describe" },
+      { "x-cellb": "fetch", ...object },
+      { "x-cellb": "rpc", ...object },
+      { "x-cellb": "service-fetch", ...service },
+      { "x-cellb": "service-rpc", ...service, "x-cellb-method": "fetch" },
+    ])
+      for (const at of [p, ...p.shards])
+        expect((await at.fetch(new Request("http://app/", { headers: forged }))).status).toBe(403);
   });
 });
 
