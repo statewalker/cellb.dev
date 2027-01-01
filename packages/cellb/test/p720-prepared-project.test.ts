@@ -60,8 +60,12 @@ export default {
 
 function project(config: object = {}) {
   const dir = temp();
-  const write = (path: string, contents: string | Uint8Array) =>
+  // Written a while ago: a bundle is not kept when a file was written in the millisecond it began.
+  const write = (path: string, contents: string | Uint8Array) => {
     writeFileSync(join(dir, path), contents);
+    const before = Date.now() / 1000 - 10;
+    utimesSync(join(dir, path), before, before);
+  };
   const configure = (more: object) =>
     write(
       "wrangler.json",
