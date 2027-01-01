@@ -160,6 +160,11 @@ wherever the folder is served from. Any static host serves it; Node loads it too
   Public ones only by default, as `workerd serve`: a project that calls a server on 127.0.0.1 or
   the LAN needs `network: PRIVATE_NETWORK` (`{ allow: ["public", "private"] }`, workerd's
   `network = (allow = ["public", "private"])`). Bindings are not filtered.
+- `prepared` (Node, a source folder on disk): a folder that keeps the project's bundle between
+  loads. esbuild takes longer over a large Worker than all the rest of its start (30 s of 35 for
+  one of 62 MB). The bundle there is taken while the configuration, the modules, the package.json,
+  tsconfig.json and lock files above `main`, and CellB are the same, else made again. `prepareProject("./counter", { prepared })` makes it ahead, in a container
+  image's build, say. One folder per project, which nobody else may write to: its code runs.
 - `ai`: the Workers AI endpoint. `sqlite3` (browser): a SQLite WASM module, if the caller has one
   (default: `@sqlite.org/sqlite-wasm`). `isolateScript` (browser): where Worker Loader code runs,
   the package's own isolate worker by default, `false` for this realm.
