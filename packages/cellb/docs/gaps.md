@@ -113,12 +113,13 @@ Dedicated Workers all work in Firefox 157, and the whole suite passes there. Wha
     with that object's `durableObjectId`: CellB runs the entrypoint in its caller's context.
   - DOMExceptions an older workerd stored under its former tags (7 and 8) are not read.
 - **Hibernation does not wait for timers or requests started outside an event.** An idle object is
-  evicted 10 s after its last event (`hibernateAfterMs`), as workerd evicts it, unless an event is
-  in flight, a response body is still streaming or a standard WebSocket is open. CellB does not
+  evicted 10 s after its last event (`hibernateAfterMs`), as workerd evicts it, unless an event or
+  its `ctx.waitUntil()` work is in flight, a response body is still streaming or a standard
+  WebSocket is open. CellB does not
   track a `setTimeout`/`setInterval` or a `fetch()` that an object leaves running after its event
   returns, which Cloudflare waits for before it hibernates an object: such work keeps running on
   the dropped instance, while the next event constructs a new one. Keep such work inside an event
-  (await it), or use an alarm. Cloudflare's own idle timeout is longer for an object without
+  (await it) or in `ctx.waitUntil()`, or use an alarm. Cloudflare's own idle timeout is longer for an object without
   hibernatable WebSockets; CellB uses one timeout for every object.
 - **The browser Worker Loader without `isolateScript` keeps a little per load.** Each load of
   loaded code into the project's own realm registers its globals (its console, `Headers`,
