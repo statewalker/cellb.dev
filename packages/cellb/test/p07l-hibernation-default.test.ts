@@ -51,6 +51,19 @@ class Counter extends DurableObject {
     this.ctx.waitUntil(Counter.held as Promise<void>);
     return ++this.memory;
   }
+  /** Goes on for ever, and resets itself. */
+  abandon() {
+    this.ctx.waitUntil(new Promise(() => {}));
+    (this.ctx as any).abort("reset");
+  }
+  /** What a Worker in plain JavaScript may do. */
+  waitForNothing() {
+    try {
+      this.ctx.waitUntil(undefined as never);
+    } catch {
+      // no promise
+    }
+  }
   async hold() {
     this.memory++;
     await Counter.held;
@@ -214,6 +227,17 @@ describe("P07l hibernation on by default", () => {
     expect(await c.hit()).toMatchObject({ memory: 3, constructed: 1 });
     await idleFor(clock, 2 * DEFAULT_HIBERNATE_AFTER_MS);
     expect(await c.hit()).toMatchObject({ memory: 1, constructed: 2 });
+    await rt.close();
+  });
+
+  it("waitUntil() work of an instance that was reset, or of no promise, keeps nothing in memory", async () => {
+    reset();
+    const { rt, clock, ns } = setup();
+    await expect(ns("COUNTER").getByName("x").abandon()).rejects.toThrow("reset");
+    expect(await ns("COUNTER").getByName("x").hit()).toMatchObject({ constructed: 2 });
+    await ns("COUNTER").getByName("x").waitForNothing();
+    await idleFor(clock, 2 * DEFAULT_HIBERNATE_AFTER_MS);
+    expect(await ns("COUNTER").getByName("x").hit()).toMatchObject({ memory: 1, constructed: 3 });
     await rt.close();
   });
 

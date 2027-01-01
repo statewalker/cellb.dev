@@ -341,8 +341,15 @@ export class ObjectHost {
     // workerd refuses setAlarm() to a class without an alarm() handler (its constructor too).
     storage.hasAlarmHandler = () =>
       typeof (this.#instance ?? opts.cls.prototype)?.alarm === "function";
-    const state = new DurableObjectState(opts.id, storage, this.#gate, opts.waitUntil, (e) =>
-      this.#breakOn(e, "blockConcurrencyWhile"),
+    const state = new DurableObjectState(
+      opts.id,
+      storage,
+      this.#gate,
+      (p) => {
+        opts.waitUntil(p); // throws on what is no promise
+        this.#waitFor(p);
+      },
+      (e) => this.#breakOn(e, "blockConcurrencyWhile"),
     );
     this.state = state;
     setObjectIdOf(storage, state.id.toString());
@@ -485,7 +492,10 @@ export class ObjectHost {
       try {
         // The object is the current one in its constructor as in its events. Without async context
         // (a browser) the one whose event creates it would be, and its own SQL cursors refused.
-        root(() => runAsObject(state.storage, () => (this.#instance = new cls(state, env))));
+        root(() => {
+          this.#waited = { n: 0 };
+          return runAsObject(state.storage, () => (this.#instance = new cls(state, env)));
+        });
       } catch (e) {
         // workerd (worker.c++): a constructor that throws resets the object
         // ("broken.constructorFailed"), failing the events it was built for with what it threw.
@@ -1145,8 +1155,25 @@ export class ObjectHost {
   }
 
   /**
-   * Drops the instance when nothing runs: no event in flight or queued, no open async
-   * transaction, no standard WebSocket. Storage, alarms and hibernatable sockets stay; the
+   * How many `waitUntil()` promises of this instance are not settled. As on workerd, it stays in
+   * memory until they are: a Workflow's engine dropped before would run again a step that still
+   * runs. The next instance (after a reset) has a count of its own.
+   */
+  #waited = { n: 0 };
+  #waitFor(p: Promise<unknown>): void {
+    const waited = this.#waited;
+    waited.n++;
+    const settled = () => {
+      waited.n--;
+      // idle from now on
+      if (this.#waited === waited) this.lastActive = this.#now();
+    };
+    p.then(settled, settled);
+  }
+
+  /**
+   * Drops the instance when nothing runs: no event in flight or queued, no `waitUntil()` work, no
+   * open async transaction, no standard WebSocket. Storage, alarms and hibernatable sockets stay; the
    * next event constructs the class again. Returns whether it hibernated.
    */
   hibernate(): boolean {
@@ -1154,6 +1181,7 @@ export class ObjectHost {
       this.#hibernated ||
       this.broken ||
       this.#active ||
+      this.#waited.n ||
       this.#queue.length ||
       this.#sql.held ||
       this.#pinned
