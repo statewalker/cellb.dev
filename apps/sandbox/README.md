@@ -93,8 +93,8 @@ The sandbox has a host of its own, **https://sandbox.cellb.dev/**, so its Servic
 (`/sw-worker.js`, scope `/`) and its storage (OPFS, the API key it can remember) share the origin
 with nothing else. `.github/workflows/sandbox.yml` builds it for the root of that host, runs the
 unit tests and the e2e on that build, over http and over https, and on `main` publishes `dist/`
-to the httpeers static-site host (`rclone sync` to `sites/sandbox.cellb.dev`, with the
-repository's `HTTPEERS_S3_*` secrets; pull requests only build and test):
+to the httpeers static-site host (statewalker-ci's `publish-site.yml`; pull requests only build
+and test):
 
 ```sh
 SANDBOX_BASE=/ pnpm --filter @statewalker/cellb-sandbox build
