@@ -91,8 +91,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { host: emdash, path: examples/emdash/dist/static, build: "pnpm --dir examples/emdash build:static" }
-          - { host: astro, path: examples/astro-in-browser/dist/static, build: "pnpm --dir examples/astro-in-browser build:static" }
+          - {
+              host: emdash,
+              path: examples/emdash/dist/static,
+              build: "pnpm --dir examples/emdash build:static",
+            }
+          - {
+              host: astro,
+              path: examples/astro-in-browser/dist/static,
+              build: "pnpm --dir examples/astro-in-browser build:static",
+            }
           - { host: examples, path: examples/landing, build: "true" }
     uses: statewalker/statewalker-ci/.github/workflows/publish-site.yml@main
     with:
