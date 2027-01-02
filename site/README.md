@@ -41,9 +41,9 @@ the first matching rule wins, and a redirect wins over a file of the build) and 
 
 | Host | What | Published by |
 | --- | --- | --- |
-| `cellb.dev` | this site | `site.yml` (`site-publish` environment, `SITES_S3_*`) |
-| `sandbox.cellb.dev` | CellB sandbox (`apps/sandbox`) | `sandbox.yml` (`HTTPEERS_S3_*`) |
-| `examples.cellb.dev` | the examples' landing page | `examples-publish.yml` (`HTTPEERS_S3_*`) |
+| `cellb.dev` | this site | `site.yml` |
+| `sandbox.cellb.dev` | CellB sandbox (`apps/sandbox`) | `sandbox.yml` |
+| `examples.cellb.dev` | the examples' landing page | `examples-publish.yml` |
 | `emdash.cellb.dev` | EmDash, served from a tab | `examples-publish.yml` |
 | `astro.cellb.dev` | Astro (and EmDash) built in the tab | `examples-publish.yml` |
 | `containers.cellb.dev` | both containers demos (the Lifo notebook runs npm code: an origin of its own) | `examples-publish.yml` |
@@ -71,21 +71,20 @@ What the server has, and what a new name needs:
   `emdash.cellb.dev` yes, `emdash.s.cellb.dev` no.
 - **The publishing key** must be allowed to write the host's prefix.
 
-### The `HTTPEERS_S3_*` key
+### The publishing key
 
-`sandbox.yml` and `examples-publish.yml` publish with the repository secrets
-`HTTPEERS_S3_ACCESS_KEY_ID` and `HTTPEERS_S3_SECRET_ACCESS_KEY`: a RustFS user (`cellb-site`)
-whose policy allows `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:ListBucket` on its
-hosts' prefixes only. Do not use the pair in `/opt/httpeers/.env` on the httpeers server: that
-pair is RustFS's own, kept in that one file (statewalker/httpeers `tools/publish/README.md`), and
-it can rewrite or delete every site in the bucket.
+`site.yml`, `sandbox.yml` and `examples-publish.yml` all publish with the `SITES_S3_*` secrets of
+the GitHub environment `site-publish`, which only `main` may use; the repository variable
+`SITES_TARGETS` names it for the last two. It is a RustFS user that can write its hosts' prefixes
+and nothing else. statewalker-root's `tools/site-keys.mjs` makes it, or makes it again:
 
-`.github/scripts/setup-publish-secrets.sh` makes that key: it reads the root pair over ssh
-(`kotelnikov@163.172.46.87`, `HTTPEERS_SSH` to change), creates or re-keys the user with
-RustFS's own client (`rc admin`, in a `rustfs/rc` container) with a policy on `SITE_DOMAINS`
-(sandbox.cellb.dev, the examples' four hosts, and the `cellb-<name>.httpeers.net` hosts they
-moved from, which now serve redirects), checks the new pair can write and delete under
-`sites/<domain>/.site/`, and sets the two secrets with `gh`. Running it again rotates the key. If
-it stops at `rc admin`, RustFS refused the admin call; nothing was set on GitHub.
+```sh
+node tools/site-keys.mjs statewalker/cellb.dev --preview-name cellb --ssh <user@server> \
+  --domain cellb.dev --domain sandbox.cellb.dev --domain examples.cellb.dev \
+  --domain emdash.cellb.dev --domain astro.cellb.dev --domain containers.cellb.dev \
+  --domain cellb-examples.httpeers.net --domain cellb-emdash.httpeers.net \
+  --domain cellb-astro.httpeers.net --domain cellb-containers.httpeers.net
+```
 
-Without the secrets those workflows build and test, and note that they did not publish.
+Name **every** host: the run replaces the key and what it may write. Never use the pair in
+`/opt/httpeers/.env` on the server: it is RustFS's own, and can rewrite or delete every site.
