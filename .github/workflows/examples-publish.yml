@@ -85,7 +85,7 @@ jobs:
 
   # Each host is built again in its own job, from the commit that was just tested.
   static:
-    needs: [test, containers]
+    needs: test
     if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -112,7 +112,7 @@ jobs:
     secrets: inherit
 
   containers-site:
-    needs: [test, containers]
+    needs: containers
     if: github.ref == 'refs/heads/main'
     uses: statewalker/statewalker-ci/.github/workflows/publish-site.yml@main
     with:
@@ -125,7 +125,7 @@ jobs:
 
   # The old hosts send their visitors to the new ones.
   moved:
-    needs: [static, containers-site]
+    needs: static
     strategy:
       fail-fast: false
       matrix:

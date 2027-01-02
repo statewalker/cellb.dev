@@ -204,7 +204,16 @@ export async function runAstroConfig(opts: {
         const vite = c.vite as { plugins?: unknown[] } | undefined;
         if (vite?.plugins)
           result.plugins.push(...(vite.plugins.flat(Infinity).filter(Boolean) as VitePluginLike[]));
-        config = { ...config, ...c, vite: { ...(config.vite as object), ...(vite ?? {}) } };
+        // As Astro merges it: EmDash 1.8 sets `session.cookie` here, and the driver must stay.
+        const session = c.session
+          ? { ...(config.session as object), ...(c.session as object) }
+          : config.session;
+        config = {
+          ...config,
+          ...c,
+          session,
+          vite: { ...(config.vite as object), ...(vite ?? {}) },
+        };
         return config;
       },
       addWatchFile() {},
