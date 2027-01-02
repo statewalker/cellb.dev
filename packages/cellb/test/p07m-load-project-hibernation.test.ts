@@ -58,4 +58,47 @@ describe("loadProject: hibernateAfterMs", () => {
       await p.close();
     }
   });
+
+  test("a Workflow's step longer than the timeout runs once, however often its status is asked", async () => {
+    const files = new MemFilesApi();
+    const flow = `import { WorkflowEntrypoint } from "cloudflare:workers";
+      let attempts = 0;
+      export class Flow extends WorkflowEntrypoint {
+        async run(event, step) {
+          await step.do("slow", { retries: { limit: 1, delay: 1 } }, async () => {
+            attempts++;
+            await new Promise((r) => setTimeout(r, 5000));
+          });
+          return attempts;
+        }
+      }
+      export default {
+        async fetch(req, env) {
+          if (new URL(req.url).pathname === "/new") await env.FLOW.create({ id: "a" });
+          return Response.json(await (await env.FLOW.get("a")).status());
+        },
+      };`;
+    const config = {
+      name: "slow-step",
+      main: "index.js",
+      compatibility_date: "2026-01-01",
+      workflows: [{ binding: "FLOW", name: "flow", class_name: "Flow" }],
+    };
+    await files.write("/index.js", [encoder.encode(flow)]);
+    await files.write("/wrangler.json", [encoder.encode(JSON.stringify(config))]);
+    const p = await loadProject(files, { hibernateAfterMs: 1_000 });
+    try {
+      const ask = async (path = "") =>
+        (await p.fetch(new Request(`http://localhost/${path}`))).json();
+      await ask("new");
+      let status = await ask();
+      for (let i = 0; i < 5 && status.status === "running"; i++) {
+        await sleep(2_300); // idle for the timeout, were the step not running
+        status = await ask();
+      }
+      expect(status).toMatchObject({ status: "complete", output: 1 });
+    } finally {
+      await p.close();
+    }
+  }, 20_000);
 });

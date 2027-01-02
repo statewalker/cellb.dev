@@ -52,7 +52,7 @@ export {
 } from "./project/fragment-host.js";
 export type { FragmentRoute, FragmentRoutes } from "./project/fragment-routes.js";
 export { loadProject, type NodeLoadProjectOptions } from "./project/node-load.js";
-export { applyNodeD1Migrations, loadNodeProject } from "./project/node-project.js";
+export { applyNodeD1Migrations, loadNodeProject, prepareProject } from "./project/node-project.js";
 export {
   type NodeProjectShards,
   type NodeProjectShardsOptions,

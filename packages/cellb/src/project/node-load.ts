@@ -95,6 +95,16 @@ export type NodeLoadProjectOptions = LoadProjectOptions<CellStorage> & {
    * reads the globals.
    */
   processEnv?: "shared" | "own";
+  /**
+   * A folder that keeps the project's bundle between loads, for a source folder on disk: a large
+   * Worker takes esbuild longer than all the rest of its start. The bundle there is taken if the
+   * configuration, the modules it was made from and CellB are the same; else it is made again, and
+   * kept if the folder can be written. `prepareProject(dir, { prepared })` makes it ahead. The
+   * package.json, tsconfig.json and lock files in the folders above `main` are compared too, so an
+   * upgraded package is noticed; a package linked by hand is not. One folder per project; its code
+   * runs as this process, so nobody else may write to it.
+   */
+  prepared?: string;
 };
 
 /**
@@ -122,7 +132,10 @@ export async function loadProject(
     const reader = fsReader(dir);
     const manifest = await readBuildManifest(reader);
     if (manifest) return runBuilt(await readBuiltProject(reader, manifest), host);
-    const { runtime, unsupported, warnings, config } = await loadNodeProject(dir, host);
+    const { runtime, unsupported, warnings, config } = await loadNodeProject(dir, {
+      ...host,
+      ...(options.prepared ? { prepared: resolve(options.prepared) } : {}),
+    });
     return {
       config,
       runtime,
