@@ -217,3 +217,21 @@ export type PackageLoadPhase`,
   writeFileSync(types, dt);
   console.log("patched the bridge network mode");
 }
+
+// The "bridge" mode takes only the globals of wisp-network.js, and a page serves the SDK's files
+// unbundled, where a package's name cannot be resolved: the WISP client is loaded when it connects.
+const wispFile = join(dirname(file), "wisp-network.js");
+const wispImport = 'import { client as wisp } from "@mercuryworkshop/wisp-js/client";\n';
+let wn = readFileSync(wispFile, "utf8");
+if (wn.includes(wispImport)) {
+  const use = "                return await this.#openConnection(endpoint);";
+  if (!wn.includes(use)) throw new Error("patch anchor (wisp-network.js client) not found");
+  wn = wn
+    .replace(wispImport, "/* cellb: loaded on use */\nlet wisp;\n")
+    .replace(
+      use,
+      `                wisp ??= (await import("@mercuryworkshop/wisp-js/client")).client;\n${use}`,
+    );
+  writeFileSync(wispFile, wn);
+  console.log("patched the WISP client's import");
+}
