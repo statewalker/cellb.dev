@@ -200,7 +200,7 @@ index 3ff6ff8e91a976c02f84b6f07cd919c1e8e8e6d3..eaf1fafad3aafa6d96fe558a13e40947
          try {
              await super.closeCore(client);
 diff --git a/dist/wisp-network.js b/dist/wisp-network.js
-index dd6ff70383c3563eefaafdf7a6f35a650bf2f22c..bc7781dde01f0e531fda377e151c1560c53e21ec 100644
+index dd6ff70383c3563eefaafdf7a6f35a650bf2f22c..8a3d390e8dcf93414138d46dd454d595ea71230c 100644
 --- a/dist/wisp-network.js
 +++ b/dist/wisp-network.js
 @@ -1,4 +1,5 @@
@@ -210,14 +210,14 @@ index dd6ff70383c3563eefaafdf7a6f35a650bf2f22c..bc7781dde01f0e531fda377e151c1560
  import { NETWORK_RPC_CONTROL_BYTES } from "./node-network-rpc.js";
  const bridges = new Map();
  let nextBridgeId = 1;
-@@ -234,6 +235,7 @@ export class WispNetworkBridge {
-             const endpointRevision = this.#endpointRevision;
-             try {
-                 const endpoint = validateWispUrl(url);
-+                wisp ??= (await import("@mercuryworkshop/wisp-js/client")).client;
-                 return await this.#openConnection(endpoint);
-             }
-             catch (error) {
+@@ -210,6 +211,7 @@ export class WispNetworkBridge {
+         }
+     }
+     async #connect() {
++        wisp ??= (await import("@mercuryworkshop/wisp-js/client")).client;
+         let url = this.#url;
+         let previousUrl;
+         let failure;
 @@ -429,7 +431,8 @@ function writeText(destination, value, truncate) {
      return length;
  }

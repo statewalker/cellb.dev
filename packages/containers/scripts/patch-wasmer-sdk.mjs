@@ -224,13 +224,17 @@ const wispFile = join(dirname(file), "wisp-network.js");
 const wispImport = 'import { client as wisp } from "@mercuryworkshop/wisp-js/client";\n';
 let wn = readFileSync(wispFile, "utf8");
 if (wn.includes(wispImport)) {
-  const use = "                return await this.#openConnection(endpoint);";
+  // Before the URL is read: `setUrl()` during the load must not be lost.
+  const use = "    async #connect() {\n        let url = this.#url;";
   if (!wn.includes(use)) throw new Error("patch anchor (wisp-network.js client) not found");
   wn = wn
     .replace(wispImport, "/* cellb: loaded on use */\nlet wisp;\n")
     .replace(
       use,
-      `                wisp ??= (await import("@mercuryworkshop/wisp-js/client")).client;\n${use}`,
+      use.replace(
+        "\n",
+        '\n        wisp ??= (await import("@mercuryworkshop/wisp-js/client")).client;\n',
+      ),
     );
   writeFileSync(wispFile, wn);
   console.log("patched the WISP client's import");
